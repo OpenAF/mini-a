@@ -29,7 +29,7 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     if (req.method !== "GET") WikiStudio.authorize(role, "admin", w)
     WikiStudio.assert(req.method === "GET" || req.method === "PUT", 405, "method_not_allowed", "Use GET or PUT for graph settings")
     WikiStudio.fields(body, MiniAGraphBuild.preferenceFields.concat(["preset"]))
-    return WikiStudio.wikiLock(this.config.home, w.id, function() {
+    return (req.method === "GET" ? WikiStudio.wikiReadLock : WikiStudio.wikiLock)(this.config.home, w.id, function() {
       if (req.method === "PUT" && self.assertIdle) self.assertIdle(w.id)
       return self.manager(w, req.method === "PUT", function(wm) {
         var settings = wm.graphBuildSettings(body, req.method === "PUT")
@@ -154,7 +154,7 @@ var wikiStudioRunWorker = function(config, id) {
   if (j.status !== "acquiring-lock") return
   function phase(name, message) { jobs.update(id, { status: name === "running" ? "running" : name, phase: name }); jobs.event(id, name, message) }
   try {
-    WikiStudio.wikiLock(config.home, j.wikiId, function() {
+    WikiStudio.wikiLockWait(config.home, j.wikiId, function() {
       var w = registry.verify(registry.get(j.wikiId)); WikiStudio.authorize(j.role, "admin", j.operation === "wiki.export" ? __ : w)
       WikiStudio.assert(w.root === j.root && w.identity === j.rootIdentity, 409, "root_changed", "Job root identity no longer matches registry")
       if (jobs.get(id).cancelRequested) { jobs.update(id, {status:"cancelled",phase:"cancelled"}); return }

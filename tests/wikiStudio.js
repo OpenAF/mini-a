@@ -381,6 +381,88 @@
     io.writeFileString(file, "{bad"); rejects(function() { WikiStudio.json(file) }, "invalid_state")
     rejects(function() { s.registry.add({ id: "alpha", name: "A", root: t, access: "rw", model: "injected" }) }, "unknown_field")
   }) }
+  // Runs fn on another thread while it holds a lock; returns a release() that joins it
+  function holdOnThread(lockFn) {
+    var entered = new java.util.concurrent.CountDownLatch(1), release = new java.util.concurrent.CountDownLatch(1), failure
+    var thread = new java.lang.Thread(new java.lang.Runnable({ run: function() {
+      try { lockFn(function() { entered.countDown(); release.await() }) } catch(e) { failure = e; entered.countDown() }
+    } }))
+    thread.start()
+    entered.await()
+    if (failure) throw failure
+    return function() { release.countDown(); thread.join() }
+  }
+
+  // Readers share a lock (nested and across threads); writers exclude and are excluded
+  exports.testSharedLocks = function() { fixture(function(s, t) {
+    var home = s.config.home, ran = 0
+    WikiStudio.lock(home, "shared", function() {
+      WikiStudio.lock(home, "shared", function() { ran++ }, true)
+      rejects(function() { WikiStudio.lock(home, "shared", function() {}) }, "busy")
+    }, true)
+    assert(ran, 1, "Nested shared acquisition")
+    WikiStudio.lock(home, "shared", function() { rejects(function() { WikiStudio.lock(home, "shared", function() {}, true) }, "busy") })
+
+    var release = holdOnThread(function(body) { WikiStudio.wikiReadLock(home, "alpha", body) })
+    try {
+      WikiStudio.wikiReadLock(home, "alpha", function() { ran++ })
+      rejects(function() { WikiStudio.wikiLock(home, "alpha", function() {}) }, "busy")
+    } finally { release() }
+    assert(ran, 2, "Concurrent reader on another thread")
+    WikiStudio.wikiLock(home, "alpha", function() { ran++ })
+    assert(ran, 3, "Exclusive lock available after readers leave")
+    assert(Object.keys(global.__wikiStudioLocks.held).filter(function(k) { return k.indexOf(home) === 0 }).length, 0, "No lock state leaks")
+
+    // A job waits for in-flight readers, but never retries its own body
+    var reader = holdOnThread(function(body) { WikiStudio.wikiReadLock(home, "alpha", body) })
+    var waiter = new java.lang.Thread(new java.lang.Runnable({ run: function() { sleep(400, true); reader() } }))
+    waiter.start()
+    var started = Date.now(), bodies = 0
+    WikiStudio.wikiLockWait(home, "alpha", function() { bodies++ }, 10000)
+    waiter.join()
+    assert(bodies === 1 && Date.now() - started >= 300, true, "Worker lock waited for the reader")
+    var other = holdOnThread(function(body) { WikiStudio.lock(home, "other", body) })
+    try {
+      rejects(function() { WikiStudio.wikiLockWait(home, "alpha", function() { bodies++; WikiStudio.lock(home, "other", function() {}) }, 10000) }, "busy")
+    } finally { other() }
+    assert(bodies, 2, "Busy raised inside the job body is not retried")
+  }) }
+
+  // GETs on a wiki run while another read holds the lock; writes are refused meanwhile
+  exports.testConcurrentWikiReads = function() { fixture(function(s, t) {
+    var w = add(s, t)
+    io.writeFileString(w.root + "/page.md", "# Page\n\nBody\n")
+    var release = holdOnThread(function(body) { WikiStudio.wikiReadLock(s.config.home, w.id, body) })
+    try {
+      var p = s.wikiRoute({ method: "GET", query: { path: "page.md" } }, w, ["page"], "admin")
+      assert(p.path, "page.md", "Page read while another read is in flight")
+      assert(s.wikiRoute({ method: "GET", query: {} }, w, ["children"], "admin").total >= 1, true, "Tree read while another read is in flight")
+      rejects(function() { s.wikiRoute({ method: "PUT", query: { path: "page.md" }, body: { content: "# Changed\n", expectedRevision: p.revision } }, w, ["page"], "admin") }, "busy")
+    } finally { release() }
+  }) }
+
+  // Lint results are reused until visible wiki files change, and paged from the cache
+  exports.testLintCache = function() { fixture(function(s, t) {
+    var w = add(s, t)
+    io.writeFileString(w.root + "/a.md", "# A\n\n[missing](missing-one.md) [gone](missing-two.md)\n")
+    var lint = function(q) { return s.wikiRoute({ method: "GET", query: q || {} }, w, ["lint"], "admin") }
+    var first = lint()
+    assert(first.cached, false, "First check computes")
+    var second = lint()
+    assert(second.cached, true, "Unchanged wiki reuses the check")
+    assert(second.total_issues, first.total_issues, "Same findings from cache")
+    assert(second.checkedAt, first.checkedAt, "Cache keeps the check time")
+    var paged = lint({ limit: 1, offset: 0 })
+    assert(paged.issues.length === 1 && paged.truncated === true && paged.next.offset === 1, true, "Cache pages findings")
+    assert(lint({ limit: 1, offset: 1 }).issues[0].type, first.issues[1].type, "Second page continues the list")
+    WikiStudio.privateDir(w.root + "/.mini-a-wiki-meta")
+    io.writeFileString(w.root + "/.mini-a-wiki-meta/telemetry.json", "{}")
+    assert(lint().cached, true, "Hidden engine state does not invalidate the check")
+    io.writeFileString(w.root + "/a.md", "# A\n\nNo links now\n")
+    var changed = lint()
+    assert(changed.cached, false, "Page edits invalidate the check")
+    assert(changed.total_issues < first.total_issues, true, "Recomputed findings reflect the edit")
+  }) }
   exports.testPages = function() { fixture(function(s, t) {
     var w = add(s, t), raw = "---\r\ntitle: 'Original' # preserve comment\r\ncustom: [one, two]\r\n---\r\n# Original\r\nLast line\r\n"
     io.writeFileString(w.root + "/original.md", raw)

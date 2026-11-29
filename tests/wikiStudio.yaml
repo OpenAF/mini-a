@@ -66,6 +66,15 @@ jobs:
 - name: Studio atomic persistence
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testAtomicAndLocks
+- name: Studio shared locks
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testSharedLocks
+- name: Studio concurrent wiki reads
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testConcurrentWikiReads
+- name: Studio lint cache
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testLintCache
 - name: Studio pages
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testPages
@@ -127,4 +136,7 @@ todo:
 - Studio paths
 - Studio allowroot configuration
 - Studio atomic persistence
+- Studio shared locks
+- Studio concurrent wiki reads
+- Studio lint cache
 

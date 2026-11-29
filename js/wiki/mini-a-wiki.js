@@ -3905,7 +3905,8 @@ MiniAWikiManager.prototype._isNearDuplicate = function(a, b) {
   if (fa === fb) return true
   if (fa.length > 20 && fb.length > 20 && (fa.indexOf(fb) >= 0 || fb.indexOf(fa) >= 0)) return true
   var aw = fa.split(" "), bw = fb.split(" ")
-  var seen = {}
+  // Prototype-free so words like "constructor" are not counted as seen
+  var seen = Object.create(null)
   aw.forEach(function(w) { if (w.length > 2) seen[w] = true })
   var overlap = 0, denom = 0
   bw.forEach(function(w) {
@@ -3915,6 +3916,99 @@ MiniAWikiManager.prototype._isNearDuplicate = function(a, b) {
   })
   if (denom === 0) return false
   return (overlap / denom) >= 0.85
+}
+
+// Precomputes what _isNearDuplicate needs from one text so it is derived only once per page.
+MiniAWikiManager.prototype._nearDuplicateProfile = function(text) {
+  var fp = this._fingerprint(text)
+  var tokens = fp.length > 0 ? fp.split(" ") : []
+  var counts = Object.create(null), distinct = Object.create(null), denom = 0
+
+  tokens.forEach(function(w) {
+    distinct[w] = true
+    if (w.length <= 2) return
+    counts[w] = (counts[w] || 0) + 1
+    denom++
+  })
+  return { fp: fp, tokens: tokens, counts: counts, distinct: Object.keys(distinct), denom: denom }
+}
+
+// Same rules as _isNearDuplicate(a, b), applied to two precomputed profiles.
+MiniAWikiManager.prototype._isNearDuplicateProfile = function(pa, pb) {
+  var fa = pa.fp, fb = pb.fp
+  if (fa.length === 0 || fb.length === 0) return false
+  if (fa === fb) return true
+  if (fa.length > 20 && fb.length > 20 && (fa.indexOf(fb) >= 0 || fb.indexOf(fa) >= 0)) return true
+  if (pb.denom === 0) return false
+
+  var overlap = 0
+  Object.keys(pb.counts).forEach(function(w) {
+    if (pa.counts[w]) overlap += pb.counts[w]
+  })
+  return (overlap / pb.denom) >= 0.85
+}
+
+// Returns the [i, j] (i < j) pairs of texts that _isNearDuplicate(texts[i], texts[j]) accepts,
+// in the same order a full pairwise scan would produce, verifying only indexed candidates.
+MiniAWikiManager.prototype._nearDuplicatePairs = function(texts) {
+  var self = this
+  var profiles = texts.map(function(t) { return self._nearDuplicateProfile(t) })
+  var postings = Object.create(null), byFp = Object.create(null), candidates = Object.create(null)
+
+  // Index every page by fingerprint and by each distinct word
+  profiles.forEach(function(p, k) {
+    if (p.fp.length === 0) return
+    if (!byFp[p.fp]) byFp[p.fp] = []
+    byFp[p.fp].push(k)
+    p.distinct.forEach(function(w) {
+      if (!postings[w]) postings[w] = []
+      postings[w].push(k)
+    })
+  })
+
+  // Records an unordered candidate pair
+  var add = function(x, y) {
+    if (x === y) return
+    var i = Math.min(x, y), j = Math.max(x, y)
+    candidates[i * profiles.length + j] = [i, j]
+  }
+
+  profiles.forEach(function(p, k) {
+    if (p.fp.length === 0) return
+
+    // Identical fingerprints
+    byFp[p.fp].forEach(function(o) { add(k, o) })
+
+    // Containment: inner words of a contained text are whole words of its container
+    if (p.fp.length > 20) {
+      var inner = p.tokens.slice(1, p.tokens.length - 1), pool
+      if (inner.length === 0) {
+        pool = profiles.map(function(x, idx) { return idx })
+      } else {
+        var rarest = inner.reduce(function(best, w) { return postings[w].length < postings[best].length ? w : best }, inner[0])
+        pool = postings[rarest]
+      }
+      pool.forEach(function(o) {
+        if (o !== k && profiles[o].fp.length > 20 && profiles[o].fp.indexOf(p.fp) >= 0) add(k, o)
+      })
+    }
+
+    // Overlap (asymmetric on b = p): a text missing all of b's rarest words worth
+    // more than 15% of b's weight cannot reach the 0.85 ratio
+    if (p.denom > 0) {
+      var words = Object.keys(p.counts).sort(function(a, b) { return (postings[a].length - postings[b].length) || (a < b ? -1 : a > b ? 1 : 0) })
+      var weight = 0, limit = p.denom * 0.15 + 1e-9
+      for (var w = 0; w < words.length && weight <= limit; w++) {
+        weight += p.counts[words[w]]
+        postings[words[w]].forEach(function(o) { if (o < k) add(o, k) })
+      }
+    }
+  })
+
+  return Object.keys(candidates)
+               .map(function(key) { return candidates[key] })
+               .sort(function(a, b) { return (a[0] - b[0]) || (a[1] - b[1]) })
+               .filter(function(pair) { return self._isNearDuplicateProfile(profiles[pair[0]], profiles[pair[1]]) })
 }
 
 // _sliceLines: slice an array of raw lines by range or section name.
@@ -5599,17 +5693,13 @@ MiniAWikiManager.prototype.lint = function(memoryManager, options) {
     if (parentLinks && (incomingCount[p] || 0) <= 1) issues.push({ severity: "info", type: "semantic_orphan", page: p, parent: parent })
   })
 
-  // Check 7: Near-duplicate page bodies
-  var pageList = Object.keys(pageData)
-  for (var i = 0; i < pageList.length; i++) {
-    for (var j = i + 1; j < pageList.length; j++) {
-      var pa = pageList[i], pb = pageList[j]
-      if (pageData[pa] && pageData[pb] &&
-          self._isNearDuplicate(pageData[pa].body, pageData[pb].body)) {
-        issues.push({ severity: "info", type: "near_duplicate", page: pa, similar: pb })
-      }
-    }
-  }
+  // Check 7: Near-duplicate page bodies (indexed candidates instead of every pair,
+  // so large wikis do not hold read locks for minutes)
+  var pageList = Object.keys(pageData).filter(function(p) { return pageData[p] })
+  var dupPairs = self._nearDuplicatePairs(pageList.map(function(p) { return pageData[p].body }))
+  dupPairs.forEach(function(pair) {
+    issues.push({ severity: "info", type: "near_duplicate", page: pageList[pair[0]], similar: pageList[pair[1]] })
+  })
 
   // Check 8: Memory cross-check (optional)
   if (isObject(memoryManager) && isFunction(memoryManager.getSectionEntries)) {

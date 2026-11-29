@@ -133,10 +133,55 @@ WikiStudioServer.prototype.modeSearch = function(w, q) {
   }
 }
 
+// Serves a page of lint findings from a per-wiki cache of the full result. The cache key
+// covers the visible wiki files (engine state under hidden folders does not affect lint),
+// the wiki settings and the UTC day (stale-page ages), so it is reused until pages change.
+WikiStudioServer.prototype.cachedLint = function(w, inventory, paging) {
+  var self = this, content = {}
+  Object.keys(inventory).forEach(function(path) {
+    if (path.split("/").every(function(part) { return part.charAt(0) !== "." })) content[path] = inventory[path]
+  })
+  var key = WikiStudio.hash(JSON.stringify([w.root, w.identity, w.graph.enabled === true, w.retrieval.v2 !== false, new Date().toISOString().substring(0, 10), WikiStudio.fingerprint(content)]))
+  if (!this._lintCache) this._lintCache = { sync: new java.util.concurrent.locks.ReentrantLock(), wikis: {} }
+
+  // One computation per wiki at a time; requests arriving meanwhile wait and reuse it
+  var cache = this._lintCache, slot
+  cache.sync.lock()
+  try { slot = cache.wikis[w.id] || (cache.wikis[w.id] = { lock: new java.util.concurrent.locks.ReentrantLock(), key: null, result: null, checkedAt: null }) }
+  finally { cache.sync.unlock() }
+
+  var hit = true
+  slot.lock.lock()
+  try {
+    if (slot.key !== key) {
+      hit = false
+      var ops = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: "ro", usewikigraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false })
+      var res = ops.execute(ops.spec("wiki.lint", { limit: 1000000, offset: 0 }))
+      WikiStudio.assert(res && res.ok !== false, 422, "engine_error", "Wiki operation failed", res)
+      slot.key = key
+      slot.result = res
+      slot.checkedAt = WikiStudio.now()
+    }
+    var full = slot.result, checkedAt = slot.checkedAt
+  } finally { slot.lock.unlock() }
+
+  // Page the cached findings the same way the engine does
+  var out = merge({}, full), offset = paging.offset, limit = paging.limit
+  out.total_issues = full.issues.length
+  out.issues = full.issues.slice(offset, offset + limit)
+  out.truncated = offset + out.issues.length < out.total_issues
+  delete out.next
+  if (out.truncated) out.next = { offset: offset + out.issues.length, limit: limit }
+  out.cached = hit
+  out.checkedAt = checkedAt
+  return out
+}
+
 WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
   var self = this, q = req.query || {}, body = req.body || {}, route = parts.join("/"), read = req.method === "GET"
   if (this.jobWikiRoute && ["dreams", "ingestions", "absorptions", "graph/rebuild", "graph/settings", "graph/preview", "graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile", "backups", "changes", "maintenance", "sources", "folders/preview", "folders/move", "folders/delete", "selection/preview", "selection/move", "selection/delete", "exports"].indexOf(route) >= 0 || this.jobWikiRoute && /^(backups|exports|sources)\//.test(route)) return this.jobWikiRoute(req, w, parts, role)
-  return WikiStudio.wikiLock(this.config.home, w.id, function() {
+  // GETs only read the wiki, so they share the lock; writes stay exclusive
+  return (read ? WikiStudio.wikiReadLock : WikiStudio.wikiLock)(this.config.home, w.id, function() {
     self.registry.verify(w)
     if (self.assertIdle) self.assertIdle(w.id)
     if (route === "children" && read) {
@@ -202,7 +247,8 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       if (route === "backlinks") params = { path: WikiStudio.pagePath(q.path) }
       if (route === "lint") params = { limit: paging.limit, offset: paging.offset }
       if (route === "graph/related") { WikiStudio.assert(isString(q.node) && q.node.length <= 600, 400, "invalid_node", "Node ID required"); params = { node: q.node } }
-      WikiStudio.scan(w.root, true)
+      var scanned = WikiStudio.scan(w.root, true)
+      if (route === "lint") return self.cachedLint(w, scanned, paging)
       var ops = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: "ro", usewikigraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false }), res = ops.execute(ops.spec(op, params))
       WikiStudio.assert(res && res.ok !== false, 422, "engine_error", "Wiki operation failed", res)
       if (route === "overview") {

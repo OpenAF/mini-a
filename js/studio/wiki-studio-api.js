@@ -196,6 +196,7 @@ WikiStudioServer.prototype.handle = function(ex) {
         "/": ["index.html", "text/html"],
         "/studio.js": ["studio.js", "text/javascript"],
         "/studio-mcp.js": ["studio-mcp.js", "text/javascript"],
+        "/studio-theme.js": ["studio-theme.js", "text/javascript"],
         "/studio.css": ["studio.css", "text/css"],
         "/js/openafsigil.js": ["js/openafsigil.js", "text/javascript", 1],
         "/js/chart.js": ["js/chart.js", "text/javascript", 1],

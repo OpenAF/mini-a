@@ -63,18 +63,82 @@ WikiStudio.json = function(path, fallback) {
   WikiStudio.assert(Number(new java.io.File(path).length()) <= 8388608, 413, "state_limit", "State file exceeds limit")
   try { return JSON.parse(io.readFileString(path)) } catch(e) { WikiStudio.fail(503, "invalid_state", "Invalid persistent state; restore from a verified copy") }
 }
-WikiStudio.lock = function(home, key, fn) {
+// Process-wide bookkeeping of held lock files. The JVM refuses overlapping file locks
+// from one process, so readers here share a single OS-level shared lock.
+if (!global.__wikiStudioLocks) global.__wikiStudioLocks = { sync: new java.util.concurrent.locks.ReentrantLock(), held: {} }
+
+// Runs fn while holding the lock file for key, without waiting (423 when busy).
+// shared=true lets concurrent readers in this process (and shared lockers in other
+// processes) proceed together; exclusive holders still exclude everyone else.
+WikiStudio.lock = function(home, key, fn, shared) {
   WikiStudio.assert(/^[a-zA-Z0-9_-]+$/.test(key), 400, "invalid_lock", "Invalid lock")
-  var path = home + "/locks/" + key, file, channel, lock
-  WikiStudio.privateDir(home + "/locks"); WikiStudio.noLinks(path)
+  var path = home + "/locks/" + key, state = global.__wikiStudioLocks, entry, acquired = false
+  WikiStudio.privateDir(home + "/locks")
+  WikiStudio.noLinks(path)
+  var busy = function() {
+    var e = new Error("Wiki or registry is busy; retry after the active operation")
+    e.status = 423
+    e.code = "busy"
+    e.lockBusy = true
+    throw e
+  }
+
+  // Acquire: join existing shared holders or take the OS lock
+  state.sync.lock()
   try {
-    file = new java.io.RandomAccessFile(path, "rw"); channel = file.getChannel()
-    try { lock = channel.tryLock() } catch(ignore) {}
-    WikiStudio.assert(lock !== null && isDef(lock), 423, "busy", "Wiki or registry is busy; retry after the active operation")
+    entry = state.held[path]
+    if (isDef(entry)) {
+      if (shared !== true || entry.shared !== true) busy()
+      entry.count++
+    } else {
+      var file = new java.io.RandomAccessFile(path, "rw"), channel = file.getChannel(), lock = null
+      try { lock = shared === true ? channel.tryLock(0, java.lang.Long.MAX_VALUE, true) : channel.tryLock() } catch(ignore) {}
+      if (lock === null || isUnDef(lock)) {
+        channel.close()
+        file.close()
+        busy()
+      }
+      entry = { shared: shared === true, count: 1, file: file, channel: channel, lock: lock }
+      state.held[path] = entry
+    }
+    acquired = true
+  } finally { state.sync.unlock() }
+
+  // Release: the last holder gives the OS lock back
+  try {
     return fn()
-  } finally { if (lock) lock.release(); if (channel) channel.close(); if (file) file.close() }
+  } finally {
+    if (acquired) {
+      state.sync.lock()
+      try {
+        entry.count--
+        if (entry.count === 0) {
+          delete state.held[path]
+          try { entry.lock.release() } finally { entry.channel.close(); entry.file.close() }
+        }
+      } finally { state.sync.unlock() }
+    }
+  }
 }
 WikiStudio.wikiLock = function(home, wikiId, fn) { return WikiStudio.lock(home, "wiki-" + WikiStudio.name(wikiId), fn) }
+
+// Exclusive wiki lock for job workers: waits up to timeoutMs for in-flight readers to drain
+// (new reads are refused while a job is queued), instead of failing the job immediately
+WikiStudio.wikiLockWait = function(home, wikiId, fn, timeoutMs) {
+  var deadline = Date.now() + (isNumber(timeoutMs) ? timeoutMs : 120000)
+  while (true) {
+    var entered = false
+    try {
+      return WikiStudio.lock(home, "wiki-" + WikiStudio.name(wikiId), function() { entered = true; return fn() })
+    } catch(e) {
+      // Only a failed acquire is retried; errors from fn itself (even nested busy locks) propagate
+      if (entered || e.lockBusy !== true || Date.now() >= deadline) throw e
+    }
+    sleep(250, true)
+  }
+}
+// Read-only work on a wiki: concurrent with other readers, excluded by writers and jobs
+WikiStudio.wikiReadLock = function(home, wikiId, fn) { return WikiStudio.lock(home, "wiki-" + WikiStudio.name(wikiId), fn, true) }
 WikiStudio.sourceLock = function(home, wikiId, sourceId, fn) { return WikiStudio.lock(home, "source-" + WikiStudio.hash(JSON.stringify([WikiStudio.name(wikiId), WikiStudio.name(sourceId)])), fn) }
 WikiStudio.fields = function(obj, allowed) {
   WikiStudio.assert(isMap(obj), 400, "invalid_body", "Expected an object")

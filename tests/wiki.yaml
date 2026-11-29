@@ -196,6 +196,10 @@ jobs:
   to  : oJob Test
   exec: args.func = require("tests/wiki.js").testNearDuplicateDifferent
 
+- name: MiniA Wiki Tests::NearDuplicatePairsMatchPairwiseScan
+  to  : oJob Test
+  exec: args.func = require("tests/wiki.js").testNearDuplicatePairsMatchPairwiseScan
+
 - name: MiniA Wiki Tests::KnowledgeLoadStateMergesPartialManifestWithDefaults
   to  : oJob Test
   exec: args.func = require("tests/wiki.js").testKnowledgeLoadStateMergesPartialManifestWithDefaults
@@ -841,6 +845,7 @@ todo:
 - MiniA Wiki Tests::ExtractLinksMixedSyntaxToSameTargetBothCounted
 - MiniA Wiki Tests::NearDuplicateIdentical
 - MiniA Wiki Tests::NearDuplicateDifferent
+- MiniA Wiki Tests::NearDuplicatePairsMatchPairwiseScan
 - MiniA Wiki Tests::KnowledgeLoadStateMergesPartialManifestWithDefaults
 - MiniA Wiki Tests::FsBackendList
 - MiniA Wiki Tests::FsBackendListRealFiles

@@ -29,6 +29,7 @@ const StudioActivity = {
     const cancelAll = document.getElementById("studio-activity-cancel");
     if (cancelAll) cancelAll.onclick = () => { for (const request of this.requests) request.cancel?.(); };
     const list = document.getElementById("studio-activity-requests");
+    if (typeof StudioIndicators !== "undefined") StudioIndicators.requests(this.requests.size);
     const elapsed = since => Math.floor((Date.now() - since) / 1000) + "s";
     for (const request of this.requests) {
       if (!request.item) {
@@ -134,7 +135,7 @@ const SummaryCache = {
   entries: new Map(),
   completedJobs: new Set(),
   entry(id) {
-    if (!this.entries.has(id)) this.entries.set(id, { snapshot: null, error: null, dirty: true, pending: null, listeners: new Set() });
+    if (!this.entries.has(id)) this.entries.set(id, { snapshot: null, error: null, dirty: true, pending: null, listeners: new Set(), lintFresh: false });
     return this.entries.get(id);
   },
   notify(entry) {
@@ -147,19 +148,39 @@ const SummaryCache = {
     const entry = this.entries.get(id);
     if (!entry) return;
     entry.dirty = true;
+    entry.lintFresh = false;
     this.load(id);
+  },
+  // Lint is costly on large wikis: gather it only while a panel showing findings is open
+  wantsLint(entry) {
+    for (const listener of entry.listeners) {
+      if (listener.needsLint && listener.host.isConnected) return true;
+    }
+    return false;
   },
   invalidateAll() { for (const id of this.entries.keys()) this.invalidate(id); },
   load(id, refresh = false) {
     const entry = this.entry(id);
     if (refresh) entry.dirty = true;
     if (entry.pending) return entry.pending;
-    if (!entry.dirty && entry.snapshot) return Promise.resolve(entry.snapshot);
+    const withLint = this.wantsLint(entry);
+    if (!entry.dirty && entry.snapshot && (entry.lintFresh || !withLint)) return Promise.resolve(entry.snapshot);
+    // A current snapshot that only lacks findings gathers just the lint report
+    const lintOnly = !entry.dirty && !!entry.snapshot;
     entry.dirty = false;
     const base = "wikis/" + encodeURIComponent(id) + "/";
     entry.pending = (async () => {
       const reports = [];
-      for (const path of ["overview", "lint", "graph/stats"]) {
+      for (const [index, path] of ["overview", "lint", "graph/stats"].entries()) {
+        if (lintOnly && path !== "lint") {
+          reports.push(entry.snapshot.reports[index]);
+          continue;
+        }
+        // Without a findings panel, keep the last lint result (or mark it as not checked)
+        if (path === "lint" && !withLint) {
+          reports.push(entry.snapshot?.reports[1]?.status === "fulfilled" ? entry.snapshot.reports[1] : { status: "skipped" });
+          continue;
+        }
         reports.push((await Promise.allSettled([StudioApi.background(base + path)]))[0]);
       }
       const jobs = await Promise.allSettled([(async () => {
@@ -174,13 +195,16 @@ const SummaryCache = {
       if (!entry.dirty) {
         const failed = reports.concat(jobs).find(report => report.status === "rejected");
         entry.error = failed ? (failed.reason.status === 423 ? "Wiki is busy. Refresh after the active operation finishes." : "Refresh incomplete: " + failed.reason.message) : null;
-        if (!failed || !entry.snapshot) entry.snapshot = { reports, jobs: jobs[0], gatheredAt: Date.now() };
+        if (!failed || !entry.snapshot) entry.snapshot = { reports, jobs: jobs[0], gatheredAt: lintOnly ? entry.snapshot.gatheredAt : Date.now(), lintFresh: withLint };
+        // Attempted counts as fresh so a failing check is not retried in a loop; Refresh retries it
+        entry.lintFresh = withLint;
       }
     })().finally(() => {
       entry.pending = null;
       this.notify(entry);
-      // A write during collection invalidates that collection too.
-      if (entry.dirty) this.load(id);
+      // A write during collection invalidates that collection too; a findings panel
+      // opened meanwhile needs the lint the collection skipped.
+      if (entry.dirty || (!entry.lintFresh && this.wantsLint(entry))) this.load(id);
     });
     this.notify(entry);
     return entry.pending;
@@ -247,7 +271,7 @@ function jsonView(value, parent) {
   const prepare = v => v === null || v === undefined ? "—" : typeof v === "string" ? escapeHtml(v) : Array.isArray(v) ? v.map(prepare) : typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [escapeHtml(k), prepare(x)])) : v;
   try {
     if (typeof window.nJSMap !== "function" || value === null || typeof value !== "object") throw new Error("nJSMap unavailable");
-    view.innerHTML = window.nJSMap(prepare(value), undefined, matchMedia("(prefers-color-scheme: dark)").matches).replace(/ style="[^"]*"/g, "");
+    view.innerHTML = window.nJSMap(prepare(value), undefined, isDarkTheme()).replace(/ style="[^"]*"/g, "");
   } catch (_) { view.textContent = JSON.stringify(value, null, 2); view.classList.add("json-fallback"); }
   return view;
 }
@@ -286,7 +310,10 @@ const ICONS = {
   clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 8v4l3 2",
   tree: "M3 5h6v4H3ZM15 11h6v4h-6ZM15 17h6v4h-6ZM6 9v10h9M6 13h9",
   folder: "M3 6h7l2 3h9v11H3ZM3 6V4h7l2 2",
-  info: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 11v5M12 8v.01"
+  info: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 11v5M12 8v.01",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M4.900 4.900l1.400 1.400m11.400 11.400 1.400 1.400M2 12h2m16 0h2M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400",
+  moon: "M20 14.500A8 8 0 0 1 9.500 4 8 8 0 1 0 20 14.500Z",
+  sync: "M20 11a8 8 0 0 0-14.500-4.500L4 8m0-4v4h4M4 13a8 8 0 0 0 14.500 4.500L20 16m0 4v-4h-4"
 };
 function svgIcon(name, size = 14) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -297,8 +324,273 @@ const withIcon = (node, name) => { if (name) node.prepend(svgIcon(name)); return
 const VIEW_ICONS = { Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
-const message = (text, error = false) => { const node = document.getElementById("message"); node.textContent = text; node.className = error ? "error" : ""; };
+// Inline status line; the header message chip keeps the latest non-empty message.
+function message(text, error = false) {
+  var node = document.getElementById("message")
+  node.textContent = text
+  node.className = error ? "error" : ""
+  StudioIndicators.notify(text, error, node)
+}
 const safely = fn => async (...args) => { try { await fn(...args); } catch (error) { message(error.message, error.name !== "AbortError"); } };
+
+// Effective appearance: a saved Light/Dark choice wins over the operating system setting.
+var THEME_KEY = "mini-a-studio-theme"
+function systemPrefersDark() {
+  return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches
+}
+function isDarkTheme() {
+  var root = document.documentElement
+  var forced = root && root.dataset ? root.dataset.theme : undefined
+  if (forced === "dark") return true
+  if (forced === "light") return false
+  return systemPrefersDark()
+}
+
+// Flip the appearance; choosing what the system already shows drops the override.
+function toggleTheme() {
+  var next = isDarkTheme() ? "light" : "dark"
+  var root = document.documentElement
+  var follows = (next === "dark") === systemPrefersDark()
+  if (follows) delete root.dataset.theme
+  else root.dataset.theme = next
+  try {
+    if (follows) localStorage.removeItem(THEME_KEY)
+    else localStorage.setItem(THEME_KEY, next)
+  } catch (_) {
+    // Storage unavailable: the choice lasts for this page only.
+  }
+  refreshThemedCharts()
+  StudioIndicators.showTheme()
+}
+
+// Header status chips: one place for requests, jobs, messages, wiki alerts, models and theme.
+// Every method is a no-op until init() finds the indicator host, so test fixtures and older markup still work.
+var StudioIndicators = {
+  host: null,
+  chips: {},
+  last: null,
+  requestTimer: null,
+  openModels: null,
+
+  // Build the chips and start watching the header once the page markup is available.
+  init: function() {
+    var host = document.getElementById("studio-indicators")
+    if (!host || typeof host.append !== "function") return
+    this.host = host
+    this.chip("requests", "sync", function() { StudioIndicators.showRequests() })
+    this.chip("jobs", "jobs", function() { return StudioIndicators.showJobs() })
+    this.chip("alert", "warning", function() { return navigate("Maintenance", true, undefined, "Recovery") })
+    this.chip("message", "check", function() { StudioIndicators.showLast() })
+    this.chip("models", "check", function() { if (StudioIndicators.openModels) StudioIndicators.openModels(StudioIndicators.chips.models.node) })
+    this.chip("theme", "sun", toggleTheme)
+    this.set("requests", { hidden: true, title: "No requests in progress" })
+    this.set("jobs", { hidden: true, title: "No background jobs running" })
+    this.set("alert", { hidden: true, state: "warning", label: "Recovery", title: "This wiki needs recovery before edits or imports can continue. Review recovery" })
+    this.set("message", { hidden: true })
+    this.set("models", { hidden: true, label: "Models" })
+    this.showTheme()
+    this.watchHeader()
+  },
+
+  // One chip: icon, optional count and short label; the accessible name lives in aria-label.
+  chip: function(name, icon, action) {
+    var node = document.createElement("button")
+    node.type = "button"
+    node.className = "studio-chip"
+    node.dataset.chip = name
+    node.dataset.state = "idle"
+    var count = document.createElement("span")
+    count.className = "chip-count"
+    var label = document.createElement("span")
+    label.className = "chip-label"
+    node.append(svgIcon(icon, 16), count, label)
+    node.onclick = safely(action)
+    this.host.append(node)
+    this.chips[name] = { node: node, count: count, label: label }
+  },
+
+  // Update only the given chip properties.
+  set: function(name, options) {
+    var chip = this.chips[name]
+    if (!chip) return
+    if (options.state !== undefined) chip.node.dataset.state = options.state
+    if (options.count !== undefined) chip.count.textContent = options.count ? String(options.count) : ""
+    if (options.label !== undefined) chip.label.textContent = options.label
+    if (options.hidden !== undefined) chip.node.hidden = options.hidden
+    if (options.busy !== undefined) chip.node.dataset.busy = String(!!options.busy)
+    if (options.unread !== undefined) chip.node.dataset.unread = String(!!options.unread)
+    if (options.icon !== undefined) chip.node.firstChild.replaceWith(svgIcon(options.icon, 16))
+    if (options.title !== undefined) {
+      chip.node.title = options.title
+      chip.node.setAttribute("aria-label", options.title)
+    }
+  },
+
+  // Requests: appear only after a short delay so quick reads do not flicker the bar.
+  requests: function(count) {
+    if (!this.host) return
+    var self = this
+    if (!count) {
+      clearTimeout(this.requestTimer)
+      this.requestTimer = null
+      this.set("requests", { hidden: true, count: 0, busy: false })
+      return
+    }
+    var title = count + (count === 1 ? " request" : " requests") + " in progress. Show details"
+    var visible = !this.chips.requests.node.hidden
+    if (visible) {
+      this.set("requests", { count: count, title: title })
+      return
+    }
+    if (this.requestTimer !== null) return
+    this.requestTimer = setTimeout(function() {
+      self.requestTimer = null
+      var pending = StudioActivity.requests.size
+      if (!pending) return
+      self.set("requests", { hidden: false, state: "active", busy: true, count: pending, label: pending === 1 ? "request" : "requests", title: pending + (pending === 1 ? " request" : " requests") + " in progress. Show details" })
+    }, 300)
+  },
+
+  // Open the request list where Cancel lives and bring it into view.
+  showRequests: function() {
+    var panel = document.getElementById("studio-activity")
+    if (!panel || panel.hidden) return
+    panel.open = true
+    panel.scrollIntoView({ block: "nearest" })
+    var toggle = panel.querySelector(".disclosure-toggle")
+    if (toggle) toggle.focus()
+  },
+
+  // Jobs: count live jobs; idle inside a wiki the chip is a shortcut to Activity.
+  jobs: function(jobs) {
+    if (!this.host) return
+    var inWiki = !!currentWiki && !!document.getElementById("wiki-nav")
+    if (!jobs.length) {
+      this.set("jobs", { hidden: !inWiki, state: "idle", busy: false, count: 0, label: "", title: "No background jobs running. Open Activity" })
+      return
+    }
+    var latest = jobs[jobs.length - 1]
+    var summary = jobTitle(latest) + " · " + human(latest.phase || latest.status)
+    if (jobs.length > 1) summary += " · " + (jobs.length - 1) + " more active"
+    this.set("jobs", { hidden: false, state: "active", busy: true, count: jobs.length, label: jobs.length === 1 ? "job" : "jobs", title: summary + ". View activity" })
+  },
+
+  // Open the most recent live job, or this wiki's Activity view when nothing runs.
+  showJobs: function() {
+    var jobs = Array.from(liveJobs.values())
+    if (jobs.length) return jobDetail(jobs[jobs.length - 1].id)
+    if (currentWiki && document.getElementById("wiki-nav")) return navigate("Activity")
+  },
+
+  // Wiki alert chip mirrors the recovery alert under the wiki tabs.
+  alert: function(needed) {
+    this.set("alert", { hidden: !needed })
+  },
+
+  // Models chip opens the existing availability dialog.
+  models: function(needsAttention, open) {
+    this.openModels = open
+    this.set("models", { hidden: false, state: needsAttention ? "notice" : "ok", icon: needsAttention ? "warning" : "check", title: "Model availability: " + (needsAttention ? "needs attention" : "configured") })
+  },
+
+  // Theme chip shows the appearance a click switches to.
+  showTheme: function() {
+    var dark = isDarkTheme()
+    var root = document.documentElement
+    var forced = root && root.dataset ? root.dataset.theme : undefined
+    var current = (dark ? "Dark" : "Light") + (forced ? " theme" : " theme (following system)")
+    this.set("theme", { icon: dark ? "sun" : "moon", title: current + ". Switch to " + (dark ? "light" : "dark") })
+  },
+
+  // Remember the latest message; show a toast when the inline message is not on screen.
+  notify: function(text, error, inline) {
+    if (!this.host || text === "") return
+    this.last = { text: text, error: !!error }
+    this.set("message", { hidden: false, state: error ? "error" : "ok", icon: error ? "cross" : "check", unread: true, title: (error ? "Error: " : "Last message: ") + text })
+    if (!this.onScreen(inline)) this.toast(text, error)
+  },
+
+  // Re-show the latest message until dismissed.
+  showLast: function() {
+    if (!this.last) return
+    this.set("message", { unread: false })
+    this.toast(this.last.text, this.last.error, true)
+  },
+
+  // True when the element is visible below the app bar.
+  onScreen: function(node) {
+    if (!node || typeof node.getBoundingClientRect !== "function") return true
+    var box = node.getBoundingClientRect()
+    var header = document.getElementById("studio-header")
+    var top = header ? header.getBoundingClientRect().bottom : 0
+    return box.height > 0 && box.bottom > top && box.top < window.innerHeight
+  },
+
+  // Stack at most three toasts; errors stay until dismissed, other messages fade after 4 seconds.
+  toast: function(text, error, sticky) {
+    var host = document.getElementById("studio-toasts")
+    if (!host) return
+    Array.from(host.children)
+      .filter(function(node) { return node.dataset.text === text })
+      .forEach(function(node) { node.remove() })
+    var toast = document.createElement("div")
+    toast.className = "studio-toast"
+    toast.dataset.kind = error ? "error" : "success"
+    toast.dataset.text = text
+    var body = document.createElement("p")
+    body.textContent = text
+    var close = document.createElement("button")
+    close.type = "button"
+    close.title = "Dismiss"
+    close.setAttribute("aria-label", "Dismiss message")
+    close.append(svgIcon("cross", 14))
+    close.onclick = function() { toast.remove() }
+    toast.append(svgIcon(error ? "cross" : "check", 16), body, close)
+    host.append(toast)
+    while (host.children.length > 3) host.firstChild.remove()
+    if (!error && !sticky) setTimeout(function() { toast.remove() }, 4000)
+  },
+
+  // Current wiki beside the title; it links to the wiki's Overview.
+  crumb: function(name, id) {
+    var node = document.getElementById("studio-crumb")
+    if (!node) return
+    node.textContent = name || ""
+    node.hidden = !name
+    if (!name) return
+    node.href = "#wiki=" + encodeURIComponent(id) + "&view=Overview"
+    node.title = "Open " + name + " overview"
+    node.onclick = safely(async function(event) {
+      event.preventDefault()
+      await navigate("Overview")
+    })
+  },
+
+  // Condense after scrolling past the full header and expand only near the top, so short pages cannot oscillate.
+  // The bar height is published as --studio-bar-h for sticky panels, toasts and scroll padding.
+  watchHeader: function() {
+    var header = document.getElementById("studio-header")
+    var top = document.getElementById("header-sentinel")
+    var condense = document.getElementById("header-sentinel-condense")
+    if (!header || !top || !condense) return
+    if (typeof IntersectionObserver === "function") {
+      var observer = new IntersectionObserver(function(entries) {
+        entries.forEach(function(entry) {
+          if (entry.target === condense && !entry.isIntersecting && entry.boundingClientRect.top < 0) header.dataset.condensed = "true"
+          if (entry.target === top && entry.isIntersecting) delete header.dataset.condensed
+        })
+      })
+      observer.observe(top)
+      observer.observe(condense)
+    }
+    var publish = function() {
+      document.documentElement.style.setProperty("--studio-bar-h", Math.round(header.getBoundingClientRect().height) + "px")
+    }
+    if (typeof ResizeObserver === "function") new ResizeObserver(publish).observe(header)
+    publish()
+  }
+}
+StudioIndicators.init()
 async function unlock(token) {
   StudioApi.mcpSession = crypto.randomUUID()
   StudioApi.token = token; studioSession = await StudioApi.request("session");
@@ -311,6 +603,9 @@ document.getElementById("login").addEventListener("submit", safely(async event =
 { const match = /^#token=([^&]+)/.exec(location.hash); if (match) { history.replaceState(null, "", location.pathname); safely(() => unlock(decodeURIComponent(match[1])))(); } }
 async function dashboard(offset = 0) {
   const host = document.getElementById("workspace"); host.hidden = false; host.replaceChildren();
+  StudioIndicators.crumb("")
+  StudioIndicators.alert(false)
+  StudioIndicators.jobs(Array.from(liveJobs.values()))
   const wikis = await StudioApi.wikis(offset);
   withIcon(el("h2", "Your wikis", host), "logo");
   var list = el("div", undefined, host)
@@ -728,7 +1023,7 @@ function rootPicker(initial, options = {}) {
     })().catch(error => { message(error.message, true); dialog.close(); });
   });
 }
-let currentWiki, activePage, dirty = false, graphBlob, studioSession, editing = false;
+let currentWiki, activePage, dirty = false, graphBlob, graphFrameBlob, studioSession, editing = false;
 let activeView = "Pages", navigationVersion = 0, navigating = false;
 const pageStates = new Map(), importPanes = new Map(), charts = new Set();
 const terminalStates = ["completed", "failed", "partial", "recovery-required", "interrupted", "cancelled"];
@@ -806,11 +1101,17 @@ function showModelAvailability() {
   const close = el("button", "Close", dialog)
   close.type = "button"
   close.onclick = () => dialog.close()
-  trigger.onclick = () => {
+
+  // Footer link and header chip open the same dialog; focus returns to whichever opened it.
+  var opener = trigger
+  var open = function(source) {
+    opener = source || trigger
     dialog.showModal()
     close.focus()
   }
-  dialog.addEventListener("close", () => trigger.focus())
+  trigger.onclick = () => open(trigger)
+  dialog.addEventListener("close", () => opener.focus())
+  StudioIndicators.models(needsAttention, open)
 }
 
 // Disable a model-dependent choice while keeping the rest of the selector usable.
@@ -847,8 +1148,8 @@ function metricChart(parent, title, values, unit = "Count") {
   const color = key => getComputedStyle(document.documentElement).getPropertyValue(key).trim();
   try { const chart = new window.Chart(canvas, {type:"bar", data:{labels:entries.map(([k])=>human(k)),datasets:[{label:unit,data:entries.map(([,v])=>v),backgroundColor:color("--chart")}]}, options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false}},scales:{x:{beginAtZero:true,ticks:{color:color("--ink")},grid:{color:color("--line")}},y:{ticks:{color:color("--ink")},grid:{display:false}}}}}); charts.add(chart); } catch (_) { frame.remove(); valuesNode.open = true; }
 }
-// Canvas colors must follow the live system appearance along with the surrounding CSS.
-matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", function() {
+// Canvas colors must follow the live appearance (system change or theme toggle) along with the surrounding CSS.
+function refreshThemedCharts() {
   var palette = getComputedStyle(document.documentElement)
   charts.forEach(function(chart) {
     chart.data.datasets[0].backgroundColor = palette.getPropertyValue("--chart").trim()
@@ -857,6 +1158,10 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", function
     chart.options.scales.x.grid.color = palette.getPropertyValue("--line").trim()
     chart.update("none")
   })
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", function() {
+  refreshThemedCharts()
+  StudioIndicators.showTheme()
 })
 function destroyDetachedCharts() { for (const chart of charts) if (!chart.canvas?.isConnected) { chart.destroy(); charts.delete(chart); } }
 function outcome(parent, result) {
@@ -953,11 +1258,17 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   delete pageState().searchOrigin
   const host = document.getElementById("workspace"); host.replaceChildren();
   const heading = row(host); button(heading, "All wikis", async () => { if (!navigating && await mayLeave()) { dirty = false; history.pushState({dashboard:true}, "", location.pathname); await dashboard(); } });
-  withIcon(el("h2", wiki.name, heading), wiki.access === "rw" ? "edit" : "lock"); el("span",wiki.access === "rw" ? "Editable wiki" : "Read-only wiki",heading).className="badge";
+  // The header shows the wiki name; keep it as the page heading for assistive technology only.
+  el("h2", wiki.name, heading).className = "visually-hidden"
+  var access = withIcon(el("span", wiki.access === "rw" ? "Editable wiki" : "Read-only wiki", heading), wiki.access === "rw" ? "edit" : "lock")
+  access.className = "badge"
   const nav = el("nav", undefined, host); nav.setAttribute("aria-label", "Wiki views"); nav.id = "wiki-nav";
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
   for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
+  StudioIndicators.crumb(wiki.name, wiki.id)
+  StudioIndicators.alert(false)
+  StudioIndicators.jobs(Array.from(liveJobs.values()))
   await navigate(target, record, path, pane)
   SummaryCache.load(wiki.id);
 }
@@ -968,6 +1279,7 @@ async function navigate(name, record = true, path, pane) {
   dirty = false; editing = false; activePage = null; activeView = name;
   const version = ++navigationVersion, wikiId = currentWiki.id, content = document.getElementById("view");
   if (graphBlob) { URL.revokeObjectURL(graphBlob); graphBlob = null; }
+  if (graphFrameBlob) { URL.revokeObjectURL(graphFrameBlob); graphFrameBlob = null; }
   content.replaceChildren()
   content.className = ""
   destroyDetachedCharts()
@@ -982,7 +1294,9 @@ async function navigate(name, record = true, path, pane) {
   const updateAlerts = () => {
     const report = entry.snapshot?.reports[0];
     alerts.replaceChildren();
-    if (report?.status === "fulfilled" && report.value.studio.pendingRecovery?.length) {
+    const needsRecovery = report?.status === "fulfilled" && !!report.value.studio.pendingRecovery?.length;
+    StudioIndicators.alert(needsRecovery);
+    if (needsRecovery) {
       el("p","This wiki needs recovery before edits or imports can continue.",alerts).className="error";
       button(alerts, "Review recovery", () => navigate("Maintenance", true, undefined, "Recovery"))
     }
@@ -1689,6 +2003,18 @@ function drawEditor() {
   if (!page.creating) StudioApi.wiki("backlinks?path=" + encodeURIComponent(page.path)).then(result => { const details = el("disclosure", undefined, editor); el("disclosure-toggle", "Incoming backlinks", details); jsonView(result, details); }).catch(e => message(e.message, true));
 }
 window.addEventListener("beforeunload", event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } });
+// Pin the embedded viewer to a manual Studio theme: frames follow only the OS appearance.
+// The offline download keeps the original, system-following HTML.
+function themedGraphHtml(html) {
+  var root = document.documentElement
+  var forced = root && root.dataset ? root.dataset.theme : undefined
+  if (forced !== "light" && forced !== "dark") return html
+  var query = forced === "light" ? "all" : "not all"
+  return html
+    .replace(/@media\s*\(prefers-color-scheme:\s*light\)/g, "@media " + query)
+    .replace(/matchMedia\((['"])\(prefers-color-scheme: light\)\1\)/g, "matchMedia('" + query + "')")
+}
+
 async function graphView(content) {
   var wikiId = currentWiki.id
   button(content, "Back to pages", () => navigate("Pages"), "back")
@@ -1723,12 +2049,13 @@ async function graphView(content) {
       var html = await StudioApi.graphHtml(wikiId)
       if (!viewer.isConnected) return
       graphBlob = URL.createObjectURL(new Blob([html], { type: "text/html" }))
+      graphFrameBlob = URL.createObjectURL(new Blob([themedGraphHtml(html)], { type: "text/html" }))
       var frame = el("iframe", undefined, viewer)
       frame.title = "Wiki graph with search, filters and node details"
       frame.setAttribute("sandbox", "allow-scripts allow-downloads")
       status.id = "graph-ready-status"
       status.textContent = "Loading graph viewer…"
-      frame.src = graphBlob
+      frame.src = graphFrameBlob
       var download = el("a", "Download offline HTML", viewer)
       download.href = graphBlob
       download.download = wikiId + "-graph.html"
@@ -1864,8 +2191,9 @@ function jobTitle(job) {
 function renderLiveJobs() {
   var host = document.getElementById("background-jobs")
   host.replaceChildren()
-  if (!liveJobs.size) return
   var jobs = Array.from(liveJobs.values())
+  StudioIndicators.jobs(jobs)
+  if (!jobs.length) return
   var job = jobs[jobs.length - 1]
   var line = row(host)
   line.classList.add("background-job")
@@ -2434,17 +2762,17 @@ function summaryView(content, health = false) {
       restoreDisclosures(body, states);
     }
   };
-  entry.listeners.add({ host: body, update });
+  entry.listeners.add({ host: body, update, needsLint: health });
   update(); SummaryCache.load(wikiId);
 }
 function renderSummary(content, health, snapshot) {
   const reports=snapshot.reports;
   reports.forEach((report,index)=>{if(report.status==="rejected")el("p",["Wiki context","Health check","Graph status"][index]+": "+report.reason.message,content).className="error";});
-  const info=reports[0].status==="fulfilled"?reports[0].value:{studio:{pageCount:"Unavailable",pendingRecovery:[]}},lint=reports[1].status==="fulfilled"?reports[1].value:{issues:[],total_issues:"Unavailable"},graph=reports[2].status==="fulfilled"?reports[2].value:{freshness:"Graph status unavailable"};
+  const info=reports[0].status==="fulfilled"?reports[0].value:{studio:{pageCount:"Unavailable",pendingRecovery:[]}},lint=reports[1].status==="fulfilled"?reports[1].value:{issues:[],total_issues:reports[1].status==="skipped"?"Not checked":"Unavailable"},graph=reports[2].status==="fulfilled"?reports[2].value:{freshness:"Graph status unavailable"};
   const metrics=row(content);metrics.classList.add("metrics");
   for (var [label, value, target, pane] of [
     ["Pages", info.studio.pageCount, "Pages"],
-    ["Findings", lint.total_issues ?? lint.issues?.length ?? 0, "Maintenance", "Health"],
+    [reports[1].status === "fulfilled" && !snapshot.lintFresh ? "Findings (last check)" : "Findings", lint.total_issues ?? lint.issues?.length ?? 0, "Maintenance", "Health"],
     ["Pending recovery", info.studio.pendingRecovery.length, "Maintenance", "Recovery"]
   ]) {
     const viewName = target, subview = pane
@@ -2475,6 +2803,7 @@ function renderSummary(content, health, snapshot) {
     if(lint.truncated){el("p","More findings are available.",content);button(content,"Load all findings",async()=>{let offset=findings.length,next;do{next=await StudioApi.wiki("lint?limit=100&offset="+offset);(next.issues||[]).forEach(issue=>{const section=el("section",undefined,content);el("p",issue.message||issue.path||human(issue.type),section);technical(issue,section);});offset+=(next.issues||[]).length;}while(next.truncated&&next.issues?.length);});}
     if (findings.length) metricChart(content, lint.truncated ? "Issue categories (loaded findings only)" : "Issue categories", counts)
     if(!findings.length&&reports[1].status==="fulfilled")el("p","No findings in the reported check coverage.",content);
+    if (reports[1].status === "skipped") el("p", "Running the health check. Large wikis can take a few seconds; later checks reuse the result until pages change.", content).className = "muted"
   }else{
     const jobs=snapshot.jobs.status==="fulfilled"?snapshot.jobs.value.items:[];
     const active=jobs.filter(j=>!terminalStates.includes(j.status));
@@ -2617,6 +2946,8 @@ function dreamSuggestions(snapshot) {
   if (!snapshot) return out
   var reports = snapshot.reports
   var info = reports[0].status === "fulfilled" ? reports[0].value : null
+  // The health check is still being gathered for this panel
+  if (reports[1].status === "skipped") return out
   var lint = reports[1].status === "fulfilled" ? reports[1].value : null
   var graph = reports[2].status === "fulfilled" ? reports[2].value : null
 
@@ -2907,7 +3238,7 @@ async function dreamsView(content, openTab) {
     drawWhy()
   }
 
-  entry.listeners.add({ host: suggestionsHost, update })
+  entry.listeners.add({ host: suggestionsHost, update, needsLint: true })
   update()
   await select(selectedMode)
   SummaryCache.load(wikiId)

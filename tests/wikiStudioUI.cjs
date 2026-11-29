@@ -96,6 +96,8 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   await run('SummaryCache.load("a")');
   const scans = () => calls.filter(c => /\/(overview|lint|graph\/stats)$/.test(c.path)).length;
   const gathered = scans();
+  const lints = () => calls.filter(c => /\/lint$/.test(c.path)).length;
+  assert.equal(lints(),0,'Background gathering skips the costly lint check without a findings panel');
   await run('navigate("Overview")');
   assert.equal(scans(),gathered,'Overview reuses the background snapshot');
   assert(view.textContent.includes('Cached for this session'),'Cached data is labelled');
@@ -103,7 +105,8 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   assert.equal(history.state.pane,'Health','Overview opens the findings subview directly');
   await run('navigate("Maintenance")');
   assert(view.textContent.includes('Start Dream · check wiki'),'Maintenance defaults to Dream tasks');
-  assert.equal(scans(),gathered,'Maintenance navigation does not rescan the wiki');
+  assert.equal(scans(),gathered+1,'Dream tasks gathers only the missing lint report');
+  assert.equal(lints(),1,'The lint check runs once its panel opens');
   const rebuildTask=descendants(view).find(n=>n.tagName==='STRONG'&&n.textContent==='Fully rebuild graph and index').closest('button');
   await rebuildTask.fire('click');
   assert(view.textContent.includes('Expensive opt-in'),'Rebuild explains its cost');
@@ -125,14 +128,14 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   assert.equal(rebuildRequests[0].body.options.rebuild.maxTokens,350000,'Chosen token budget travels with the job');
   run('queue=previousQueue');
   await click(view,'Health');
-  assert.equal(scans(),gathered,'Health shares the cached reports');
+  assert.equal(scans(),gathered+1,'Health shares the cached reports');
   await click(view,'Refresh health');
-  assert.equal(scans(),gathered+3,'Explicit refresh gathers all reports once');
+  assert.equal(scans(),gathered+4,'Explicit refresh gathers all reports once');
   run('SummaryCache.invalidate("a")');
   await run('SummaryCache.load("a")');
-  assert.equal(scans(),gathered+6,'A change invalidates and refreshes the snapshot');
+  assert.equal(scans(),gathered+7,'A change invalidates and refreshes the snapshot, lint included while Health is open');
   await run('SummaryCache.load("b")');
-  assert.equal(scans(),gathered+9,'Another wiki has its own snapshot');
+  assert.equal(scans(),gathered+9,'Another wiki has its own snapshot, without lint when no findings panel shows it');
   await run('SummaryCache.load("a")');
   assert.equal(scans(),gathered+9,'Another wiki does not replace the first cache');
   context.fetch = async () => ({ok:true,json:async()=>({})});

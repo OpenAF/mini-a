@@ -289,6 +289,36 @@
     ow.test.assert(wm._isNearDuplicate("the quick brown fox", "completely different content here"), false, "different strings are not duplicates")
   }
 
+  // Indexed near-duplicate pairing must match the full pairwise _isNearDuplicate scan
+  exports.testNearDuplicatePairsMatchPairwiseScan = function() {
+    var wm = new MiniAWikiManager({ backend: "fs", root: "." })
+    var seed = 7
+    var rnd = function(n) { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n }
+    var vocab = ["alpha", "beta", "gamma", "delta", "of", "to", "an", "openaf", "channel", "job", "wiki", "lint", "page", "zz", "q", "omega", "Theta!", "kappa-lambda", "constructor", "tostring"]
+    var phrase = function(n) { var out = []; for (var k = 0; k < n; k++) out.push(vocab[rnd(vocab.length)]); return out.join(rnd(4) === 0 ? "  " : " ") }
+    var texts = ["", "   ", "of to an", "of to an"]
+
+    // Random bodies plus identical copies, substring slices (also mid-word) and light edits
+    for (var k = 0; k < 40; k++) texts.push(phrase(3 + rnd(30)))
+    for (var k = 0; k < 40; k++) {
+      var base = texts[4 + rnd(40)], mode = rnd(4)
+      if (mode === 0) texts.push(base.toUpperCase())
+      else if (mode === 1) texts.push(base.substring(rnd(5), Math.max(rnd(5) + 1, base.length - rnd(6))))
+      else if (mode === 2) texts.push(base + " " + phrase(1 + rnd(3)))
+      else texts.push(phrase(2) + " " + base)
+    }
+
+    var expected = []
+    for (var i = 0; i < texts.length; i++) {
+      for (var j = i + 1; j < texts.length; j++) {
+        if (wm._isNearDuplicate(texts[i], texts[j])) expected.push(i + ":" + j)
+      }
+    }
+    var actual = wm._nearDuplicatePairs(texts).map(function(p) { return p[0] + ":" + p[1] })
+    ow.test.assert(expected.length > 10, true, "fixture should produce a meaningful number of duplicate pairs")
+    ow.test.assert(actual.join(","), expected.join(","), "indexed pairs should equal the pairwise scan, in order")
+  }
+
   // ── Knowledge state ────────────────────────────────────────────────────────────
 
   exports.testKnowledgeLoadStateMergesPartialManifestWithDefaults = function() {

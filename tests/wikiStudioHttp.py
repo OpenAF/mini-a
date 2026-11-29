@@ -95,7 +95,7 @@ try:
                 raise AssertionError((temp / "server.log").read_text())
             time.sleep(0.3)
     # Static assets must come from the selected package even from an unrelated cwd.
-    for route, relative in [("/", "index.html"), ("/studio.js", "studio.js"), ("/studio-mcp.js", "studio-mcp.js"), ("/studio.css", "studio.css")]:
+    for route, relative in [("/", "index.html"), ("/studio.js", "studio.js"), ("/studio-mcp.js", "studio-mcp.js"), ("/studio-theme.js", "studio-theme.js"), ("/studio.css", "studio.css")]:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}" + route, timeout=30) as response:
             assert response.status == 200
             assert response.read() == (base / "public/studio" / relative).read_bytes()
