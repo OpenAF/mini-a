@@ -7,40 +7,69 @@ WikiStudio.backupPath = function(config, w, id) {
   WikiStudio.assert(/^[a-f0-9-]{36}$/.test(id), 400, "invalid_backup", "Invalid backup ID")
   return config.home + "/backups/" + w.id + "/" + id
 }
+// Bound hidden engine state separately from wiki content before writing or extracting a snapshot.
+WikiStudio.checkBackupSizes = function(files) {
+  var contentBytes = 0, internalBytes = 0
+  Object.keys(files).forEach(function(name) {
+    var file = files[name]
+    WikiStudio.assert(file && Number.isSafeInteger(file.size) && file.size >= 0, 409, "corrupt_backup", "Invalid backup member size: " + name)
+    if (WikiStudio.internalPath(name)) {
+      internalBytes += file.size
+      WikiStudio.assert(internalBytes <= 1024 * 1024 * 1024, 413, "backup_limit", "Backup internal state exceeds 1 GiB")
+    } else {
+      contentBytes += file.size
+      WikiStudio.assert(file.size <= WikiStudio.maxContentFileBytes, 413, "backup_limit", "Backup content member exceeds 16 MiB: " + name)
+      WikiStudio.assert(contentBytes <= WikiStudio.maxContentBytes, 413, "backup_limit", "Backup content exceeds 512 MiB")
+    }
+  })
+}
+
+// Verify the archive and each manifest file, optionally extracting to restore staging.
 WikiStudio.checkBackup = function(config, w, id, destination) {
   var dir = WikiStudio.backupPath(config,w,id), info = WikiStudio.json(dir + "/manifest.json")
   WikiStudio.assert(info && info.wikiId === w.id && info.id === id, 409, "foreign_backup", "Backup does not belong to this wiki")
+  WikiStudio.assert(isMap(info.files), 409, "corrupt_backup", "Backup file manifest is missing or invalid")
+  WikiStudio.checkBackupSizes(info.files)
   var archive = dir + "/snapshot.zip"; WikiStudio.noLinks(archive)
   WikiStudio.assert(new java.io.File(archive).isFile() && new java.io.File(archive).length() === info.size, 409, "corrupt_backup", "Backup archive is missing or changed")
   // Archive hash is streamed, including before restore. Never trust only a ZIP CRC.
   var input = new java.io.FileInputStream(archive), md = java.security.MessageDigest.getInstance("SHA-256"), buf = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE,8192), n
   try { while ((n=input.read(buf)) !== -1) md.update(buf,0,n) } finally { input.close() }
   WikiStudio.assert(WikiStudio.hex(md.digest()) === info.archiveChecksum, 409, "corrupt_backup", "Backup archive checksum mismatch")
-  var zip = new java.util.zip.ZipFile(archive), en = zip.entries(), seen = {}, total = 0
+  var zip = new java.util.zip.ZipFile(archive), en = zip.entries(), seen = Object.create(null)
   try {
     while (en.hasMoreElements()) {
       var entry = en.nextElement(), name = String(entry.getName()).replace(/\/$/, "")
       WikiStudio.assert(name.length > 0 && name.length <= 1024 && !/[\\:\x00-\x1f]/.test(name) && name.split("/").every(function(p) { return p && p !== "." && p !== ".." }), 400, "unsafe_backup", "Unsafe backup member")
-      WikiStudio.assert(!seen[name.toLowerCase()], 409, "unsafe_backup", "Duplicate backup member"); seen[name.toLowerCase()] = true
+      var key = name.toLowerCase()
+      WikiStudio.assert(!seen[key], 409, "unsafe_backup", "Duplicate backup member")
+      seen[key] = entry.isDirectory() ? true : name
       var target = destination ? destination + "/" + name : null
       if (target) { WikiStudio.noLinks(target); WikiStudio.assert(WikiStudio.inside(WikiStudio.canonical(target),destination),400,"unsafe_backup","Backup path escapes restore staging") }
       if (entry.isDirectory()) { if (target) WikiStudio.privateDir(target); continue }
+      WikiStudio.assert(Object.prototype.hasOwnProperty.call(info.files, name), 409, "corrupt_backup", "Backup member is missing from the manifest: " + name)
       var expected = info.files[name]
-      WikiStudio.assert(expected && Number(entry.getSize()) === expected.size && expected.size <= 16777216,409,"corrupt_backup","Unexpected or oversized backup member")
+      WikiStudio.assert(Number(entry.getSize()) === expected.size, 409, "corrupt_backup", "Backup member size differs from the manifest: " + name)
       var source = zip.getInputStream(entry), digest = java.security.MessageDigest.getInstance("SHA-256"), written = 0, out
       if (target) { WikiStudio.privateDir(String(new java.io.File(target).getParent())); out = new java.io.FileOutputStream(target) }
       try {
-        while ((n=source.read(buf)) !== -1) { written += n; total += n; WikiStudio.assert(written <= expected.size && total <= 536870912,413,"backup_limit","Backup expansion limit exceeded"); digest.update(buf,0,n); if (out) out.write(buf,0,n) }
+        while ((n = source.read(buf)) !== -1) {
+          written += n
+          WikiStudio.assert(written <= expected.size, 409, "corrupt_backup", "Backup member expands beyond its manifest size: " + name)
+          digest.update(buf, 0, n)
+          if (out) out.write(buf, 0, n)
+        }
         if(out) out.getFD().sync()
       } finally { source.close(); if(out) out.close() }
       WikiStudio.assert(written === expected.size && WikiStudio.hex(digest.digest()) === expected.hash,409,"corrupt_backup","Backup member content mismatch")
     }
-    WikiStudio.assert(Object.keys(info.files).every(function(p) { return seen[p.toLowerCase()] }),409,"corrupt_backup","Backup members are missing")
+    WikiStudio.assert(Object.keys(info.files).every(function(p) { return seen[p.toLowerCase()] === p }),409,"corrupt_backup","Backup members are missing")
   } finally { zip.close() }
   return info
 }
 WikiStudio.snapshot = function(config,w,jobId) {
   var files = WikiStudio.scan(w.root,true), id = WikiStudio.id(), dir = WikiStudio.backupPath(config,w,id)
+  WikiStudio.checkBackupSizes(files)
   WikiStudio.privateDir(dir)
   // Reuse Mini-A's full-wiki ZIP implementation, including hidden engine state.
   loadLib(config.base + "/utils/wikiJobsLib.js", true)

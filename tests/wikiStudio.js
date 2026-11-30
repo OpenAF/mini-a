@@ -796,15 +796,27 @@
   exports.testBackups = function() { fixture(function(s,t) {
     var w=add(s,t);WikiStudio.privateDir(s.config.home+"/jobs")
     io.writeFileString(w.root+"/page.md","# Original\n")
+    // Engine state can exceed the wiki content limit and must survive a full restore.
+    var internalPath = w.root + "/.mini-a-wiki-state/large-index"
+    var internalSize = WikiStudio.maxContentFileBytes + 1
+    WikiStudio.privateDir(w.root + "/.mini-a-wiki-state")
+    var internal = new java.io.RandomAccessFile(internalPath, "rw")
+    try { internal.setLength(internalSize) } finally { internal.close() }
+    var internalHash = WikiStudio.hashFile(internalPath)
+    WikiStudio.checkBackupSizes({ ".state/a": { size: 600 * 1024 * 1024 } })
+    rejects(function() { WikiStudio.checkBackupSizes({ ".state/a": { size: 600 * 1024 * 1024 }, ".state/b": { size: 500 * 1024 * 1024 } }) }, "backup_limit")
+    rejects(function() { WikiStudio.checkBackupSizes({ "page.md": { size: internalSize } }) }, "backup_limit")
     var backup=WikiStudio.snapshot(s.config,w,"test")
     assert(backup.verified,true,"Archive and members verified")
     io.writeFileString(w.root+"/page.md","# Changed\n")
+    io.writeFileString(internalPath, "Changed engine state")
     var current=WikiStudio.fingerprint(WikiStudio.scan(w.root,true)),pre=WikiStudio.snapshot(s.config,w,"before-restore"),id=WikiStudio.id()
     WikiStudio.privateDir(s.config.home+"/jobs/"+id)
     rejects(function(){WikiStudio.restore(s.config,w,{id:id,params:{backupId:backup.id,expectedFingerprint:"wrong",confirmation:"wrong"}},pre)},"restore_conflict")
     assert(io.readFileString(w.root+"/page.md"),"# Changed\n","Failed preflight leaves live wiki untouched")
     WikiStudio.restore(s.config,w,{id:id,params:{backupId:backup.id,expectedFingerprint:current,confirmation:backup.id+":"+current}},pre)
     assert(io.readFileString(w.root+"/page.md"),"# Original\n","Validated sibling swap restores content")
+    assert(WikiStudio.hashFile(internalPath), internalHash, "Restore preserves large engine state")
     s.registry.verify(s.registry.get(w.id))
     io.writeFileString(WikiStudio.backupPath(s.config,w,backup.id)+"/snapshot.zip","corruption")
     rejects(function(){WikiStudio.checkBackup(s.config,w,backup.id)},"corrupt_backup")

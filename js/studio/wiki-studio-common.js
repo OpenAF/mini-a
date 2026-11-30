@@ -187,10 +187,13 @@ WikiStudio.identity = function(root) {
 WikiStudio.internalPath = function(rel) {
   return /(^|\/)\./.test(rel)
 }
+WikiStudio.maxContentFileBytes = 16 * 1024 * 1024
+WikiStudio.maxContentBytes = 512 * 1024 * 1024
+
 // Builds the wiki file inventory, enforcing the Studio count and size limits on content files
 WikiStudio.scan = function(root, all, metadataOnly, maxFileBytes, maxTotalBytes) {
-  if (isUnDef(maxFileBytes)) maxFileBytes = 16777216
-  if (isUnDef(maxTotalBytes)) maxTotalBytes = 536870912
+  if (isUnDef(maxFileBytes)) maxFileBytes = WikiStudio.maxContentFileBytes
+  if (isUnDef(maxTotalBytes)) maxTotalBytes = WikiStudio.maxContentBytes
   var files = {}, total = 0, count = 0, linkedFiles = {}
   WikiStudio.noLinks(root)
   var walk = function(dir, depth) {
