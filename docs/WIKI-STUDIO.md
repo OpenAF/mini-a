@@ -285,7 +285,9 @@ option. Structured pages preserve the original text and source locations and use
 normalization for the Office parts.
 Run Preview to inspect the proposed index and parts before applying.
 
-The reader requires a Java 17 or newer JDK and the Tika 4 oPack. It runs in a
+The reader is `Tika.extractParts` from the Tika oPack (20261130 or newer; run
+`opack update Tika` if Studio reports it missing). It needs Java 17 or newer;
+a plain JRE, such as the one in the OpenAF container images, is enough. It runs in a
 256 MiB heap with temporary files, and Preview and Apply reuse completed
 parts when the source checksum and extraction configuration match. The
 default staging budget is 256 MiB per import. Change it with

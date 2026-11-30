@@ -1,27 +1,31 @@
-// Report parser failures without exposing server paths or workbook contents from stderr.
-function __miniAOfficeParserError(failure, exitCode) {
-  var exceptionLine = /^(?:Exception in thread "[^"\r\n]+" |[ \t]*Caused by: )([\w.$]+)(?::[^\r\n]*)?\r?$/gm
-  var causes = [], errors = [], match
-  while ((match = exceptionLine.exec(failure)) !== null) {
-    causes.push(match[1])
-    errors.push(match[0].trim())
+// Map Tika.extractParts failure codes to messages that never expose server paths or document contents.
+function __miniAOfficeParserError(error) {
+  var code = isDef(error) && isString(error.code) ? error.code : "failed"
+  var messages = {
+    limit: "Office staging limit exceeded",
+    encrypted: "Office document is encrypted",
+    empty: "Office document contains no extractable text",
+    memory: "Office parser exceeded its 256 MiB heap",
+    unsafe: "Office parser rejected an unusually compressed document entry",
+    dependencies: "Office parser could not load its Java dependencies. Check the Studio server's Java, OpenAF and Tika oPack versions",
+    unsupported: "Office document format is not supported",
+    timeout: "Office extraction timed out",
+    cancelled: "Office extraction cancelled"
   }
-  var detail = errors.join("\n")
-  if (causes.indexOf("java.lang.OutOfMemoryError") >= 0) return "Office parser exceeded its 256 MiB heap"
-  if (/staging (byte|part) limit exceeded/.test(detail)) return "Office staging limit exceeded"
-  if (causes.indexOf("org.apache.poi.EncryptedDocumentException") >= 0 || /: Encrypted spreadsheet$/m.test(detail)) return "Office document is encrypted"
-  if (/Module jdk\.compiler (?:not found|not in boot Layer)|JDK source launcher not available/.test(failure)) {
-    return "Office parser requires a Java 17 or newer JDK with the jdk.compiler module"
+  if (isDef(messages[code])) return messages[code]
+  return "Cannot extract Office document (" + String(isDef(error) && isDef(error.message) ? error.message : error) + ")"
+}
+
+// Load the Tika oPack's isolated parts extractor (added in Tika 20261130).
+function __miniAOfficeExtractor() {
+  if (typeof Tika !== "function") {
+    includeOPack("Tika")
+    loadLib("tika.js")
   }
-  if (causes.some(function(cause) {
-    return /^java\.lang\.(?:ClassNotFoundException|NoClassDefFoundError|NoSuchMethodError|NoSuchFieldError|UnsupportedClassVersionError)$/.test(cause)
-  }) || /^error: compilation failed\r?$/im.test(failure)) {
-    return "Office parser could not load its Java dependencies. Check the Studio server's Java, OpenAF and Tika oPack versions" +
-      (causes.length ? " (" + causes[causes.length - 1] + ")" : "")
+  if (typeof Tika !== "function" || !isFunction(Tika.extractParts)) {
+    throw new Error("Structured Office ingestion requires the Tika oPack 20261130 or newer (opack update Tika)")
   }
-  if (/: Office document yielded no text$/m.test(detail)) return "Office document contains no extractable text"
-  if (/: Zip bomb detected!/m.test(detail)) return "Office parser rejected an unusually compressed document entry"
-  return "Cannot extract Office document (" + (causes.length ? causes[causes.length - 1] + ", " : "") + "parser exit " + exitCode + ")"
+  return Tika.extractParts
 }
 
 // Read large Office sources in a bounded parser process and keep completed parts for Preview and Apply.
@@ -35,10 +39,10 @@ MiniAIngest.prototype._officeStage = function(src, maximum) {
   }
   var hash = digest(), tika = getOPackPath("Tika")
   if (!isString(tika) || !tika.length) throw new Error("Structured Office ingestion requires the Tika oPack")
-  var program = __miniAPath("js/wiki/MiniAOfficeParts.java")
   var tikaManifest = tika + "/.package.yaml"
   var tikaVersion = io.fileExists(tikaManifest) ? sha256(io.readFileString(tikaManifest)) : tika
-  var cacheKey = sha256(sha256(io.readFileString(program)) + "|" + tikaVersion + "|" + hash + "|" + extension + "|" + maximum)
+  // The Tika oPack version identifies the parser build, so a Tika update invalidates old stages.
+  var cacheKey = sha256("tika-office-parts-v1|" + tikaVersion + "|" + hash + "|" + extension + "|" + maximum)
   var root = java.nio.file.Paths.get(String(java.lang.System.getProperty("java.io.tmpdir")))
   var stage
   // Pick the newest valid stage by key. Unique directories allow safe concurrent writers.
@@ -66,56 +70,35 @@ MiniAIngest.prototype._officeStage = function(src, maximum) {
     self._log("[ingest] Reusing staged Office parts for " + src.rel)
   }
   else {
+    // Resolve the extractor before creating a stage so a missing Tika update leaves nothing behind.
+    var extractParts = __miniAOfficeExtractor()
     stage = files.createTempDirectory(root, "minia-office-" + cacheKey + "-")
-    var scratch = files.createDirectory(stage.resolve("scratch"))
-    var separator = String(java.io.File.pathSeparator)
-    var binary = String(java.lang.System.getProperty("java.home")) + "/bin/java"
-    var command = [binary, "-Xmx256m", "-Djava.io.tmpdir=" + scratch, "-cp", tika + "/*" + separator + getOpenAFJar(),
-      "--source", "17", program, String(source), String(stage), String(maximum)]
-    var logFile = stage.resolve("parser.log").toFile(), process, success = false
+    var success = false
     try {
       self._log("[ingest] Extracting Office parts from " + src.rel)
-      var processArgs = new java.util.ArrayList()
-      command.forEach(function(arg) { processArgs.add(new java.lang.String(String(arg))) })
-      var builder = new java.lang.ProcessBuilder(processArgs)
-      // Keep model credentials and JVM overrides out of the document reader.
-      builder.environment().clear()
-      process = builder.redirectErrorStream(true).redirectOutput(logFile).start()
-      var deadline = Date.now() + 600000, progressAt = Date.now() + 3000
-      while (!process.waitFor(250, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-        if (isFunction(self._officeCancelled) && self._officeCancelled()) throw new Error("Office extraction cancelled")
-        if (Date.now() > deadline) throw new Error("Office extraction timed out")
-        var used = 0, walk = files.walk(stage)
-        try {
-          var iterator = walk.iterator()
-          while (iterator.hasNext()) {
-            var item = iterator.next()
-            if (files.isRegularFile(item)) used += Number(files.size(item))
-            if (used > maximum) throw new Error("Office staging byte limit exceeded")
+      try {
+        extractParts(String(source), {
+          output: String(stage),
+          format: extension.substring(1),
+          maxBytes: maximum,
+          onProgress: function(used) {
+            self._log("[ingest] Office staging for " + src.rel + ": " + used + " bytes")
+          },
+          isCancelled: function() {
+            return isFunction(self._officeCancelled) && self._officeCancelled() === true
           }
-        } finally { walk.close() }
-        if (Date.now() >= progressAt) {
-          progressAt = Date.now() + 3000
-          self._log("[ingest] Office staging for " + src.rel + ": " + used + " bytes")
-        }
-      }
-      var exitCode = Number(process.exitValue())
-      if (exitCode !== 0) {
-        var failure = logFile.length() <= 65536 ? io.readFileString(String(logFile)) : ""
-        throw new Error(__miniAOfficeParserError(failure, exitCode))
+        })
+      } catch(extractError) {
+        throw new Error(__miniAOfficeParserError(extractError))
       }
       if (digest() !== hash) throw new Error("Office source changed while extracting")
       success = true
     } finally {
-      if (process && process.isAlive()) {
-        process.destroyForcibly()
-        process.waitFor()
-      }
       if (success) {
-        if (io.fileExists(String(scratch))) io.rm(String(scratch))
-        logFile.delete()
         files.move(stage.resolve("parts.tsv"), stage.resolve("parts.done"), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-      } else io.rm(String(stage))
+      } else {
+        io.rm(String(stage))
+      }
     }
   }
   var manifest = stage.resolve("parts.done")

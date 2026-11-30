@@ -895,6 +895,20 @@
     assert(refs.length > 0 && refs.every(function(chunk) { return isString(chunk.textRef) && isUnDef(chunk.text) }), true, "Source evidence is disk-backed")
     assert(io.fileExists(f.wiki + "/docs/sample.md"), true, "Office document index recovered")
   }) }
+  // Office parser failures reach users as fixed messages keyed by Tika.extractParts error codes.
+  exports.testOfficeParserErrorCodes = function() {
+    loadLib(__miniAPath("js/wiki/mini-a-office-parts.js"))
+    var coded = function(code, message) {
+      var error = new Error(message)
+      error.code = code
+      return error
+    }
+    assert(__miniAOfficeParserError(coded("limit", "x")), "Office staging limit exceeded", "Limit code mapped")
+    assert(__miniAOfficeParserError(coded("encrypted", "x")), "Office document is encrypted", "Encrypted code mapped")
+    assert(__miniAOfficeParserError(coded("failed", "Parser exited with status 1")), "Cannot extract Office document (Parser exited with status 1)", "Unknown failures keep the Tika summary")
+    assert(__miniAOfficeParserError(new Error("boom")), "Cannot extract Office document (boom)", "Uncoded errors handled")
+  }
+
   exports.testDurableRecoveryBoundaries = function() {
     ['prepared', 'pages-applied', 'finalization-pending', 'finalized', 'verified', 'exported'].forEach(function(boundary) { fixture(function(f) {
       f.write('a.md', '# A\n\ncheckpointneedle')

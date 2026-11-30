@@ -6,6 +6,10 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wikiIngestReconcile.js").testOfficePartRecovery
 
+- name: MiniA Wiki Ingest Tests::OfficeParserErrorCodes
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestReconcile.js").testOfficeParserErrorCodes
+
 - name: MiniA Wiki Ingest Tests::ImageBudgetDryRunAndCache
   to: oJob Test
   exec: args.func = require("tests/wikiIngestImages.js").testImageBudgetDryRunAndCache
@@ -432,6 +436,7 @@ jobs:
 
 todo:
 - MiniA Wiki Ingest Tests::OfficePartRecovery
+- MiniA Wiki Ingest Tests::OfficeParserErrorCodes
 - MiniA Wiki Ingest Tests::ImageBudgetDryRunAndCache
 - MiniA Wiki Ingest Tests::ImageBudgetSharedWithDistillation
 - MiniA Wiki Ingest Tests::ImagePruneAndByteValidation
