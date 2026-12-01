@@ -189,6 +189,7 @@ WikiStudio.internalPath = function(rel) {
 }
 WikiStudio.maxContentFileBytes = 16 * 1024 * 1024
 WikiStudio.maxContentBytes = 512 * 1024 * 1024
+WikiStudio.defaultMaxBackupInternalBytes = 1024 * 1024 * 1024
 
 // Builds the wiki file inventory, enforcing the Studio count and size limits on content files
 WikiStudio.scan = function(root, all, metadataOnly, maxFileBytes, maxTotalBytes) {

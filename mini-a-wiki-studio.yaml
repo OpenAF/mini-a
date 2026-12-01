@@ -40,6 +40,10 @@ help:
     desc     : "Maximum staged Office bytes across one import run (default: 268435456)"
     example  : "268435456"
     mandatory: false
+  - name     : studiomaxbackupinternalbytes
+    desc     : "Total uncompressed bytes of hidden wiki files allowed when creating, verifying or restoring a snapshot (default: 1073741824)"
+    example  : "2147483648"
+    mandatory: false
   - name     : onport
     desc     : "Local HTTP listener port, from 1 to 65535 (default: 8890)"
     example  : "8890"

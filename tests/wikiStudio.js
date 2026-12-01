@@ -331,6 +331,11 @@
       var office = wikiStudioConfig(merge(launch, { studiomaxsourcebytes: 12345, studiomaxofficesourcebytes: 34567 }))
       assert([office.maxSourceBytes, office.maxOfficeSourceBytes], [12345, 34567], "Explicit Office ceiling overrides the legacy value")
       rejects(function() { wikiStudioConfig(merge(launch, { studiomaxofficesourcebytes: 0 })) }, "invalid_config")
+      assert(builtIn.maxBackupInternalBytes, 1073741824, "Default snapshot quota")
+      var largeBackups = wikiStudioConfig(merge(launch, { studiomaxbackupinternalbytes: "2147483648" }))
+      assert(largeBackups.maxBackupInternalBytes, 2147483648, "Explicit snapshot quota")
+      assert(WikiStudio.json(s.config.home + "/config.json").maxBackupInternalBytes, 2147483648, "Snapshot quota persisted for workers")
+      rejects(function() { wikiStudioConfig(merge(launch, { studiomaxbackupinternalbytes: 1.5 })) }, "invalid_config")
 
       if (java.nio.file.Files.isSymbolicLink(WikiStudio.path("/data"))) {
         rejects(function() { configure("/data") }, "unsafe_path")
@@ -803,11 +808,23 @@
     var internal = new java.io.RandomAccessFile(internalPath, "rw")
     try { internal.setLength(internalSize) } finally { internal.close() }
     var internalHash = WikiStudio.hashFile(internalPath)
-    WikiStudio.checkBackupSizes({ ".state/a": { size: 600 * 1024 * 1024 } })
-    rejects(function() { WikiStudio.checkBackupSizes({ ".state/a": { size: 600 * 1024 * 1024 }, ".state/b": { size: 500 * 1024 * 1024 } }) }, "backup_limit")
-    rejects(function() { WikiStudio.checkBackupSizes({ "page.md": { size: internalSize } }) }, "backup_limit")
+    var largeState = { ".state/a": { size: 600 * 1024 * 1024 }, ".state/b": { size: 500 * 1024 * 1024 } }
+    rejects(function() { WikiStudio.checkBackupSizes(largeState) }, "backup_limit")
+    WikiStudio.checkBackupSizes(largeState, 1100 * 1024 * 1024)
+    rejects(function() { WikiStudio.checkBackupSizes({ "page.md": { size: internalSize } }, 2147483648) }, "backup_limit")
+    s.config.maxBackupInternalBytes = internalSize - 1
+    var jobs = new WikiStudioJobs(s.config)
+    var oversized = jobs.submit(w, "backup.snapshot", {}, "oversized-snapshot", "admin")
+    jobs.update(oversized.id, { status: "acquiring-lock" })
+    wikiStudioRunWorker(s.config, oversized.id)
+    var failed = jobs.get(oversized.id)
+    assert([failed.status, failed.error], ["failed", "backup_limit"], "Snapshot quota rejection needs no recovery")
+    assert(failed.warning.indexOf(String(internalSize) + " bytes") >= 0, true, "Quota error reports the measured size")
+    s.config.maxBackupInternalBytes = internalSize
     var backup=WikiStudio.snapshot(s.config,w,"test")
     assert(backup.verified,true,"Archive and members verified")
+    var smallerQuota = merge(s.config, { maxBackupInternalBytes: internalSize - 1 })
+    rejects(function() { WikiStudio.checkBackup(smallerQuota, w, backup.id) }, "backup_limit")
     io.writeFileString(w.root+"/page.md","# Changed\n")
     io.writeFileString(internalPath, "Changed engine state")
     var current=WikiStudio.fingerprint(WikiStudio.scan(w.root,true)),pre=WikiStudio.snapshot(s.config,w,"before-restore"),id=WikiStudio.id()

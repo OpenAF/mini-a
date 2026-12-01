@@ -227,7 +227,9 @@ var wikiStudioRunWorker = function(config, id) {
     })
   } catch(e) {
     jobs.event(id,"failed",e.status ? e.message : "Engine failed; inspect recovery artifacts", "error")
-    jobs.update(id, {status: started ? "recovery-required" : "failed",phase:"failed",completedAt:WikiStudio.now(),error: e.code || "engine_error",warning: e.status ? WikiStudio.redact(e.message) : "Worker failed. Inspect engine recovery; partial writes may remain."})
+    // A manual snapshot rejected by its quota never changes the wiki.
+    var recoveryRequired = started && !(j.operation === "backup.snapshot" && e.code === "backup_limit")
+    jobs.update(id, {status: recoveryRequired ? "recovery-required" : "failed",phase:"failed",completedAt:WikiStudio.now(),error: e.code || "engine_error",warning: e.status ? WikiStudio.redact(e.message) : "Worker failed. Inspect engine recovery; partial writes may remain."})
   }
 }
 var wikiStudioExecute = function(config, w, job, logFn, backup) {

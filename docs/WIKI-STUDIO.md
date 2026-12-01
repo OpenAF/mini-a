@@ -411,6 +411,12 @@ bounded unified replacement hunks and equal-hash move **candidates**. Large-file
 diffs are explicitly truncated. Failed pre-finalization work may have no finalized
 comparison; inspect the snapshot and engine journal locally.
 
+Snapshots allow up to 1 GiB of uncompressed hidden wiki files by default,
+including search indexes and graph state. If the reported total exceeds that
+limit, restart Studio with `studiomaxbackupinternalbytes=2147483648` for a 2 GiB
+limit, or use a byte limit that covers the reported total. The same setting
+applies when creating, verifying and restoring snapshots.
+
 Restore requires the selected wiki's backup ID, current full-tree fingerprint and
 explicit offline confirmation. It creates a pre-restore snapshot, verifies and
 extracts into a sibling directory, checks the extracted manifest, then renames

@@ -8,20 +8,23 @@ WikiStudio.backupPath = function(config, w, id) {
   return config.home + "/backups/" + w.id + "/" + id
 }
 // Bound hidden engine state separately from wiki content before writing or extracting a snapshot.
-WikiStudio.checkBackupSizes = function(files) {
+WikiStudio.checkBackupSizes = function(files, maxInternalBytes) {
+  if (isUnDef(maxInternalBytes)) maxInternalBytes = WikiStudio.defaultMaxBackupInternalBytes
   var contentBytes = 0, internalBytes = 0
   Object.keys(files).forEach(function(name) {
     var file = files[name]
     WikiStudio.assert(file && Number.isSafeInteger(file.size) && file.size >= 0, 409, "corrupt_backup", "Invalid backup member size: " + name)
     if (WikiStudio.internalPath(name)) {
       internalBytes += file.size
-      WikiStudio.assert(internalBytes <= 1024 * 1024 * 1024, 413, "backup_limit", "Backup internal state exceeds 1 GiB")
     } else {
       contentBytes += file.size
       WikiStudio.assert(file.size <= WikiStudio.maxContentFileBytes, 413, "backup_limit", "Backup content member exceeds 16 MiB: " + name)
       WikiStudio.assert(contentBytes <= WikiStudio.maxContentBytes, 413, "backup_limit", "Backup content exceeds 512 MiB")
     }
   })
+  WikiStudio.assert(internalBytes <= maxInternalBytes, 413, "backup_limit",
+    "Backup internal state totals " + internalBytes + " bytes and exceeds the " + maxInternalBytes +
+    "-byte limit. Set studiomaxbackupinternalbytes to at least " + internalBytes + " when starting Wiki Studio.")
 }
 
 // Verify the archive and each manifest file, optionally extracting to restore staging.
@@ -29,7 +32,7 @@ WikiStudio.checkBackup = function(config, w, id, destination) {
   var dir = WikiStudio.backupPath(config,w,id), info = WikiStudio.json(dir + "/manifest.json")
   WikiStudio.assert(info && info.wikiId === w.id && info.id === id, 409, "foreign_backup", "Backup does not belong to this wiki")
   WikiStudio.assert(isMap(info.files), 409, "corrupt_backup", "Backup file manifest is missing or invalid")
-  WikiStudio.checkBackupSizes(info.files)
+  WikiStudio.checkBackupSizes(info.files, config.maxBackupInternalBytes)
   var archive = dir + "/snapshot.zip"; WikiStudio.noLinks(archive)
   WikiStudio.assert(new java.io.File(archive).isFile() && new java.io.File(archive).length() === info.size, 409, "corrupt_backup", "Backup archive is missing or changed")
   // Archive hash is streamed, including before restore. Never trust only a ZIP CRC.
@@ -69,7 +72,7 @@ WikiStudio.checkBackup = function(config, w, id, destination) {
 }
 WikiStudio.snapshot = function(config,w,jobId) {
   var files = WikiStudio.scan(w.root,true), id = WikiStudio.id(), dir = WikiStudio.backupPath(config,w,id)
-  WikiStudio.checkBackupSizes(files)
+  WikiStudio.checkBackupSizes(files, config.maxBackupInternalBytes)
   WikiStudio.privateDir(dir)
   // Reuse Mini-A's full-wiki ZIP implementation, including hidden engine state.
   loadLib(config.base + "/utils/wikiJobsLib.js", true)
