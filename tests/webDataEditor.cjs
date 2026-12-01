@@ -32,7 +32,7 @@ class ResizeObserver {
 }
 const window = {}, body = new Element('body'); body.isConnected = true;
 class UIEvent { constructor(type, options) { this.type = type; Object.assign(this, options); } }
-vm.runInNewContext(fs.readFileSync('public/data-editor.js', 'utf8'), {
+vm.runInNewContext(['slon.js', 'data-editor.js'].map(name => fs.readFileSync('public/' + name, 'utf8')).join('\n'), {
   window, ResizeObserver, requestAnimationFrame: fn => fn(), HTMLElement: Element,
   getComputedStyle: () => ({paddingTop:'4px', paddingBottom:'4px', borderTopWidth:'1px', borderBottomWidth:'1px', lineHeight:'18px'}),
   navigator: {clipboard: {writeText: async text => { copiedOutput = text; }}}, document: {body, getElementById: id => descendants(body).find(n => n.id === id), createElementNS: (_ns, tag) => new Element(tag), createElement: tag => tag === 'mini-a-data-editor' ? new Editor() : new Element(tag)},

@@ -147,7 +147,7 @@ WikiStudioServer.prototype.start = function() {
   java.lang.System.setProperty("sun.net.httpserver.maxRspTime", "60")
   java.lang.System.setProperty("sun.net.httpserver.maxConnections", "64")
   if (!new java.net.InetSocketAddress(c.host, c.port).getAddress().isLoopbackAddress()) {
-    logWarn("Wiki Studio is binding to " + c.host + ":" + c.port + ". Anyone who can reach this listener and obtain the bearer token has administrator access to the configured wikis.")
+    logWarn((c.title || "Wiki Studio") + " is binding to " + c.host + ":" + c.port + ". Anyone with access to this listener and its token can use its configured connections.")
     logWarn("Studio serves plain HTTP. Publish the container port on host loopback or restrict access behind a trusted HTTPS proxy.")
   }
   var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(c.host, c.port), 32)
@@ -158,7 +158,7 @@ WikiStudioServer.prototype.start = function() {
   if (this.startJobs) this.startJobs()
   server.start()
   var url = c.origin || "http://127.0.0.1:" + c.port
-  print("Wiki Studio: " + url)
+  print((c.title || "Wiki Studio") + ": " + url)
   if (c.openBrowser) this.openBrowser(url + "/#token=" + encodeURIComponent(c.token))
 }
 WikiStudioServer.prototype.openBrowser = function(url) {
@@ -192,9 +192,11 @@ WikiStudioServer.prototype.handle = function(ex) {
     while (iterator.hasNext()) { var item = iterator.next(); WikiStudio.assert(item.getValue().size() === 1, 400, "duplicate_header", "Duplicate headers are not accepted"); headers[String(item.getKey()).toLowerCase()] = String(item.getValue().get(0)) }
     if (path.indexOf("/api/") !== 0) {
       WikiStudio.assert(method === "GET", 405, "method_not_allowed", "Method not allowed")
-      var assets = {
+      var assets = c.assets || {
         "/": ["index.html", "text/html"],
         "/studio.js": ["studio.js", "text/javascript"],
+        "/mcp-arguments.js": ["../mcp-arguments.js", "text/javascript"],
+        "/workspace-views.js": ["../workspace-views.js", "text/javascript"],
         "/studio-mcp.js": ["studio-mcp.js", "text/javascript"],
         "/studio-theme.js": ["studio-theme.js", "text/javascript"],
         "/studio.css": ["studio.css", "text/css"],
@@ -204,7 +206,7 @@ WikiStudioServer.prototype.handle = function(ex) {
       }
       var asset = assets[path]
       WikiStudio.assert(asset, 404, "not_found", "Asset not found")
-      mime = asset[1] + "; charset=utf-8"; result = asset[2] ? io.readFileString(getOpenAFJar() + "::" + asset[0]) : io.readFileString(c.base + "/public/studio/" + asset[0])
+      mime = asset[1] + "; charset=utf-8"; result = asset[2] === 2 ? io.readFileString(asset[0]) : asset[2] ? io.readFileString(getOpenAFJar() + "::" + asset[0]) : io.readFileString(c.base + "/public/studio/" + asset[0])
     } else {
       role = this.auth(headers, method)
       var query = {}, rawQuery = String(uri.getRawQuery() || "")
@@ -215,7 +217,7 @@ WikiStudioServer.prototype.handle = function(ex) {
       })
       var req = { method: method, path: path, query: query, headers: headers, requestId: id, role: role }
       if (this.streamUpload && path === "/api/v1/uploads" && method === "POST") { this.audit(id,role,"POST /api/v1/uploads"); result = this.streamUpload(req, ex.getRequestBody()) }
-      else if (method === "GET" && /^\/api\/v1\/wikis\/[^/]+\/office-preview\/[a-f0-9-]{36}$/.test(path)) {
+      else if (this.streamOfficePreview && method === "GET" && /^\/api\/v1\/wikis\/[^/]+\/office-preview\/[a-f0-9-]{36}$/.test(path)) {
         this.streamOfficePreview(req, ex, role)
         return
       }

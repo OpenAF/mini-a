@@ -1,0 +1,283 @@
+"""Exercise the browser tester through its public launcher and an isolated counting MCP."""
+import argparse
+import base64
+import hashlib
+from pathlib import Path
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import tempfile
+from threading import Thread
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+import uuid
+from wikiStudioMcp import CountingMcp, ThreadingHTTPServer, calls
+
+
+# Local OAuth fixture. Verify OpenAF exchanges the PKCE verifier received by this server.
+class ProtectedCounter(CountingMcp):
+    def reply(self, body):
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        root = f"http://127.0.0.1:{self.server.server_port}"
+        if "oauth-protected-resource" in self.path:
+            self.reply({"resource": root + "/protected", "authorization_servers": [root]})
+        elif "openid-configuration" in self.path or "oauth-authorization-server" in self.path:
+            self.reply({"issuer": root, "authorization_endpoint": root + "/authorize", "token_endpoint": root + "/token"})
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        if self.path == "/token":
+            params = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+            verifier = params["code_verifier"][0]
+            challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+            if challenge != self.server.challenge or params["code"] != ["fixture-code"]:
+                self.send_error(400)
+                return
+            self.reply({"access_token": "fixture-access", "token_type": "Bearer", "expires_in": 3600})
+        elif self.path == "/protected" and self.headers.get("Authorization") != "Bearer fixture-access":
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", f'Bearer resource_metadata="http://127.0.0.1:{self.server.server_port}/.well-known/oauth-protected-resource"')
+            self.end_headers()
+        else:
+            super().do_POST()
+
+
+def run(base, tmp, browser):
+    remote = ThreadingHTTPServer(("127.0.0.1", 0), ProtectedCounter)
+    Thread(target=remote.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{remote.server_port}/test"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    token = uuid.uuid4().hex
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_MODEL")}
+    env["MCPTEST_TOKEN"] = token
+    fixture = tmp / "mcp-report-preview.yaml"
+    shutil.copyfile(base / "examples/mcp-report-preview.yaml", fixture)
+    config = json.dumps([{"id": "Counter", "type": "remote", "url": url},
+                         {"id": "Math", "type": "ojob", "options": {"job": "mcps/mcp-math.yaml"}},
+                         {"id": "Preview", "type": "stdio", "cmd": ["ojob", str(fixture)]}], separators=(",", ":"))
+    log = tmp / "server.log"
+    extras = []
+    tokenizer = os.environ.get("MCP_TEST_JTOKKIT_JAR")
+    if tokenizer:
+        helper = tmp / "local-tokenizer.js"
+        helper.write_text("af.externalAddClasspath(" + json.dumps(Path(tokenizer).resolve().as_uri()) + ")")
+        extras = ["libs=" + str(helper)]
+    proc = subprocess.Popen(["opack", "exec", str(base), "mcptest=true", f"onport={port}", "mcp=" + config,
+                             "openbrowser=false", f"homedir={tmp}", *extras], cwd=tmp, env=env, stdout=log.open("w"),
+                            stderr=subprocess.STDOUT, start_new_session=True)
+    session = ""
+
+    def api(route, post=None, status=200, owner=None, credential=token):
+        req = Request(origin + "/api/v1/tester/" + route, data=json.dumps(post).encode() if post is not None else None,
+                      headers={"Authorization": "Bearer " + credential, "Content-Type": "application/json",
+                               "X-Tester-Session": session if owner is None else owner})
+        try:
+            response = urlopen(req, timeout=10)
+        except HTTPError as error:
+            response = error
+        with response:
+            result = json.load(response)
+            assert response.status == status, (route, response.status, result)
+            return result
+
+    def operation(action, *, answer=False, login=False, **params):
+        req = dict(action=action, id=str(uuid.uuid4()), **params)
+        api("run", req)
+        api("run", req)
+        for _ in range(160):
+            result = api("state")
+            if login and result["run"].get("loginURL"):
+                fields = parse_qs(urlsplit(result["run"]["loginURL"]).query)
+                assert fields["code_challenge_method"] == ["S256"]
+                remote.challenge = fields["code_challenge"][0]
+                callback = fields["redirect_uri"][0] + "?" + urlencode({"code": "fixture-code", "state": fields["state"][0]})
+                with urlopen(callback, timeout=5) as response:
+                    assert response.status == 200
+                login = False
+            if answer and result.get("prompt"):
+                api("answer", {"id": result["prompt"]["id"], "action": "accept", "content": {"format": "summary"}})
+            if result["run"]["state"] != "running":
+                return result
+            time.sleep(.15)
+        raise AssertionError("Operation timed out: " + action)
+
+    try:
+        for _ in range(200):
+            try:
+                with urlopen(origin, timeout=1) as page:
+                    assert "MCP Tester" in page.read().decode()
+                break
+            except (URLError, TimeoutError):
+                if proc.poll() is not None:
+                    raise AssertionError("Launcher exited: " + log.read_text()[:2500])
+                time.sleep(.2)
+        else:
+            raise AssertionError("Startup timed out: " + log.read_text()[:2500])
+        api("open", {}, 401, credential="")
+        for path in ("/api/v1/wikis", "/studio.js", "/advanced.js"):
+            try:
+                urlopen(Request(origin + path, headers={"Authorization": "Bearer " + token}))
+            except HTTPError as error:
+                assert error.code == 404, (path, error.code)
+            else:
+                raise AssertionError("Unexpected management route: " + path)
+        opened = api("open", {})
+        session = opened["session"]
+        other = api("open", {})["session"]
+        selected = next(i["id"] for i in opened["connections"] if i["label"] == "Counter")
+        info = operation("connect", connection=selected)["run"]
+        assert info.get("value", {}).get("tools", [{}])[0].get("name") == "report", info
+        assert info["value"]["protocol"] and info["value"]["features"]
+        raw = {"rows": [{"name": "a", "n": 0}, {"name": "b", "n": 2}]}
+        for fmt in ("toon", "yaml", "json", "slon"):
+            formatted = api("convert", {"value": raw, "to": fmt})
+            assert api("convert", {"source": formatted["text"], "from": fmt, "to": "json"})["value"] == raw
+        for value in (None, False, 0, "0", "true", ["x", None, ""], {"a:b": ["a'b", 'x"y', "a | b", False, 0]}):
+            encoded = api("convert", {"value": value, "to": "slon"})
+            assert api("convert", {"source": encoded["text"], "from": "slon", "to": "json"})["value"] == value
+        r = operation("call", name="report", arguments={"label": "test", "count": 0, "enabled": False})
+        assert r["run"]["value"]["structuredContent"]["tickets"] and len(calls) == 1, r
+        assert r["stats"]["report"]["completed"] == 1 and not api("state", owner=other)["stats"]
+        r = operation("call", name="report", arguments={"label": "test", "mode": "error"})
+        assert r["stats"]["report"]["failed"] == 1 and len(calls) == 2, r
+        assert operation("call", name="report", arguments={})["run"]["state"] == "failed" and len(calls) == 2
+        call = {"name": "report", "arguments": {}, "payload": raw}
+        for fmt in ("json", "yaml", "slon", "toon"):
+            source = api("convert", {"value": raw, "to": fmt})["text"]
+            detected = api("detect", {"source": source})
+            assert detected["value"] == raw, (fmt, source, detected)
+            fenced = api("detect", {"source": "```" + fmt + "\n" + source + "\n```"})
+            assert fenced == {"format": fmt, "value": raw}, fenced
+        original = '  { "rows": [   1, 2   ] }  '
+        counts = api("compare", dict(call, payload=original))
+        assert counts["captured"]["result"] > counts["rows"][0]["result"], counts
+        text_call = dict(call, payload=original)
+        assert api("simulate", {"calls": [text_call]}) == api("simulate", {"calls": [dict(text_call, format="text")]})
+        for source in ("", "Please check this", "Note: ask again later", "{invalid json", "### Heading"):
+            assert api("detect", {"source": source}) == {"format": "raw"}, source
+        for source in ("[(a: 1)]", "[\n(a: 1) |\n(a: 2)\n]"):
+            parsed = api("convert", {"source": source, "from": "slon", "to": "json"})["value"]
+            assert api("detect", {"source": source}) == {"format": "slon", "value": parsed}
+        if tokenizer:
+            assert "cl100k_base" in opened["encodings"] and "o200k_base" in opened["encodings"]
+            for encoding in opened["encodings"]:
+                measured = api("compare", dict(call, payload="This is a sample sentence.", encoding=encoding))
+                assert measured["captured"]["result"] == 6 and not measured["rows"]
+        compare = api("compare", call)
+        assert [row["format"] for row in compare["rows"]] == ["json", "yaml", "toon", "slon"]
+        sim = api("simulate", {"system": "Help me", "calls": [call, dict(call, parallel=True, format="slon"), dict(call, payload=json.dumps(raw), format="document-slon")]})
+        assert len(sim["rows"]) == 3 and sim["next"] == sim["rows"][-1]["total"]
+        assert sim["cumulative"] == sum(row["total"] for row in sim["rows"])
+        first = session
+        session = other
+        preview = next(i["id"] for i in opened["connections"] if i["label"] == "Preview")
+        state = operation("connect", connection=preview)["run"]
+        assert state["state"] == "completed", state
+        skills = operation("skills")["run"]["value"]["skills"]
+        skill = skills[0]["uri"]
+        assert operation("verify", skill=skill)["run"]["value"]["ok"]
+        assert "report_preview" in operation("skillFile", skill=skill, uri=skill)["run"]["value"]["text"]
+        finished = operation("call", name="report_preview", arguments={}, answer=True)
+        assert finished["run"]["state"] == "completed", finished
+        assert "9 of 12" in json.dumps(finished["run"]["value"]), finished
+        assert finished["stats"]["report_preview"]["calls"] == 1
+        assert any(e["direction"] == "input" for e in finished["events"])
+        api("close", {})
+        session = api("open", {})["session"]
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            callback = f"http://127.0.0.1:{sock.getsockname()[1]}/callback"
+        state = operation("connect", url=url.replace("/test", "/protected"), auth="oauth2", clientId="fixture",
+                          redirectURI=callback, login=True)["run"]
+        assert state["state"] == "completed" and not state.get("loginURL"), state
+        api("close", {})
+        session = api("open", {})["session"]
+        math = next(i["id"] for i in opened["connections"] if i["label"] == "Math · mcp-math.yaml")
+        connection = operation("connect", connection=math)["run"]
+        assert connection["state"] == "completed", connection
+        summed = operation("call", name="calculate", arguments={"operation": "add", "values": [2, 3]})
+        assert summed["run"]["state"] == "completed" and "5" in json.dumps(summed["run"]["value"]), summed["run"]
+        api("close", {})
+        session = first
+        if browser:
+            subprocess.run(["node", str(Path(__file__).with_name("mcpTesterBrowser.cjs")), origin, token, str(tmp)], check=True, timeout=140)
+        api("close", {})
+        api("state", status=410)
+        print("PASS: public launcher, authentication, sessions, capabilities, real calls, verified skills, task input, OAuth callback, stats, conversions and LLM replay")
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=20)
+        remote.shutdown()
+
+
+# Exercise the standard chat's real file handler and its independent authentication.
+def chat_boundary(base, tmp, browser):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    token = uuid.uuid4().hex
+    env = dict(os.environ, OAF_MODEL="(type: openai, model: fixture, key: fixture)")
+    log = tmp / "chat.log"
+    proc = subprocess.Popen(["ojob", str(base / "mini-a-web.yaml"), f"onport={port}", "webadvanced=true",
+                             "webtoken=" + token], cwd=tmp, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    try:
+        for _ in range(150):
+            try:
+                with urlopen(origin + "/call-views.js?raw=true", timeout=1) as response:
+                    if b"function MiniACallViews" in response.read():
+                        break
+            except (TimeoutError, URLError):
+                pass
+            if proc.poll() is not None:
+                break
+            time.sleep(.2)
+        else:
+            raise AssertionError("Chat startup timed out: " + log.read_text()[-2000:])
+        assert proc.poll() is None, log.read_text()[-2000:]
+        for path in ("/mcptest/index.html", "/studio/index.html", "/api/v1/tester/open", "/api/v1/wikis"):
+            req = Request(origin + path, headers={"x-mini-a-token": token, "Authorization": "Bearer " + token},
+                          data=b"{}" if path.endswith("/open") else None)
+            try:
+                with urlopen(req, timeout=5) as response:
+                    raise AssertionError((path, response.status, response.read(100)))
+            except HTTPError as error:
+                assert error.code in (403, 404, 405), (path, error.code)
+        if browser:
+            subprocess.run(["node", str(Path(__file__).with_name("mcpTesterBrowser.cjs")), origin, token, str(tmp), "--advanced"],
+                           check=True, timeout=85)
+        print("PASS: live Advanced listener serves passive call views and isolates both standalone managers")
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=20)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--chat", action="store_true")
+    parser.add_argument("--browser", action="store_true")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="mcp-tester-") as directory:
+        run(args.base.resolve(), Path(directory), args.browser)
+        if args.chat:
+            chat_boundary(args.base.resolve(), Path(directory), args.browser)

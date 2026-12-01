@@ -355,6 +355,14 @@ Mini-A includes an interactive MCP server testing tool that helps you test and d
 
 ### Using the MCP Tester
 
+Open the standalone browser tester with a configured connection, or omit `mcp=` and enter a server URL in the browser.
+
+```bash
+mini-a mcptest=true onport=8888 'mcp=(type: ojob, options: (job: mcps/mcp-math.yaml))'
+```
+
+Choose a tool in the request sidebar, fill in its arguments and select **Send**. Each request tab keeps its draft and latest response together. **Save** keeps a named request in the sidebar for the current connection. The response offers Raw, a tree and four source formats for recognized documents. Open **History** to preview a previous exchange, or **Edit as new** to try it in a separate tab. Select calls to preview their combined context cost before saving a group. **Server** contains capabilities and verified skills. **History** includes timing statistics and the recorded flow. The tester and its offline simulations run without a model key. [MCP browser tester guide](USAGE.md#mcp-browser-tester)
+
 Launch the MCP tester console:
 ```bash
 mini-a mcptest=true

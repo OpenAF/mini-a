@@ -1,0 +1,104 @@
+/* ========== COPY ACTIONS ========== */
+.copy-actions {
+    display: none;
+    gap: 0.5rem;
+    justify-content: flex-start;
+    align-items: center;
+    transition: opacity 0.3s ease;
+    margin-top: 1rem;
+    margin-bottom: 1rem;
+    padding-left: 0.5rem;
+}
+
+.copy-actions.show {
+    display: flex;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.copy-actions button {
+    background: transparent;
+    color: var(--text);
+    border: none;
+    border-radius: 4px;
+    width: 28px;
+    height: 28px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: none;
+    transition: all 0.2s ease;
+    padding: 0;
+    position: relative;
+    opacity: 0.6;
+}
+
+.copy-actions button[data-tooltip]::before {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.85);
+    color: #fff;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 20;
+}
+
+.copy-actions button[data-tooltip]::after {
+    content: '';
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 50%;
+    transform: translateX(-50%);
+    border-width: 6px 6px 0 6px;
+    border-style: solid;
+    border-color: rgba(0, 0, 0, 0.85) transparent transparent transparent;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    pointer-events: none;
+    z-index: 20;
+}
+
+.copy-actions button[data-tooltip]:hover::before,
+.copy-actions button[data-tooltip]:focus-visible::before,
+.copy-actions button[data-tooltip]:hover::after,
+.copy-actions button[data-tooltip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, -2px);
+}
+
+.copy-actions button:hover {
+    background: var(--panel-bg);
+    box-shadow: none;
+    opacity: 1;
+}
+
+.copy-actions button:active {
+    transform: translateY(0);
+    box-shadow: none;
+}
+
+.copy-actions button.copied svg {
+    opacity: 0;
+}
+
+.copy-actions button.copied::after {
+    content: '✓';
+    position: absolute;
+    font-size: 16px;
+    font-weight: bold;
+    color: var(--text);
+}
+
+.copy-actions button svg {
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}

@@ -111,78 +111,16 @@ window.MiniAAdvancedUI = function(bridge) {
   const paneStatus = el('span', 'Ready', 'advanced-state'); paneStatus.setAttribute('role', 'status');
   paneHeader.append(identity, paneStatus);
   const nav = el('nav'); nav.setAttribute('aria-label', 'Advanced screens');
-  const split = el('div', undefined, 'advanced-divider'); split.hidden = true;
-  split.tabIndex = 0; split.setAttribute('role', 'separator');
-  split.setAttribute('aria-label', 'Resize Advanced pane');
-  split.setAttribute('aria-valuemin', '30'); split.setAttribute('aria-valuemax', '70');
-  split.title = 'Drag to resize the Advanced pane';
-  split.append(el('span', undefined, 'advanced-divider-grip'));
-  document.body.append(split);
-  const stacked = window.matchMedia('(max-width:900px)');
-  let splitSize = 45, drag = null, dockPreference = null, dockButtons = [], dockTrigger = null, paneFocused = false;
-  try { const saved = localStorage.getItem('mini-a-advanced-dock'); if (['right','bottom','top','left'].includes(saved)) dockPreference = saved; } catch (_) {}
-  function dockPosition() { return dockPreference || (stacked.matches ? 'bottom' : 'right'); }
-  function horizontalDivider() { return ['top','bottom'].includes(dockPosition()); }
-  function setDock(position) {
-    finishDrag(); dockPreference = position;
-    try { localStorage.setItem('mini-a-advanced-dock', position); } catch (_) {}
-    applySplit();
-  }
+  let paneFocused = false;
   function setPaneFocused(value) {
-    finishDrag(); paneFocused = value;
+    dock.finishDrag();
+    paneFocused = value;
     document.body.classList.toggle('advanced-pane-focused', value);
     split.hidden = !enabled || value;
     focusControl.textContent = value ? 'Restore split' : 'Focus pane';
     focusControl.setAttribute('aria-pressed', String(value));
-    applySplit(splitSize, false);
+    dock.refresh();
   }
-  try { const saved = Number(localStorage.getItem('mini-a-advanced-split')); if (saved >= 30 && saved <= 70) splitSize = saved; } catch (_) {}
-  function applySplit(size = splitSize, persist = true) {
-    splitSize = Math.max(30, Math.min(70, size));
-    document.body.style.setProperty('--advanced-size', String(splitSize));
-    split.setAttribute('aria-valuenow', String(Math.round(splitSize)));
-    split.setAttribute('aria-valuetext', `Advanced pane ${Math.round(splitSize)} percent`);
-    split.setAttribute('aria-orientation', horizontalDivider() ? 'horizontal' : 'vertical');
-    document.body.dataset.advancedDock = dockPosition();
-    dockButtons.forEach(control => control.setAttribute('aria-pressed', String(control.dataset.dock === dockPosition())));
-    if (dockTrigger) {
-      dockTrigger.replaceChildren(tabIcon('dock' + dockPosition()), tabIcon('chevronDown'));
-      dockTrigger.title = `Pane position: ${dockPosition()}. Click to change.`;
-    }
-    if (persist) { try { localStorage.setItem('mini-a-advanced-split', String(splitSize)); } catch (_) {} }
-    followActivity();
-  }
-  function finishDrag(event) {
-    if (!drag || (event && event.pointerId !== drag.id)) return;
-    const id = drag.id; drag = null;
-    if (split.hasPointerCapture(id)) split.releasePointerCapture(id);
-    document.body.classList.remove('advanced-resizing');
-    applySplit();
-  }
-  split.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    event.preventDefault(); split.focus();
-    drag = {id:event.pointerId, coordinate:horizontalDivider() ? event.clientY : event.clientX, size:splitSize, stacked:horizontalDivider(), direction:['left','top'].includes(dockPosition()) ? 1 : -1};
-    split.setPointerCapture(event.pointerId);
-    document.body.classList.add('advanced-resizing');
-  });
-  split.addEventListener('pointermove', event => {
-    if (!drag || event.pointerId !== drag.id) return;
-    const coordinate = drag.stacked ? event.clientY : event.clientX;
-    const extent = drag.stacked ? window.innerHeight : window.innerWidth;
-    applySplit(drag.size + (coordinate - drag.coordinate) / extent * 100 * drag.direction, false);
-  });
-  ['pointerup','pointercancel','lostpointercapture'].forEach(type => split.addEventListener(type, finishDrag));
-  split.addEventListener('keydown', event => {
-    const increase = {right:'ArrowLeft',left:'ArrowRight',top:'ArrowDown',bottom:'ArrowUp'}[dockPosition()];
-    const decrease = {right:'ArrowRight',left:'ArrowLeft',top:'ArrowUp',bottom:'ArrowDown'}[dockPosition()];
-    if (![increase,decrease,'Home','End'].includes(event.key)) return;
-    event.preventDefault();
-    applySplit(event.key === 'Home' ? 30 : event.key === 'End' ? 70 : splitSize + (event.key === increase ? 2 : -2));
-  });
-  function updateSplitOrientation() { finishDrag(); applySplit(); }
-  if (stacked.addEventListener) stacked.addEventListener('change', updateSplitOrientation);
-  else stacked.addListener(updateSplitOrientation);
   const screen = el('section', undefined, 'advanced-screen'); screen.tabIndex = -1;
   const activity = el('section', undefined, 'advanced-activity');
   const filter = input('Filter live activity'); filter.setAttribute('aria-label', 'Filter activity');
@@ -255,7 +193,6 @@ window.MiniAAdvancedUI = function(bridge) {
     }
   }
   follow.onchange = followActivity;
-  applySplit();
   filter.oninput = eventTypeFilter.onchange = activityAgent.onchange = () => { [...events.children].forEach(n => n.hidden = !eventMatches(n)); followActivity(); };
   shell.append(paneHeader, nav, screen, activity); document.body.append(shell);
   const suggestions = el('div', undefined, 'advanced-completions'); suggestions.hidden = true;
@@ -290,10 +227,6 @@ window.MiniAAdvancedUI = function(bridge) {
     answer: 'M5 3h14v18H5ZM8 7h8m-8 4h8m-8 4h6',
     editor: 'm4 16 12-12 4 4-12 12H4ZM13 7l4 4',
     chevronDown: 'm8 10 4 4 4-4',
-    dockright: 'M3 4h18v16H3ZM15 4v16',
-    dockbottom: 'M3 4h18v16H3ZM3 14h18',
-    docktop: 'M3 4h18v16H3ZM3 10h18',
-    dockleft: 'M3 4h18v16H3ZM9 4v16',
     activity: 'M3 12h4l3-7 4 14 3-7h4',
     settings: 'M4 7h7m4 0h5M4 17h3m4 0h9M11 4v6M7 14v6',
     prompts: 'M5 3h14v18H5ZM8 7h8m-8 4h8m-8 4h6',
@@ -358,34 +291,11 @@ window.MiniAAdvancedUI = function(bridge) {
   });
   screenPicker.addEventListener('focusout', event => { if (!screenPicker.contains(event.relatedTarget)) closeScreenOptions(); });
   document.addEventListener('pointerdown', event => { if (!screenPicker.contains(event.target)) closeScreenOptions(); });
-  const docking = el('div', undefined, 'advanced-docking');
-  const dockOptions = el('div', undefined, 'advanced-dock-options'); dockOptions.hidden = true;
-  dockOptions.id = 'advanced-dock-options';
-  dockOptions.setAttribute('role', 'group'); dockOptions.setAttribute('aria-label', 'Advanced pane position');
-  function closeDockOptions(restoreFocus = false) {
-    dockOptions.hidden = true; dockTrigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) dockTrigger.focus();
-  }
-  dockTrigger = button('', () => {
-    const open = dockOptions.hidden;
-    dockOptions.hidden = !open; dockTrigger.setAttribute('aria-expanded', String(open));
-    if (open) positionOptions(docking, dockOptions);
-  });
-  dockTrigger.className = 'advanced-dock-toggle';
-  dockTrigger.setAttribute('aria-label', 'Change Advanced pane position');
-  dockTrigger.setAttribute('aria-expanded', 'false'); dockTrigger.setAttribute('aria-controls', dockOptions.id);
-  dockButtons = ['right','bottom','top','left'].map(position => {
-    const control = button(position[0].toUpperCase() + position.slice(1), () => { closeDockOptions(true); setDock(position); });
-    control.dataset.dock = position;
-    control.title = `Dock Advanced pane ${position}`;
-    control.setAttribute('aria-label', control.title);
-    control.prepend(tabIcon('dock' + position)); dockOptions.append(control); return control;
-  });
-  docking.append(dockTrigger, dockOptions);
-  docking.addEventListener('keydown', event => { if (event.key === 'Escape' && !dockOptions.hidden) { event.preventDefault(); event.stopPropagation(); closeDockOptions(true); } });
-  docking.addEventListener('focusout', event => { if (!docking.contains(event.relatedTarget)) closeDockOptions(); });
-  document.addEventListener('pointerdown', event => { if (!docking.contains(event.target)) closeDockOptions(); });
-  paneHeader.append(docking); applySplit();
+  // Share the divider and position picker with the standalone tester.
+  var dock = MiniAPaneDock({ header: paneHeader, menuBounds: shell, menuId: "advanced-dock-options",
+    label: "Advanced pane", key: "mini-a-advanced", wide: "right", narrow: "bottom", onResize: followActivity })
+  var split = dock.divider
+  split.hidden = true
   const focusControl = button('Focus pane', () => setPaneFocused(!paneFocused));
   focusControl.setAttribute('aria-pressed', 'false'); focusControl.title = 'Expand the Advanced pane. Restore split returns to the previous size and position.';
   paneHeader.append(focusControl);

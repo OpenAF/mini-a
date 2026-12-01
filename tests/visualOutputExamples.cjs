@@ -17,7 +17,7 @@ const maps = blocks.filter(block => block.language === 'leaflet').map(block => J
 assert.deepEqual(charts.map(config => config.type), ['bar', 'line', 'scatter', 'bar']);
 assert.equal(blocks.filter(block => block.language === 'mermaid').length, 3);
 assert.equal(maps.length, 1);
-const page = fs.readFileSync(path.join(root, 'public/index.md'), 'utf8');
+const page = fs.readFileSync(path.join(root, 'public/index.md'), 'utf8')
 function between(start, end) {
   const from = page.indexOf(start), to = page.indexOf(end, from + start.length);
   assert.ok(from >= 0 && to > from, `Web renderer boundary missing: ${start}`);
@@ -69,14 +69,12 @@ if (process.argv[2] === '--browser-dir') {
   fs.mkdirSync(output, { recursive: true });
   fs.copyFileSync(path.join(root, 'public/showdown.min.js'), path.join(output, 'showdown.min.js'));
   const markdown = blocks.map((block, i) => `## Example ${i + 1}: ${block.language}\n\n\`\`\`${block.language}\n${block.source}\n\`\`\``).join('\n\n') + '\n\n## Math examples\n\n' + math;
-  const loaders = between('<script src="showdown.min.js?raw=true">', '<script>\n    document.title');
-  const css = page.match(/<style>([\s\S]*?)<\/style>/)[1];
+  const loaders = between('<!-- Chart.js + adapters/plugins:', '<script>\n    document.title');
+  const css = fs.readFileSync(path.join(root, 'public/diagram-preview.css'), 'utf8') + page.match(/<style>([\s\S]*?)<\/style>/)[1];
   const renderer = [
     between('    let converter;', '    const PREVIEW_ID'),
-    between('    function openMermaidFullscreen(', '    // File bytes are fetched'),
-    between('    function diagramActionIcon(', '    async function exportSvgDiagram('),
-    between('    function bindDiagramMenu(', '    function renderMermaidPreview('),
-    between('    function downloadDiagramBlob(', '    async function downloadSvgAsPng('),
+    fs.readFileSync(path.join(root, 'public/diagram-preview.js'), 'utf8'),
+    between('    function addMermaidPanZoomLayer(', '    // File bytes are fetched'),
     between('    function addLeafletMarkers(', '    /**\n     * Attempts to force')
   ].join('\n');
   const pluginCharts = [

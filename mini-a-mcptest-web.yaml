@@ -1,0 +1,27 @@
+help:
+  text: |
+    Standalone Mini-A MCP tester. Run mini-a mcptest=true onport=8888.
+    Optional settings include mcp, studiohost, studioorigin, openbrowser and MCPTEST_TOKEN.
+ojob:
+  daemon: true
+  logToConsole: false
+  catch: |
+    printErr("MCP tester startup failed: " + exception)
+    exit(1)
+todo:
+- Stop MCP tester
+- Start MCP tester
+jobs:
+- name: Stop MCP tester
+  type: shutdown
+  exec: |
+    if (isDef(global.__mcpTester)) global.__mcpTester.stop()
+- name: Start MCP tester
+  exec: |
+    var base = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParent())
+    if (!io.fileExists(base + "/js/web/mini-a-mcptest-web.js")) base = getOPackPath("mini-a")
+    loadLib(base + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(base)
+    loadLib(base + "/js/web/mini-a-mcptest-web.js")
+    global.__mcpTester = new MiniAMcpWeb(args, base)
+    global.__mcpTester.start()

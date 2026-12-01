@@ -60,10 +60,9 @@ if (process.argv.includes('--browser-dir')) {
     return page.slice(from, to)
   }
   var theme = between('    function __refreshDarkMode() {', '</script>')
-  var renderer = between('    function openMermaidFullscreen(', '    // File bytes are fetched') +
-    between('    function diagramActionIcon(', '    async function exportSvgDiagram(') +
-    between('    function bindDiagramMenu(', '    function renderMermaidPreview(')
-  var css = page.match(/<style>([\s\S]*?)<\/style>/)[1]
+  var renderer = fs.readFileSync(path.join(root, 'public/diagram-preview.js'), 'utf8') +
+    between('    function addMermaidPanZoomLayer(', '    // File bytes are fetched')
+  var css = fs.readFileSync(path.join(root, 'public/diagram-preview.css'), 'utf8') + page.match(/<style>([\s\S]*?)<\/style>/)[1]
   var data = JSON.stringify(examples).replace(/</g, '\\u003c')
   fs.writeFileSync(path.join(output, 'index.html'), `<!doctype html>
 <meta charset="utf-8"><title>Mini-A Mermaid 12 catalogue</title>

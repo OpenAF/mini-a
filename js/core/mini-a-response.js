@@ -157,7 +157,22 @@ MiniA.prototype._promptStructuredWithStats = function(llm, prompt, descriptor, a
   var cached = this._schemaUnsupportedClients || []
   if (mode === "auto" && !args.showthinking && compatible && cached.indexOf(llm) < 0 && isFunction(llm.jsonSchemaPromptWithStats)) {
     try {
-      return llm.jsonSchemaPromptWithStats(prompt, descriptor, __, __, nativeTools ? __ : [])
+      var vm = this._historyVm
+      var gpt = isObject(vm) && vm.contextVirtualization && !vm.contextVirtualizationShadow && isFunction(llm.getGPT) ? llm.getGPT() : __
+      while (true) {
+        var before = isObject(gpt) ? stringify(gpt.getConversation(), __, "") : __
+        var view = isObject(gpt) ? vm._providerView : __
+        try {
+          return llm.jsonSchemaPromptWithStats(prompt, descriptor, __, __, nativeTools ? __ : [])
+        } catch(rejection) {
+          if (!isString(before) || !this._isContextOverflowError(rejection)) throw rejection
+          // Structured adapters may keep tool rounds private. Retry only when
+          // the adapter can confirm the call is safe, or tools were disabled.
+          if (rejection.toolsExecuted !== true && rejection.safeToRetry !== false &&
+              (!nativeTools || rejection.safeToRetry === true) && this._compactRejectedModelRequest(llm, prompt, before, view)) continue
+          throw this._providerContextFailure(rejection)
+        }
+      }
     } catch (err) {
       if (!err || err.code !== "LLM_DECISION_UNSUPPORTED" || err.toolsExecuted === true || (nativeTools && err.safeToRetry !== true)) throw err
       cached.push(llm)

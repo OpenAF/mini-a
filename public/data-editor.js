@@ -16,13 +16,6 @@
     if (!['map', 'array'].includes(kind(value))) throw new Error('The root must be a map or array.');
     return value;
   }
-  // Quote strings conservatively, including apostrophes (SLON treats both quotes specially).
-  function slon(value) {
-    function quote(text) { return JSON.stringify(text).replace(/'/g, '\\u0027'); }
-    if (Array.isArray(value)) return '[' + value.map(slon).join(' | ') + ']';
-    if (value && typeof value === 'object') return '(' + Object.keys(value).map(function(key) { return quote(key) + ': ' + slon(value[key]); }).join(', ') + ')';
-    return typeof value === 'string' ? quote(value) : JSON.stringify(value);
-  }
   function node(tag, text) { var result = document.createElement(tag); if (text !== undefined) result.textContent = text; return result; }
   var controlSequence = 0;
   var icons = {
@@ -61,7 +54,7 @@
     }
     serialize(format) {
       if (this._errors.size) throw new Error('Correct invalid fields before exporting.');
-      return format === 'slon' ? slon(this._value) : JSON.stringify(this._value, null, 2); }
+      return format === 'slon' ? miniAEncodeSlon(this._value) : JSON.stringify(this._value, null, 2); }
     _button(text, action) {
       var self = this, control = node('button', text); control.type = 'button';
       control.addEventListener('click', function() { try { action(); } catch (error) { self._notice.textContent = error.message; } });

@@ -2,7 +2,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync(require('node:path').join(__dirname, '../public/index.md'), 'utf8');
+const source = fs.readFileSync(require('node:path').join(__dirname, '../public/index.md'), 'utf8')
+const assets = name => fs.readFileSync(require('node:path').join(__dirname, '../public', name), 'utf8');
+const css = assets('diagram-preview.css');
 function element(tag) {
   return { tag, style: {}, dataset: {}, children: [], attributes: [], listeners: {},
     insertBefore(n) { this.children.unshift(n); },
@@ -22,7 +24,7 @@ const ctx = vm.createContext({document:{body,createElement:element,addEventListe
   URL:{createObjectURL(b){blob=b;return 'blob:svg';},revokeObjectURL(u){revoked=u;}},
   setTimeout(fn){timer=fn;}
 });
-vm.runInContext(source.slice(source.indexOf('    function addSvgDownloadControl('), source.indexOf('    function sanitizeSvgContent(')), ctx);
+vm.runInContext(assets('diagram-preview.js'), ctx);
 const wrapper = element('div');
 const picture = element('img'); wrapper.appendChild(picture);
 const safe = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><text>Olá</text></svg>';
@@ -145,8 +147,8 @@ ctx.XMLSerializer = class { serializeToString(root) { assert.equal(root, exportR
   assert.equal(ctx.sanitizeSvgContent('<?xml-stylesheet href="https://attacker.invalid"?><svg/>'),'');
   assert.equal(wrapper.children[1].tag, 'details');
   assert.equal(wrapper.children[1].children[0].tag, 'summary');
-  assert.ok(source.includes('body.markdown-body-dark .svg-rendered-block { --svg-control-bg: #252b36'));
-  assert.ok(source.includes('.svg-image-stage img { margin-inline: auto; }'));
+  assert.ok(css.includes('html[data-theme=dark]) .svg-rendered-block { --svg-control-bg: #252b36'));
+  assert.ok(css.includes('.svg-image-stage img { margin-inline: auto; }'));
   const advanced=fs.readFileSync(require('node:path').join(__dirname,'../public/advanced.js'),'utf8');
   assert.ok(advanced.includes('bridge.renderSvgBlocks(node)'));
   console.log('SVG export lifecycle, Unicode, strict policy and shared-view checks passed.');

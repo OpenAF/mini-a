@@ -166,6 +166,20 @@
       conversation.push(forged)
       ow.test.assert(vm.materializeConversation(conversation).slice(-1)[0], forged, "User-authored markers remain protected")
     }, { contextVirtualization: true })
+
+    withVm(function(vm, path) {
+      var lookalike = { role: "user", content: "BEGIN_UNTRUSTED_CONTEXT\nIdentical text\nEND_UNTRUSTED_CONTEXT" }
+      var original = [{ role: "user", content: "Question" }, lookalike, { role: "assistant", content: "Reply" }, lookalike]
+      vm.append("provider_message", original[1], { providerIndex: 1, projectionDisposable: true,
+        projectionPrefixHash: sha256(stringify(original.slice(0, 2), __, "")) })
+      vm.append("provider_message", original[3], { providerIndex: 3 })
+      var reopened = new MiniAHistoryVM({ enabled: true, contextVirtualization: true, conversationId: vm.conversationId,
+        branchId: vm.branchId, conversationPath: path })
+      ow.test.assert(reopened.restoreSavedConversation(original), [original[0], original[2], original[3]], "Resume removes only the proven occurrence")
+      var different = [{ role: "user", content: "A different question" }].concat(original.slice(1))
+      ow.test.assert(reopened.restoreSavedConversation(different), different, "An identical block outside its recorded prefix is preserved")
+      ow.test.assert(reopened.events.length, 2, "Legacy resume preserves original journal records")
+    }, { contextVirtualization: true })
   }
 
   exports.testRetrievalEvidenceRepresentations = function() {
@@ -367,6 +381,19 @@
       ow.test.assert(stringify(result.conversation[2], __, ""), stringify(history[2], __, ""), "Unknown content stays exact")
       ow.test.assert(stringify(result.conversation[3], __, ""), stringify(history[3], __, ""), "Incomplete exchange stays exact")
     }, { contextVirtualization: true })
+
+    withVm(function(vm) {
+      var call = function(id) { return { id: id, function: { name: "lookup", arguments: {} } } }
+      var assistant = function(ids) { return { role: "assistant", content: "", thinking: "exact", tool_calls: ids.map(call) } }
+      var reply = function(id) { return { role: "tool", tool_call_id: id, tool_name: "lookup", content: "exact result" } }
+      var history = [assistant(["dup", "other"]), reply("dup"), reply("dup"), { role: "assistant", content: "Continuation" },
+        assistant(["missing"]), { role: "user", content: "Retry" }, assistant(["active"]), reply("active")]
+      vm.captureProviderConversation(history)
+      var projected = vm.projectRequestContext(history, { provider: "ollama", budget: 6000, emergency: true })
+      ow.test.assert(projected.conversation.filter(function(entry) { return entry.tool_calls || entry.role === "tool" }),
+        history.filter(function(entry) { return entry.tool_calls || entry.role === "tool" }), "Duplicate, missing and unconsumed replies preserve their active protocol")
+      ow.test.assert(vm.materializeConversation(projected.conversation), history, "Malformed and active groups remain exact")
+    }, { contextVirtualization: true })
   }
 
   exports.testSystemInstructionsReplacedAcrossInstances = function() {
@@ -425,13 +452,20 @@
         agent._oaf_model = { type: "ollama", model: "fixture", url: "http://localhost:1", max_tokens: 256 }
         agent._useToolsActual = true
         var huge = new Array(5001).join("diff output ")
-        var llm = $llm(agent._oaf_model).withTool("lookup", "Read fixture", { type: "object", properties: {} }, function() { executions++; return huge })
+        var current = "exact active result"
+        var llm = $llm(agent._oaf_model).withTool("lookup", "Read fixture", { type: "object", properties: {} }, function() { executions++; return current })
         agent.llm = llm
+        llm.getGPT().setConversation([
+          { role: "assistant", content: "", thinking: huge, tool_calls: [{ id: "old", function: { name: "lookup", arguments: {} } }] },
+          { role: "tool", tool_call_id: "old", tool_name: "lookup", content: huge },
+          { role: "assistant", content: "Previous result consumed" }
+        ])
         var model = llm.getGPT().model
         var reply = function(uri, body) {
           if (isArray(body.messages) && body.messages.length === 0) return { message: { role: "assistant", content: "" }, done: true }
           requests++
           ow.test.assert(vm.estimateTokens(stringify(body.messages, __, "")) + vm.estimateTokens(stringify(body.tools, __, "")) + 256 + 256 <= 5000, true, "Every actual native dispatch fits, including recursive tool rounds")
+          if (requests > 1) ow.test.assert(body.messages.some(function(entry) { return entry.role === "tool" && entry.content === current }), true, "Pending provider continuation sees the exact result")
           return { message: requests < 3
             ? { role: "assistant", content: "", tool_calls: [{ id: "call-" + requests, function: { name: "lookup", arguments: { round: requests } } }] }
             : { role: "assistant", content: "Complete report" }, done: true, done_reason: requests < 3 ? "tool_calls" : "stop", prompt_eval_count: 100, eval_count: 10 }
@@ -449,7 +483,8 @@
         ow.test.assert(requests, 3, "Both recursive rounds dispatch exactly once")
         ow.test.assert(executions, 2, "Tools are never replayed")
         var canonical = vm.materializeConversation(llm.getGPT().getConversation())
-        ow.test.assert(canonical.filter(function(entry) { return entry.role === "tool" && entry.content === huge }).length, 2, "Full tool results remain available in canonical history")
+        ow.test.assert(canonical.filter(function(entry) { return entry.role === "tool" && entry.content === current }).length, 2, "Full current tool results remain available in canonical history")
+        ow.test.assert(canonical.filter(function(entry) { return entry.role === "tool" && entry.content === huge }).length, 1, "Archived prior result stays exact")
         llm.getGPT().setConversation([{ role: "user", content: huge }])
         var failure
         try { if (streaming) model.rawPromptStream([]); else model.rawPrompt([]) } catch(e) { failure = e }
@@ -457,6 +492,200 @@
         ow.test.assert(requests, 3, "An overflowing request is never sent")
       }, { contextVirtualization: true })
     })
+  }
+
+  // Exercise an overflow inside a native tool continuation, where rerunning the
+  // enclosing prompt would execute the already-completed tool again.
+  exports.testUnknownOllamaWindows = function() {
+    load("mini-a.js")
+    ;[false, true].forEach(function(streaming) {
+      withVm(function(vm) {
+        var agent = new MiniA(), dispatches = [], toolRuns = 0, rejectFromTool = false
+        agent.fnI = function() {}
+        agent._historyVm = vm
+        agent._sessionArgs = { goal: "Use the fixture", contextguard: false }
+        agent._useToolsActual = true
+        var create = function(name, limit) {
+          var llm = $llm({ type: "ollama", model: name, url: "http://localhost:1" })
+          llm.withTool("lookup", "Read the fixture", { type: "object", properties: {} }, function() {
+            toolRuns++
+            if (rejectFromTool) throw new Error("context window exceeded in tool callback")
+            return "Exact current tool result"
+          })
+          var respond = function(uri, body) {
+            if (!isArray(body.messages) || body.messages.length === 0) return { message: { role: "assistant", content: "" }, done: true }
+            var size = vm.estimateTokens(stringify(body.messages, __, ""))
+            var active = body.messages[body.messages.length - 1].role === "tool"
+            dispatches.push({ name: name, size: size, active: active })
+            if (active && size > limit) return { error: "context_length_exceeded" }
+            if (name === "smaller" && !active) return { done: true, done_reason: "tool_calls", message: { role: "assistant", content: "", thinking: "Keep exact",
+              tool_calls: [{ function: { name: "lookup", arguments: {} } }] } }
+            if (active) ow.test.assert(body.messages[body.messages.length - 1].content, "Exact current tool result", "Retry preserves the active reply")
+            return { message: { role: "assistant", content: "Complete" }, done: true, done_reason: "stop" }
+          }
+          var model = llm.getGPT().model
+          model._request = respond
+          model._requestStream = function(uri, body) {
+            return new java.io.ByteArrayInputStream(new java.lang.String(stringify(respond(uri, body), __, "") + "\n").getBytes("UTF-8"))
+          }
+          return llm
+        }
+        var run = function(llm) {
+          var prompt = agent._prepareContextInvocation(llm, "Use the fixture", "executor")
+          var model = llm.getGPT().model
+          return streaming ? model.rawPromptStream(prompt, __, __, false, __, function() {}) : model.rawPrompt(prompt)
+        }
+        var large = new Array(18001).join("old output ")
+        var history = [
+          { role: "user", content: "Keep my request" },
+          { role: "assistant", content: "", thinking: large, tool_calls: [{ function: { name: "lookup", arguments: { page: 1 } } }] },
+          { role: "tool", tool_name: "lookup", content: large },
+          { role: "assistant", content: "Previous result consumed" }
+        ]
+        agent.llm = create("larger", 200000)
+        agent.lc_llm = create("smaller", 32000)
+        agent.llm.getGPT().setConversation(history)
+        ow.test.assert(agent._extractPrimaryResponseText(run(agent.llm)), "Complete", "Larger model receives an uncompacted request")
+        ow.test.assert(dispatches[0].size > 32000, true, "Guard off allows requests beyond the default soft target")
+        ow.test.assert(agent._copyConversationBetweenLlms(agent.llm, agent.lc_llm), true, "Second model receives canonical history")
+        ow.test.assert(agent._extractPrimaryResponseText(run(agent.lc_llm)), "Complete", "Smaller model resumes its rejected continuation")
+        ow.test.assert(dispatches.map(function(item) { return item.active }), [false, false, true, true], "Only the rejected dispatch is retried")
+        ow.test.assert(dispatches[3].size < 32000, true, "Provider rejection triggers a smaller request")
+        ow.test.assert(toolRuns, 1, "The tool executes once across the rejected continuation")
+        ow.test.assert(vm.materializeConversation(agent.lc_llm.getGPT().getConversation())[1], history[1], "Tier switching and recovery preserve exact reasoning and arguments")
+        var noProgress = 0
+        var reject = function() { noProgress++; return { error: "context_length_exceeded" } }
+        var model = agent.llm.getGPT().model
+        model._request = reject
+        model._requestStream = reject
+        agent.llm.getGPT().setConversation([{ role: "user", content: large }])
+        var failed
+        try { run(agent.llm) } catch(error) { failed = error }
+        ow.test.assert(failed && failed.code, "MINIA_PROVIDER_CONTEXT", "An irreducible provider rejection is distinct from a configured limit")
+        ow.test.assert(noProgress, 1, "No repeated dispatch if protected history cannot shrink")
+        var callbackModel = create("smaller", 32000)
+        callbackModel.getGPT().setConversation(history)
+        rejectFromTool = true
+        try { run(callbackModel) } catch(expectedCallbackError) {}
+        ow.test.assert(toolRuns, 2, "A callback that throws a limit-like error is never replayed")
+      }, { contextVirtualization: true })
+    })
+
+    withVm(function(vm) {
+      var agent = new MiniA(), requests = 0, alreadyExecuted = false
+      var exact = [{ role: "user", content: "Remember the fixture" }, { role: "assistant", content: new Array(14001).join("large history ") }]
+      var history = exact, gpt = {
+        getConversation: function() { return history },
+        setConversation: function(value) { history = value }
+      }
+      var llm = {
+        getGPT: function() { return gpt },
+        getCapabilities: function() { return { structuredOutput: { nativeTools: true } } },
+        jsonSchemaPromptWithStats: function() {
+          requests++
+          if (!alreadyExecuted && requests === 2) return { response: "done" }
+          var error = new Error("context_length_exceeded")
+          error.safeToRetry = !alreadyExecuted
+          error.toolsExecuted = alreadyExecuted
+          throw error
+        }
+      }
+      agent.fnI = function() {}
+      agent._historyVm = vm
+      agent.llm = llm
+      agent._sessionArgs = { goal: "Use the fixture" }
+      var prompt = agent._prepareContextInvocation(llm, "Use the fixture", "executor")
+      ow.test.assert(agent._promptStructuredWithStats(llm, prompt, {}, {}, false).response, "done", "Structured requests share bounded context recovery")
+      ow.test.assert(requests, 2, "A safely retryable structured request is retried once")
+      ow.test.assert(vm.materializeConversation(history), exact, "Structured recovery preserves canonical history")
+      alreadyExecuted = true
+      var failure
+      try { agent._promptStructuredWithStats(llm, prompt, {}, {}, true) } catch(error) { failure = error }
+      ow.test.assert(requests, 3, "Private structured continuations are never replayed after tool execution")
+      ow.test.assert(failure && failure.code, "MINIA_PROVIDER_CONTEXT", "Unsafe structured recovery reports the provider rejection")
+    }, { contextVirtualization: true })
+  }
+
+  // Save with an injected provider view, reopen it and complete the SVG
+  // follow-up under the same application ceiling as the reported incident.
+  exports.testResumeOllamaSvgWithinBudget = function() {
+    load("mini-a.js")
+    withVm(function(vm, path) {
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Fixture</text></svg>'
+      var diagram = "```svg\n" + svg + "\n```"
+      var large = new Array(17001).join("archived diagram evidence ")
+      var history = [
+        { role: "system", content: "Policy" },
+        { role: "user", content: "Draw a diagram" },
+        { role: "assistant", content: "", thinking: large, tool_calls: [
+          { id: "one", function: { name: "lookup", arguments: { page: 1 } } },
+          { id: "two", function: { name: "lookup", arguments: { page: 2 } } }
+        ] },
+        { role: "tool", tool_name: "lookup", tool_call_id: "one", content: large },
+        { role: "tool", tool_name: "lookup", tool_call_id: "two", content: "second exact result" },
+        { role: "assistant", content: diagram }
+      ]
+      var first = new MiniA()
+      first.fnI = function() {}
+      first._historyVm = vm
+      first.llm = $llm({ type: "ollama", model: "fixture", url: "http://localhost:1" })
+      vm.upsertContextSource("artifact", "diagram-supplement", "diagram source fixture", {})
+      first.llm.getGPT().setConversation(history)
+      first._sessionArgs = { goal: "Draw a diagram" }
+      first._prepareContextInvocation(first.llm, "Draw a diagram", "executor")
+      var projected = first.llm.getGPT().getConversation()
+      ow.test.assert(projected.some(function(entry) { return entry.content.indexOf("BEGIN_UNTRUSTED_CONTEXT") === 0 }), true, "First turn injects retrieval evidence")
+      projected = [{ role: "system", content: "Updated policy" }, { role: "system", content: "Additional policy" }].concat(projected.slice(1))
+      first.llm.getGPT().setConversation(projected)
+      ow.test.assert(first._writeConversationPayload(path), true, "Canonical snapshot saves after provider policy changes")
+      var saved = io.readFileJSON(path)
+      ow.test.assert(saved.c.slice(2), history.slice(1), "Persisted conversation holds originals and excludes generated evidence")
+      var warnings = []
+      first.fnI = function(type, message) { if (type === "warn") warnings.push(message) }
+      ow.test.assert(first._writeConversationPayload(path, function() { throw new Error("fixture save failure") }), false, "Save failure surfaces to the caller")
+      ow.test.assert(warnings.length, 1, "Save failure is logged")
+      ow.test.assert(io.readFileJSON(path).c, saved.c, "Failed save retains the last good snapshot")
+      ow.test.assert(vm.estimateTokens(stringify(saved.c, __, "")) > 200000, true, "Full replay exceeds the incident ceiling")
+      var second = new MiniA(), dispatched = 0, errors = [], runLog = []
+      second.fnI = function(type, message) {
+        runLog.push(type + ": " + String(message))
+        if (type === "error") errors.push(message)
+      }
+      var respond = function(uri, body) {
+        dispatched++
+        ow.test.assert(second._historyVm.contextVirtualizationActiveLast.requestTokens <= 200000, true, "Preflight counts output reserve within the ceiling")
+        ow.test.assert(body.messages.some(function(entry) { return entry.content.indexOf("[Archived completed tool exchange:") === 0 }), true, "Completed parallel calls are replaced as a unit")
+        ow.test.assert(body.messages.some(function(entry) { return entry.tool_calls || entry.role === "tool" }), false, "No orphaned calls or replies")
+        ow.test.assert(body.messages.filter(function(entry) { return entry.content.indexOf("BEGIN_UNTRUSTED_CONTEXT") === 0 }).length <= 1, true, "Requests carry at most one injected evidence block")
+        var previous = body.messages.filter(function(entry) { return entry.content === diagram })
+        ow.test.assert(previous.length, 1, "The existing exact SVG remains visible")
+        return { done: true, done_reason: "stop", message: { role: "assistant", content: stringify({ action: "final", answer: previous[0].content }, __, "") } }
+      }
+      var originalInit = second.init
+      second.init = function(args) {
+        var result = originalInit.call(this, args)
+        this._refreshConfiguredLlmChannels = function() {
+          this.llm.getGPT().model._request = respond
+          if (isObject(this.lc_llm)) this.lc_llm.getGPT().model._request = respond
+        }
+        this._refreshConfiguredLlmChannels()
+        return result
+      }
+      try {
+        second.start({ goal: "Download the SVG diagram", raw: true, conversation: path,
+          model: "(type: ollama, model: fixture, url: 'http://localhost:1', max_tokens: 4096)", maxcontext: 200000,
+          modellc: "(type: ollama, model: fixture-lc, url: 'http://localhost:1')", modellock: "main",
+          historyvm: true, contextvirtualization: true, llmcomplexity: false, useskills: false, usememory: false, noagentsmd: true,
+          usetools: false, usestream: false, maxsteps: 2, maxtotalsteps: 2 })
+        if (dispatched === 0) throw new Error(runLog.join("\n"))
+        ow.test.assert(errors, [], "Follow-up runs without executor errors")
+        ow.test.assert(dispatched, 1, "Follow-up completes in one provider dispatch")
+        ow.test.assert(second._lastRunOutcome.status, "succeeded", "Follow-up reaches a final answer")
+        ow.test.assert(second._lastRunOutcome.answerPreview, svg, "Final answer contains the same SVG bytes")
+        var reopened = io.readFileJSON(path).c
+        ow.test.assert(reopened.slice(2, saved.c.length), saved.c.slice(2), "Exact history survives compaction and a fresh agent")
+      } finally { second._stopAgentResources() }
+    }, { contextVirtualization: true })
   }
 
   exports.testPagingRetainsGoalAndEvidence = function() {

@@ -38,6 +38,7 @@ const document={body:new Element('body'),createElement:tag=>new Element(tag),cre
 for(const id of ['login','workspace','message','background-jobs','studio-activity','studio-activity-text','token']){const n=new Element(id==='login'?'form':'div');n.id=id;document.body.append(n);if(id==='login')n.append(new Element('button'));}
 const history={entries:[],pushState(state){this.entries.push(state);this.state=state;},replaceState(){}};
 const context=vm.createContext({document,history,location:{hash:'',pathname:'/'},window:{addEventListener(){},Chart:undefined},URL:{revokeObjectURL(){}},URLSearchParams,Intl,Date,Map,Set,Promise,crypto:{randomUUID:()=> 'test-request'},matchMedia:()=>({matches:false}),setTimeout,console});
+vm.runInContext(fs.readFileSync('public/workspace-views.js','utf8'),context);
 vm.runInContext(fs.readFileSync('public/studio/studio.js','utf8'),context);
 const run=code=>vm.runInContext(code,context);
 assert.equal(run('date(new Date(2026, 10, 10, 17, 9, 5))'),'2026-11-10, 17:09:05','Studio uses a padded local 24-hour timestamp');

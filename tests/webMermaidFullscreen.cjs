@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const page = fs.readFileSync(require('node:path').join(__dirname, '../public/index.md'), 'utf8');
+const page = fs.readFileSync(require('node:path').join(__dirname, '../public/diagram-preview.js'), 'utf8')
 class Element {
   constructor(tag) { this.tag = tag; this.children = []; this.style = {}; this.attrs = {}; this.events = {}; this.isConnected = true; }
   getAttribute(key) { return this.attrs[key] }
@@ -31,8 +31,7 @@ const context = { document: { body, activeElement: trigger, createElement: tag =
   Blob, URL: { createObjectURL: () => 'blob:test', revokeObjectURL: url => { revoked = url; } },
   XMLSerializer: class { serializeToString(copy) { serialized = copy.attrs; return '<svg/>'; } } };
 vm.createContext(context);
-vm.runInContext(page.slice(page.indexOf('    function openMermaidFullscreen('), page.indexOf('    function addMermaidPanZoomLayer(')), context);
-vm.runInContext(page.slice(page.indexOf('    function bindDiagramMenu('), page.indexOf('    function downloadDiagramBlob(')), context);
+vm.runInContext(page, context);
 const svg = new Element('svg');
 svg.setAttribute('viewBox', '10 20 50 50');
 context.openMermaidFullscreen(svg, '0 0 100 100', null);
