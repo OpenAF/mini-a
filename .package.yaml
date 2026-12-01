@@ -52,7 +52,7 @@ name: mini-a
 main: mini-a-con.js
 mainJob: ''
 license: Apache 2.0 license
-version: '20261130'
+version: '20261201'
 dependencies:
   openaf: '>=20250915'
 files:
@@ -364,7 +364,7 @@ filesHash:
   docs/WIKI-QUICKSTART.md: e44a15892c3032da3bec349ff4ea7e63fbd2510f
   docs/WIKI-RETRIEVAL-V2.md: 460b2bcd3b42d43fa68dc5ce2ec105da500cf86c
   docs/WIKI-STUDIO-IMPLEMENTATION.md: 763c1ce0e6268f1853823fb1e904b65be651bb5c
-  docs/WIKI-STUDIO.md: d7076fd430e1b7ddb0e048542df974c624cb5598
+  docs/WIKI-STUDIO.md: 61d1fabea63290d85c3ce5ff1f3ee0c14db093ca
   docs/WIKI.md: 83fdeea8be8907820b0a2856ca4ba9bae4f338c5
   docs/WORKERS-QUICKSTART.md: 8090219ee3eb7d281bd1029c8f1dfb91ee52159a
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
@@ -451,15 +451,15 @@ filesHash:
   js/skills/mini-a-skill-runtime.js: 8514075c83a34159d4109d2af34641e22f1dc707
   js/skills/mini-a-skills.js: 496abeceec1f68fd37888ee7b6f229b7a5c15046
   js/studio/wiki-studio-api.js: b00ecbe52e3f63bb9b623a9c9cb23a11d6e2a2c1
-  js/studio/wiki-studio-backups.js: 65ca46bd75811a5a9114ed1d675385e834885865
+  js/studio/wiki-studio-backups.js: 42cd6f51cd87a8049e65f6cd1c5cee727d5e0b1d
   js/studio/wiki-studio-bootstrap.js: 087d3ab4cae7987fe41f15bbd85117d7a0ecddd1
-  js/studio/wiki-studio-common.js: f243d8f5c92ec72d84cda5d06203d7e8491045e0
-  js/studio/wiki-studio-config.js: 7501be537fa897a132b6008f6d83939363de2995
+  js/studio/wiki-studio-common.js: a1e36e887e1b0b9b459be19a3a872ab4c3bd4c1b
+  js/studio/wiki-studio-config.js: e6b486308e84bdd3334027a9f5e30f065ad98c26
   js/studio/wiki-studio-graph.js: b1945859c760bd6bb080785f986ebfdbfe0a715b
   js/studio/wiki-studio-ingestion.js: e8708a3320da560d1381db11e51494b166c77f58
   js/studio/wiki-studio-jobs.js: 3afa72583dcbfdc427f3e65e5e49b2e44a3d89cb
   js/studio/wiki-studio-mcp.js: d08be79762936fed2f69a896082117e0609a7a11
-  js/studio/wiki-studio-operations.js: e6fff0aa24e74670696063d020764d2c7a98c0ab
+  js/studio/wiki-studio-operations.js: a98d22526bdebabb3c52bd79834c89e1b4dfd78e
   js/studio/wiki-studio-outbound.js: d86a20b91903266438a393b2a5d11f90fe07d191
   js/studio/wiki-studio-pages.js: b91356e96a201e9fe87f39c744618f551c5a343d
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
@@ -536,8 +536,8 @@ filesHash:
   mini-a-modes.yaml: 754cc2598ee619e2f7d77845cc194a7bfa5cbda9
   mini-a-web.sh: 31c3f5a5b5cf0b6795f2079ed5821091c48b4184
   mini-a-web.yaml: e20188c18add795a6ffff7bfe3626dfd41cf74b9
-  mini-a-wiki-studio-worker.yaml: 14ed32d71f652bf9ba9635b3257d3e7a49ee6903
-  mini-a-wiki-studio.yaml: 7662d2b694f22dd74b60e00212d53e4c8d62a846
+  mini-a-wiki-studio-worker.yaml: 9c791c47c7efd10d736387969508d3bf101c3b52
+  mini-a-wiki-studio.yaml: 92151386393c2e1b22b17d7dd5f76c751c7b024a
   mini-a-wikiman.js: 91add17fe98d8120835e3d1698790f97cd733923
   mini-a-worker.yaml: be28143ec6cb67c9a2c08a6134238560372bb6c2
   mini-a.js: 8553dc16398d24eeb2c6942075b7abb5c1ffc4a3
