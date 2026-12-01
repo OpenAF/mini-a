@@ -451,9 +451,9 @@ filesHash:
   js/skills/mini-a-skill-runtime.js: 8514075c83a34159d4109d2af34641e22f1dc707
   js/skills/mini-a-skills.js: 496abeceec1f68fd37888ee7b6f229b7a5c15046
   js/studio/wiki-studio-api.js: b00ecbe52e3f63bb9b623a9c9cb23a11d6e2a2c1
-  js/studio/wiki-studio-backups.js: a988e76e58702cedd9e460ccbc1d4541a55e6ffd
+  js/studio/wiki-studio-backups.js: 65ca46bd75811a5a9114ed1d675385e834885865
   js/studio/wiki-studio-bootstrap.js: 087d3ab4cae7987fe41f15bbd85117d7a0ecddd1
-  js/studio/wiki-studio-common.js: 0373510a750957d3c0535145529d724516a998f0
+  js/studio/wiki-studio-common.js: f243d8f5c92ec72d84cda5d06203d7e8491045e0
   js/studio/wiki-studio-config.js: 7501be537fa897a132b6008f6d83939363de2995
   js/studio/wiki-studio-graph.js: b1945859c760bd6bb080785f986ebfdbfe0a715b
   js/studio/wiki-studio-ingestion.js: e8708a3320da560d1381db11e51494b166c77f58
