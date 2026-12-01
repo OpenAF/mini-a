@@ -30,6 +30,7 @@ jobs:
     wikiStudioRunWorker({
       home: home,
       base: base,
+      maxPageBytes: config.maxPageBytes,
       maxSourceBytes: config.maxSourceBytes,
       maxOfficeSourceBytes: config.maxOfficeSourceBytes,
       maxBatchBytes: config.maxBatchBytes,

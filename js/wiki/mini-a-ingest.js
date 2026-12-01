@@ -1114,6 +1114,14 @@ MiniAIngest.prototype.run = function() {
     var officeMode = String(a.ingestofficeparts || a.officeparts || "auto")
     var officeLimit = Number(isDef(a.ingestmaxstagebytes) ? a.ingestmaxstagebytes : isDef(a.maxstagebytes) ? a.maxstagebytes : 268435456)
     var stagedOfficeBytes = 0
+    // Older Tika installations can still import small documents through ordinary extraction.
+    var groupNewOffice = false
+    if (a.ingestofficegrouped === true) {
+      var tikaHome = getOPackPath("Tika")
+      if (isString(tikaHome) && io.fileExists(tikaHome + "/.package.yaml")) {
+        groupNewOffice = Number(io.readFileYAML(tikaHome + "/.package.yaml").version) >= 20261201
+      }
+    }
     if (["auto", "always", "off"].indexOf(officeMode) < 0) throw new Error("officeparts must be auto, always or off")
     if (!(officeLimit > 0 && officeLimit <= 9007199254740991 && Math.floor(officeLimit) === officeLimit)) throw new Error("maxstagebytes must be a positive safe integer")
     var budget = new global.__miniAWikiKnowledge.Budget(a, "ingest")
@@ -1143,17 +1151,20 @@ MiniAIngest.prototype.run = function() {
       observed[src.id] = { hash: "" }
       var key = sha1(scope + "|" + src.id), oldKey = sha1(resolved.type + "|" + (resolved.origin || resolved.root || "") + "|" + src.id)
       src.sourceKey = key
-      var office = officeMode !== "off" && __miniAIsOfficeDocument(src.rel)
-      var structured = office && (officeMode === "always" || src.size > 8388608 || manifest.sources[key] && manifest.sources[key].officeParent === key)
+      var selection = (a.ingestofficeselections || {})[src.rel] || (manifest.sources[key] || {}).officeSelection
+      var office = (isDef(selection) || officeMode !== "off") && __miniAIsOfficeDocument(src.rel)
+      var grouped = groupNewOffice && !manifest.sources[key]
+      var structured = office && (grouped || isDef(selection) || officeMode === "always" || src.size > 8388608 || manifest.sources[key] && manifest.sources[key].officeParent === key)
       var sourceText = structured ? __ : self._readSource(src)
       if (structured || office && src._officeTruncated) {
         try {
           loadLib(__miniAPath("js/wiki/mini-a-office-parts.js"))
           if (stagedOfficeBytes >= officeLimit) throw new Error("Office staging byte limit exceeded")
-          var stage = self._officeStage(src, officeLimit - stagedOfficeBytes)
+          var render = /\.docx$/i.test(src.rel) && (isDef(a.ingestofficeview) ? a.ingestofficeview === "pages" : selection && selection.rendered === true)
+          var stage = self._officeStage(src, officeLimit - stagedOfficeBytes, !!render)
           stagedOfficeBytes += stage.bytes
           var plan = self._planOffice(wm, src, stage, {
-            state: manifest, result: result, paths: paths, section: section, origin: String(resolved.ref || resolved.origin || ""),
+            grouped: grouped, receipt: (a.ingestofficereceipts || {})[src.rel], selection: selection, state: manifest, result: result, paths: paths, section: section, origin: String(resolved.ref || resolved.origin || ""),
             scope: scope, dry: dry, prune: prune, force: toBoolean(a.ingestforce) === true, fingerprint: fingerprint + "|" + officeMode
           })
           sourcePaths[src.rel] = plan.path

@@ -1185,6 +1185,7 @@ function outcome(parent, result) {
     el("h4", "Office documents split into parts", office)
     var documents = el("ul", undefined, office)
     result.office_documents.slice(0, 100).forEach(function(item) {
+      if (item.selectionStale) el("p", "This document changed. Choose Office content again to review the dividers.", office)
       el("li", item.source + " · " + item.parts + " " + (item.parts === 1 ? "part" : "parts") + " · " + item.index, documents)
     })
   }
@@ -1664,11 +1665,171 @@ async function pagesView(content, requestedPath, pane) {
     const chosen=effective(),ro=writeReason();el("strong",chosen.length+" selected",bar);
     const lock=b=>{if(ro){b.disabled=true;b.title=ro;}return b;};
     lock(button(bar,"Move to…",()=>moveTo(chosen),"move"));lock(button(bar,"Delete…",()=>transfer(chosen,null)));button(bar,"Clear",clearMarks,"cross");
+    if (studioSession?.role === "admin") lock(button(bar, "Work with pages…", () => collectionTools(chosen)))
     if(ro)el("small",ro,bar).className="muted control-reason";
   }
-  async function moveTo(list){
+  // Review the resolved input set before running a collection job.
+  async function collectionTools(chosen) {
+    if (!(await mayLeave())) return
+    dirty = false
+    activePage = null
+    editing = false
+    editor.replaceChildren()
+    var panel = el("section", undefined, editor)
+    var wikiId = currentWiki.id
+    var live = function() { return panel.isConnected && currentWiki?.id === wikiId }
+    el("h4", "Work with pages", panel)
+    var names = { "Consolidate pages": "consolidate", "Compare folders": "compare", "Build folder index": "index", "Review duplicates": "duplicates" }
+    var mode = field(panel, "Action", Object.keys(names))
+    if (modelReason("distill")) mode.value = "Build folder index"
+    var settings = el("div", undefined, panel)
+    function configure() {
+      settings.replaceChildren()
+      var form = el("div", undefined, settings)
+      var action = names[mode.value]
+      var items = chosen.slice()
+      var exclusions = []
+      if (action === "compare") {
+        el("p", "Compare folders in order. The first is the baseline.", form)
+        items = items.filter(path => kinds.get(path) === "folder").slice(0, 2)
+        ;[0, 1].forEach(function(i) {
+          var input = field(form, i === 0 ? "Baseline folder" : "Comparison folder", undefined, items[i] || "")
+          button(form, "Choose folder…", async function() {
+            var path = await pickFolder("Choose comparison folder", [], "", { allowRoot: false })
+            if (path && form.isConnected) { input.value = path; items[i] = path; invalidate() }
+          })
+          input.oninput = function() { items[i] = input.value.trim() }
+        })
+      }
+      var destination = action === "duplicates" ? null : field(form, "New wiki page", undefined, action + ".md")
+      var describe = ["compare", "index"].includes(action) ? check(form, action === "compare" ? "Draft a change summary with the main model" : "Add model-written descriptions") : null
+      var review = action === "compare" ? check(form, "Suggest matches with the decision model") : null
+      if (describe) disable(describe, modelReason("distill"))
+      if (review && studioSession?.models?.roles?.decision?.status === "missing") disable(review, "Configure OAF_DECIDE_MODEL in the Studio server environment")
+      var output = el("div", undefined, settings)
+      var generation = 0
+      function invalidate() {
+        generation++
+        output.replaceChildren()
+      }
+      form.addEventListener("input", invalidate)
+      button(form, "Review selected pages", async function() {
+        invalidate()
+        var version = generation
+        var options = { items: items.slice(), action: action, destination: destination?.value.trim(), describe: !!describe?.checked, review: !!review?.checked }
+        if (destination && !options.destination) throw new Error("Enter a new wiki page path")
+        var resolved = await StudioApi.wiki("collections/preview", "POST", options)
+        if (!live() || !output.isConnected || version !== generation) return
+        var details = el("details", undefined, output)
+        el("summary", resolved.paths.length + " input pages · choose exclusions", details)
+        var boxes = resolved.paths.map(function(path) {
+          var box = check(details, path)
+          box.checked = !exclusions.includes(path)
+          return box
+        })
+        var generate = button(output, "Generate preview", async function() {
+          generate.disabled = true
+          try {
+            options.exclude = resolved.paths.filter((path, i) => !boxes[i].checked)
+            exclusions = options.exclude
+            var inputs = await StudioApi.wiki("collections/preview", "POST", options)
+            if (!live() || version !== generation) return
+            options.revision = inputs.revision
+            if (options.action === "compare" && options.matchNotes === undefined && (review?.checked || describe?.checked)) {
+              // Show deterministic evidence before sending inputs to a model.
+              var baseline = await queue("collections/draft", { ...options, review: false, describe: false })
+              var exact = await baseline.finished
+              if (!live() || !output.isConnected || version !== generation) return
+              if (exact.status !== "completed" || !exact.result?.ok || exact.result.truncated) throw new Error("Comparison unavailable. Inspect Activity.")
+              var evidence = el("details", undefined, output)
+              evidence.open = true
+              el("summary", "Deterministic differences", evidence)
+              el("pre", exact.result.content, evidence)
+              if (!(await askConfirmation("Continue with the selected model review?"))) return
+              if (!live() || !output.isConnected || version !== generation) return
+            }
+            var job = await queue("collections/draft", options)
+            var finished = await job.finished
+            if (!live() || !output.isConnected || version !== generation) return
+            if (finished.status !== "completed" || !finished.result?.ok || finished.result.truncated) throw new Error(finished.result?.warning || finished.warning || "Draft unavailable. Inspect Activity for details.")
+            if (finished.result.suggestions) {
+              var matchLabel = el("label", "Review suggested matches. Remove any you reject.", output)
+              var notes = el("textarea", undefined, matchLabel)
+              notes.value = finished.result.suggestions
+              notes.rows = 8
+              generate.hidden = true
+              button(output, "Use reviewed matches", function() {
+                options.matchNotes = notes.value.trim()
+                options.review = false
+                generate.click()
+              })
+              return
+            }
+            output.replaceChildren()
+            if (action === "duplicates") {
+              var copies = []
+              var groups = finished.result.duplicates || []
+              el("p", groups.length + " groups with identical bodies.", output)
+              groups.forEach(function(group) {
+                var keeper = field(output, "Keep one copy", group.map(page => page.path))
+                copies.push({ group: group, keeper: keeper })
+                group.forEach(function(page) {
+                  technical(page, output, page.path + " · metadata and incoming links")
+                })
+              })
+              if (groups.length) cleanup(output, () => copies.flatMap(c => c.group.map(page => page.path).filter(path => path !== c.keeper.value)))
+              return
+            }
+            el("p", "Draft covers " + inputs.paths.length + " pages. Review before saving.", output)
+            var label = el("label", "Draft Markdown", output)
+            var draft = el("textarea", undefined, label)
+            draft.rows = 18
+            draft.value = finished.result.content
+            draft.oninput = function() { dirty = true }
+            var save = button(output, "Save new wiki page", async function() {
+              save.disabled = true
+              try {
+                await StudioApi.wiki("pages", "POST", { path: options.destination, expectedRevision: null, content: draft.value, collection: options })
+              } catch (error) {
+                save.disabled = false
+                throw error
+              }
+              if (!live() || !output.isConnected) return
+              dirty = false
+              draft.readOnly = true
+              el("p", "Saved " + options.destination, output)
+              await refresh()
+              if (action === "consolidate") cleanup(output, () => inputs.paths)
+            })
+            // Cleanup always crosses the existing move/delete confirmation and snapshot workflow.
+            function cleanup(parent, paths) {
+              el("p", "Original pages are kept. Optionally manage the reviewed copies.", parent)
+              async function run(deleting) {
+                var latest = await StudioApi.wiki("collections/preview", "POST", options)
+                if (latest.revision !== options.revision) throw new Error("Inputs changed. Review the selection again.")
+                if (!live()) return
+                var list = paths().filter(path => !/(^|\/)(index|log|AGENTS)\.md$/i.test(path))
+                if (!list.length) throw new Error("The selection contains only protected wiki pages")
+                if (list.length > 500) throw new Error("Use Explorer to manage these pages in groups of up to 500")
+                if (deleting) await transfer(list, null, options)
+                else await moveTo(list, options)
+              }
+              button(parent, "Archive selected pages…", () => run(false))
+              button(parent, "Delete selected pages…", () => run(true))
+            }
+          } finally {
+            if (generate.isConnected) generate.disabled = false
+          }
+        })
+      })
+    }
+    mode.onchange = configure
+    configure()
+  }
+
+  async function moveTo(list, collection){
     const folders=list.filter(p=>kinds.get(p)==="folder"),dest=await pickFolder("Move "+list.length+" item"+(list.length>1?"s":"")+" to…",folders,list.length===1?list[0]:list.length+" selected items");
-    if(dest!==null)await transfer(list,dest);
+    if(dest!==null)await transfer(list,dest,collection);
   }
   async function moveOnePage(path,destFolder,newPath){
     const wikiId=currentWiki.id,target=newPath||((destFolder?destFolder+"/":"")+path.slice(path.lastIndexOf("/")+1));
@@ -1688,15 +1849,15 @@ async function pagesView(content, requestedPath, pane) {
   }
   // One page uses the page endpoints (any backend, no whole-wiki transaction). Several items or any folder
   // use one previewed, snapshotted selection job so links and indexes are rewritten once.
-  async function transfer(list,destination){
+  async function transfer(list,destination,collection){
     if(!list.length)return;
     if(!(await mayLeave()))return;
     dirty=false;
     const wikiId=currentWiki.id,deleting=destination===null;
-    if(list.length===1&&kinds.get(list[0])!=="folder"){await (deleting?deleteOnePage(list[0]):moveOnePage(list[0],destination));return;}
-    if(list.length===1){const only=list[0];await changeFolder(only,deleting,deleting?undefined:(destination?destination+"/":"")+only.slice(only.lastIndexOf("/")+1));return;}
+    if(!collection&&list.length===1&&kinds.get(list[0])!=="folder"){await (deleting?deleteOnePage(list[0]):moveOnePage(list[0],destination));return;}
+    if(!collection&&list.length===1){const only=list[0];await changeFolder(only,deleting,deleting?undefined:(destination?destination+"/":"")+only.slice(only.lastIndexOf("/")+1));return;}
     if(studioSession?.role!=="admin"){message("Moving or deleting several items or folders requires an administrator.",true);return;}
-    const body={items:list,destination},preview=await StudioApi.wiki("selection/preview","POST",body);
+    const body={items:list,destination,collection},preview=await StudioApi.wiki("selection/preview","POST",body);
     activePage=null;editing=false;editor.replaceChildren();
     el("h4",deleting?"Delete preview":"Move preview",editor);
     const ul=el("ul",undefined,editor);for(const e of preview.entries)el("li",e.to===null?e.from+" ("+e.kind+")":e.from+" → "+e.to,ul);
@@ -1739,7 +1900,7 @@ async function pagesView(content, requestedPath, pane) {
   function endDrag(){dragged=null;tree.classList.remove("dragging");rootDrop.hidden=true;rootDrop.classList.remove("drop-target");tree.querySelectorAll(".drop-target").forEach(n=>n.classList.remove("drop-target"));}
   const validDrop=dest=>!!dragged&&!writeReason()&&dragged.every(p=>p!==dest&&!dest.startsWith(p+"/"))&&!dragged.every(p=>parentOf(p)===dest);
   function dragOver(event,dest,node){if(validDrop(dest)){event.preventDefault();event.dataTransfer.dropEffect="move";node.classList.add("drop-target");}}
-  async function dropOn(event,dest,node){event.preventDefault();node.classList.remove("drop-target");const ok=validDrop(dest),list=dragged;endDrag();if(ok)await transfer(list,dest);}
+  async function dropOn(event,dest,node){event.preventDefault();node.classList.remove("drop-target");const ok=validDrop(dest),list=dragged;endDrag();if(ok)await transfer(list,dest,collection);}
   rootDrop.ondragover=event=>dragOver(event,"",rootDrop);rootDrop.ondragleave=()=>rootDrop.classList.remove("drop-target");rootDrop.ondrop=safely(event=>dropOn(event,"",rootDrop));
   async function branch(parent,path,level,offset=0) {
     const response=await StudioApi.wiki("children?path="+encodeURIComponent(path)+"&offset="+offset+"&limit=100");
@@ -2592,8 +2753,140 @@ async function sourcesView(content) {
     var officeParts = field(tuning.box, "Office extraction", ["auto", "always", "off"], "auto")
     var force = check(tuning.box, "Force reprocessing")
     const actions=row(body),result=el("div",undefined,body),approval=row(body);let approved=null,expectedModelSkips,working=false;
+    var officeSelections = {}
+    var officeReceipts = {}
+    var picker = el("section", undefined, body)
+    // Keep an explicit selection per source file and require preview after each edit.
+    function showOfficeChoices(documents, jobId) {
+      picker.replaceChildren()
+      documents.forEach(function(doc) {
+        if (!doc.dividers?.length) {
+          el("p", "Update the Studio server’s Tika oPack to select individual dividers in " + doc.source, picker)
+          return
+        }
+        var card = el("fieldset", undefined, picker)
+        el("legend", doc.source, card)
+        var saved = officeSelections[doc.source] || doc.selection
+        if (saved && (saved.digest !== doc.digest || saved.layoutHash !== doc.layoutHash)) saved = null
+        var slide = doc.rendered || /\.pptx?$/i.test(doc.source)
+        var unit = doc.rendered ? "Page" : "Slide"
+        var selectedIds = new Set(saved ? saved.groups.flatMap(group => group.ids) : doc.dividers.map(item => item.id))
+        var controls = []
+        var omitted = saved?.excludedParts || []
+        var restore = omitted.length ? check(card, "Restore previously deleted pages (" + omitted.length + ")") : null
+        if (slide) {
+          var ranges = field(card, unit + " ranges (for example 2–6, 10–12)")
+          ranges.value = saved ? saved.groups.map(group => group.ids[0] + (group.ids.length > 1 ? "-" + group.ids[group.ids.length - 1] : "")).join(", ") : "1-" + doc.dividers.length
+          el("p", doc.dividers.length + " " + unit.toLowerCase() + "s", card)
+          if (doc.rendered) {
+            button(card, "Download rendered page preview", async function() {
+              var pdf = await StudioApi.raw(wikiPath("office-preview/" + jobId + "?source=" + encodeURIComponent(doc.source)), {}, response => response.blob())
+              if (!card.isConnected) return
+              var link = el("a", undefined, card)
+              link.href = URL.createObjectURL(pdf)
+              link.download = "page-preview.pdf"
+              link.click()
+              link.remove()
+              setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+            })
+            var samples = el("details", undefined, card)
+            el("summary", "Preview rendered pagination", samples)
+            doc.dividers.forEach(item => el("p", item.label + " · " + (item.preview || "(empty)"), samples))
+          }
+        } else {
+          var search = field(card, "Find a sheet or section")
+          var list = el("details", undefined, card)
+          list.open = true
+          el("summary", "Sheets or sections", list)
+          var nested = doc.dividers.some(item => item.parent)
+          var cascade = nested ? check(card, "Select nested sections with their parent") : null
+          if (cascade) cascade.checked = true
+          var counts = new Map()
+          doc.dividers.forEach(item => counts.set(item.label, (counts.get(item.label) || 0) + 1))
+          doc.dividers.forEach(function(item) {
+            var title = item.label
+            if (counts.get(title) > 1) title += " (section " + item.id + ")"
+            var box = check(list, title)
+            box.checked = selectedIds.has(item.id)
+            controls.push({ item: item, box: box })
+            if (nested) {
+              var parent = item.parent
+              var depth = 0
+              while (parent) {
+                depth++
+                parent = doc.dividers[parent - 1].parent
+              }
+              box.parentElement.style.marginInlineStart = depth + "em"
+              box.onchange = function() {
+                if (!cascade.checked) return
+                var descendants = new Set([item.id])
+                controls.forEach(function(child) {
+                  if (descendants.has(child.item.parent)) {
+                    descendants.add(child.item.id)
+                    child.box.checked = box.checked
+                  }
+                })
+              }
+            }
+          })
+          search.oninput = function() {
+            controls.forEach(function(c) { c.box.parentElement.hidden = !c.item.label.toLowerCase().includes(search.value.toLowerCase()) })
+          }
+          ;["Select all", "Clear"].forEach(function(label) {
+            button(card, label, function() {
+              controls.forEach(function(c) { c.box.checked = label === "Select all" })
+              card.dispatchEvent(new Event("change"))
+            })
+          })
+        }
+        // Build disjoint groups so a slide belongs to exactly one destination folder.
+        function collect() {
+          var groups = []
+          var seen = new Set()
+          if (slide) {
+            ranges.value.split(",").forEach(function(token) {
+              var match = token.trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/)
+              var first = Number(match?.[1])
+              var last = Number(match?.[2] || first)
+              if (!match || first < 1 || last < first || last > doc.dividers.length) throw new Error( "Enter numbers between 1 and " + doc.dividers.length)
+              var ids = []
+              for (var n = first; n <= last; n++) {
+                if (seen.has(n)) throw new Error(unit + " ranges overlap at " + n)
+                seen.add(n)
+                ids.push(n)
+              }
+              groups.push({ name: first === last ? unit + " " + first : unit + "s " + first + "–" + last, ids: ids })
+            })
+          } else {
+            controls.filter(c => c.box.checked).forEach(function(c) { groups.push({ name: c.item.label, ids: [c.item.id] }) })
+          }
+          var picked = new Set(groups.flatMap(group => group.ids))
+          var previouslyPicked = new Set((saved?.groups || []).flatMap(group => group.ids))
+          var restored = doc.dividers.filter(item => picked.has(item.id) && !previouslyPicked.has(item.id))
+          var excludedParts = restore?.checked ? [] : omitted.filter(n => !restored.some(item => item.first <= n && n <= item.last))
+          return { digest: doc.digest, groups: groups, rendered: doc.rendered, layoutHash: doc.layoutHash, excludedParts: excludedParts }
+        }
+        function updateChoice() {
+          approved = null
+          apply.disabled = true
+          try {
+            officeSelections[doc.source] = collect()
+            preview.disabled = !!writeReason()
+          } catch (error) {
+            officeSelections[doc.source] = null
+            preview.disabled = true
+            message(error.message, true)
+          }
+        }
+        card.addEventListener("change", updateChoice)
+        if (slide) ranges.addEventListener("input", updateChoice)
+        updateChoice()
+      })
+    }
     var options = function() {
       var selected = { mode: mode.value, layout: layout.value, section: folder(), include: include.value, exclude: exclude.value, semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
+      selected.officeGrouped = officeParts.value !== "off"
+      if (Object.keys(officeSelections).length) selected.officeSelections = officeSelections
       if (importReconcile.value !== "saved") selected.reconcile = importReconcile.value
       if (importValidation.value !== "saved") selected.reconcileLlm = importValidation.value
       return selected
@@ -2608,7 +2901,8 @@ async function sourcesView(content) {
         const eligible = finished.result?.eligible_sources
         const noEligible = (skipped.length || oversized.length) && !eligible?.length
         expectedModelSkips = Array.isArray(eligible) ? skipped.map(item => item.path) : undefined
-        if (finished.status === "completed" && !finished.result?.truncated && requested === signature() && !noEligible) {
+        if (finished.status === "completed" && !finished.result?.truncated && requested === signature() && !finished.result?.office_documents?.some(doc => doc.selectionStale) && !noEligible) {
+          officeReceipts = Object.fromEntries((finished.result?.office_documents || []).map(doc => [doc.source, doc.receipt]))
           approved = requested
           apply.disabled = !!writeReason()
           apply.textContent = skipped.length || oversized.length ? "Import eligible files" : "4. Import into wiki"
@@ -2619,6 +2913,40 @@ async function sourcesView(content) {
         }
       }finally{working=false;if(preview.isConnected)preview.disabled=!!writeReason();}
     });disable(preview,writeReason());
+    if (Object.keys(source.files || {}).some(path => /\.(docx?|pptx?|xlsx?)$/i.test(path))) {
+      var viewMode
+      var choose = button(actions, "Choose Office content…", async function() {
+        if (working) return
+        working = true
+        choose.disabled = true
+        preview.disabled = true
+        apply.disabled = true
+        approved = null
+        try {
+          var opts = options()
+          delete opts.officeSelections
+          opts.officeparts = "always"
+          if (viewMode) opts.officeView = viewMode.value === "Rendered pages" ? "pages" : "headings"
+          var job = await queue("ingestions", { sourceId: source.id, revision: source.revision, preview: true, options: opts, confirmation: { acknowledgePrune: prune.checked } })
+          var finished = await job.finished
+          if (!picker.isConnected || currentWiki?.id !== wikiId) return
+          if (!finished.result?.office_documents?.length) {
+            outcome(result, finished.result)
+            return
+          }
+          if (!viewMode && finished.result.office_documents.some(doc => /\.docx$/i.test(doc.source) && doc.renderAvailable)) {
+            viewMode = field(actions, "Word selection mode", ["Headings", "Rendered pages"])
+            viewMode.onchange = function() { choose.click() }
+          }
+          showOfficeChoices(finished.result.office_documents, job.id)
+        } finally {
+          working = false
+          choose.disabled = !!writeReason()
+          preview.disabled = !!writeReason()
+        }
+      })
+      disable(choose, writeReason())
+    }
     const apply = button(approval, "4. Import into wiki", async function() {
       if (working) return
       if (!approved || approved !== signature()) throw new Error("Run a fresh preview first")
@@ -2636,7 +2964,7 @@ async function sourcesView(content) {
         if (!apply.isConnected || currentWiki?.id !== wikiId) return
         if (!approved || approved !== signature()) throw new Error("Options changed. Run a fresh preview first.")
         const job = await queue("ingestions", {
-          sourceId: source.id, revision: source.revision, preview: false, options: options(),
+          sourceId: source.id, revision: source.revision, preview: false, options: { ...options(), officeReceipts },
           expectedModelSkips, confirmation: { acknowledgePrune: prune.checked }
         })
         approved = null

@@ -285,6 +285,23 @@ option. Structured pages preserve the original text and source locations and use
 normalization for the Office parts.
 Run Preview to inspect the proposed index and parts before applying.
 
+### Import selected Office content
+
+New Office imports in Studio group the whole document by default with the current Tika reader. Existing imports retain their layout until you select dividers. In **Preview and import**, choose **Choose Office content…** to inspect small or large documents. Select worksheets or Word headings by name, or enter slide ranges such as `2–6, 10–12`. Each range, sheet, or selected section gets a folder with a contents page and searchable text parts. Speaker notes stay with their slides. **Preview changes** lists writes and removals, including the conversion of a previously flat import. Divider selection requires the Tika oPack version 20261201 or later.
+
+Studio remembers selections and moved groups. Deleted groups appear unchecked the next time you open the picker. Select one again to restore it. When a document revision changes, review its dividers again before applying a saved positional selection.
+
+For printed DOCX pages, set `STUDIO_OFFICE_RENDER_IMAGE` in the Studio environment to a local Docker image containing LibreOffice Writer (`soffice`), fonts, `/bin/sh`, and `timeout`. The worker runs it offline with read-only storage and a bounded temporary directory. In the picker choose **Rendered pages**, download the PDF to inspect its pagination, then select page ranges. Fonts and LibreOffice can paginate differently from Word. Headings are available without Docker.
+
+### Work with selected wiki pages
+
+Mark files or folders in **Pages** and select **Work with pages…**. The preview expands folders recursively. Uncheck any pages to exclude before generating a draft.
+
+- **Consolidate pages** uses the main model to draft a reference page with source links. Review and edit the draft, then save it to a new path. Keep the originals or preview an archive move or deletion.
+- **Compare folders** takes a baseline and comparison folder from the same wiki. It reports changed text, metadata, additions, removals, and unambiguous exact moves. Optional decision-model matches can be edited before including them in the change report. Enable the main model for a narrative summary.
+- **Build folder index** generates a linked directory by folder. Enable model descriptions when wanted.
+- **Review duplicates** groups identical page bodies. Inspect metadata and incoming links, choose a keeper per group, then preview cleanup. The move/delete workflow takes a recovery snapshot.
+
 The reader is `Tika.extractParts` from the Tika oPack (20261130 or newer; run
 `opack update Tika` if Studio reports it missing). It needs Java 17 or newer;
 a plain JRE, such as the one in the OpenAF container images, is enough. It runs in a

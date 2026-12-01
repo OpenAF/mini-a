@@ -291,6 +291,20 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
       if (Object.prototype.hasOwnProperty.call(plan.mapping, old)) {
         if (owners[old]) throw new Error("folder-ambiguous-ownership")
         owners[old] = true
+        // A removed Office group stays deselected on the next import.
+        var parent = state.sources[owner.officeParent]
+        if (next === null && parent && parent.officeSelection && owner.officePartNumber) {
+          var excludedParts = parent.officeSelection.excludedParts || []
+          if (excludedParts.indexOf(owner.officePartNumber) < 0) excludedParts.push(owner.officePartNumber)
+          parent.officeSelection.excludedParts = excludedParts
+        }
+        if (next === null && parent && parent.officeSelection && isArray(owner.officeGroupIds) && entries.some(function(entry) {
+          return old.indexOf(entry.from + "/") === 0
+        })) {
+          parent.officeSelection.groups = parent.officeSelection.groups.filter(function(group) {
+            return group.ids.join(",") !== owner.officeGroupIds.join(",")
+          })
+        }
         if (next === null) { delete state.sources[key]; Object.keys(state.chunks).forEach(function(id) { if (state.chunks[id].sourceKey === key) delete state.chunks[id] }); return }
         owner.page = next
         ;(owner.chunks || []).forEach(function(chunk) { chunk.page = next })

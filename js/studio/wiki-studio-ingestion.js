@@ -49,7 +49,7 @@ WikiStudioServer.prototype.sourceOperation = function(w, route, body) {
       return isString(path) && Object.prototype.hasOwnProperty.call(source.files || {}, path)
     }), 400, "invalid_preview", "Preview again before importing")
     var models = WikiStudio.modelAvailability().actions
-    var o=body.options||{}; WikiStudio.fields(o,["mode","layout","section","include","exclude","prune","semantic","maxfiles","maxfilesize","tuning","force","officeparts"].concat(Object.keys(MiniAGraphBuild.reconcileDefaults)))
+    var o=body.options||{}; WikiStudio.fields(o,["mode","layout","section","include","exclude","prune","semantic","maxfiles","maxfilesize","tuning","force","officeparts","officeSelections","officeReceipts","officeView","officeGrouped"].concat(Object.keys(MiniAGraphBuild.reconcileDefaults)))
     WikiStudio.assert(!isDef(body.preview)||isBoolean(body.preview),400,"invalid_options","Preview must be boolean")
     WikiStudio.assert(!isDef(o.mode)||["auto","normalize","raw","distill"].indexOf(o.mode)>=0,400,"invalid_options","Unsupported ingestion mode")
     WikiStudio.assert(isUnDef(o.officeparts) || ["auto", "always", "off"].indexOf(o.officeparts) >= 0,
@@ -73,6 +73,24 @@ WikiStudioServer.prototype.sourceOperation = function(w, route, body) {
     var tuning = this.resolveTuning(w, "ingestion", overrides)
     var ordinaryBytes = this.config.maxSourceBytes
     var officeBytes = this.config.maxOfficeSourceBytes || ordinaryBytes
+    if (isDef(o.officeGrouped)) WikiStudio.assert(isBoolean(o.officeGrouped), 400, "invalid_selection", "Office grouping must be boolean")
+    if (isDef(o.officeView)) WikiStudio.assert(body.preview === true && ["pages", "headings"].indexOf(o.officeView) >= 0, 400, "invalid_preview", "Choose a Word preview mode")
+    if (isDef(o.officeReceipts)) WikiStudio.assert(isMap(o.officeReceipts) && Object.keys(o.officeReceipts).every(function(path) {
+      return Object.prototype.hasOwnProperty.call(source.files, path) && /^[a-f0-9]{64}$/.test(o.officeReceipts[path])
+    }), 400, "invalid_preview", "Invalid Office preview receipt")
+    if (isDef(o.officeSelections)) {
+      WikiStudio.assert(isMap(o.officeSelections), 400, "invalid_selection", "Expected Office document selections")
+      Object.keys(o.officeSelections).forEach(function(path) {
+        var choice = o.officeSelections[path]
+        WikiStudio.assert(Object.prototype.hasOwnProperty.call(source.files, path) && /\.(docx?|pptx?|xlsx?)$/i.test(path) && isMap(choice) &&
+          (isUnDef(choice.excludedParts) || isArray(choice.excludedParts) && choice.excludedParts.length <= 16384 && choice.excludedParts.every(function(n) { return isNumber(n) && Math.floor(n) === n && n > 0 })) &&
+          isString(choice.digest) && /^[a-f0-9]{64}$/.test(choice.digest) && isArray(choice.groups) && choice.groups.length <= 16384 &&
+          choice.groups.every(function(group) {
+            return isMap(group) && isString(group.name) && group.name.length > 0 && group.name.length <= 1024 &&
+              isArray(group.ids) && group.ids.length > 0 && group.ids.every(function(id) { return isNumber(id) && id >= 1 && Math.floor(id) === id })
+          }), 400, "invalid_selection", "Preview this Office file and choose its dividers again")
+      })
+    }
     var officeParts = o.officeparts || "auto"
     var inherited = isUnDef(tuning.maxfilesize)
     var fileBytes = inherited ? ordinaryBytes : Math.min(tuning.maxfilesize, ordinaryBytes)
@@ -81,7 +99,7 @@ WikiStudioServer.prototype.sourceOperation = function(w, route, body) {
     if (officeRequiresParts) officeFileBytes = fileBytes
     WikiStudio.assert(isUnDef(o.force) || isBoolean(o.force), 400, "invalid_options", "Force must be boolean")
     if(o.prune===true) WikiStudio.assert(body.confirmation&&body.confirmation.acknowledgePrune===true,400,"confirmation_required","Explicit prune confirmation required; empty-source authorization is not available")
-    return {operation:"ingest.run",params:{graphOverrides:graphOverrides,sourceId:source.id,sourceName:source.name,revision:source.revision,staging:source.staging,inventoryChecksum:source.inventoryChecksum,dryrun:body.preview!==false,mode:o.mode || (models.distill ? "auto" : "normalize"),expectedModelSkips:modelSkips,layout:o.layout||"source",section:section,include:o.include||"",exclude:o.exclude||"",prune:o.prune===true,semantic:o.semantic===true,tuning:tuning,force:o.force===true,officeparts:officeParts,maxfiles:tuning.maxfiles,maxfilesize:fileBytes,maxofficefilesize:officeFileBytes,officeRequiresParts:officeRequiresParts}}
+    return {operation:"ingest.run",params:{graphOverrides:graphOverrides,sourceId:source.id,sourceName:source.name,revision:source.revision,staging:source.staging,inventoryChecksum:source.inventoryChecksum,dryrun:body.preview!==false,mode:o.mode || (models.distill ? "auto" : "normalize"),expectedModelSkips:modelSkips,layout:o.layout||"source",section:section,include:o.include||"",exclude:o.exclude||"",prune:o.prune===true,semantic:o.semantic===true,tuning:tuning,force:o.force===true,officeGrouped:o.officeGrouped,officeView:o.officeView,officeReceipts:o.officeReceipts,officeSelections:o.officeSelections,officeparts:officeParts,maxfiles:tuning.maxfiles,maxfilesize:fileBytes,maxofficefilesize:officeFileBytes,officeRequiresParts:officeRequiresParts}}
   }
   if(route==="absorptions") {
     WikiStudio.fields(body,["action","sourceWikiIds","paths","tags","topic","exclude","planId","confirmation","tuning"])
@@ -133,7 +151,7 @@ WikiStudio.executeSource = function(config,w,job,logFn,backup,isCancelled) {
     var effective = server.manager(w, false, function(wm) { return wm.graphBuildSettings(p.graphOverrides || {}).effective }, { skipBootstrap: true })
     var graph = WikiStudio.availableGraphOptions(effective)
     ;["reconcile", "reconcileLlm", "modelHelp"].forEach(function(key) { a["wikigraph" + key.toLowerCase()] = graph[key] })
-    params={studiosource:true,visionavailable:WikiStudio.modelAvailability().actions.vision,expectedmodelskips:p.expectedModelSkips,source:p.staging,sourceid:w.id+"--"+p.sourceId,mode:p.mode,layout:p.layout,section:p.section,dryrun:p.dryrun,include:p.include,exclude:p.exclude,prune:p.prune,maxfilekb:p.maxfilesize/1024,chunkchars:p.tuning?p.tuning.chunkchars:24000,concurrency:p.tuning?p.tuning.concurrency:4,force:p.force===true,officeparts:p.officeparts || "auto",maxstagebytes:config.maxStageBytes || 268435456}
+    params={studiosource:true,visionavailable:WikiStudio.modelAvailability().actions.vision,expectedmodelskips:p.expectedModelSkips,source:p.staging,sourceid:w.id+"--"+p.sourceId,mode:p.mode,layout:p.layout,section:p.section,dryrun:p.dryrun,include:p.include,exclude:p.exclude,prune:p.prune,maxfilekb:p.maxfilesize/1024,chunkchars:p.tuning?p.tuning.chunkchars:24000,concurrency:p.tuning?p.tuning.concurrency:4,force:p.force===true,officegrouped:p.officeGrouped,officeview:p.officeView,officereceipts:p.officeReceipts,officeselections:p.officeSelections,officeparts:p.officeparts || "auto",maxstagebytes:config.maxStageBytes || 268435456}
     if (isNumber(p.maxofficefilesize)) params.maxofficefilekb = p.maxofficefilesize / 1024
     if (p.officeRequiresParts === true) params.officerequiresparts = true
   } else if(/^ingest\.(recovery|resume|discard)$/.test(op))params=p.id?{id:p.id}:{}
@@ -174,4 +192,35 @@ WikiStudioServer.prototype.sourceUpdateRun = function(w, job, result) {
     WikiStudio.atomic(self.sourcePath(w, p.sourceId), record)
     return true
   })
+}
+
+// Download only the rendered artifact belonging to this wiki's current source revision.
+WikiStudioServer.prototype.streamOfficePreview = function(req, ex, role) {
+  WikiStudio.authorize(role, "admin")
+  var parts = req.path.split("/")
+  var wiki = this.registry.verify(this.registry.get(parts[4]))
+  var jobs = this.jobs || new WikiStudioJobs(this.config)
+  var job = jobs.get(parts[6])
+  WikiStudio.assert(job.wikiId === wiki.id && job.rootIdentity === wiki.identity && job.operation === "ingest.run" && job.params.dryrun && job.status === "completed", 404, "missing_preview", "Preview is unavailable")
+  var source = this.sourceGet(wiki, job.params.sourceId)
+  WikiStudio.assert(source && source.revision === job.params.revision, 409, "source_changed", "Preview the current revision")
+  var result = WikiStudio.json(jobs.dir(job.id) + "/result.json", {})
+  var doc = (result.office_documents || []).filter(function(item) { return item.source === req.query.source && item.rendered })[0]
+  WikiStudio.assert(doc && /^minia-office-[a-f0-9]{64}-[0-9]+$/.test(doc.renderStage), 404, "missing_preview", "Preview is unavailable")
+  var tmp = new java.io.File(String(java.lang.System.getProperty("java.io.tmpdir"))).getCanonicalFile()
+  var pdf = new java.io.File(new java.io.File(tmp, doc.renderStage), "rendered.pdf")
+  WikiStudio.noLinks(String(pdf))
+  WikiStudio.assert(pdf.isFile() && pdf.length() <= this.config.maxStageBytes, 410, "expired_preview", "Preview expired. Choose Office content again.")
+  WikiStudio.assert(WikiStudio.hashFile(String(pdf)) === doc.pdfHash, 409, "preview_changed", "Rendered preview changed. Choose Office content again.")
+  this.audit(req.requestId, role, "GET Office preview", wiki.id)
+  var stream = new java.io.FileInputStream(pdf)
+  try {
+    ex.getResponseHeaders().set("Content-Type", "application/pdf")
+    ex.getResponseHeaders().set("Content-Disposition", 'attachment; filename="page-preview.pdf"')
+    ex.sendResponseHeaders(200, pdf.length())
+    stream.transferTo(ex.getResponseBody())
+  } finally {
+    stream.close()
+    ex.close()
+  }
 }

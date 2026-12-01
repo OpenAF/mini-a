@@ -179,7 +179,7 @@ WikiStudioServer.prototype.cachedLint = function(w, inventory, paging) {
 
 WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
   var self = this, q = req.query || {}, body = req.body || {}, route = parts.join("/"), read = req.method === "GET"
-  if (this.jobWikiRoute && ["dreams", "ingestions", "absorptions", "graph/rebuild", "graph/settings", "graph/preview", "graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile", "backups", "changes", "maintenance", "sources", "folders/preview", "folders/move", "folders/delete", "selection/preview", "selection/move", "selection/delete", "exports"].indexOf(route) >= 0 || this.jobWikiRoute && /^(backups|exports|sources)\//.test(route)) return this.jobWikiRoute(req, w, parts, role)
+  if (this.jobWikiRoute && ["collections/preview", "collections/draft", "dreams", "ingestions", "absorptions", "graph/rebuild", "graph/settings", "graph/preview", "graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile", "backups", "changes", "maintenance", "sources", "folders/preview", "folders/move", "folders/delete", "selection/preview", "selection/move", "selection/delete", "exports"].indexOf(route) >= 0 || this.jobWikiRoute && /^(backups|exports|sources)\//.test(route)) return this.jobWikiRoute(req, w, parts, role)
   // GETs only read the wiki, so they share the lock; writes stay exclusive
   return (read ? WikiStudio.wikiReadLock : WikiStudio.wikiLock)(this.config.home, w.id, function() {
     self.registry.verify(w)
@@ -210,11 +210,14 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
     if (["page", "pages", "pages/move"].indexOf(route) >= 0 && !read) {
       WikiStudio.authorize(role, "editor", w)
       WikiStudio.assert(WikiStudio.pending(w.root).length===0,423,"recovery_pending","Pending ingestion/absorption journal; recover before manual page edits")
-      WikiStudio.fields(body, route === "pages/move" ? ["source", "destination", "expectedRevision"] : ["path", "content", "expectedRevision", "confirmation"])
+      WikiStudio.fields(body, route === "pages/move" ? ["source", "destination", "expectedRevision"] : ["path", "content", "expectedRevision", "confirmation"].concat(route === "pages" ? ["collection"] : []))
       var path = route === "pages/move" ? body.source : q.path || body.path
       WikiStudio.pagePath(path)
       if (route === "pages/move") { WikiStudio.safeFile(w.root, body.destination); WikiStudio.assert(!io.fileExists(w.root + "/" + body.destination), 409, "destination_exists", "Destination exists") }
       var creating = route === "pages" && req.method === "POST"
+      if (isDef(body.collection)) {
+        WikiStudio.assert(creating && body.collection.destination === path && WikiStudio.collectionInputs(w, body.collection).revision === body.collection.revision, 409, "selection_changed", "Source pages changed. Generate a fresh draft.")
+      }
       self.revision(w, path, body.expectedRevision, creating)
       if (req.method === "DELETE") WikiStudio.assert(body.confirmation === path, 400, "confirmation_required", "Confirm deletion by exact path")
       if (req.method === "PUT" || creating) self.validateMarkdown(body.content)
@@ -226,7 +229,15 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       var result = self.manager(w, true, function(wm) {
         self.revision(w, path, body.expectedRevision, creating)
         if (route === "pages/move" && req.method === "POST") return wm.move(path, body.destination)
-        if (route === "page" && req.method === "DELETE") return wm.delete(path)
+        if (route === "page" && req.method === "DELETE") {
+          var owner = (wm.read(path).meta || {}).ingest_source_key
+          if (owner && (wm.knowledgeLoadState().sources[owner] || {}).officePartNumber) {
+            var preview = wm.previewSelection([path], null)
+            WikiStudio.assert(preview.ok, 409, "selection_changed", preview.error || "Cannot delete imported page")
+            return wm.deleteSelection([path], { expectedRevision: preview.revision, confirmation: preview.confirmation })
+          }
+          return wm.delete(path)
+        }
         if ((route === "page" && req.method === "PUT") || creating) return wm.write(path, body.content, __, { preserveRaw: true })
         WikiStudio.fail(405, "method_not_allowed", "Method not allowed")
       })

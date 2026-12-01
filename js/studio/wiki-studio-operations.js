@@ -2,6 +2,8 @@
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 
 loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+loadLib(__miniAPath("js/studio/wiki-studio-collections.js"))
+
 WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   var route = parts.join("/"), body = req.body || {}, self = this, jobs = this.jobs || new WikiStudioJobs(this.config)
   if (route === "absorptions" && req.method === "GET") {
@@ -46,7 +48,13 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   WikiStudio.assert(req.method === "POST", 405, "method_not_allowed", "Use POST to submit jobs")
   WikiStudio.authorize(role, "admin", w)
   var operation, params = {}
-  if (/^folders\/(preview|move|delete)$/.test(route)) {
+  if (route === "collections/preview" || route === "collections/draft") {
+    var input = WikiStudio.collectionInputs(w, body)
+    if (route === "collections/preview") return input
+    WikiStudio.assert(body.revision === input.revision && input.paths.length, 409, "preview_required", "Review the resolved pages first")
+    params = body
+    operation = "collection.draft"
+  } else if (/^folders\/(preview|move|delete)$/.test(route)) {
     WikiStudio.fields(body, ["source", "destination", "expectedRevision", "confirmation"])
     WikiStudio.safeFile(w.root, body.source, false)
     if (body.destination) WikiStudio.safeFile(w.root, body.destination, false)
@@ -62,9 +70,10 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     params = {from:body.source,to:route === "folders/move" ? body.destination : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
     operation = route === "folders/move" ? "wiki.folderMove" : "wiki.folderDelete"
   } else if (/^selection\/(preview|move|delete)$/.test(route)) {
-    WikiStudio.fields(body, ["items", "destination", "expectedRevision", "confirmation"])
+    WikiStudio.fields(body, ["items", "destination", "expectedRevision", "confirmation", "collection"])
     WikiStudio.assert(isArray(body.items) && body.items.length > 0 && body.items.length <= 500, 400, "invalid_items", "Select between 1 and 500 items")
     body.items.forEach(function(i) { WikiStudio.assert(isString(i), 400, "invalid_items", "Items must be paths"); WikiStudio.safeFile(w.root, i, false) })
+    if (isDef(body.collection)) WikiStudio.verifyCollectionCleanup(w, body.items, body.collection)
     var dest = isString(body.destination) ? body.destination : null
     if (dest) WikiStudio.safeFile(w.root, dest, false)
     if (route === "selection/preview") return WikiStudio.wikiLock(this.config.home, w.id, function() {
@@ -76,7 +85,7 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}$/.test(body.expectedRevision), 400, "preview_required", "Preview the selection first")
     if (route === "selection/delete") WikiStudio.assert(body.confirmation === "delete " + body.items.length + (body.items.length === 1 ? " item" : " items") && dest === null, 400, "confirmation_required", "Confirm deletion by typing: delete " + body.items.length + (body.items.length === 1 ? " item" : " items"))
     else WikiStudio.assert(dest !== null, 400, "destination_required", "Choose a destination folder (empty for the wiki root)")
-    params = {items:body.items,to:route === "selection/move" ? dest : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
+    params = {items:body.items,collection:body.collection,to:route === "selection/move" ? dest : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
     operation = route === "selection/move" ? "wiki.selectionMove" : "wiki.selectionDelete"
   } else if (["graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile"].indexOf(route) >= 0) {
     WikiStudio.fields(body, MiniAGraphBuild.fields.concat(["confirmExpensive"]))
@@ -193,7 +202,12 @@ var wikiStudioRunWorker = function(config, id) {
       if(isFunction(WikiStudio.contentDiffs)) diff=WikiStudio.contentDiffs(config,w,backup,diff)
       WikiStudio.atomic(jobs.dir(id) + "/after.json", after); WikiStudio.atomic(jobs.dir(id) + "/changes.json", diff)
       if (operation === "dream.plan") WikiStudio.assert(WikiStudio.fingerprint(beforeState) === WikiStudio.fingerprint(WikiStudio.scan(w.root,true)), 500, "plan_mutated", "Maintenance preview unexpectedly changed wiki files")
+      var draftHash = operation === "collection.draft" && isString(result.content) ? sha256(result.content) : __
       result = MiniAWikiOps.sanitize(result || {ok:false}, {model:String(getEnv("OAF_MODEL")||""),modeldec:String(getEnv("OAF_LC_MODEL")||"")})
+      if (draftHash && sha256(result.content) !== draftHash) {
+        result.partial = true
+        result.warning = "The generated draft contains redacted material. Review the sources before running a narrower selection."
+      }
       var outcomes = [result].concat(isMap(result.result) ? [result.result] : [])
       var cancelled = outcomes.some(function(r) { return r.status === "cancelled" || r.cancelled === true })
       var failed = outcomes.some(function(r) { return r.ok === false || r.status === "failed" })
@@ -228,12 +242,13 @@ var wikiStudioRunWorker = function(config, id) {
   } catch(e) {
     jobs.event(id,"failed",e.status ? e.message : "Engine failed; inspect recovery artifacts", "error")
     // A manual snapshot rejected by its quota never changes the wiki.
-    var recoveryRequired = started && !(j.operation === "backup.snapshot" && e.code === "backup_limit")
+    var recoveryRequired = started && j.operation !== "collection.draft" && !(j.operation === "backup.snapshot" && e.code === "backup_limit")
     jobs.update(id, {status: recoveryRequired ? "recovery-required" : "failed",phase:"failed",completedAt:WikiStudio.now(),error: e.code || "engine_error",warning: e.status ? WikiStudio.redact(e.message) : "Worker failed. Inspect engine recovery; partial writes may remain."})
   }
 }
 var wikiStudioExecute = function(config, w, job, logFn, backup) {
   var p = job.params, operation = job.operation
+  if (operation === "collection.draft") return WikiStudio.collectionDraft(config, w, job, logFn)
   var a = { wikiroot: w.root, wikiaccess: "rw", wikiretrievalv2: true, usewikigraph: w.graph.enabled, wikigraphsemantic: isDef(p.semantic) ? p.semantic === true : __, dreammaxsteps: p.dreammaxsteps || 40 }
   Object.keys(p.tuning || {}).forEach(function(key) { a[key] = p.tuning[key] })
   // A writable manager may bootstrap an empty registered directory even for a
@@ -265,6 +280,7 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
     } finally { wm.close() }
   }
   if (operation === "wiki.selectionMove" || operation === "wiki.selectionDelete") {
+    if (isDef(p.collection)) WikiStudio.verifyCollectionCleanup(w, p.items, p.collection)
     var sm = new MiniAWikiManager({ root: w.root, backend: "fs", access: "rw", skipBootstrap: true,
       usegraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false, wikilexical: WikiStudio.writerLexicalConfig(w) })
     try {

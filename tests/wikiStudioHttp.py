@@ -108,6 +108,28 @@ try:
     request("session", headers={"Origin": "https://evil.invalid"}, status=403)
     for name in ["a", "b"]:
         request("wikis", "POST", {"id": name, "name": name.upper(), "root": str(root / name), "access": "rw"})
+    # Resolve recursive inputs and run the model-free collection actions in real workers.
+    collections = root / "a" / "collections"
+    for folder in ["before", "after"]:
+        (collections / folder).mkdir(parents=True)
+    (collections / "before" / "old.md").write_text("# Identical\n")
+    (collections / "after" / "new.md").write_text("# Identical\n")
+    (collections / "before" / "changed.md").write_text("before\n")
+    (collections / "after" / "changed.md").write_text("after\n")
+    for action in ["compare", "index", "duplicates"]:
+        options = {"action": action, "items": ["collections/before", "collections/after"], "destination": "collections/report.md"}
+        preview = request("wikis/a/collections/preview", "POST", options)
+        assert len(preview["paths"]) == 4
+        options["revision"] = preview["revision"]
+        draft = job("wikis/a/collections/draft", options)["result"]
+        assert draft["covered"] == 4
+        if action == "compare":
+            assert "Moved" in draft["content"] and "- before" in draft["content"] and "+ after" in draft["content"], draft
+        elif action == "duplicates":
+            assert len(draft["duplicates"]) == 1 and len(draft["duplicates"][0]) == 2, draft
+        else:
+            assert "old.md" in draft["content"]
+    shutil.rmtree(collections)
     # The default Office quota reaches Preview and Apply without model credentials.
     settings_path = "wikis/a/settings/ingestion"
     settings = request(settings_path)
@@ -195,6 +217,36 @@ try:
     assert any("-parts/" in hit["path"] and hit.get("sourceFile") == "sample.docx" and hit.get("sourceLocation") for hit in office_hits["results"])
     office_again = job("wikis/a/ingestions", dict(office_run, preview=False))["result"]
     assert office_again["skipped_unchanged"] == 2
+    workbook = next(doc for doc in office_preview["office_documents"] if doc["source"].endswith(".xlsx"))
+    sheet = workbook["dividers"][0]
+    choice = {"digest": workbook["digest"], "groups": [{"name": sheet["label"], "ids": [sheet["id"]]}]}
+    selected = dict(office_run, options={"officeparts": "always", "officeSelections": {"sample.xlsx": choice}})
+    proposal = job("wikis/a/ingestions", selected)["result"]
+    assert any(p.endswith("/contents.md") for p in proposal["planned_writes"]), proposal
+    assert proposal["planned_removals"]
+    selected["options"]["officeReceipts"] = {doc["source"]: doc["receipt"] for doc in proposal["office_documents"]}
+    applied = job("wikis/a/ingestions", dict(selected, preview=False))["result"]
+    assert applied["ok"] and set(applied["written"]) == set(proposal["planned_writes"]), applied
+    repeat = job("wikis/a/ingestions", dict(office_run, preview=False))["result"]
+    assert repeat["skipped_unchanged"] == 2, repeat
+    # Folder moves and deletions must survive re-import, including restoration through the picker.
+    group_path = next(p.rsplit("/", 1)[0] for p in applied["written"] if p.endswith("/contents.md"))
+    moved_path = "office/relocated-sheet"
+    move = {"source": group_path, "destination": moved_path}
+    move["expectedRevision"] = request("wikis/a/folders/preview", "POST", move)["revision"]
+    job("wikis/a/folders/move", move)
+    after_move = job("wikis/a/ingestions", dict(office_run, preview=False))["result"]
+    assert (root / "a" / moved_path / "contents.md").exists() and not (root / "a" / group_path).exists(), after_move
+    removal = {"source": moved_path}
+    removal["expectedRevision"] = request("wikis/a/folders/preview", "POST", removal)["revision"]
+    removal["confirmation"] = moved_path
+    job("wikis/a/folders/delete", removal)
+    after_delete = job("wikis/a/ingestions", dict(office_run, preview=False))["result"]
+    assert not (root / "a" / moved_path).exists() and not (root / "a" / group_path).exists(), after_delete
+    restore = job("wikis/a/ingestions", selected)["result"]
+    selected["options"]["officeReceipts"] = {doc["source"]: doc["receipt"] for doc in restore["office_documents"]}
+    job("wikis/a/ingestions", dict(selected, preview=False))
+    assert (root / "a" / group_path / "contents.md").exists()
     # A small document still falls back if ordinary extraction truncates its text.
     long_document = io.BytesIO()
     with zipfile.ZipFile(fixtures / "sample.docx") as original, zipfile.ZipFile(long_document, "w") as expanded:
@@ -347,7 +399,11 @@ try:
     request("wikis/a/sources", "POST", {"id": "broken-office", "name": "Broken Office", "type": "upload", "uploadId": broken_id})
     broken_run = {"sourceId": "broken-office", "revision": broken_id, "options": {"officeparts": "always"}}
     broken_result = job("wikis/a/ingestions", broken_run, expected="recovery-required")["result"]
-    assert broken_result["failed"] == [{"source": broken_file, "error": "Cannot extract Office document (java.lang.NumberFormatException, parser exit 1)"}], broken_result["failed"]
+    # Both supported parser generations redact the cell value; the older one includes an exit status.
+    assert broken_result["failed"] in [
+        [{"source": broken_file, "error": "Cannot extract Office document (java.lang.NumberFormatException)"}],
+        [{"source": broken_file, "error": "Cannot extract Office document (java.lang.NumberFormatException, parser exit 1)"}],
+    ], broken_result["failed"]
     assert not broken_result["planned_writes"]
 
     # Simulate an abrupt crash; no active engine is being interrupted here.
