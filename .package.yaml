@@ -52,7 +52,7 @@ name: mini-a
 main: mini-a-con.js
 mainJob: ''
 license: Apache 2.0 license
-version: '20261201'
+version: '20261202'
 dependencies:
   openaf: '>=20250915'
 files:
@@ -171,6 +171,7 @@ files:
 - js/memory/mini-a-reflection-queue.js
 - js/mini-a-paths.js
 - js/session/mini-a-con.js
+- js/session/mini-a-mcp-client.js
 - js/session/mini-a-mcptest.js
 - js/session/mini-a-memoryman.js
 - js/session/mini-a-modelman.js
@@ -198,6 +199,9 @@ files:
 - js/studio/wiki-studio-registry.js
 - js/studio/wiki-studio-sources.js
 - js/web/mini-a-advanced.js
+- js/web/mini-a-call-flow.js
+- js/web/mini-a-mcp-context.js
+- js/web/mini-a-mcptest-web.js
 - js/web/mini-a-web-artifacts.js
 - js/web/mini-a-web-attachments.js
 - js/web/mini-a-web-embed.js
@@ -263,6 +267,7 @@ files:
 - mini-a-dreams.js
 - mini-a-eval.yaml
 - mini-a-ingest.yaml
+- mini-a-mcptest-web.yaml
 - mini-a-mcptest.js
 - mini-a-memoryman.js
 - mini-a-modelman.js
@@ -279,17 +284,32 @@ files:
 - public/advanced.css
 - public/advanced.js
 - public/apple-touch-icon.png
+- public/call-views.css
+- public/call-views.js
 - public/data-editor.js
+- public/diagram-preview.css
+- public/diagram-preview.js
 - public/embed-context.js
 - public/embed.js
 - public/favicon.ico
 - public/index.md
+- public/mcp-arguments.js
+- public/mcptest/context.js
+- public/mcptest/index.html
+- public/mcptest/tester.css
+- public/mcptest/tester.js
+- public/mcptest/views.js
+- public/pane-dock.js
+- public/result-actions.css
+- public/result-actions.js
 - public/showdown.min.js
+- public/slon.js
 - public/studio/index.html
 - public/studio/studio-mcp.js
 - public/studio/studio-theme.js
 - public/studio/studio.css
 - public/studio/studio.js
+- public/workspace-views.js
 - skills/mini-a-contract-authoring/SKILL.md
 - skills/mini-a-contract-authoring/references/CONTRACT.md
 - skills/mini-a-decisions/SKILL.md
@@ -329,43 +349,43 @@ filesHash:
   .gitignore: 84212e41a206d7fe17afca1f63b841add75d0a47
   .odoc.db: c34866edd2a38fc05b81884dbdd56e083959f65a
   AGENT-CHEATSHEET.md: 38a09d995d38b824a4c68397162040b15c425996
-  AGENTS.md: 194e4ea471d918d76b2f91e8c077ab53122828b3
+  AGENTS.md: bc454a12eea0cf263f323e0e900151ed2647d0cb
   CHEATSHEET.md: 4126bd6715e0457ecbfabd8e4733b9a57606bf9f
   CODE_OF_CONDUCT.md: 727a666bab2c5aaf18086b12026a14e3cf77615b
-  CONTRIBUTING.md: 3c2b6d37d6c672b17795f0e9ddc9cea117d522c1
+  CONTRIBUTING.md: 3035603d2d9349184cb3acd58ad881f3363949fd
   LICENSE: 7df059597099bb7dcf25d2a9aedfaf4465f72d8d
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
-  README.md: c6cef3012b8f5d0561f68579d1d2d3912a08068f
+  README.md: 270c79546d9ae920eb90fd5ba40d43481bcc7df9
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: 6f3df8adef2d9fd762576af464e0d14700831ce4
+  USAGE.md: f8e784cc2ae67dfcd6cb5dd1546e8de20c789e48
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
-  docs/ABSORB.md: 31bbe919b680e78b369772608d10dda78d1e015e
+  docs/ABSORB.md: adf662a69d15a5bf0f33f64df32142c2505be882
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
-  docs/AGENT-PLUGINS.md: ae5f51ff3a26f4286ad535a1c245a1528a5899c6
+  docs/AGENT-PLUGINS.md: 0f688e5ca9e292bf84a5dfb2f0432f07bf62e116
   docs/BACKEND-ENDPOINTS.md: 6e8e9693f28e24e8d8def4136901805e8bc864a8
-  docs/DECISIONS.md: fa9fb71d67656a7b21ab4f00eef3136d7785b617
+  docs/DECISIONS.md: 82e851066a46d6edf8ce2ed293d18dc98a5de8dd
   docs/DELEGATION.md: 660e5eaf1566ecddf4d936b2c65c362b6568a8dc
-  docs/ENTRY-POINT-PARITY.md: a6423b9ad87bc1d46f670cce0105482143a5e092
-  docs/GENERATED-FILES.md: f1ede373782f95e36a1a2552d742df1ff9f62e91
-  docs/GRAPH-BUILDS-VALIDATION.md: 79d26a62a13105e128b82589b6131b08ef9736f1
+  docs/ENTRY-POINT-PARITY.md: 8b4a71bc757cb79ce7cce6026d567d9d843cc212
+  docs/GENERATED-FILES.md: 2381c3319cc2a29a4415d76f8349375163ef3501
+  docs/GRAPH-BUILDS-VALIDATION.md: 17227c2e8e9389e07347bc72536e14c0ac09c982
   docs/GRAPH-BUILDS.md: c8a1a8f0687d234ed324da12c52c3cd196bc3026
   docs/LEARN.md: d61c674318b0655a2cdade7a2102339ac5fa4d75
   docs/MCPPROXY-FEATURE.md: 3f936439870f9d6ad42531e18fb108624427c956
   docs/OPTIMIZATIONS.md: d8e28a77194c868c6cef46dcb427f889c67430a9
-  docs/PATH-INPUT-AUDIT.md: 3a874f9300b85f41beccd20332a3d4c04b16fcc3
+  docs/PATH-INPUT-AUDIT.md: c60344113509b557610fc0124490d1a747a1bb2e
   docs/REPLY-JSON.md: 9dd6747356eb044924928dd08737a01e162e5f5c
   docs/SKILLS-YAML-FORMAT.md: 7457c1d133dea0e6ba860826339b2e8f7a23db94
   docs/SUPERVISED.md: 30d6a276f66d4319d3c66f7ad066a2df54c088a8
   docs/VIRTUAL-SKILLS.md: 5128f87b7e32edb5d65477a4e086189c01dee02e
-  docs/WEB-EMBED.md: ef3b15688235fae45a32a80431d19db588f3f65a
+  docs/WEB-EMBED.md: 333a2e4c60c3b27855d29a67b42ebed421e30ff4
   docs/WHATS-NEW.md: 6e21b008dd72cfead25f6676782e4b39d5b0509b
   docs/WIKI-CONTAINERS.md: fd4e4f0adc6360f44d40c4a457a8ac721633810b
   docs/WIKI-GRAPH-V2.md: faf246722c79c6c562c703e751cc3e57d8cca5de
   docs/WIKI-MEMORY.md: 4aebd1e266ab3c1b1a740b1080d56140c3d547df
   docs/WIKI-QUICKSTART.md: e44a15892c3032da3bec349ff4ea7e63fbd2510f
   docs/WIKI-RETRIEVAL-V2.md: 460b2bcd3b42d43fa68dc5ce2ec105da500cf86c
-  docs/WIKI-STUDIO-IMPLEMENTATION.md: 763c1ce0e6268f1853823fb1e904b65be651bb5c
-  docs/WIKI-STUDIO.md: 7d38f35719dfb208cc6da80b020d6fa994605b76
+  docs/WIKI-STUDIO-IMPLEMENTATION.md: 4f15b85733f7dff3b76beadd92f25358a4695a2a
+  docs/WIKI-STUDIO.md: eef91499f2fc97fd8c938ab5d04b7b4adb5ebb7e
   docs/WIKI.md: 83fdeea8be8907820b0a2856ca4ba9bae4f338c5
   docs/WORKERS-QUICKSTART.md: 8090219ee3eb7d281bd1029c8f1dfb91ee52159a
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
@@ -415,35 +435,36 @@ filesHash:
   js/artifacts/mini-a-artifact-policy.js: b9254c2f4769d054bee59f1073261bedb7484db2
   js/artifacts/mini-a-artifact-worker.js: a97f74429d1e0258158756ea81b69fc403ab31fa
   js/core/mini-a-capabilities.js: 7627dbcf9cceb6cbc52178078ae54dec0cdd9665
-  js/core/mini-a-common.js: 890cb6cc91d903761702791b972dc606f15dbe7a
-  js/core/mini-a-decision.js: 8ea3a49c2e7af5e05886add649dbe25c823bcf35
+  js/core/mini-a-common.js: cfa2b0f87c7357f63719dbb44a231dc7a6a6cb49
+  js/core/mini-a-decision.js: a42607eb4ff229a7c2ae66c8ebedeb1dba2a82e7
   js/core/mini-a-eval.js: 1bc03d9f34a132cedd97a54fe152a6e60eac4759
   js/core/mini-a-fork-policy.js: 5da8a44ba71493fe0dfacfe1baf6fcd1973c53cd
-  js/core/mini-a-launcher.js: 6288f9504466037c1b5d9c5c01169fcaa675d1e7
+  js/core/mini-a-launcher.js: c6840909d859de6a32b90cd869655b42f57a043a
   js/core/mini-a-mcp-features.js: 5f734c1dfd30d2da1327910157c23cbd404772aa
   js/core/mini-a-mcp-helpers.js: a8131b4f3647cc5feb29466994f5a0c433718bc8
   js/core/mini-a-orchestration.js: 77b8f4006fc14d78724b5cf696d899f290bd0bc3
   js/core/mini-a-policy.js: d763df1cf0d7fb1a75d38408a4064f55b556da29
   js/core/mini-a-progcall.js: f6c609ec9732f92de56ff19f7bba7d080d192ea8
-  js/core/mini-a-response.js: 8670172ba964e0a30d70ed0458889b2dc3b81967
+  js/core/mini-a-response.js: 4088ac49a50ed06c2fefb5976fa8d259056ff449
   js/core/mini-a-router.js: 381d0f2d34864fdca03d5d4f528fa0f827bbed48
   js/core/mini-a-sandbox.js: d2cb513e2bcde93fe9b9ba235e6fd5d7fb3743f5
-  js/core/mini-a-subtask.js: 51c9bc0d4bced8ddf07dbdd8e1b1d20b075bdd91
+  js/core/mini-a-subtask.js: 0a173abd8e1ac2430cff2d3442dcd3fe152e45f0
   js/core/mini-a-supervised.js: f7aee934432fc16da7dcf9c9372afb0c5acbe11c
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: e44169d010850011b7a5c118fbbf45f416cc9c2e
+  js/core/mini-a.js: 3654c903459d23a152ab752fabe6c63b8ff20aee
   js/memory/mini-a-dreams.js: 577ea92da3d1003c6634e06222d3de14700cb660
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
-  js/memory/mini-a-history-vm.js: 62cc32c14658dc25b0387c7d40402551d8837e7d
+  js/memory/mini-a-history-vm.js: a0ec22e5321f43d9b68da5496b51c4390b853144
   js/memory/mini-a-memory.js: 0d35042c9ac24a6f277bbaa4422374a168fd8116
   js/memory/mini-a-reflection-queue.js: 207c26239123305b482eb051b05f537dc420d437
   js/mini-a-paths.js: 6c5e5d6f2680d19df511e6260cf1a7b1a2e949a5
   js/session/mini-a-con.js: 4da47ef436bd75196c0d9039de691cbbe70f05f3
-  js/session/mini-a-mcptest.js: 92a66f7c7a09e2416e946045569c9218bc1b402b
+  js/session/mini-a-mcp-client.js: dd20be2b5f9394598e699c3219a88e38a23e87dd
+  js/session/mini-a-mcptest.js: 6d5da25b99b1814ae989f9cf139c32126d56437f
   js/session/mini-a-memoryman.js: b897ad32e55fdc844cbe7f014729ec2ec62d67d9
   js/session/mini-a-modelman.js: 940c03c9d13d5fc0476117b2eb9cf822cf518bc6
-  js/session/mini-a-session.js: 45de631fbdcf57312cd9406c0d61b2bffcbd769e
+  js/session/mini-a-session.js: be715cc0f2c44ad5b4d4a6ab8b2c3c67f1b41103
   js/session/mini-a-wikiman.js: 207f9ae2252dc807553d9d10fbed69275ede2ee5
   js/skills/mini-a-mcp-skills.js: 36b3790c0303922ae5742bacbf887295300ff285
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
@@ -451,23 +472,26 @@ filesHash:
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
   js/skills/mini-a-skill-runtime.js: 8514075c83a34159d4109d2af34641e22f1dc707
   js/skills/mini-a-skills.js: 496abeceec1f68fd37888ee7b6f229b7a5c15046
-  js/studio/wiki-studio-api.js: 9ae7c6a8a66c050453e307185100c1aa2cb4e116
+  js/studio/wiki-studio-api.js: 9c2102817920318adf25334bd51a8ccdcf3772f9
   js/studio/wiki-studio-backups.js: 42cd6f51cd87a8049e65f6cd1c5cee727d5e0b1d
   js/studio/wiki-studio-bootstrap.js: 087d3ab4cae7987fe41f15bbd85117d7a0ecddd1
   js/studio/wiki-studio-collections.js: 4412742f57b69ed1b919cfe9e470cbf5775bad5b
   js/studio/wiki-studio-common.js: a1e36e887e1b0b9b459be19a3a872ab4c3bd4c1b
-  js/studio/wiki-studio-config.js: e6b486308e84bdd3334027a9f5e30f065ad98c26
+  js/studio/wiki-studio-config.js: c4fc0a20e5296fc6cd18c2a8567f822c5e800a60
   js/studio/wiki-studio-graph.js: b1945859c760bd6bb080785f986ebfdbfe0a715b
   js/studio/wiki-studio-ingestion.js: 0b14a1d52c741df1e3905d07dc39901265d14e45
   js/studio/wiki-studio-jobs.js: 3afa72583dcbfdc427f3e65e5e49b2e44a3d89cb
-  js/studio/wiki-studio-mcp.js: d08be79762936fed2f69a896082117e0609a7a11
+  js/studio/wiki-studio-mcp.js: bff71e5acefdb45a83b274e4b791d68f0aef12ff
   js/studio/wiki-studio-operations.js: 1735af0633bbfb7a8d2e5c621d4b07823f2c9c72
   js/studio/wiki-studio-outbound.js: d86a20b91903266438a393b2a5d11f90fe07d191
   js/studio/wiki-studio-pages.js: 329598c13a4196b358b7205c7f5674fa1ab241db
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: c506fe9cc15ad82d3d9d20d118267ad0cc935715
-  js/web/mini-a-advanced.js: 661b14935d10151cf909b9a02ae1abed50fd2b38
-  js/web/mini-a-web-artifacts.js: 6ea40e66e8216d7e4f32feee5ebdb134a0287508
+  js/web/mini-a-advanced.js: 0526b0936ed6118868a13e6008f3f265c02a09f4
+  js/web/mini-a-call-flow.js: e04e9eb3f2a97e5e25f2cecb3f519b840c9b8605
+  js/web/mini-a-mcp-context.js: aa0b3fb4b4c9f745954e65ef0be4173d3add3c8c
+  js/web/mini-a-mcptest-web.js: 46b74567c1e35d8b061629a1eff861491a94e0c3
+  js/web/mini-a-web-artifacts.js: e7fc3c4b64c701440a2c9b9ca7eb52b8c11033f2
   js/web/mini-a-web-attachments.js: 620520932fe1054d0ac17ce1ad613bb9851f57ae
   js/web/mini-a-web-embed.js: f65398c2ff830977b39b69368fdac50a3c924e55
   js/web/mini-a-web-session.js: b594b811d5c077402e6bfb2a6b748416a7b157fa
@@ -532,12 +556,13 @@ filesHash:
   mini-a-dreams.js: 433999046b8a28737659f79fea2a1635274be90c
   mini-a-eval.yaml: fdb2f1aec15b3e744e93965edd8faf9304ed4bff
   mini-a-ingest.yaml: 9e0a788c01c8eff5bd29617b808a4b50245dfee9
+  mini-a-mcptest-web.yaml: dcef2192cf55e9f767dbd90941d5a474508d5987
   mini-a-mcptest.js: f6d10536d752a001b255a9fc2ab1e658cee539fa
   mini-a-memoryman.js: 4a068582fd59ee7b8d04809299b4b45e5e1f9c96
   mini-a-modelman.js: 048b7bbed05207e058db130693e800c64ebaa486
   mini-a-modes.yaml: 754cc2598ee619e2f7d77845cc194a7bfa5cbda9
   mini-a-web.sh: 31c3f5a5b5cf0b6795f2079ed5821091c48b4184
-  mini-a-web.yaml: e20188c18add795a6ffff7bfe3626dfd41cf74b9
+  mini-a-web.yaml: c93dea6f74925ffd1ff41e385b0db600e7e1f17a
   mini-a-wiki-studio-worker.yaml: bb6d3398e7b6a65316f86951010b0af0354761b2
   mini-a-wiki-studio.yaml: 92151386393c2e1b22b17d7dd5f76c751c7b024a
   mini-a-wikiman.js: 91add17fe98d8120835e3d1698790f97cd733923
@@ -545,20 +570,35 @@ filesHash:
   mini-a.js: 8553dc16398d24eeb2c6942075b7abb5c1ffc4a3
   mini-a.sh: 0b8991af4014610f24260d0db202a2cd9f6e9f33
   mini-a.yaml: eb6717a6dcf356a7fc4c7e6b7801df44140b8a06
-  public/advanced.css: 571c702d4516468bc309126d28ba5859031c5be0
-  public/advanced.js: 2d78054a67a71dd330f1ee18764bfc6cdbbc281a
+  public/advanced.css: 748e72cf002a7e2fe870a3c78fef24db96a34a99
+  public/advanced.js: 0e2bc4e91fc575ed68f125bc69921523188e96bf
   public/apple-touch-icon.png: 5e22ed6b303b377787779423b97c22f7b20b56ed
-  public/data-editor.js: 1433293e0ed9f6486f14b6a91ed88684525a79b3
+  public/call-views.css: 4c50368e3e7dd9b5cfb7d0a5ee206153399ca82b
+  public/call-views.js: 7f65bc5fdaa19f9c2023e2cdba5b7aa5b14354a2
+  public/data-editor.js: acf4c2a7390bbd4d4e00230e6cfda0d41673a996
+  public/diagram-preview.css: d6aea3105f2bee1145e9e4b08b11aad342818b05
+  public/diagram-preview.js: 6efb3212b4446373f44e6910145c11310365a9a7
   public/embed-context.js: 5a0be6f139672eabbbd12f28efe2e749dfa43c44
   public/embed.js: 7e81a9dcab2e516a9939bce26cae967505de31fa
   public/favicon.ico: 7d62af53ff8c43ba32d022107153e6877567ba75
-  public/index.md: c600b5c1800e1df241a24783547640d31515b916
+  public/index.md: 1791e140535c27dc5539523e7a7a6315ce46fbe1
+  public/mcp-arguments.js: f362a2b14d53ced215513f8f7b4cdacd7fd3767a
+  public/mcptest/context.js: c5f83420da365b402323b12992c0aeaae5c48e4c
+  public/mcptest/index.html: d1b86391e1b7a0d05fd790c0e2114f552ea6f430
+  public/mcptest/tester.css: 3d60cbf20e16894ce09b1d8ea6df7bb380ffa386
+  public/mcptest/tester.js: 70babef095e106c54146b53e3ba0f4635622a0c6
+  public/mcptest/views.js: fbb31e6c73c62d0beb0109f7090a1534bd1ad127
+  public/pane-dock.js: b8fd806f56cbc759288395b3b510c71a4b7a52a9
+  public/result-actions.css: f0a3efd1114a51a121cbb9de075271894117083d
+  public/result-actions.js: ad59d5514296140994b3ee959252b7cf5a465b15
   public/showdown.min.js: ecd6a073e7584a8f2d8babe895c8a2190776012f
-  public/studio/index.html: 1492cea02eb731512fd25125cabc0d49cccf6f7e
-  public/studio/studio-mcp.js: 16a314838585e41e8e2b073593d328cb99279e34
+  public/slon.js: a35566310aa4df1f2d94281cbfee6138f8f768cb
+  public/studio/index.html: bf0f68ff919262317e53c18084d488778fc26655
+  public/studio/studio-mcp.js: 828da3a0d33ab1b35bb71eb74f85dfff9760a0ea
   public/studio/studio-theme.js: d0bb78aac74e6f11265928d84e195982f0efe688
   public/studio/studio.css: 3b05fa074201f87cfdd7d3dad877ddaa2cbd3ac6
-  public/studio/studio.js: d1d7ee1b6c4e062db21f041faab9fdb0a1d0f4a5
+  public/studio/studio.js: 8f42c79d6bd4608c3b9f346a77a2601d7859a2b9
+  public/workspace-views.js: f539826252c19f03f0f2bf25f4b75fbee5971c33
   skills/mini-a-contract-authoring/SKILL.md: 0d98a31839edfbe86463893816dfd258e5261de7
   skills/mini-a-contract-authoring/references/CONTRACT.md: 58d482c7a033e0c03e7b0fe40d037bcd99e663c9
   skills/mini-a-decisions/SKILL.md: 2f5f011baacbf1bf7d1d37c6268eb78113e62524
