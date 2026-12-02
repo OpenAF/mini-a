@@ -130,7 +130,7 @@ ensuring the aggregate runs each target once. Do not delete the v2 suite or simp
 include both complete files without checking duplicate jobs. The aggregate also
 omits all 21 registrations in `tests/skills.yaml`.
 
-Keep standalone transport tests and `webActivity.cjs`; a separate entrypoint is
+Keep standalone transport tests and `webActivity`; a separate entrypoint is
 not evidence of disuse. Keep `tests/evalOpenAF.yaml` separate: its header explicitly
 requires process isolation because it verifies and resets expected failures.
 
@@ -205,8 +205,8 @@ Validation completed:
 | `WIKI_COUNT_SUITE=wiki oaf -f tests/wikiRetrievalAssertions.js` | 209 functions, 2,304 assertions, zero failures |
 | `ojob tests/skills.yaml` | 21 passes, zero failures |
 | Focused existing core streaming/Markdown/console tests | 23 passes |
-| `node tests/testRunners.cjs` | Include discovery, scheduling, deduplication, failure propagation, hook restoration and exit-status checks pass |
-| `node tests/webActivity.cjs` | Pass |
+| `oaf -f tests/run.js -- testRunners` | Include discovery, scheduling, deduplication, failure propagation, hook restoration and exit-status checks pass |
+| `oaf -f tests/run.js -- webActivity` | Pass |
 | `python3 tests/wikiRetrievalAcceptance.py` | 30 pages / 31 queries pass |
 | Actual oPack generation and ZIP inspection | 121 files; all manifest files exist, hashes match, exclusions hold |
 | Extracted package smoke | Absolute-path load of extracted `mini-a.js` and `new MiniA()` pass |

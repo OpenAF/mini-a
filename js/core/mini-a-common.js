@@ -172,10 +172,10 @@ function __miniAIsContextOverflowError(error) {
     "model_context_window_exceeded",
     "maximum context length",
     "max context length",
-    "context window",
+    "context window overflow",
+    "context-window overflow",
     "prompt is too long",
     "prompt too long",
-    "input token count",
     "input too long",
     "too many tokens",
     "token limit exceeded",
@@ -1640,4 +1640,19 @@ var __miniAResolveModePreset = function(modeName, opts) {
   })
   resolved.key = resolvedKeys.join(",")
   return resolved
+}
+
+// Estimate text locally when the caller has no tokenizer. Keep runtime budget behavior stable.
+function __miniAEstimateTextTokens(value) {
+  if (isUnDef(value)) return 0
+  return Math.ceil((isString(value) ? value : stringify(value, __, "")).length / 4)
+}
+
+// Resolve access declarations consistently for execution and tester diagnostics.
+function __miniAToolExecutionHints(tool) {
+  var info = isObject(tool) ? tool : {}, a = info.annotations || {}, m = info.metadata || {}
+  var writable = a.readOnlyHint === false || m.readOnlyHint === false || a.destructiveHint === true || m.destructiveHint === true
+  var readOnly = !writable && (a.readOnlyHint === true || m.readOnlyHint === true)
+  var idempotent = a.idempotentHint !== false && m.idempotentHint !== false && (a.idempotentHint === true || m.idempotentHint === true)
+  return { readOnly: readOnly, idempotent: idempotent, writable: writable }
 }

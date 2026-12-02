@@ -5,6 +5,7 @@ window.MiniAAdvancedUI = function(bridge) {
   let history = [], historyIndex = 0, activeScreen = 'activity';
   let viewParams = {}, resultGeneration = 0, resultRefresh = null, submittedView = null, liveFloor = 0, liveClearRun = null;
   const previousSelections = {};
+  var refreshCallFlow = null
   const promptFields = [
     ['youare', 'Agent persona', 'Define the agent role and opening instruction.'],
     ['chatyouare', 'Chatbot persona', 'Define the role used when chatbot mode is enabled.'],
@@ -111,78 +112,16 @@ window.MiniAAdvancedUI = function(bridge) {
   const paneStatus = el('span', 'Ready', 'advanced-state'); paneStatus.setAttribute('role', 'status');
   paneHeader.append(identity, paneStatus);
   const nav = el('nav'); nav.setAttribute('aria-label', 'Advanced screens');
-  const split = el('div', undefined, 'advanced-divider'); split.hidden = true;
-  split.tabIndex = 0; split.setAttribute('role', 'separator');
-  split.setAttribute('aria-label', 'Resize Advanced pane');
-  split.setAttribute('aria-valuemin', '30'); split.setAttribute('aria-valuemax', '70');
-  split.title = 'Drag to resize the Advanced pane';
-  split.append(el('span', undefined, 'advanced-divider-grip'));
-  document.body.append(split);
-  const stacked = window.matchMedia('(max-width:900px)');
-  let splitSize = 45, drag = null, dockPreference = null, dockButtons = [], dockTrigger = null, paneFocused = false;
-  try { const saved = localStorage.getItem('mini-a-advanced-dock'); if (['right','bottom','top','left'].includes(saved)) dockPreference = saved; } catch (_) {}
-  function dockPosition() { return dockPreference || (stacked.matches ? 'bottom' : 'right'); }
-  function horizontalDivider() { return ['top','bottom'].includes(dockPosition()); }
-  function setDock(position) {
-    finishDrag(); dockPreference = position;
-    try { localStorage.setItem('mini-a-advanced-dock', position); } catch (_) {}
-    applySplit();
-  }
+  let paneFocused = false;
   function setPaneFocused(value) {
-    finishDrag(); paneFocused = value;
+    dock.finishDrag();
+    paneFocused = value;
     document.body.classList.toggle('advanced-pane-focused', value);
     split.hidden = !enabled || value;
     focusControl.textContent = value ? 'Restore split' : 'Focus pane';
     focusControl.setAttribute('aria-pressed', String(value));
-    applySplit(splitSize, false);
+    dock.refresh();
   }
-  try { const saved = Number(localStorage.getItem('mini-a-advanced-split')); if (saved >= 30 && saved <= 70) splitSize = saved; } catch (_) {}
-  function applySplit(size = splitSize, persist = true) {
-    splitSize = Math.max(30, Math.min(70, size));
-    document.body.style.setProperty('--advanced-size', String(splitSize));
-    split.setAttribute('aria-valuenow', String(Math.round(splitSize)));
-    split.setAttribute('aria-valuetext', `Advanced pane ${Math.round(splitSize)} percent`);
-    split.setAttribute('aria-orientation', horizontalDivider() ? 'horizontal' : 'vertical');
-    document.body.dataset.advancedDock = dockPosition();
-    dockButtons.forEach(control => control.setAttribute('aria-pressed', String(control.dataset.dock === dockPosition())));
-    if (dockTrigger) {
-      dockTrigger.replaceChildren(tabIcon('dock' + dockPosition()), tabIcon('chevronDown'));
-      dockTrigger.title = `Pane position: ${dockPosition()}. Click to change.`;
-    }
-    if (persist) { try { localStorage.setItem('mini-a-advanced-split', String(splitSize)); } catch (_) {} }
-    followActivity();
-  }
-  function finishDrag(event) {
-    if (!drag || (event && event.pointerId !== drag.id)) return;
-    const id = drag.id; drag = null;
-    if (split.hasPointerCapture(id)) split.releasePointerCapture(id);
-    document.body.classList.remove('advanced-resizing');
-    applySplit();
-  }
-  split.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    event.preventDefault(); split.focus();
-    drag = {id:event.pointerId, coordinate:horizontalDivider() ? event.clientY : event.clientX, size:splitSize, stacked:horizontalDivider(), direction:['left','top'].includes(dockPosition()) ? 1 : -1};
-    split.setPointerCapture(event.pointerId);
-    document.body.classList.add('advanced-resizing');
-  });
-  split.addEventListener('pointermove', event => {
-    if (!drag || event.pointerId !== drag.id) return;
-    const coordinate = drag.stacked ? event.clientY : event.clientX;
-    const extent = drag.stacked ? window.innerHeight : window.innerWidth;
-    applySplit(drag.size + (coordinate - drag.coordinate) / extent * 100 * drag.direction, false);
-  });
-  ['pointerup','pointercancel','lostpointercapture'].forEach(type => split.addEventListener(type, finishDrag));
-  split.addEventListener('keydown', event => {
-    const increase = {right:'ArrowLeft',left:'ArrowRight',top:'ArrowDown',bottom:'ArrowUp'}[dockPosition()];
-    const decrease = {right:'ArrowRight',left:'ArrowLeft',top:'ArrowUp',bottom:'ArrowDown'}[dockPosition()];
-    if (![increase,decrease,'Home','End'].includes(event.key)) return;
-    event.preventDefault();
-    applySplit(event.key === 'Home' ? 30 : event.key === 'End' ? 70 : splitSize + (event.key === increase ? 2 : -2));
-  });
-  function updateSplitOrientation() { finishDrag(); applySplit(); }
-  if (stacked.addEventListener) stacked.addEventListener('change', updateSplitOrientation);
-  else stacked.addListener(updateSplitOrientation);
   const screen = el('section', undefined, 'advanced-screen'); screen.tabIndex = -1;
   const activity = el('section', undefined, 'advanced-activity');
   const filter = input('Filter live activity'); filter.setAttribute('aria-label', 'Filter activity');
@@ -255,7 +194,6 @@ window.MiniAAdvancedUI = function(bridge) {
     }
   }
   follow.onchange = followActivity;
-  applySplit();
   filter.oninput = eventTypeFilter.onchange = activityAgent.onchange = () => { [...events.children].forEach(n => n.hidden = !eventMatches(n)); followActivity(); };
   shell.append(paneHeader, nav, screen, activity); document.body.append(shell);
   const suggestions = el('div', undefined, 'advanced-completions'); suggestions.hidden = true;
@@ -266,6 +204,7 @@ window.MiniAAdvancedUI = function(bridge) {
     ['help', 'Help', 'Search command syntax, prerequisites, aliases and custom commands. Insert a command to edit it before running.'],
     ['answer', 'Answer', 'Read the previous answer, copy it or download it to your browser.'],
     ['activity', 'Live activity', 'Follow agent actions, tool calls, progress, and results in real time.'],
+    ['flow', 'Call flow', 'Follow model requests and MCP tool calls in this conversation.'],
     ['settings', 'Settings', 'Adjust parameters for this session and manage saved presets.'],
     ['prompts', 'Prompt workspace', 'Edit personas, instructions, knowledge, and the goal prefix for this session.'],
     ['decide', 'Decisions', 'Ask the configured decision model using shared evidence and typed questions.'],
@@ -290,11 +229,8 @@ window.MiniAAdvancedUI = function(bridge) {
     answer: 'M5 3h14v18H5ZM8 7h8m-8 4h8m-8 4h6',
     editor: 'm4 16 12-12 4 4-12 12H4ZM13 7l4 4',
     chevronDown: 'm8 10 4 4 4-4',
-    dockright: 'M3 4h18v16H3ZM15 4v16',
-    dockbottom: 'M3 4h18v16H3ZM3 14h18',
-    docktop: 'M3 4h18v16H3ZM3 10h18',
-    dockleft: 'M3 4h18v16H3ZM9 4v16',
     activity: 'M3 12h4l3-7 4 14 3-7h4',
+    flow: 'M4 3v18M20 3v18M6 7h11l-3-3m3 3-3 3M18 16H7l3-3m-3 3 3 3',
     settings: 'M4 7h7m4 0h5M4 17h3m4 0h9M11 4v6M7 14v6',
     prompts: 'M5 3h14v18H5ZM8 7h8m-8 4h8m-8 4h6',
     apply: 'm5 12 4 4L19 6',
@@ -358,34 +294,11 @@ window.MiniAAdvancedUI = function(bridge) {
   });
   screenPicker.addEventListener('focusout', event => { if (!screenPicker.contains(event.relatedTarget)) closeScreenOptions(); });
   document.addEventListener('pointerdown', event => { if (!screenPicker.contains(event.target)) closeScreenOptions(); });
-  const docking = el('div', undefined, 'advanced-docking');
-  const dockOptions = el('div', undefined, 'advanced-dock-options'); dockOptions.hidden = true;
-  dockOptions.id = 'advanced-dock-options';
-  dockOptions.setAttribute('role', 'group'); dockOptions.setAttribute('aria-label', 'Advanced pane position');
-  function closeDockOptions(restoreFocus = false) {
-    dockOptions.hidden = true; dockTrigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) dockTrigger.focus();
-  }
-  dockTrigger = button('', () => {
-    const open = dockOptions.hidden;
-    dockOptions.hidden = !open; dockTrigger.setAttribute('aria-expanded', String(open));
-    if (open) positionOptions(docking, dockOptions);
-  });
-  dockTrigger.className = 'advanced-dock-toggle';
-  dockTrigger.setAttribute('aria-label', 'Change Advanced pane position');
-  dockTrigger.setAttribute('aria-expanded', 'false'); dockTrigger.setAttribute('aria-controls', dockOptions.id);
-  dockButtons = ['right','bottom','top','left'].map(position => {
-    const control = button(position[0].toUpperCase() + position.slice(1), () => { closeDockOptions(true); setDock(position); });
-    control.dataset.dock = position;
-    control.title = `Dock Advanced pane ${position}`;
-    control.setAttribute('aria-label', control.title);
-    control.prepend(tabIcon('dock' + position)); dockOptions.append(control); return control;
-  });
-  docking.append(dockTrigger, dockOptions);
-  docking.addEventListener('keydown', event => { if (event.key === 'Escape' && !dockOptions.hidden) { event.preventDefault(); event.stopPropagation(); closeDockOptions(true); } });
-  docking.addEventListener('focusout', event => { if (!docking.contains(event.relatedTarget)) closeDockOptions(); });
-  document.addEventListener('pointerdown', event => { if (!docking.contains(event.target)) closeDockOptions(); });
-  paneHeader.append(docking); applySplit();
+  // Share the divider and position picker with the standalone tester.
+  var dock = MiniAPaneDock({ header: paneHeader, menuBounds: shell, menuId: "advanced-dock-options",
+    label: "Advanced pane", key: "mini-a-advanced", wide: "right", narrow: "bottom", onResize: followActivity })
+  var split = dock.divider
+  split.hidden = true
   const focusControl = button('Focus pane', () => setPaneFocused(!paneFocused));
   focusControl.setAttribute('aria-pressed', 'false'); focusControl.title = 'Expand the Advanced pane. Restore split returns to the previous size and position.';
   paneHeader.append(focusControl);
@@ -419,6 +332,8 @@ window.MiniAAdvancedUI = function(bridge) {
   }
   function showError(error) { status.textContent = String(error.message || error); paneStatus.textContent = 'Error'; paneStatus.dataset.state = 'error'; }
   function resetSessionView() {
+    refreshCallFlow = null
+    if (activeScreen === 'flow') screen.replaceChildren()
     if (dialog.open) dialog.close();
     if (promptPopup) promptPopup.close();
     if (draftDialog) draftDialog.close();
@@ -538,6 +453,7 @@ window.MiniAAdvancedUI = function(bridge) {
       if (first || (['settings','models'].includes(activeScreen) && !screen.contains(document.activeElement) && data.events.some(e => e.type === 'complete' && (['settings','preset'].includes(e.value?.action) || e.value?.settingsChanged)))) renderScreen();
       if (promptRefresh) promptRefresh();
       if (settingsRefresh) settingsRefresh();
+      if (enabled && refreshCallFlow) refreshCallFlow(data.flowRevision)
       if (first || data.events.some(e => ['history-clear','history-replace'].includes(e.type))) bridge.refresh();
       if (resultRefresh && data.events.some(e => ['command-result','complete','result-part','output','error','interaction'].includes(e.type))) resultRefresh();
       if (activeScreen === 'subtasks' && subtaskRefresh && Date.now() - subtaskTick > 3000) { subtaskTick = Date.now(); subtaskRefresh(); }
@@ -1278,22 +1194,22 @@ window.MiniAAdvancedUI = function(bridge) {
     for (const code of node.querySelectorAll('code.language-mermaid')) {
       if (!window.mermaid) continue;
       const source = code.textContent;
-      Promise.resolve().then(async () => {
-        window.mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:document.body.classList.contains('markdown-body-dark')?'dark':'default'});
-        const rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source);
-        if (!node.isConnected) return;
-        if (bridge.renderMermaidPreview) {
-          const preview = el('div');
-          bridge.renderMermaidPreview(preview, rendered.svg);
-          code.parentElement.after(preview);
-        } else {
-          const frame = el('iframe'); frame.title = 'Mermaid preview'; frame.setAttribute('sandbox','');
-          frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' + rendered.svg;
-          code.parentElement.after(frame);
-        }
-      }).catch(() => { /* Keep the original diagram source readable. */ });
+      const preview = el('div')
+      renderAdvancedDiagram(source).then(function(svg) {
+        if (!node.isConnected) return
+        bridge.renderMermaidPreview(preview, svg)
+        code.parentElement.after(preview)
+      }).catch(() => { /* Keep the original diagram source readable. */ })
     }
     return node;
+  }
+
+  // Render diagrams in the current Advanced theme.
+  async function renderAdvancedDiagram(source) {
+    var dark = document.body.classList.contains('markdown-body-dark')
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
+    var rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source)
+    return rendered.svg
   }
   function reader(text, raw = false, name = 'result.md') {
     const container = el('section', undefined, 'advanced-reader-container'), content = el('div');
@@ -2182,7 +2098,133 @@ window.MiniAAdvancedUI = function(bridge) {
 
   }
 
+  // Follow the newest calls until the user pages back to inspect an earlier exchange.
+  function callFlowScreen() {
+    var uuid = bridge.uuid(), generation = resultGeneration
+    var revision = -1, pending = false, calls = [], dropped = 0, lastId = null, pageSize = 8
+    var theme, mermaidReady, diagramSource, diagramRevision = 0
+    var controls = el('div', undefined, 'advanced-actions')
+    var note = el('span')
+    var content = el('div', undefined, 'advanced-call-flow')
+    var preview = el('div')
+    var measurements = el('div')
+    var older = button('Earlier', () => page(-1))
+    var newer = button('Later', () => page(1))
+    controls.append(older, newer, note)
+    content.append(preview, measurements)
+    screen.append(controls, content)
+
+    // Keep an inspected page anchored as additional calls arrive.
+    function endIndex() {
+      if (lastId === null) return calls.length
+      var index = calls.findIndex(call => call.id >= lastId)
+      return index < 0 ? calls.length : calls[index].id === lastId ? index + 1 : Math.min(pageSize, calls.length)
+    }
+
+    function page(direction) {
+      var end = Math.min(calls.length, Math.max(1, endIndex() + direction * pageSize))
+      lastId = end === calls.length ? null : calls[end - 1].id
+      draw()
+    }
+
+    // Adapt the tester's passive renderer to Advanced's themed HTML and chat diagram controls.
+    function child(tag, text, parent) {
+      var node = el(tag, text)
+      if (parent) parent.append(node)
+      return node
+    }
+    function details(parent, title) {
+      var group = child('details', undefined, parent)
+      child('summary', title, group)
+      return group
+    }
+    function table(parent, headings) {
+      var wrap = child('div', undefined, parent)
+      wrap.className = 'advanced-flow-table'
+      var node = child('table', undefined, wrap)
+      var header = child('tr', undefined, child('thead', undefined, node))
+      headings.forEach(heading => child('th', heading, header).scope = 'col')
+      return child('tbody', undefined, node)
+    }
+    // Keep the preview mounted while the call measurements and source update.
+    async function diagram(parent, source) {
+      var raw = details(parent, 'Diagram source')
+      child('pre', source, raw)
+      if (source === diagramSource) return
+      diagramSource = source
+      var current = ++diagramRevision
+      preview.hidden = false
+      try {
+        var svg = await renderAdvancedDiagram(source)
+        if (current === diagramRevision && preview.isConnected) bridge.renderMermaidPreview(preview, svg)
+      } catch (error) {
+        if (current === diagramRevision && preview.isConnected) {
+          preview.textContent = 'Diagram preview unavailable. Open Events and timestamps or Diagram source.'
+        }
+      }
+    }
+    var views = MiniACallViews({ el: child, disclosure: details, table: table, diagram: diagram })
+
+    // Preserve disclosure choices across live updates and provide exact measurements beside the diagram.
+    function draw() {
+      var opened = new Map(Array.from(measurements.querySelectorAll('details'), group => [group.firstChild.textContent, group.open]))
+      var end = endIndex(), start = Math.max(0, end - pageSize)
+      var dark = document.body.classList.contains('markdown-body-dark')
+      var ready = !!window.mermaid
+      if (theme !== dark || mermaidReady !== ready) diagramSource = undefined
+      theme = dark
+      mermaidReady = ready
+      controls.hidden = !calls.length
+      older.hidden = newer.hidden = calls.length <= pageSize
+      older.disabled = start === 0
+      newer.disabled = end === calls.length
+      note.textContent = calls.length ? 'Calls ' + (start + 1) + '–' + end + ' of ' + calls.length + (dropped ? ' retained' : '') : ''
+      measurements.replaceChildren()
+      if (!calls.length) {
+        diagramSource = undefined
+        diagramRevision++
+        preview.replaceChildren()
+        preview.hidden = true
+        measurements.append(el('p', 'Send a message to see its model and tool calls here.'))
+        return
+      }
+      views.liveFlow(measurements, calls.slice(start, end))
+      measurements.querySelectorAll('details').forEach(function(group) {
+        if (opened.has(group.firstChild.textContent)) group.open = opened.get(group.firstChild.textContent)
+      })
+      measurements.append(el('p', 'Input includes cache reads and writes. A dash means the counter was unavailable. Byte labels identify provider reports, compact UTF-8 JSON, streamed bytes or prompt and answer content.', 'advanced-screen-description'))
+    }
+
+    // Request another snapshot only when dispatch or completion has changed the conversation.
+    refreshCallFlow = async function(nextRevision) {
+      if (pending) return
+      if (revision === nextRevision) {
+        if (theme !== document.body.classList.contains('markdown-body-dark') || mermaidReady !== !!window.mermaid) draw()
+        return
+      }
+      pending = true
+      try {
+        var data = await api({ action: 'call-flow' })
+        if (generation !== resultGeneration || uuid !== bridge.uuid()) return
+        revision = data.revision
+        calls = data.calls
+        dropped = data.dropped
+        draw()
+      } catch (error) {
+        if (generation === resultGeneration && uuid === bridge.uuid()) {
+          measurements.textContent = 'Could not load call flow. ' + error.message
+        }
+      } finally {
+        pending = false
+      }
+    }
+    controls.hidden = true
+    measurements.textContent = 'Loading calls…'
+    refreshCallFlow(snapshot.flowRevision)
+  }
+
   function renderScreen(focusRequest = '') {
+    refreshCallFlow = null
     screen.dataset.focusResult = focusRequest;
     promptRefresh = null;
     settingsRefresh = null;
@@ -2200,6 +2242,10 @@ window.MiniAAdvancedUI = function(bridge) {
     screen.replaceChildren(el('h3', selected[1]), el('p', selected[2], 'advanced-screen-description'));
     if (activeScreen === 'plugins') { pluginScreen(); return; }
     if (!snapshot) return;
+    if (activeScreen === 'flow') {
+      callFlowScreen()
+      return
+    }
     if (!['subtasks','prompts','settings','models','history','wiki','graph','ingest','absorb','dream','context','debug','help','skills','decide'].includes(activeScreen)) resultPanel();
     if (activeScreen === 'help') { helpScreen(); secondarySection('Previous command results', () => resultPanel()); }
     else if (activeScreen === 'decide') { screen.append(el('p','1. Add evidence and questions → 2. Review the request → 3. Submit and inspect the result','advanced-workflow-status')); decisionScreen(); resultPanel(); }

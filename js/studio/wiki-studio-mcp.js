@@ -77,7 +77,7 @@ WikiStudioServer.prototype.startMcpSources = function() {
     counts[item.label] = count
     if (count > 1) item.label += " (" + count + ")"
   })
-  if (Object.keys(connections).length) {
+  if (Object.keys(connections).length || this.config.allowRemoteMcp) {
     ow.loadObj()
     // Older OpenAF installations expose the bundled Ajv constructor directly.
     if (isFunction(ow.obj.schemaCreate)) this.mcpSchema = ow.obj.schemaCreate()

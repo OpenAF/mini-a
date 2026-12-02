@@ -3623,28 +3623,26 @@ MiniA.prototype._createMemoryEventHandler = function(scopeLabel) {
   }
 }
 
-MiniA.prototype._writeConversationPayload = function(path) {
+MiniA.prototype._writeConversationPayload = function(path, updatePayload) {
   var parent = this
-  if (this._execution) return this._timeExecution("conversation_save", function() { return parent._writeConversationPayloadNow(path) })
-  return MiniA.prototype._writeConversationPayloadNow.call(this, path)
+  if (this._execution) return this._timeExecution("conversation_save", function() { return parent._writeConversationPayloadNow(path, updatePayload) })
+  return MiniA.prototype._writeConversationPayloadNow.call(this, path, updatePayload)
 }
 
-MiniA.prototype._writeConversationPayloadNow = function(path) {
+MiniA.prototype._writeConversationPayloadNow = function(path, updatePayload) {
   if (!isString(path) || path.trim().length === 0) return
   try {
-    if (this._use_lc && this._activeConversationModel === "lc") {
-      this._copyConversationBetweenLlms(this.lc_llm, this.llm)
-    }
-
     var existing = __
     if (io.fileExists(path)) {
       try { existing = io.readFileJSON(path) } catch(ignoreReadConversation) { }
     }
 
     var nowDate = new Date()
-    var storedConversation = this.llm.getGPT().getConversation()
+    var storedConversation = MiniA.prototype._getActiveConversationLLM.call(this).getGPT().getConversation()
     if (isObject(this._historyVm) && !this._historyVm.degraded && isFunction(this._historyVm.materializeConversation)) {
-      storedConversation = this._historyVm.materializeConversation(storedConversation)
+      storedConversation = this._historyVm.materializeConversation(storedConversation, true)
+    } else if (isObject(this._historyVm) && isObject(this._historyVm._providerView)) {
+      throw new Error("Canonical backing is unavailable for the projected provider history")
     }
     var payload = {
       u : nowDate,
@@ -3675,12 +3673,18 @@ MiniA.prototype._writeConversationPayloadNow = function(path) {
 
     payload.updated_at = nowDate
 
-    io.writeFileJSON(path, payload, "")
+    if (isFunction(updatePayload)) updatePayload(payload)
+    var destination = java.nio.file.Paths.get(path)
+    var temporary = java.nio.file.Paths.get(path + ".tmp-" + genUUID())
+    try {
+      io.writeFileJSON(String(temporary), payload, "")
+      java.nio.file.Files.move(temporary, destination, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    } finally { java.nio.file.Files.deleteIfExists(temporary) }
     return true
   } catch(ignoreWriteConversation) {
-    if (isObject(this._historyVm) && (this._historyVm.enabled || this._historyVm.shadow)) {
-      this._historyVm._fail("conversation envelope write failed: " + __miniAErrMsg(ignoreWriteConversation))
-    }
+    var warning = "Conversation snapshot could not be saved: " + __miniAErrMsg(ignoreWriteConversation)
+    if (isFunction(this.fnI)) this.fnI("warn", warning)
+    else logWarn(warning)
     return false
   }
 }
@@ -3934,6 +3938,7 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
   if (!consumer || consumer === "executor") vm.captureProviderConversation(conversation)
   var configured = this._getEffectiveContextBudget(__, 0)
   var enforceBudget = this._getExplicitContextBudget() > 0
+  var providerRecovery = isMap(recovery) && isNumber(recovery.requestLimit)
   var args = isMap(this._sessionArgs) ? this._sessionArgs : {}
   var model = isMap(recovery) && isMap(recovery.model) ? recovery.model : llm === this.lc_llm ? this._oaf_lc_model : (llm === this.val_llm ? this._oaf_val_model : this._oaf_model)
   var output = isMap(model) && isNumber(model.max_tokens) ? model.max_tokens : Math.min(4096, Math.floor((configured || 32000) * 0.15))
@@ -3949,7 +3954,10 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
   // supplemental evidence. The final invocation charges the actual prompt.
   if (isMap(recovery) && isNumber(recovery.progressReserveTokens)) fixed.prompt += Math.max(0, recovery.progressReserveTokens)
   fixed.instructions = (!consumer || consumer === "executor") && isString(this._systemInst) && !conversation.some(function(entry) { return isMap(entry) && (entry.role === "system" || entry.role === "developer") && (entry.content === this._systemInst || isArray(entry.parts) && isMap(entry.parts[0]) && entry.parts[0].text === this._systemInst) }, this) ? vm.estimateTokens(this._systemInst) : 0
-  var total = configured > 0 ? configured : vm.estimateTokens(stringify(vm.materializeConversation(conversation), __, "")) + fixed.prompt + fixed.tools + fixed.instructions + fixed.safety + output
+  // With the guard off, budget retrieved evidence independently of exact history.
+  var exactTokens = vm.estimateTokens(stringify(vm.materializeConversation(conversation), __, "")) + fixed.prompt + fixed.tools + fixed.instructions + fixed.safety + output
+  var total = configured > 0 ? configured : exactTokens + 8192
+  if (providerRecovery) total = Math.min(total, recovery.requestLimit)
   if (vm.degraded) {
     var degradedTokens = vm.estimateTokens(stringify(conversation, __, ""))
     var degradedTotal = degradedTokens + fixed.prompt + fixed.tools + fixed.instructions + fixed.safety + output
@@ -3960,7 +3968,9 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
     return prompt
   }
   var options = { consumer: consumer || "executor", goal: isString(args.goal) ? args.goal : String(prompt), budget: total,
-    outputReserve: output, fixedTokens: fixed, freezeUnselected: true, includeRecent: true, emergency: isMap(recovery) && recovery.emergencyMode === true }
+    outputReserve: output, fixedTokens: fixed, freezeUnselected: true, includeRecent: true, emergency: isMap(recovery) && recovery.emergencyMode === true,
+    provider: gpt.__type, preserveHistory: !providerRecovery && (configured <= 0 || exactTokens <= configured),
+    omitSupplemental: providerRecovery || isMap(recovery) && recovery.nativeContinuation === true }
   if (consumer && consumer !== "executor") {
     // Auxiliary models own independent provider histories. Add a task-specific
     // source view without rebinding their message indexes to executor history.
@@ -3989,12 +3999,12 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
     projected = vm.projectActiveContext(conversation, merge(options, { emergency: true }, true))
     if (!projected.overflow) this.fnI("recover", "Context budget recovery compacted recent work (estimated " + beforeRecovery + " -> " + projected.requestTokens + " tokens; budget " + configured + ").")
   }
-  if (projected.overflow && !enforceBudget) {
+  if (projected.overflow && (!enforceBudget || providerRecovery)) {
     // The automatic target guides compaction; only an explicit ceiling can
     // reject protected input before the provider has evaluated the request.
     projected = vm.projectActiveContext(conversation, merge(options, { emergency: true, allowOverflow: true }, true))
   }
-  if (projected.overflow && enforceBudget) {
+  if (projected.overflow && enforceBudget && !providerRecovery) {
     throw this._contextBudgetError(consumer || "executor", configured, projected.requestTokens, {
       protected_conversation: projected.protectedTokens, current_prompt: fixed.prompt, tool_schemas: fixed.tools,
       separate_instructions: fixed.instructions, safety_allowance: fixed.safety, output_reserve: output,
@@ -4029,23 +4039,33 @@ MiniA.prototype._copyConversationBetweenLlms = function(sourceLLM, targetLLM) {
     var sourceGPT = sourceLLM.getGPT()
     var targetGPT = targetLLM.getGPT()
     if (!isObject(sourceGPT) || !isObject(targetGPT)) return false
+    var vm = this._historyVm
+    var original = isFunction(sourceGPT.getConversation) ? sourceGPT.getConversation() : __
+    var canonical = isObject(vm) && !vm.degraded && vm.contextVirtualization && !vm.contextVirtualizationShadow
+      ? vm.materializeConversation(original, true) : original
 
     // Preserve provider-native history when rebuilding a client or switching
     // tiers on the same provider. Neutral import can change tool argument types
     // (Ollama requires objects, whereas OpenAI uses JSON strings).
     if (isString(sourceGPT.__type) && sourceGPT.__type.length > 0 && sourceGPT.__type === targetGPT.__type &&
         isFunction(sourceGPT.getConversation) && isFunction(targetGPT.setConversation)) {
-      targetGPT.setConversation(JSON.parse(stringify(sourceGPT.getConversation(), __, "")))
+      targetGPT.setConversation(JSON.parse(stringify(canonical, __, "")))
       return true
     }
 
     if (isFunction(sourceGPT.exportConversation) && isFunction(targetGPT.importConversation)) {
-      targetGPT.importConversation(sourceGPT.exportConversation())
+      if (isObject(vm) && !vm.degraded && vm.contextVirtualization && !vm.contextVirtualizationShadow) {
+        vm.captureProviderConversation(canonical)
+      }
+      var useCanonical = canonical !== original && isFunction(sourceGPT.setConversation)
+      if (useCanonical) sourceGPT.setConversation(canonical)
+      try { targetGPT.importConversation(sourceGPT.exportConversation()) }
+      finally { if (useCanonical) sourceGPT.setConversation(original) }
       return true
     }
 
     if (isFunction(sourceGPT.getConversation) && isFunction(targetGPT.setConversation)) {
-      var conversation = sourceGPT.getConversation()
+      var conversation = canonical
       if (isArray(conversation)) {
         targetGPT.setConversation(jsonParse(stringify(conversation, __, ""), __, __, true))
       } else {
@@ -4255,6 +4275,42 @@ MiniA.prototype._restoreNoToolsModels = function(preserveConversation) {
   }
 }
 
+// Retry a rejected provider round only when its canonical history can shrink.
+MiniA.prototype._compactRejectedModelRequest = function(llm, text, before, view) {
+  var vm = this._historyVm
+  if (vm.degraded || (this._providerContextRecoveries || 0) >= 3) return false
+  var gpt = llm.getGPT()
+  var rejectedHistory = gpt.getConversation()
+  var rejectedView = vm._providerView
+  gpt.setConversation(jsonParse(before, __, __, true))
+  vm._providerView = view
+  var previousTokens = vm.estimateTokens(before)
+  var target = Math.max(1, Math.floor((previousTokens + vm.estimateTokens(text)) * 0.75))
+  var reduced
+  try {
+    this._projectContextInvocation(llm, text, "executor", { requestLimit: target, emergencyMode: true })
+    reduced = vm.estimateTokens(stringify(gpt.getConversation(), __, ""))
+  } finally {
+    if (!(reduced < previousTokens)) {
+      gpt.setConversation(rejectedHistory)
+      vm._providerView = rejectedView
+    }
+  }
+  if (!(reduced < previousTokens)) return false
+  this._providerContextRecoveries = (this._providerContextRecoveries || 0) + 1
+  this.fnI("recover", "Provider rejected the context window. Retrying the pending model call with a smaller history (" + previousTokens + " -> " + reduced + " estimated tokens).")
+  return true
+}
+
+// Keep provider rejections distinct from enforcement of a configured ceiling.
+MiniA.prototype._providerContextFailure = function(rejection) {
+  var detail = isDef(rejection.error) ? rejection.error : rejection
+  var terminal = new Error("Provider context window exceeded and the pending model call could not be reduced safely: " + __miniAErrMsg(detail))
+  terminal.code = "MINIA_PROVIDER_CONTEXT"
+  terminal.permanent = true
+  return terminal
+}
+
 // OpenAF adapters recurse through these methods after native tool execution.
 // Re-project at each dispatch, after complete tool replies have entered history.
 MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks) {
@@ -4265,20 +4321,70 @@ MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks)
   if (!isObject(gpt) || !isObject(gpt.model)) return
   gpt.model._miniABudgetConsumer = consumer || "executor"
   if (executionHooks) gpt.model._miniAExecutionHooks = executionHooks
+  var activeRound
   ;["rawPrompt", "rawPromptStream"].forEach(function(name) {
     var original = gpt.model[name]
     if (!isFunction(original) || original._miniANativeBudgetGuard === agent) return
     var guarded = function() {
       var vm = agent._historyVm
-      if (gpt.model._miniABudgetConsumer === "executor" && agent._useToolsActual === true && isObject(vm) && vm.contextVirtualization && !vm.contextVirtualizationShadow) {
-        var pending = arguments[0]
-        var text = isString(pending) ? pending : isUnDef(pending) || isArray(pending) && pending.length === 0 ? "" : stringify(pending, __, "")
-        agent._projectContextInvocation(llm, text, "executor")
-      }
+      var executor = gpt.model._miniABudgetConsumer === "executor" && isObject(vm) && vm.contextVirtualization && !vm.contextVirtualizationShadow
       var hooks = gpt.model._miniAExecutionHooks
-      var active = hooks ? hooks.enter() : false
-      try { return original.apply(this, arguments) }
-      finally { if (hooks) hooks.leave(active) }
+      var invoke = function(receiver, args) {
+        var active = hooks ? hooks.enter() : false
+        try { return original.apply(receiver, args) }
+        finally { if (hooks) hooks.leave(active) }
+      }
+      if (!executor) return invoke(this, arguments)
+
+      var pending = arguments[0]
+      var text = isString(pending) ? pending : isUnDef(pending) || isArray(pending) && pending.length === 0 ? "" : stringify(pending, __, "")
+      var parent = activeRound
+      var round = { continued: false, emitted: false, toolStarted: false }
+      if (isMap(parent)) parent.continued = true
+      if (agent._useToolsActual === true) agent._projectContextInvocation(llm, text, "executor", { nativeContinuation: isMap(parent) })
+      activeRound = round
+      var callArgs = Array.prototype.slice.call(arguments)
+      // Some callbacks fail before the adapter records the exchange. Track
+      // invocation itself so a callback error cannot replay its side effects.
+      var tools = isUnDef(callArgs[4]) ? gpt.model.tools : callArgs[4]
+      if (isArray(tools) && tools.some(function(tool) { return isMap(tool) && isFunction(tool.fn) })) {
+        callArgs[4] = tools.map(function(tool) {
+          if (!isMap(tool) || !isFunction(tool.fn)) return tool
+          var tracked = merge({}, tool, true)
+          tracked.fn = function() {
+            round.toolStarted = true
+            return tool.fn.apply(this, arguments)
+          }
+          return tracked
+        })
+      }
+      var callback = callArgs[5]
+      if (name === "rawPromptStream" && isFunction(callback)) {
+        callArgs[5] = function(chunk, payload) {
+          if (isString(chunk) && chunk.length > 0) round.emitted = true
+          return callback.apply(this, arguments)
+        }
+      }
+      try {
+        while (true) {
+          var before = stringify(gpt.getConversation(), __, "")
+          var view = vm._providerView
+          var result, failure
+          try { result = invoke(this, callArgs) } catch(error) { failure = error }
+          var rejected = isDef(failure) ? failure : isMap(result) && isDef(result.error) && result.error !== null ? result : __
+          if (!isDef(rejected) || rejected.code === "MINIA_CONTEXT_BUDGET" || rejected.code === "MINIA_PROVIDER_CONTEXT" ||
+              !agent._isContextOverflowError(rejected)) {
+            if (isDef(failure)) throw failure
+            return result
+          }
+
+          // Only the rejected round may retry. A parent has already run tools
+          // if the adapter entered a continuation, and streamed text is observable.
+          if (!round.continued && !round.emitted && !round.toolStarted && rejected.toolsExecuted !== true && rejected.safeToRetry !== false &&
+              agent._compactRejectedModelRequest(llm, text, before, view)) continue
+          throw agent._providerContextFailure(rejected)
+        }
+      } finally { activeRound = parent }
     }
     guarded._miniANativeBudgetGuard = agent
     gpt.model[name] = guarded
@@ -4656,8 +4762,7 @@ MiniA.prototype._setupWorkerRegistrationRoutes = function(args, regHs, parent, s
  * Estimate token count for text (rough estimate: ~4 characters per token)
  */
 MiniA.prototype._estimateTokens = function(text) {
-    if (isUnDef(text)) return 0
-    return Math.ceil((isString(text) ? text : stringify(text, __, "")).length / 4)
+  return __miniAEstimateTextTokens(text)
 }
 
 /**
@@ -10167,7 +10272,10 @@ MiniA.prototype._instrumentStartupLlm = function(llm, role) {
         }
       }
       depth++
-      try { response = original.apply(llm, arguments); return response }
+      try {
+        response = parent._callFlow ? parent._callFlow.model(llm, role, original, arguments) : original.apply(llm, arguments)
+        return response
+      }
       finally {
         depth--
         if (allocation) {
@@ -12640,13 +12748,7 @@ MiniA.prototype._endToolMutation = function() {
   this._toolCacheSync(function(family) { family.epoch++; family.mutations = Math.max(0, family.mutations - 1) })
 }
 
-MiniA.prototype._toolExecutionHints = function(tool) {
-  var info = isObject(tool) ? tool : {}, a = info.annotations || {}, m = info.metadata || {}
-  var writable = a.readOnlyHint === false || m.readOnlyHint === false || a.destructiveHint === true || m.destructiveHint === true
-  var readOnly = !writable && (a.readOnlyHint === true || m.readOnlyHint === true)
-  var idempotent = a.idempotentHint !== false && m.idempotentHint !== false && (a.idempotentHint === true || m.idempotentHint === true)
-  return { readOnly: readOnly, idempotent: idempotent, writable: writable }
-}
+MiniA.prototype._toolExecutionHints = __miniAToolExecutionHints
 
 MiniA.prototype._buildToolCacheKey = function(toolName, params, scope, settings) {
   var baseName = isString(toolName) ? toolName : stringify(toolName, __, "")
@@ -16092,7 +16194,17 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
       try {
         var call = client.__miniAOriginalCallTool || client.callTool
         return parent._withMcpPromptOwner(client, function() {
-          return call.call(client, toolName, params, opts.meta)
+          var flow = caller._callFlow
+          if (!flow) return call.call(client, toolName, params, opts.meta)
+          var measured = flow.begin("mcp", toolName, params, "json")
+          try {
+            var reply = call.call(client, toolName, params, opts.meta)
+            flow.finish(measured, reply, __, !!(reply && (reply.isError || reply.error)))
+            return reply
+          } catch (error) {
+            flow.finish(measured, __, __, true)
+            throw error
+          }
         })
       } catch(err) {
         if (opts.singleAttempt === true || (!hints.readOnly && !hints.idempotent)) {
@@ -17849,6 +17961,10 @@ MiniA.prototype._applySystemInstructions = function(args) {
     if (!isObject(gpt) || !isFunction(gpt.getConversation) || !isFunction(gpt.setConversation)) return
     var conversation = gpt.getConversation()
     if (!isArray(conversation)) return
+    if (isObject(parent._historyVm) && !parent._historyVm.degraded && parent._historyVm.contextVirtualization &&
+        !parent._historyVm.contextVirtualizationShadow) {
+      conversation = parent._historyVm.materializeConversation(conversation, true)
+    }
     var first = true, found = false
     var rewritten = conversation.map(function(entry) {
       if (!isMap(entry) || entry.role !== "system") return entry
@@ -19652,6 +19768,7 @@ MiniA.prototype.init = function(args) {
     if (isDef(args.conversation) && io.fileExists(args.conversation)) {
       this.fnI("load", `Loading conversation history from ${args.conversation}...`)
       var storedConversation = isMap(existingConversationPayload) ? existingConversationPayload.c : io.readFileJSON(args.conversation).c
+      if (isObject(this._historyVm)) storedConversation = this._historyVm.restoreSavedConversation(storedConversation)
       this.llm.getGPT().setConversation(storedConversation)
       if (this._use_lc) this._copyConversationBetweenLlms(this.llm, this.lc_llm)
     }
@@ -21227,6 +21344,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     }
 
     this._contextSummaryRecoveries = 0
+    this._providerContextRecoveries = 0
     var makeBudgetRecovery = (build) => {
       var previousContext
       return { attempted: false, rebuild: (error) => {
@@ -21342,6 +21460,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
 
     var recoverContextAfterProviderOverflow = function(stepNumber, llmType, errorInfo) {
       if (!isObject(errorInfo) || errorInfo.contextOverflow !== true) return false
+      // The guarded executor can resume an individual provider round without
+      // dropping exact history or replaying the enclosing agent step.
+      if (isObject(this._historyVm) && this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow) return false
       if ((runtime.contextOverflowRecoveries || 0) >= 3) return false
 
       var combinedContext = getCachedContextText("\n")
@@ -21529,7 +21650,10 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     // Use low-cost LLM for summarization when available
     this._prepareHistoryVmProjection(0)
     var startupContextBudget = this._getEffectiveContextBudget(args, 0)
-    if (startupContextBudget > 0) {
+    // The History VM applies its budget to the actual executor request and
+    // keeps the exact conversation. The legacy startup summary rewrites it.
+    var projectsHistory = isObject(this._historyVm) && this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow
+    if (startupContextBudget > 0 && !projectsHistory) {
       var _c = this.llm.getGPT().getConversation()
       var currentTokens = this._estimateTokens(stringify(_c, __, ""))
       
@@ -22959,7 +23083,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           }
         }))
       } catch (e) {
-        if (isObject(e) && e.code === "MINIA_CONTEXT_BUDGET") throw e
+        if (isObject(e) && (e.code === "MINIA_CONTEXT_BUDGET" || e.code === "MINIA_PROVIDER_CONTEXT")) throw e
         if (this.state == "stop" || (isObject(e) && e.miniAStop === true)) {
           break
         }
@@ -23195,7 +23319,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 return this._promptJsonRecovery(currentLLM, lcRetryPrompt, args, currentModelConfig, noJsonPromptFlag)
               }, this._decisionToolControls), this._llmRetryOptions("Low-cost JSON-retry model", { llmType: "low-cost", step: step + 1, reason: "json-retry" }, { maxDelay: 6000 }))
             } catch (lcRetryErr) {
-              if (isObject(lcRetryErr) && lcRetryErr.code === "MINIA_CONTEXT_BUDGET") throw lcRetryErr
+              if (isObject(lcRetryErr) && (lcRetryErr.code === "MINIA_CONTEXT_BUDGET" || lcRetryErr.code === "MINIA_PROVIDER_CONTEXT")) throw lcRetryErr
               if (this.state == "stop" || (isObject(lcRetryErr) && lcRetryErr.miniAStop === true)) {
                 lcRetryStopRequested = true
                 break
@@ -23282,7 +23406,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               return this._promptJsonRecovery(this.llm, fallbackPrompt, args, this._oaf_model, runtime.forceNoJson === true || this._noJsonPrompt)
             }, this._decisionToolControls), this._llmRetryOptions("Main fallback model", { llmType: "main", reason: "fallback" }, { maxDelay: 6000 }))
           } catch (fallbackErr) {
-            if (isObject(fallbackErr) && fallbackErr.code === "MINIA_CONTEXT_BUDGET") throw fallbackErr
+            if (isObject(fallbackErr) && (fallbackErr.code === "MINIA_CONTEXT_BUDGET" || fallbackErr.code === "MINIA_PROVIDER_CONTEXT")) throw fallbackErr
             if (this.state == "stop" || (isObject(fallbackErr) && fallbackErr.miniAStop === true)) {
               break
             }
@@ -24739,7 +24863,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
         return finalLLM.promptWithStats(finalPrompt)
       }, this._decisionToolControls), this._llmRetryOptions("Final answer", { operation: "final" }, { maxDelay: 6000 }))
     } catch (finalErr) {
-      if (isObject(finalErr) && finalErr.code === "MINIA_CONTEXT_BUDGET") throw finalErr
+      if (isObject(finalErr) && (finalErr.code === "MINIA_CONTEXT_BUDGET" || finalErr.code === "MINIA_PROVIDER_CONTEXT")) throw finalErr
       var finalErrorInfo = this._categorizeError(finalErr, { source: "llm", operation: "final" })
       runtime.context.push(`[OBS FINAL] (error) final answer request failed: ${finalErrorInfo.reason}`)
       this._registerRuntimeError(runtime, {

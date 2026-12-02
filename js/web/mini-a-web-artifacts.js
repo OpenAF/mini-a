@@ -213,7 +213,7 @@ var MiniAWebArtifacts = (function() {
   }
   function guardAdvanced(data) {
     if (!enabled) return
-    var actions = ['snapshot','results','result','stats','sessions','session-preview','stop','reply','command']
+    var actions = ['snapshot','results','result','stats','call-flow','sessions','session-preview','stop','reply','command']
     if (!isMap(data) || actions.indexOf(data.action) < 0 || (data.action === 'command' && (!isString(data.command) || /^\s*[/$]/.test(data.command)))) fail('Operation disabled in artifact isolation profile')
   }
   function config(binding) {

@@ -664,7 +664,7 @@ under `studiohome/deleted-history`, outside the scheduler inventory.
 
 ### Redesign verification
 
-Run `node tests/wikiStudioUI.cjs` for tree keyboard/read/edit behavior, import
+Run `oaf -f tests/run.js -- wikiStudioUI` for tree keyboard/read/edit behavior, import
 control grouping, draft retention, preview invalidation and chart fallback.
 `ojob tests/wikiStudio.yaml` additionally covers cleanup permissions, recovery
 protection, request replay, last-backup acknowledgment, folder pagination and

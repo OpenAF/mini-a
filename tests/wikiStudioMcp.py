@@ -132,7 +132,10 @@ def run(tmp, browser, base):
         if browser:
             for theme, width in [("light", 1200), ("dark", 1200), ("dark", 390)]:
                 before = len(calls)
-                subprocess.run(["node", str(test_dir / "wikiStudioMcpBrowser.cjs"), origin, token, theme, str(width), str(tmp)], check=True, timeout=110)
+                subprocess.run(
+                    ["oaf", "-f", str(test_dir / "run.js"), "--", "wikiStudioMcpBrowser", origin, token, theme, str(width), str(tmp)],
+                    check=True, timeout=110,
+                )
                 assert len(calls) == before + 3, "Only the explicit clicks may invoke a tool"
             calls.clear()
         for label in ("Launch", "plugin:fixture:tickets"):

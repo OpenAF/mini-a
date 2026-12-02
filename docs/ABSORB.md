@@ -189,7 +189,7 @@ remain blocked to preserve the intact template.
 
 ```sh
 ojob tests/wikiAbsorb.yaml
-node tests/consolePaths.cjs
+oaf -f tests/run.js -- consolePaths
 ojob tests/wiki.yaml
 ojob tests/wikiIngest.yaml
 ojob tests/dreams.yaml

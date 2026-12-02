@@ -47,7 +47,7 @@ and dry-run restrictions; `force` does not bypass these protections.
 
 ## Validation
 
-- `node tests/consolePaths.cjs`: console handlers, attachments, completion callbacks and interactive recovery choices pass.
+- `oaf -f tests/run.js -- consolePaths`: console handlers, attachments, completion callbacks and interactive recovery choices pass.
 - `ojob tests/wikiIngest.yaml`: 64 passed, 0 failed.
 - `ojob tests/miniAUtils.yaml`: 47 passed, 0 failed.
 - `ojob tests/wiki.yaml`: 219 passed, 0 failed.

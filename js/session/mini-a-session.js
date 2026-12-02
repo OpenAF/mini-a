@@ -503,7 +503,11 @@ function MiniAInteractiveSession(args, adapter) {
       loadLib(__miniAPath("mini-a-modelman.js"), true)
       exit(0, true)
     } else if (toBoolean(args.mcptest) === true) {
-      // Start MCP test mode
+      // An explicit port selects the standalone browser tester. Report mode runs to completion.
+      if (isDef(args.onport) && toBoolean(args.mcptestreport) !== true) {
+        oJobRunFile(miniABasePath + "/mini-a-mcptest-web.yaml", args, genUUID(), __, false)
+        exit(0, true)
+      }
       global._args = args
       loadLib(__miniAPath("mini-a-mcptest.js"), true)
       exit(isNumber(global.__miniAMcpTestExitCode) ? global.__miniAMcpTestExitCode : 0, true)
@@ -1143,7 +1147,7 @@ function MiniAInteractiveSession(args, adapter) {
     wikidream      : { type: "boolean", default: false, description: "Reorganize a local wiki (runs utils/wikiDream.yaml; alias --wiki-dream). Not the memory dream=true." },
     wikiquery      : { type: "boolean", default: false, description: "Query a local wiki read-only in the console, with onport=/web=true or goal= (runs utils/wikiQuery.yaml; alias --wiki-query)." },
     modelman       : { type: "boolean", default: false, description: "Start the model manager UI instead of the console." },
-    mcptest        : { type: "boolean", default: false, description: "Start the MCP test mode instead of the console." },
+    mcptest        : { type: "boolean", default: false, description: "Open the MCP tester. Supply onport=<port> for the browser interface." },
     mcptestreport  : { type: "boolean", default: false, description: "With mcptest=true and mcp=, print a non-interactive feature report (negotiated protocol, tasks, elicitation, skills, resources, prompts) and exit non-zero on failure." },
     memoryman      : { type: "boolean", default: false, description: "Start the memory manager UI instead of the console." },
     dream          : { type: "boolean", default: false, description: "Run a dream (sleep) pass — LLM-powered memory and/or wiki consolidation — instead of the console." },
@@ -1376,6 +1380,7 @@ function MiniAInteractiveSession(args, adapter) {
       { cmd: "mini-a wikiquery=true wikiroot=./wiki onport=8888", desc: "# Browse and ask questions of a wiki in the web UI." },
       { cmd: "mini-a modelman=true", desc: "# Launch model manager UI." },
       { cmd: "mini-a mcptest=true", desc: "# Launch MCP test client." },
+      { cmd: "mini-a mcptest=true onport=8888", desc: "# Open the web MCP tester." },
       { cmd: "mini-a memoryman=true usememory=true memoryuser=true", desc: "# Launch memory manager with user channels." },
       { cmd: "mini-a dream=true memorych='...' model='...'", desc: "# Run dream (sleep) pass to consolidate memory." },
       { cmd: "mini-a workermode=true onport=8080", desc: "# Launch worker API on port 8080." }
@@ -3330,22 +3335,8 @@ function MiniAInteractiveSession(args, adapter) {
       tool     : { label: "Tool", tokens: 0, chars: 0, messages: 0 },
       other    : { label: "Other", tokens: 0, chars: 0, messages: 0 }
     }
-    var usedActualStats = false
-    var usedEstimator = false
-    var safeEstimator = function(text) {
-      var content = isString(text) ? text : String(text || "")
-      var fallback = Math.ceil(Math.max(0, content.length) / 4)
-      if (typeof estimatorFn === "function") {
-        try {
-          var estimate = estimatorFn(content)
-          if (isNumber(estimate) && !isNaN(estimate)) {
-            usedEstimator = true
-            return Math.max(0, Math.round(estimate))
-          }
-        } catch(ignoreEstimatorError) { }
-      }
-      return fallback
-    }
+    var requestUsage = []
+    var estimate = typeof estimatorFn === "function" ? estimatorFn : __miniAEstimateTextTokens
 
     var conversation = isArray(entries) ? entries : []
     conversation.forEach(function(entry) {
@@ -3358,25 +3349,19 @@ function MiniAInteractiveSession(args, adapter) {
       else bucket = data.other
 
       var content = flattenConversationContent(entry.content)
-      var tokens = 0
-
-      // Use actual token stats if available (stored by _attachTokenStatsToConversation)
-      if (isObject(entry._tokenStats)) {
-        if (isNumber(entry._tokenStats.total_tokens) && entry._tokenStats.total_tokens > 0) {
-          tokens = entry._tokenStats.total_tokens
-          usedActualStats = true // Mark as using actual API data
-        } else if (isNumber(entry._tokenStats.prompt_tokens) || isNumber(entry._tokenStats.completion_tokens)) {
-          var prompt = isNumber(entry._tokenStats.prompt_tokens) ? entry._tokenStats.prompt_tokens : 0
-          var completion = isNumber(entry._tokenStats.completion_tokens) ? entry._tokenStats.completion_tokens : 0
-          tokens = prompt + completion
-          usedActualStats = true // Mark as using actual API data
-        }
+      // Provider totals describe a request containing multiple messages.
+      if (isMap(entry._tokenStats)) {
+        var usage = {}
+        ;["prompt_tokens", "completion_tokens", "total_tokens"].forEach(function(key) {
+          if (isNumber(entry._tokenStats[key])) usage[key] = entry._tokenStats[key]
+        })
+        if (Object.keys(usage).length) requestUsage.push(usage)
       }
-
-      // Fall back to estimation if no actual stats available
-      if (tokens === 0 && content.length > 0) {
-        tokens = safeEstimator(content)
-      }
+      var toolFields = ["tool_calls", "function_call", "tool_call_id", "name"].filter(key => isDef(entry[key]))
+      toolFields.forEach(function(key) {
+        content += "\n" + JSON.stringify(entry[key])
+      })
+      var tokens = estimate(content)
 
       bucket.tokens += tokens
       bucket.chars += content.length
@@ -3395,14 +3380,13 @@ function MiniAInteractiveSession(args, adapter) {
     var totalTokens = sections.reduce(function(acc, row) { return acc + row.tokens }, 0)
     var totalChars = sections.reduce(function(acc, row) { return acc + row.chars }, 0)
 
-    var estimateMethod = usedActualStats ? "actual" : (usedEstimator ? "model" : "approx")
-
     return {
       sections     : sections,
       totalTokens  : totalTokens,
       totalChars   : totalChars,
       messageCount : conversation.length,
-      estimateMethod: estimateMethod,
+      estimateMethod: "approx",
+      requestUsage : requestUsage,
       entries      : conversation
     }
   }
@@ -3615,6 +3599,10 @@ function MiniAInteractiveSession(args, adapter) {
     var methodLabel = stats.estimateMethod === "llm" ? "analyzed by LLM" : (stats.estimateMethod === "actual" ? "actual from API" : (stats.estimateMethod === "model" ? "model-based" : "approximate"))
     var tokenLabel = (stats.estimateMethod === "actual" || stats.estimateMethod === "llm") ? "Total tokens: " : "Estimated tokens: ~"
     print(colorifyText("  Total messages: ", hintColor) + colorifyText(String(stats.messageCount), numericColor) + colorifyText(" | " + tokenLabel, hintColor) + colorifyText(String(stats.totalTokens), numericColor) + colorifyText(" (" + methodLabel + ")", hintColor))
+    if (stats.requestUsage && stats.requestUsage.length) {
+      var last = stats.requestUsage[stats.requestUsage.length - 1]
+      print(colorifyText("  Latest provider request: ", hintColor) + Object.keys(last).map(key => key + "=" + last[key]).join(" · "))
+    }
     if (isString(stats.path) && stats.path.length > 0) {
       print(colorifyText("  Conversation file: " + stats.path, hintColor))
     }
@@ -5617,36 +5605,45 @@ function MiniAInteractiveSession(args, adapter) {
       if (!isObject(agentRef.llm) || typeof agentRef.llm.getGPT !== "function") return
       var conversation = agentRef.llm.getGPT().getConversation()
       if (isArray(conversation)) {
-        var wroteWithAgent = isFunction(agentRef._writeConversationPayload) && agentRef._writeConversationPayload(convoPath) === true
         var existingPayload = loadConversationPayload(convoPath)
         var nowDate = new Date()
-        var stamps = getConversationTimestamps(existingPayload, __)
-        var payload = wroteWithAgent && isObject(existingPayload) ? existingPayload : {
-          u: nowDate,
-          c: conversation,
-          created_at: isDate(stamps.createdAt) ? stamps.createdAt : nowDate,
-          updated_at: nowDate
+        // Update reader metadata in the same commit as the canonical history.
+        var updateLast = function(payload) {
+          if (adapter) delete payload.last
+          else if (isObject(existingPayload) && isObject(existingPayload.last)) payload.last = clone(existingPayload.last)
+          if (isString(lastGoalPrompt) && lastGoalPrompt.trim().length > 0) {
+            payload.last = payload.last || {}
+            payload.last.goal = lastGoalPrompt
+          }
+          if (isDef(lastResult)) {
+            payload.last = payload.last || {}
+            payload.last.result = lastResult
+            payload.last.original = isDef(lastOrigResult) ? lastOrigResult : lastResult
+          }
         }
-        payload.u = nowDate
-        payload.updated_at = nowDate
-        if (adapter) delete payload.last
-        else if (isObject(existingPayload) && isObject(existingPayload.last)) payload.last = clone(existingPayload.last)
-        if (isString(lastGoalPrompt) && lastGoalPrompt.trim().length > 0) {
-          payload.last = payload.last || {}
-          payload.last.goal = lastGoalPrompt
+        if (isFunction(agentRef._writeConversationPayload)) {
+          if (agentRef._writeConversationPayload(convoPath, updateLast) !== true) return false
+        } else {
+          var stamps = getConversationTimestamps(existingPayload, __)
+          var payload = {
+            u: nowDate,
+            c: conversation,
+            created_at: isDate(stamps.createdAt) ? stamps.createdAt : nowDate,
+            updated_at: nowDate
+          }
+          updateLast(payload)
+          io.writeFileJSON(convoPath, payload, "")
         }
-        if (isDef(lastResult)) {
-          payload.last = payload.last || {}
-          payload.last.result = lastResult
-          payload.last.original = isDef(lastOrigResult) ? lastOrigResult : lastResult
-        }
-        io.writeFileJSON(convoPath, payload, "")
         if (!historyFileKeptRecorded && isHistoryConversationPath(convoPath)) {
           incMetric("history_files_kept")
           historyFileKeptRecorded = true
         }
+        return true
       }
-    } catch(ignorePersistError) { }
+    } catch(persistError) {
+      if (isFunction(agentRef.fnI)) agentRef.fnI("warn", "Conversation snapshot could not be saved: " + String(persistError))
+      return false
+    }
   }
 
   function prepareNextGoal() {
@@ -6844,7 +6841,7 @@ function MiniAInteractiveSession(args, adapter) {
       if (isDef(sessionOptions.usedecide) && toBoolean(sessionOptions.usedecide) === false) {
         printErr("Decision calls are disabled. Use /set usedecide true to enable them."); return
       }
-      var client = new MiniADecision({ modeldec: sessionOptions.modeldec, configureClient: function(llm) {
+      var client = new MiniADecision({ modeldec: sessionOptions.modeldec, callFlow: adapter && adapter.callFlow, configureClient: function(llm) {
         __miniAConfigureDebugChannel(llm, sessionOptions.debugdecch, "__mini_a_de_llm_debug", "Decision LLM",
           function(level, message) { if (level === "warn") printErr(message) }, {})
       }, observe: function(event) {
@@ -8533,6 +8530,7 @@ function MiniAInteractiveSession(args, adapter) {
       stopDream: function() { if (activeDream) activeDream.requestStop() },
       attach: function(agent) {
         activeAgent = agent
+        if (adapter && adapter.callFlow) agent._callFlow = adapter.callFlow
         if (isFunction(agent.setUserInputFn)) agent.setUserInputFn(function(request) {
           if (request.private === true) return adapter.ask(isArray(request.choices) ? "choice" : "text",
             request.label, request.choices, request.url ? { url: request.url } : __, true)
@@ -8541,7 +8539,7 @@ function MiniAInteractiveSession(args, adapter) {
         agent.setHookFn(function(event, vars) { return runHooks(event, vars) })
         agent.setConfirmFn(function(label, choices) { return adapter.ask("choice", label, choices) })
       },
-      saveConversation: function() { persistConversationSnapshot(activeAgent) },
+      saveConversation: function() { return persistConversationSnapshot(activeAgent) },
       pruneHistory: pruneConversationHistory,
       previewSavedConversation: previewSavedConversation,
       afterGoal: function(goal, result) { runHooks("after_goal", { MINI_A_GOAL: goal, MINI_A_RESULT: String(result || "").substring(0, 2000) }) },

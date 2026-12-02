@@ -1,6 +1,10 @@
 <link rel="icon" href="favicon.ico?raw=true" type="image/x-icon">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?raw=true">
 <script src="showdown.min.js?raw=true"></script>
+<link rel="stylesheet" href="result-actions.css?raw=true">
+<script src="result-actions.js?raw=true"></script>
+<link rel="stylesheet" href="diagram-preview.css?raw=true">
+<script src="diagram-preview.js?raw=true"></script>
 <!-- Chart.js + adapters/plugins: deterministic, version-aware loader -->
 <script>
     (function() {
@@ -384,161 +388,6 @@
     .chart-status:empty { display: none; }
     .chart-fullscreen .chart-viewport { position: absolute; inset: 64px 16px 32px; width: auto; height: auto; }
     .chart-fullscreen .chart-status { bottom: 8px; }
-
-    .svg-rendered-block { position: relative; --svg-control-bg: #f1f5f9; --svg-control-text: #475569; --svg-control-border: #cbd5e1; }
-    body.markdown-body-dark .svg-rendered-block { --svg-control-bg: #252b36; --svg-control-text: #d1d9e6; --svg-control-border: #475569; }
-    .svg-viewport { overflow: auto; }
-    .svg-image-stage { width: 100%; }
-    .svg-image-stage img { margin-inline: auto; }
-    .svg-actions { position: absolute; top: 4px; right: 4px; z-index: 1; }
-    .svg-actions summary { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; list-style: none; cursor: pointer; border: 1px solid var(--svg-control-border); border-radius: 5px; color: var(--svg-control-text); background: var(--svg-control-bg); font-size: 18px; }
-    .svg-actions summary::-webkit-details-marker { display: none; }
-    .svg-controls { position: absolute; top: 32px; right: 0; display: flex; flex-direction: column; gap: 2px; width: 150px; padding: 4px; border: 1px solid var(--svg-control-border); border-radius: 6px; background: var(--svg-control-bg); box-shadow: 0 3px 10px #0002; }
-    .svg-rendered-block .svg-controls button { display: flex; align-items: center; width: 100%; min-height: 32px; border: 0; border-radius: 4px; padding: 5px 8px; cursor: pointer; text-align: left; font-size: 12px; color: var(--svg-control-text); background: var(--svg-control-bg); }
-    .svg-controls button:disabled { opacity: .4; cursor: default; }
-    .svg-actions[open], details.mermaid-diagram-controls[open] { z-index: 5; }
-    .mermaid-image-preview { margin: 12px 0; padding: 10px; border: 1px solid var(--svg-control-border); border-radius: 8px; }
-    .svg-controls button, .svg-actions summary, .mermaid-control-btn, .mermaid-diagram-controls summary { touch-action: manipulation; }
-    .svg-controls button:hover { filter: brightness(.94); }
-    .svg-controls button:focus-visible, .svg-actions summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-    .svg-export-status { display: block; font-size: 12px; color: var(--svg-control-text); }
-    .svg-export-status:empty { display: none; }
-    .mermaid-diagram {
-        position: relative;
-        text-align: center;
-        padding: 1rem;
-        border-radius: 0.5rem;
-        margin: 1rem 0;
-        overflow: visible;
-    }
-
-    .mermaid-panzoom-viewport {
-        width: 100%;
-        overflow: hidden;
-        touch-action: none;
-        cursor: grab;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-    }
-
-    .mermaid-panzoom-viewport.dragging {
-        cursor: grabbing;
-    }
-
-    .mermaid-panzoom-content {
-        display: contents;
-    }
-
-    .mermaid-panzoom-content svg {
-        display: block;
-        max-width: 100%;
-        height: auto;
-    }
-
-    .mermaid-diagram-controls {
-        position: absolute;
-        top: 4px;
-        right: 4px;
-        z-index: 2;
-        color: #475569;
-    }
-    .mermaid-diagram-controls summary {
-        display: flex; align-items: center; justify-content: center;
-        width: 28px; height: 28px; list-style: none; cursor: pointer;
-        border: 1px solid #cbd5e1; border-radius: 5px;
-        background: #f1f5f9; font-size: 18px;
-    }
-    .mermaid-diagram-controls summary::-webkit-details-marker { display: none; }
-    .mermaid-control-group {
-        position: absolute; top: 32px; right: 0;
-        display: flex; flex-direction: column; gap: 2px; width: 150px;
-        padding: 4px; border: 1px solid #cbd5e1; border-radius: 6px;
-        background: #f1f5f9; box-shadow: 0 3px 10px #0002;
-    }
-    body.markdown-body-dark .mermaid-diagram-controls { color: #d1d9e6; }
-    body.markdown-body-dark .mermaid-control-group,
-    body.markdown-body-dark .mermaid-diagram-controls summary {
-        background: #252b36; border-color: #475569;
-    }
-    .mermaid-control-btn {
-        border: 0; border-radius: 4px; background: transparent; color: inherit;
-        width: 100%; min-height: 32px; padding: 5px 8px;
-        font-size: 12px; text-align: left; cursor: pointer;
-    }
-    .mermaid-control-btn:hover { background: rgba(51, 144, 255, 0.16); }
-    .mermaid-control-btn:focus-visible, .mermaid-diagram-controls summary:focus-visible {
-        outline: 2px solid currentColor; outline-offset: 2px;
-    }
-
-    .mermaid-export-status { display: block; font-size: 12px; }
-    .mermaid-export-status:empty { display: none; }
-    .mermaid-fullscreen .mermaid-export-status { position: absolute; bottom: 12px; left: 12px; right: 12px; z-index: 3; }
-
-    .mermaid-fullscreen {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        height: 100dvh;
-        max-width: none;
-        max-height: none;
-        box-sizing: border-box;
-        margin: 0;
-        padding: 0;
-        border: 0;
-        background: #f8f9fa;
-        color: #24292f;
-        overflow: hidden;
-        overscroll-behavior: none;
-    }
-
-    body.markdown-body-dark .mermaid-fullscreen {
-        background: #0f1115;
-        color: #e6edf3;
-    }
-
-    .mermaid-fullscreen-stage {
-        position: absolute;
-        inset: 0;
-        overflow: hidden;
-        touch-action: none;
-        cursor: grab;
-        user-select: none;
-    }
-
-    .mermaid-fullscreen-stage img {
-        display: block;
-        width: 100%;
-        height: 100%;
-        max-width: none;
-        object-fit: contain;
-        pointer-events: none;
-        transform-origin: center;
-    }
-
-    .mermaid-fullscreen .mermaid-diagram-controls {
-        top: max(1rem, env(safe-area-inset-top));
-        right: max(1rem, env(safe-area-inset-right));
-    }
-
-    .mermaid-fullscreen .mermaid-control-btn {
-        min-height: 2.75rem;
-    }
-
-    .diagram-action-icon { flex: 0 0 14px; width: 14px; height: 14px; opacity: .8; pointer-events: none; }
-    .svg-controls button, .mermaid-control-btn { display: flex; align-items: center; gap: 8px; }
-    .mermaid-fullscreen .mermaid-diagram-controls { max-width: calc(100% - 2rem); }
-    .mermaid-fullscreen .mermaid-control-group { position: static; flex-direction: row; flex-wrap: wrap; width: auto; }
-    .mermaid-fullscreen .mermaid-control-btn { width: 36px; min-height: 36px; justify-content: center; padding: 8px; }
-    .mermaid-fullscreen .diagram-action-label { display: none; }
-
-    @media (pointer: coarse) {
-        .svg-actions summary, .mermaid-diagram-controls summary { width: 44px; height: 44px; }
-        .svg-controls, .mermaid-control-group { top: 48px; }
-        .svg-rendered-block .svg-controls button, .mermaid-control-btn { min-height: 44px; }
-        .mermaid-fullscreen .mermaid-control-btn { width: 44px; min-height: 44px; }
-    }
 
     /* ========== LEAFLET MAPS ========== */
     .leaflet-map {
@@ -1293,111 +1142,6 @@
         pointer-events: auto;
     }
 
-    /* ========== COPY ACTIONS ========== */
-    .copy-actions {
-        display: none;
-        gap: 0.5rem;
-        justify-content: flex-start;
-        align-items: center;
-        transition: opacity 0.3s ease;
-        margin-top: 1rem;
-        margin-bottom: 1rem;
-        padding-left: 0.5rem;
-    }
-
-    .copy-actions.show {
-        display: flex;
-        opacity: 1;
-        pointer-events: auto;
-    }
-
-    .copy-actions button {
-        background: transparent;
-        color: var(--text);
-        border: none;
-        border-radius: 4px;
-        width: 28px;
-        height: 28px;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: none;
-        transition: all 0.2s ease;
-        padding: 0;
-        position: relative;
-        opacity: 0.6;
-    }
-
-    .copy-actions button[data-tooltip]::before {
-        content: attr(data-tooltip);
-        position: absolute;
-        bottom: calc(100% + 8px);
-        left: 50%;
-        transform: translateX(-50%);
-        background: rgba(0, 0, 0, 0.85);
-        color: #fff;
-        padding: 4px 8px;
-        border-radius: 6px;
-        font-size: 12px;
-        white-space: nowrap;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.2s ease, transform 0.2s ease;
-        z-index: 20;
-    }
-
-    .copy-actions button[data-tooltip]::after {
-        content: '';
-        position: absolute;
-        bottom: calc(100% + 2px);
-        left: 50%;
-        transform: translateX(-50%);
-        border-width: 6px 6px 0 6px;
-        border-style: solid;
-        border-color: rgba(0, 0, 0, 0.85) transparent transparent transparent;
-        opacity: 0;
-        transition: opacity 0.2s ease, transform 0.2s ease;
-        pointer-events: none;
-        z-index: 20;
-    }
-
-    .copy-actions button[data-tooltip]:hover::before,
-    .copy-actions button[data-tooltip]:focus-visible::before,
-    .copy-actions button[data-tooltip]:hover::after,
-    .copy-actions button[data-tooltip]:focus-visible::after {
-        opacity: 1;
-        transform: translate(-50%, -2px);
-    }
-
-    .copy-actions button:hover {
-        background: var(--panel-bg);
-        box-shadow: none;
-        opacity: 1;
-    }
-
-    .copy-actions button:active {
-        transform: translateY(0);
-        box-shadow: none;
-    }
-
-    .copy-actions button.copied svg {
-        opacity: 0;
-    }
-
-    .copy-actions button.copied::after {
-        content: '✓';
-        position: absolute;
-        font-size: 16px;
-        font-weight: bold;
-        color: var(--text);
-    }
-
-    .copy-actions button svg {
-        pointer-events: none;
-        transition: opacity 0.2s ease;
-    }
-
     /* ========== LOADING PREVIEW ANIMATION ========== */
     
     /* Reduce spacing before preview animation */
@@ -1809,42 +1553,7 @@
             </svg>
         </button>
         <!-- Copy actions -->
-        <div id="copyActions" class="copy-actions">
-            <button id="copyLastAnswerBtn" title="Copy last answer" aria-label="Copy last answer" data-tooltip="Copy last answer" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
-            </button>
-            <button id="copyConversationBtn" title="Copy entire conversation" aria-label="Copy entire conversation" data-tooltip="Copy entire conversation" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
-                    <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
-                </svg>
-            </button>
-            <button id="branchConversationBtn" title="Branch into new conversation" aria-label="Branch into new conversation" data-tooltip="Branch into new conversation" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M6 3v6a6 6 0 0 0 6 6h6" />
-                    <circle cx="6" cy="3" r="2"></circle>
-                    <circle cx="18" cy="15" r="2"></circle>
-                </svg>
-            </button>
-            <button id="retryAnswerBtn" title="Refresh/Try again" aria-label="Refresh/Try again" data-tooltip="Refresh / try again" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 4 23 10 17 10"></polyline>
-                    <polyline points="1 20 1 14 7 14"></polyline>
-                    <path d="M3.51 9a9 9 0 0 1 14.13-3.36L23 10M1 14l5.36 4.36A9 9 0 0 0 20.49 15"></path>
-                </svg>
-            </button>
-            <button id="exportHtmlBtn" title="Download conversation as HTML" aria-label="Download conversation as HTML" data-tooltip="Download conversation as HTML" type="button">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 3h9l5 5v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path>
-                    <polyline points="13 3 13 8 18 8"></polyline>
-                    <path d="M9 13h6"></path>
-                    <path d="M9 17h6"></path>
-                </svg>
-            </button>
-        </div>
+        <div id="copyActions" class="copy-actions"></div>
     </div>
     <details id="planPanel" class="plan-panel" hidden>
         <summary>
@@ -2233,7 +1942,23 @@
     const subagentPanel = document.getElementById('subagentPanel');
     const subagentSummaryText = document.getElementById('subagentSummaryText');
     const subagentList = document.getElementById('subagentList');
-    const copyActions = document.getElementById('copyActions');
+    // Build the same controls when the chat starts and after a streamed result is replaced.
+    function fillChatResultActions(host) {
+        var actions = [
+            ["copy", "copyLastAnswerBtn", "Copy last answer"],
+            ["copyAll", "copyConversationBtn", "Copy entire conversation"],
+            ["branch", "branchConversationBtn", "Branch into new conversation"],
+            ["retry", "retryAnswerBtn", "Refresh/Try again"],
+            ["download", "exportHtmlBtn", "Download conversation as HTML"]
+        ]
+        actions.forEach(function(entry) {
+            var control = miniAResultButton(entry[0], entry[2])
+            control.id = entry[1]
+            if (entry[0] === 'retry') control.dataset.tooltip = 'Refresh / try again'
+            host.append(control)
+        })
+    }
+    fillChatResultActions(document.getElementById('copyActions'))
     const copyLastAnswerBtn = document.getElementById('copyLastAnswerBtn');
     const copyConversationBtn = document.getElementById('copyConversationBtn');
     const branchConversationBtn = document.getElementById('branchConversationBtn');
@@ -2643,72 +2368,6 @@
         return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
     }
 
-    function copyToClipboard(text) {
-        function manualCopy(value) {
-            if (typeof window === 'undefined' || typeof window.prompt !== 'function') return false;
-            try {
-                const promptText = 'Unable to access the clipboard automatically. Copy the text below manually (Ctrl+C, Enter to close):';
-                const result = window.prompt(promptText, value);
-                return result !== null;
-            } catch (error) {
-                return false;
-            }
-        }
-
-        function legacyCopy(value) {
-            return new Promise((resolve, reject) => {
-                const textarea = document.createElement('textarea');
-                textarea.value = value;
-                textarea.setAttribute('readonly', '');
-                textarea.style.position = 'fixed';
-                textarea.style.opacity = '0';
-                textarea.style.left = '0';
-                textarea.style.top = '0';
-                document.body.appendChild(textarea);
-
-                const selection = document.getSelection();
-                const previousRange = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-
-                textarea.focus();
-                textarea.select();
-                textarea.setSelectionRange(0, textarea.value.length);
-
-                let succeeded = false;
-                let copyError = null;
-                try {
-                    succeeded = document.execCommand('copy');
-                } catch (error) {
-                    copyError = error;
-                } finally {
-                    document.body.removeChild(textarea);
-
-                    if (selection) {
-                        selection.removeAllRanges();
-                        if (previousRange) selection.addRange(previousRange);
-                    }
-                }
-
-                if (succeeded) {
-                    resolve();
-                } else {
-                    if (manualCopy(value)) {
-                        resolve();
-                        return;
-                    }
-                    reject(copyError || new Error('Copy command failed'));
-                }
-            });
-        }
-
-        // Try modern clipboard API first and fall back only on failure
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
-        }
-
-        // Fallback to legacy execCommand path (handles http/file contexts)
-        return legacyCopy(text);
-    }
-
     function getLatestConversationHtml() {
         if (lastRenderedHtml && lastRenderedHtml.length > 0) {
             return lastRenderedHtml;
@@ -2857,17 +2516,7 @@
 
             await copyToClipboard(lastAnswer);
 
-            // Visual feedback
-            const btn = document.getElementById('copyLastAnswerBtn');
-            if (btn) {
-                const originalTitle = btn.title;
-                btn.title = 'Copied!';
-                btn.classList.add('copied');
-                setTimeout(() => {
-                    btn.title = originalTitle;
-                    btn.classList.remove('copied');
-                }, 1500);
-            }
+            miniAConfirmCopy(document.getElementById('copyLastAnswerBtn'))
         } catch (error) {
             console.error('Failed to copy last answer:', error);
         }
@@ -2890,17 +2539,7 @@
 
             await copyToClipboard(plainText);
 
-            // Visual feedback
-            const btn = document.getElementById('copyConversationBtn');
-            if (btn) {
-                const originalTitle = btn.title;
-                btn.title = 'Copied!';
-                btn.classList.add('copied');
-                setTimeout(() => {
-                    btn.title = originalTitle;
-                    btn.classList.remove('copied');
-                }, 1500);
-            }
+            miniAConfirmCopy(document.getElementById('copyConversationBtn'))
         } catch (error) {
             console.error('Failed to copy conversation:', error);
         }
@@ -3259,45 +2898,12 @@
                     <path d="M7 13l5 5 5-5M7 6l5 5 5-5"/>
                 </svg>
             </button>`;
-        const copyActionsHTML = `
-            <div id="copyActions" class="copy-actions">
-                <button id="copyLastAnswerBtn" title="Copy last answer" aria-label="Copy last answer" data-tooltip="Copy last answer" type="button">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                    </svg>
-                </button>
-                <button id="copyConversationBtn" title="Copy entire conversation" aria-label="Copy entire conversation" data-tooltip="Copy entire conversation" type="button">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
-                        <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
-                    </svg>
-                </button>
-                <button id="branchConversationBtn" title="Branch into new conversation" aria-label="Branch into new conversation" data-tooltip="Branch into new conversation" type="button">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M6 3v6a6 6 0 0 0 6 6h6" />
-                        <circle cx="6" cy="3" r="2"></circle>
-                        <circle cx="18" cy="15" r="2"></circle>
-                    </svg>
-                </button>
-                <button id="retryAnswerBtn" title="Refresh/Try again" aria-label="Refresh/Try again" data-tooltip="Refresh / try again" type="button">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="23 4 23 10 17 10"></polyline>
-                        <polyline points="1 20 1 14 7 14"></polyline>
-                        <path d="M3.51 9a9 9 0 0 1 14.13-3.36L23 10M1 14l5.36 4.36A9 9 0 0 0 20.49 15"></path>
-                    </svg>
-                </button>
-                <button id="exportHtmlBtn" title="Download conversation as HTML" aria-label="Download conversation as HTML" data-tooltip="Download conversation as HTML" type="button">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M4 3h9l5 5v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"></path>
-                        <polyline points="13 3 13 8 18 8"></polyline>
-                        <path d="M9 13h6"></path>
-                        <path d="M9 17h6"></path>
-                    </svg>
-                </button>
-            </div>`;
         resultsDiv.insertAdjacentHTML('beforeend', scrollBtnHTML);
-        resultsDiv.insertAdjacentHTML('beforeend', copyActionsHTML);
+        const actions = document.createElement('div')
+        actions.id = 'copyActions'
+        actions.className = 'copy-actions'
+        fillChatResultActions(actions)
+        resultsDiv.append(actions)
 
         // Reattach event listener and restore state for scroll button
         const newScrollBtn = document.getElementById('scrollToBottomBtn');
@@ -3737,179 +3343,6 @@
         });
     }
 
-    function openMermaidFullscreen(svg, originalViewBoxAttr, originalPreserveAspectRatio, svgText, imageKind) {
-        const dialog = document.createElement('dialog');
-        dialog.className = 'mermaid-fullscreen';
-        const kind = imageKind || (typeof svgText === 'string' ? 'SVG' : 'Mermaid');
-        dialog.setAttribute('aria-label', 'Full-screen ' + kind + ' diagram. Pinch to zoom and drag to pan.');
-        const stage = document.createElement('div');
-        stage.className = 'mermaid-fullscreen-stage';
-        const picture = document.createElement('img');
-        picture.alt = kind + ' diagram';
-        picture.draggable = false;
-        // An image keeps SVG IDs isolated from the inline diagram and preserves its view.
-        const copy = svg.cloneNode(true);
-        if (originalViewBoxAttr) copy.setAttribute('viewBox', originalViewBoxAttr);
-        else copy.removeAttribute('viewBox');
-        if (originalPreserveAspectRatio) copy.setAttribute('preserveAspectRatio', originalPreserveAspectRatio);
-        else copy.removeAttribute('preserveAspectRatio');
-        copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-        const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
-        picture.src = url;
-        stage.appendChild(picture);
-        const controls = createMermaidActionMenu(true, kind);
-        dialog.append(stage, controls);
-        const exportStatus = addMermaidExportStatus(dialog);
-        const previousFocus = document.activeElement;
-        const previousOverflow = document.body.style.overflow;
-        document.body.appendChild(dialog);
-        document.body.style.overflow = 'hidden';
-        let scale = 1;
-        let x = 0;
-        let y = 0;
-        const pointers = new Map();
-        function apply() {
-            picture.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-        }
-
-        // Measure the fitted image inside its full-screen box, including zoom.
-        function displayedWidth() {
-            const rect = picture.getBoundingClientRect()
-            if (!picture.naturalWidth || !picture.naturalHeight) return 0
-            return Math.min(rect.width, rect.height * picture.naturalWidth / picture.naturalHeight)
-        }
-
-        function zoom(factor, anchorX = 0, anchorY = 0) {
-            const nextScale = Math.max(0.35, Math.min(12, scale * factor));
-            const ratio = nextScale / scale;
-            x = anchorX - (anchorX - x) * ratio;
-            y = anchorY - (anchorY - y) * ratio;
-            scale = nextScale;
-        }
-        function gesture() {
-            const points = Array.from(pointers.values());
-            const a = points[0];
-            const b = points[1] || a;
-            return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
-                distance: Math.hypot(a.x - b.x, a.y - b.y) };
-        }
-        stage.addEventListener('pointerdown', event => {
-            if (event.button !== 0) return;
-            pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-            stage.setPointerCapture(event.pointerId);
-        });
-        stage.addEventListener('pointermove', event => {
-            if (!pointers.has(event.pointerId)) return;
-            const before = gesture();
-            pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-            const after = gesture();
-            const rect = stage.getBoundingClientRect();
-            if (before.distance > 0 && after.distance > 0) {
-                zoom(after.distance / before.distance,
-                    before.x - rect.left - rect.width / 2,
-                    before.y - rect.top - rect.height / 2);
-            }
-            x += after.x - before.x;
-            y += after.y - before.y;
-            apply();
-        });
-        function release(event) { pointers.delete(event.pointerId); }
-        stage.addEventListener('pointerup', release);
-        stage.addEventListener('pointercancel', release);
-        stage.addEventListener('lostpointercapture', release);
-        stage.addEventListener('wheel', event => {
-            event.preventDefault();
-            const rect = stage.getBoundingClientRect();
-            zoom(event.deltaY < 0 ? 1.12 : 1 / 1.12,
-                event.clientX - rect.left - rect.width / 2,
-                event.clientY - rect.top - rect.height / 2);
-            apply();
-        }, { passive: false });
-        controls.addEventListener('click', event => {
-            const button = event.target.closest('button[data-action]');
-            if (!button) return;
-            const action = button.getAttribute('data-action');
-            if (action.startsWith('download-')) {
-                if (typeof svgText === 'string') exportSvgDiagram(svgText, action, button, exportStatus, kind === 'Mermaid' ? 'mermaid' : 'diagram', scale, displayedWidth());
-                else exportMermaidDiagram(svg, originalViewBoxAttr, originalPreserveAspectRatio, action, button, exportStatus, scale, displayedWidth());
-                return;
-            }
-            if (action === 'close') { dialog.close(); return; }
-            if (action === 'reset') { scale = 1; x = 0; y = 0; }
-            if (action === 'zoom-in') zoom(1.2);
-            if (action === 'zoom-out') zoom(1 / 1.2);
-            apply();
-        });
-        dialog.addEventListener('close', () => {
-            pointers.clear();
-            URL.revokeObjectURL(url);
-            dialog.remove();
-            document.body.style.overflow = previousOverflow;
-            if (previousFocus && previousFocus.isConnected) previousFocus.focus();
-        }, { once: true });
-        dialog.showModal();
-        controls.querySelector('[data-action="close"]').focus();
-    }
-
-    function addMermaidExportStatus(container) {
-        const status = document.createElement('span');
-        status.className = 'mermaid-export-status';
-        status.setAttribute('role', 'status');
-        container.appendChild(status);
-        return status;
-    }
-
-    async function exportMermaidDiagram(svg, originalViewBox, originalAspectRatio, action, button, status, zoom = 1, displayWidth = 0) {
-        if (button.disabled) return;
-        button.disabled = true; status.textContent = '';
-        try {
-            const copy = svg.cloneNode(true);
-            if (originalViewBox) copy.setAttribute('viewBox', originalViewBox);
-            else copy.removeAttribute('viewBox');
-            if (originalAspectRatio) copy.setAttribute('preserveAspectRatio', originalAspectRatio);
-            else copy.removeAttribute('preserveAspectRatio');
-            copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            const bounds = (originalViewBox || '').trim().split(/[\s,]+/).map(Number);
-            const rect = svg.getBoundingClientRect();
-            const width = bounds.length === 4 && bounds[2] > 0 ? bounds[2] : rect.width;
-            const height = bounds.length === 4 && bounds[3] > 0 ? bounds[3] : rect.height;
-            copy.setAttribute('width', width); copy.setAttribute('height', height);
-            copy.style.maxWidth = 'none'; copy.style.width = width + 'px'; copy.style.height = height + 'px';
-            // Mermaid embeds its theme styles; preserve inherited label fonts as well.
-            const style = getComputedStyle(svg);
-            copy.style.fontFamily = style.fontFamily; copy.style.fontSize = style.fontSize;
-            copy.style.color = style.color;
-            const text = new XMLSerializer().serializeToString(copy);
-            if (action.startsWith('download-png')) await downloadSvgAsPng(text, 'mermaid.png', zoom, displayWidth, action === 'download-png-4x' ? 4 : 2)
-            else downloadVectorDiagram(text, 'mermaid')
-        } catch (_) {
-            status.textContent = 'Diagram export failed. Try again or download the SVG.';
-        } finally {
-            button.disabled = false;
-        }
-    }
-
-    function createMermaidActionMenu(fullscreen, kind = 'Mermaid') {
-        const menu = document.createElement(fullscreen ? 'div' : 'details');
-        menu.className = 'mermaid-diagram-controls';
-        if (fullscreen) {
-            menu.setAttribute('role', 'toolbar');
-            menu.setAttribute('aria-label', kind + ' controls');
-        }
-        const actions = [
-            ['zoom-out', 'Zoom out'], ['zoom-in', 'Zoom in'], ['reset', 'Reset view'],
-            ['download-svg', 'Download SVG'], ['download-png', 'Download PNG (2×)'], ['download-png-4x', 'Download PNG (4×)'],
-            fullscreen ? ['close', 'Close full screen'] : ['fullscreen', 'Open full screen']
-        ];
-        menu.innerHTML = (fullscreen ? '' : '<summary aria-label="Mermaid actions" title="Mermaid actions">⋯</summary>') +
-            '<div class="mermaid-control-group">' +
-            actions.map(([action, label]) => '<button type="button" class="mermaid-control-btn" data-action="' +
-                action + '" aria-label="' + label + '" title="' + label + '">' +
-                diagramActionIcon(action === 'download-png-4x' ? 'download-png' : action) + '<span class="diagram-action-label">' + label + '</span></button>').join('') + '</div>';
-        if (!fullscreen) bindDiagramMenu(menu);
-        return menu;
-    }
-
     function addMermaidPanZoomLayer(container) {
         if (!container) return;
 
@@ -4311,224 +3744,6 @@
     }, 3000);
 
     // Shared by Simple and Advanced. Export only the validated preview bytes.
-    function addSvgDownloadControl(container, svgText, kind = 'SVG') {
-        let scale = 1
-        const filename = kind === 'Mermaid' ? 'mermaid' : 'diagram';
-        if (container.querySelector('.svg-download-button')) return;
-        const control = document.createElement('button');
-        control.type = 'button';
-        control.className = 'svg-download-button';
-        control.title = 'Download SVG';
-        control.setAttribute('aria-label', 'Download SVG');
-        control.innerHTML = diagramActionIcon('download-svg') + '<span>Download SVG</span>';
-        control.addEventListener('click', () => exportSvgDiagram(svgText, 'download-svg', control, status, filename, scale))
-        const controls = document.createElement('div');
-        controls.className = 'svg-controls';
-        controls.setAttribute('role', 'group');
-        controls.setAttribute('aria-label', kind + ' controls');
-        const image = container.querySelector('img');
-        if (image) {
-            let baseWidth = 0
-            const resizeButton = (label, icon, action) => {
-                const button = document.createElement('button');
-                button.type = 'button'; button.className = 'svg-resize-button';
-                button.title = label; button.setAttribute('aria-label', label);
-                button.innerHTML = diagramActionIcon(icon) + '<span>' + label + '</span>';
-                button.addEventListener('click', action); controls.appendChild(button);
-                return button;
-            };
-            const resize = next => {
-                if (!baseWidth) baseWidth = image.getBoundingClientRect().width;
-                if (!baseWidth) return;
-                scale = Math.max(.25, Math.min(3, next));
-                image.style.width = (baseWidth * scale) + 'px';
-                image.style.maxWidth = 'none';
-                smaller.disabled = scale <= .25;
-                larger.disabled = scale >= 3;
-            };
-            const smaller = resizeButton(kind === 'SVG' ? 'Shrink SVG' : 'Zoom out', 'zoom-out', () => resize(scale - .25));
-            const larger = resizeButton(kind === 'SVG' ? 'Enlarge SVG' : 'Zoom in', 'zoom-in', () => resize(scale + .25));
-            resizeButton(kind === 'SVG' ? 'Reset SVG size' : 'Reset view', 'reset', () => {
-                scale = 1; baseWidth = 0;
-                image.style.width = ''; image.style.maxWidth = '100%';
-                smaller.disabled = false; larger.disabled = false;
-            });
-        }
-        controls.appendChild(control);
-        const status = document.createElement('span')
-        status.className = 'svg-export-status'
-        status.setAttribute('role', 'status')
-        for (var density of [2, 4]) {
-            const action = density === 4 ? 'download-png-4x' : 'download-png'
-            const png = document.createElement('button')
-            const label = 'Download PNG (' + density + '×)'
-            png.type = 'button'
-            png.className = 'svg-png-button'
-            png.title = label
-            png.dataset.action = action
-            png.setAttribute('aria-label', label)
-            png.innerHTML = diagramActionIcon('download-png') + '<span>' + label + '</span>'
-            png.addEventListener('click', () => exportSvgDiagram(svgText, action, png, status, filename, scale, image?.getBoundingClientRect().width))
-            controls.appendChild(png)
-        }
-        const fullscreen = document.createElement('button');
-        fullscreen.type = 'button'; fullscreen.title = 'Open full screen';
-        fullscreen.setAttribute('aria-label', 'Open full screen');
-        fullscreen.innerHTML = diagramActionIcon('fullscreen') + '<span>Open full screen</span>';
-        fullscreen.addEventListener('click', () => {
-            // Restore focus to the visible menu trigger when the dialog closes.
-            menu.open = false; trigger.focus();
-            const svg = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement;
-            openMermaidFullscreen(svg, svg.getAttribute('viewBox'), svg.getAttribute('preserveAspectRatio'), svgText, kind);
-        });
-        controls.appendChild(fullscreen);
-        const menu = document.createElement('details');
-        menu.className = 'svg-actions';
-        const trigger = document.createElement('summary');
-        trigger.textContent = '⋯'; trigger.title = kind + ' actions';
-        trigger.setAttribute('aria-label', kind + ' actions');
-        menu.appendChild(trigger); menu.appendChild(controls);
-        bindDiagramMenu(menu);
-        controls.addEventListener('click', event => {
-            if (event.target.closest('button') && event.target.closest('button') !== fullscreen) { menu.open = false; trigger.focus(); }
-        });
-        container.appendChild(menu);
-        container.appendChild(status);
-    }
-
-    function bindDiagramMenu(menu) {
-        // Safari can blur a summary without focusing the tapped button. Closing on
-        // a null relatedTarget removes the button before its click is dispatched.
-        menu.addEventListener('focusout', event => {
-            if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
-        });
-        menu.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && menu.open) {
-                event.preventDefault(); event.stopPropagation();
-                menu.open = false; menu.querySelector('summary').focus();
-            }
-        });
-        if (!bindDiagramMenu.outsideListener) {
-            document.addEventListener('pointerdown', event => {
-                document.querySelectorAll('details.svg-actions[open], details.mermaid-diagram-controls[open]').forEach(openMenu => {
-                    if (!openMenu.contains(event.target)) openMenu.open = false;
-                });
-            }, true);
-            bindDiagramMenu.outsideListener = true;
-        }
-    }
-
-    function renderMermaidPreview(container, svgText) {
-        const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
-        const svg = doc.documentElement;
-        if (doc.querySelector('parsererror') || svg.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg') {
-            throw new Error('Invalid Mermaid SVG');
-        }
-        const bounds = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-        if (bounds.length === 4 && bounds.every(Number.isFinite) && bounds[2] > 0 && bounds[3] > 0) {
-            svg.setAttribute('width', bounds[2]); svg.setAttribute('height', bounds[3]);
-            svg.style.width = bounds[2] + 'px'; svg.style.height = bounds[3] + 'px'; svg.style.maxWidth = 'none';
-        }
-        const text = new XMLSerializer().serializeToString(svg);
-        container.className = 'svg-rendered-block mermaid-image-preview';
-        const viewport = document.createElement('div'); viewport.className = 'svg-viewport';
-        const stage = document.createElement('div'); stage.className = 'svg-image-stage';
-        const image = document.createElement('img'); image.alt = 'Rendered Mermaid diagram';
-        // SVG image documents isolate styles/IDs and disable scripts and external
-        // resources, retaining isolation without putting controls inside an iframe.
-        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
-        image.style.display = 'block'; image.style.maxWidth = '100%'; image.style.height = 'auto';
-        stage.appendChild(image); viewport.appendChild(stage); container.appendChild(viewport);
-        addSvgDownloadControl(container, text, 'Mermaid');
-    }
-
-    function diagramActionIcon(action) {
-        const paths = {
-            'zoom-out': 'M5 12h14',
-            'zoom-in': 'M5 12h14M12 5v14',
-            reset: 'M3 10a9 9 0 1 1 2 8M3 4v6h6',
-            fullscreen: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
-            close: 'm6 6 12 12M6 18 18 6',
-            'download-svg': 'm8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16',
-            'download-png': 'M3 3h18v18H3zM3 17l6-6 4 4 3-3 5 5M15 7h.01'
-        };
-        return '<svg class="diagram-action-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' + paths[action] + '"/></svg>';
-    }
-
-    async function exportSvgDiagram(svgText, action, button, status, filename = 'diagram', scale = 1, displayWidth = 0) {
-        if (button.disabled) return;
-        button.disabled = true; status.textContent = '';
-        try {
-            if (action.startsWith('download-png')) await downloadSvgAsPng(svgText, filename + '.png', scale, displayWidth, action === 'download-png-4x' ? 4 : 2)
-            else downloadVectorDiagram(svgText, filename)
-        } catch (_) {
-            status.textContent = 'Diagram export failed. Try again or download the SVG.';
-        } finally {
-            button.disabled = false;
-        }
-    }
-
-    // Bound raster dimensions while retaining the diagram's aspect ratio.
-    function diagramPngSize(width, height, targetWidth) {
-        var scale = Math.min(targetWidth / width, 8192 / width, 8192 / height, Math.sqrt(16777216 / width / height))
-        return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) }
-    }
-
-    // Load SVG as an image so Mermaid's HTML labels can render on the canvas.
-    async function loadDiagramImage(svgText) {
-        var image = new Image()
-        await new Promise((resolve, reject) => {
-            image.onload = resolve
-            image.onerror = () => reject(new Error('Unable to load SVG'))
-            image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText)
-        })
-        return image
-    }
-
-    // Preserve the source viewport and vector content in the SVG download.
-    function downloadVectorDiagram(svgText, filename) {
-        downloadDiagramBlob(new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' }), filename + '.svg')
-    }
-
-    function downloadDiagramBlob(blob, filename) {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url; link.download = filename;
-        try {
-            document.body.appendChild(link); link.click();
-        } finally {
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }
-    }
-
-    // Give the browser the final viewport before rasterizing the export copy.
-    async function downloadSvgAsPng(svgText, filename, zoom = 1, displayWidth = 0, density = 2) {
-        var source = await loadDiagramImage(svgText)
-        var width = source.naturalWidth
-        var height = source.naturalHeight
-        if (!width || !height) throw new Error('SVG has no dimensions')
-        var size = diagramPngSize(width, height, (displayWidth || width * zoom) * density)
-        var svg = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement
-        if (!svg.getAttribute('viewBox')) svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height)
-        svg.setAttribute('width', size.width)
-        svg.setAttribute('height', size.height)
-        svg.style.setProperty('width', size.width + 'px', 'important')
-        svg.style.setProperty('height', size.height + 'px', 'important')
-        svg.style.setProperty('max-width', 'none', 'important')
-        svg.style.setProperty('max-height', 'none', 'important')
-        var raster = await loadDiagramImage(new XMLSerializer().serializeToString(svg))
-        var canvas = document.createElement('canvas')
-        canvas.width = size.width
-        canvas.height = size.height
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Canvas unavailable');
-        context.drawImage(raster, 0, 0)
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        if (!blob) throw new Error('PNG encoding failed');
-        downloadDiagramBlob(blob, filename);
-    }
-
     function sanitizeSvgContent(rawSvg) {
         if (typeof rawSvg !== 'string' || rawSvg.length > 2 * 1024 * 1024) return '';
 
@@ -5717,15 +4932,30 @@
     let advancedUI = null;
     async function enableAdvancedUI() {
         if (advancedUI) return;
-        const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = resolveAppUrl('advanced.css?raw=true'); document.head.append(css);
+        for (var name of ['advanced.css', 'call-views.css']) {
+            var css = document.createElement('link')
+            css.rel = 'stylesheet'
+            css.href = resolveAppUrl(name + '?raw=true')
+            document.head.append(css)
+        }
         // OpenAF serves these shared libraries through mapLibs.
         try {
             for (const [name, loaded] of [['openafsigil.js', typeof $$ === 'function'], ['njsmap.js', typeof window.nJSMap === 'function']]) {
                 if (!loaded) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('js/' + name); script.onload = resolve; script.onerror = reject; document.head.append(script); });
             }
         } catch (_) { /* Structured statistics retain a plain-text fallback. */ }
+        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('slon.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('data-editor.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
-        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('advanced.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
+        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('pane-dock.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
+        for (var name of ['call-views.js', 'advanced.js']) {
+            await new Promise(function(resolve, reject) {
+                var script = document.createElement('script')
+                script.src = resolveAppUrl(name + '?raw=true')
+                script.onload = resolve
+                script.onerror = reject
+                document.head.append(script)
+            })
+        }
         advancedUI = window.MiniAAdvancedUI({
             embedded: embeddedMode,
             embedSnapshot: captureEmbedContext,

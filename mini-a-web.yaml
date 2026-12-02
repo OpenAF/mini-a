@@ -2088,6 +2088,8 @@ jobs:
     #((path         )): public
     ((browse       )): false
     ((default      )): index.md
+    # The chat listener serves shared visuals. Manager screens and API namespaces belong to their own listeners.
+    ((restrict     )): "/public/(studio|mcptest|api/v1)(/|$)"
 
 - name : Apply embedding headers
   exec : | #js

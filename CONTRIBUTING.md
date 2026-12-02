@@ -24,6 +24,30 @@ Notes:
 - Ensure you have OpenAF installed and the `ojob` command available in your PATH.
 - The test run will produce an `autoTestAll.results.json` file with the results; review it locally and remove it before your final commit.
 
+### Console and web behavior checks
+
+Run all standalone checks, a named check, or a family of checks with OpenAF:
+
+```sh
+oaf -f tests/run.js -- --all
+oaf -f tests/run.js -- modulePaths
+oaf -f tests/run.js -- --match webAdvanced
+oaf -f tests/run.js -- --list
+```
+
+OpenAF evaluates the fixtures in isolated JavaScript contexts. Run
+`opack install GoogleCompiler` to run the full suite. The runner uses it to
+translate async functions, classes and other browser syntax for OpenAF.
+
+The live browser checks start disposable servers and Chrome profiles:
+
+```sh
+python3 tests/mcpTesterWeb.py --browser --chat
+python3 tests/wikiStudioMcp.py --browser
+```
+
+Set `CHROME_BIN` if Chrome is outside its default macOS installation path.
+
 ### Startup measurements
 
 Run `python3 tests/benchmarkStartup.py --runs 10` from the checkout with OpenAF

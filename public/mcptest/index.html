@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP Tester · Mini-A</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/advanced.css"><link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/result-actions.css"><link rel="stylesheet" href="/css/github-gist.css"><link rel="stylesheet" href="/css/nJSMap.css"><link rel="stylesheet" href="/diagram-preview.css"><link rel="stylesheet" href="/call-views.css"><link rel="stylesheet" href="/tester.css">
+</head>
+<body>
+<header id="studio-header" data-condensed="true">
+  <div class="studio-brand"><h1><strong class="studio-logo" aria-label="mini-a"> ._ _ <span class="studio-logo-dot">o</span>._ <span class="studio-logo-dot">o</span>   _
+ | | ||| ||~~(_|</strong><span class="studio-wordmark">m<span class="studio-logo-dot">i</span>n<span class="studio-logo-dot">i</span>-a</span><span class="studio-title">MCP Tester</span></h1></div>
+  <div class="row"><button id="connection-status" hidden></button><div id="dock-control" hidden></div><button id="theme" aria-label="Change appearance" title="Change appearance"></button></div>
+</header>
+<main id="app">
+  <form id="unlock"><p>Enter the access token from the terminal where you started the tester.</p><label>Tester access token<input type="password" id="token" autocomplete="off" required></label><button class="primary">Unlock tester</button></form>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <div id="body" hidden>
+    <div id="controls-pane" class="tester-pane" role="region" aria-label="Tester controls" tabindex="0">
+    <nav id="workspace-tree" aria-label="Tester workspace">
+      <input id="request-filter" type="search" aria-label="Filter requests and history" placeholder="Filter requests and history" hidden>
+      <small id="filter-empty" role="status" hidden>No matching requests or calls.</small>
+      <button id="home" data-page="Tools">Connect to a server</button>
+      <details id="requests-branch" open hidden><summary>Requests <span id="request-count"></span></summary>
+        <div class="tree-children"><div id="request-list"></div><div id="request-import"></div></div>
+      </details>
+      <details id="saved-branch" hidden><summary>Saved requests <span id="saved-count"></span></summary>
+        <div class="tree-children" id="saved-requests"></div>
+      </details>
+      <details id="calls-branch"><summary>History <span id="calls-count"></span></summary>
+        <div class="tree-children"><button id="history-link" data-page="Call history">Manage history</button><div id="recent-calls"></div><button id="flow-link" data-page="Call flow">Call flow</button><button id="stats-link" data-page="Stats">Stats</button></div>
+      </details>
+      <details id="sessions-branch"><summary>Virtual sessions <span id="sessions-count"></span></summary>
+        <div class="tree-children"><div id="saved-sessions"></div><button id="sessions-link" data-page="Virtual sessions">Manage sessions</button></div>
+      </details>
+      <details id="explore"><summary>Server</summary><div id="menu" class="tree-children"></div></details>
+      <button id="converter-link" data-page="Converter">Converter</button>
+    </nav>
+    <section id="page-controls" hidden></section>
+    </div>
+    <div id="results-pane" class="tester-pane" role="region" aria-label="Request workspace and results" tabindex="0">
+      <div id="activity" role="status" aria-live="polite"></div>
+      <section id="connection"></section>
+      <div id="open-requests" hidden><div id="request-tabs" role="tablist" aria-label="Open requests"></div><button id="close-request" aria-label="Close active tab" title="Close active tab"></button></div>
+      <div id="request-workspace"></div>
+      <section id="choose-request" hidden><h2>Choose a request</h2><p></p></section>
+      <section id="secondary" hidden></section>
+    </div>
+  </div>
+</main>
+<script src="/js/openafsigil.js"></script><script src="/js/njsmap.js"></script><script src="/js/chart.js"></script>
+<script src="/result-actions.js"></script><script src="/pane-dock.js"></script><script src="/diagram-preview.js"></script><script src="/js/highlight.js"></script><script src="/slon.js"></script><script src="/data-editor.js"></script><script src="/workspace-views.js"></script>
+<script src="/mcp-arguments.js"></script><script src="/call-views.js"></script><script src="/views.js"></script><script src="/context.js"></script><script src="/tester.js"></script>
+</body></html>

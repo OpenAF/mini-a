@@ -1,0 +1,15 @@
+/* Shared, accessible token bands for observed and simulated requests. */
+.band-row { margin: 1rem 0; }
+.bands { display: flex; height: 14px; margin: .4rem 0; background: var(--button); border-radius: 4px; overflow: hidden; }
+.band-legend { display: flex; flex-wrap: wrap; gap: .7rem; }
+.band-key { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; }
+.band-key::before { content: ''; width: .65rem; height: .65rem; border-radius: 2px; }
+.band-0, .key-0::before { background: #36826d; }
+.band-1, .key-1::before { background: #bf668a; }
+.band-2, .key-2::before { background: #648bc6; }
+
+.call-stat-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: .75rem; }
+.call-stat-charts > section { margin: 0; }
+.call-stat-charts .chart-frame { height: 190px; }
+
+.band-3, .key-3::before { background: #aa7a36; }

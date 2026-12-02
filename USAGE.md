@@ -2352,6 +2352,28 @@ For servers publishing OAuth Protected Resource Metadata and Authorization Serve
 
 You can inspect the connection with `mini-a mcptest=true mcp="..."` using the same configuration. The tester shows the negotiated features, follows tasks, answers elicitation, and lists and verifies skills; `mcptestreport=true` prints that as a non-interactive report. Agent Plugin `mcp.json` import currently converts bearer headers only; configure OAuth2 through `mcp=` directly. For Microsoft WorkIQ's dedicated login/status/logout workflow, see [WorkIQ setup](docs/WORKIQ.md).
 
+### MCP browser tester
+
+Run `mini-a mcptest=true onport=8888` or `opack exec mini-a mcptest=true onport=8888`. From a checkout, use `opack exec . mcptest=true onport=8888`. A browser opens on the loopback listener. Use `openbrowser=false` to open it yourself and enter the printed access token. To supply the token at launch, set `MCPTEST_TOKEN` to a secret of at least 32 characters.
+
+The request sidebar starts on the left on desktop and above the workspace on narrow screens. Drag the divider or focus it and use the arrow keys to resize. Use the pane-position button in the header to move the sidebar to any edge. The browser remembers the side and size for the tester.
+
+1. Choose a connection from the launch configuration or enabled plugins, or enter an HTTP MCP URL. Browser-entered connections support bearer and OAuth authentication. Local commands and embedded jobs come from the operator's launch configuration.
+2. Select a tool under **Requests** to open its tab. Use the sidebar filter to find tools and previous calls. Fill in the required arguments in the workspace. Expand **Optional arguments** to include additional fields, including `false`, zero or an empty string. Use the visual editor for maps and arrays, or **Paste arguments** for JSON, YAML, TOON, SLON and plain text. Pasting plain text updates the selected string argument. Choose **Save** beside Send to keep a named copy in **Saved requests** for the current connection. A dot marks edits until you save them. Download the request as JSON to keep it across connections. **Import request** in the sidebar opens an independent draft from that file.
+3. Choose **Send** in the request header. The arguments fold and the response appears in the same tab. **Sent arguments** shows exactly what went to the server. Return to **Request arguments** to edit the draft. Switch between **Body**, **Flow** and **Tokens** to inspect the response. The tester recognizes structured values and complete JSON, YAML, TOON and SLON documents, including explicitly labelled code fences. The tree and all alternative formats use the same parsed value. **Raw** shows the original text with its whitespace, or the JSON representation of an already structured value. Unrecognized or ambiguous text opens directly in Raw. **Full MCP response** includes metadata and all content blocks. The source views and **Converter** display syntax-highlighted code with the chat view’s copy and download controls. From a tree, **Copy result** includes collapsed values. **Copy full MCP response** includes the server envelope. SLON uses the same encoding as the visual data editor. Format changes and simulations reuse the captured result.
+4. Open **Server** for the negotiated protocol and capabilities, prompts, resources, tasks and verified skill files. Skill documents, prompts and Markdown resources can include Mermaid diagrams. Raw tool text retains its original formatting. Standalone sequence diagrams and sequence diagrams in unlabelled code fences also render as previews. **Flow** on a result shows its recorded operations, including task polling and requests for user input, with timestamps. The local Mermaid oPack supplies diagram previews and SVG/PNG downloads. The event table and diagram source are also available.
+5. Under **History**, **Call flow** covers the connection and **Stats** charts show tool annotations, tested coverage, outcomes, and mean time to first reply and successful completion per tool. Missing read/write annotations have their own category. Each task contributes one tested tool call. User-input waiting time appears alongside the elapsed timings.
+6. **Tokens** shows the captured result’s estimated cost, including invocation and tool-message framing. Original text is counted before parsing, including whitespace. Structured MCP values use compact JSON for this estimate. Alternative encodings are shown as hypothetical costs; switching the result display does not affect a session’s counts. The **History** branch stores the latest ten calls, including their arguments and captured responses, in this browser for the tester's address and access token. Reopen or reload the tester and unlock with the same token to see them. To reuse history across tester restarts, launch with the same `MCPTEST_TOKEN` and address. Select a call to open its captured request and response in a preview tab. Selecting another history entry reuses that tab. **Edit as new** opens a separate draft on the original connection. Send it to record another call. Open drafts keep their fields and latest responses while you switch tabs. Choose **Delete entry** on a captured call to remove it, or **History → Manage history → Clear history** to remove all entries. Under **Manage history**, choose individual calls or **Select all**, then **Group**, to include them in a virtual session. Preview the proposed session’s call order, next-request tokens and cumulative tokens before saving. Cancel returns to the selection. Saved groups appear under **Virtual sessions**. Reorder them, group parallel calls into one model round, change one result format, or enter a prompt, context window and output reserve. Each round shows the input to the next model request and the cumulative input across requests. Simulating a session makes zero model or tool calls. Download its JSON to reopen it later. The export contains the selected arguments and results.
+
+The tree keeps words in property names and record headers intact. For upstream OpenAF, the proposed option is `nJSMap.mount(target, value, { keepPropertyWords: true })`. It would apply a class to the mounted tree and use normal word wrapping only on key cells and column headers. Natural spaces remain wrap opportunities and long identifiers scroll inside the viewer. The tester enables this styling with current OpenAF releases.
+
+Counting defaults to Mini-A’s local approximation of four characters per token. If JTokkit is on the OpenAF classpath, **Counting method** also offers its available encodings, including `cl100k_base` and `o200k_base`. Serialized text can then be tokenized locally. Message framing remains approximate and native image/audio usage depends on the model. The context view in Mini-A keeps request-level provider usage separate from per-role estimates.
+
+For a container, set `studiohost=0.0.0.0`, publish the tester port to host loopback (for example `-p 127.0.0.1:8888:8888`) and set `studioorigin=http://127.0.0.1:8888` to the exact browser origin. Interactive OAuth uses a separate OpenAF loopback callback. Specify a registered URL such as `http://127.0.0.1:12798/callback` and forward that host port into the **container’s loopback interface**. For an SSH endpoint inside the same container network namespace, use `ssh -N -L 127.0.0.1:12798:127.0.0.1:12798 user@container-ssh`. The provider login link appears in the tester. OpenAF validates state and PKCE and exchanges the code on the server.
+
+The regular chat and Advanced listeners serve shared presentation assets. The MCP tester and Wiki Studio each run their own authenticated services. The reusable `public/call-views.js` accepts session-scoped measurements and rendering callbacks. A future Advanced integration can pass ordered events with `from`, `to`, `name`, `direction` and millisecond `time`, plus model request records with `prompt_tokens`, `completion_tokens` and `total_tokens`. Its provider view preserves zero counts and marks missing totals unavailable. The owning service is responsible for filtering each snapshot to the authorized conversation before rendering.
+
+
 ### Multiple MCP Orchestration
 
 Mini-A can coordinate multiple MCP servers simultaneously, enabling complex cross-system workflows.
@@ -4616,6 +4638,16 @@ characters. Advanced mode always requires authentication. Its token grants
 trusted console authority, including enabling shell and filesystem/wiki writes.
 Simple mode remains available on the same conversation.
 
+Open **Advanced → Call flow** to follow each model request and MCP tool call. Select a
+call page to see the sequence diagram, exact measurements and token breakdown. Input
+includes cache reads and writes where the provider reports them. A dash means that
+measurement is unavailable. Byte counts use provider-reported sizes when available.
+Otherwise the labels identify compact UTF-8 JSON payloads, bytes consumed from a
+stream, or prompt and answer content for adapters without a visible request body.
+MCP byte counts cover tool arguments and results. These sizes exclude HTTP headers.
+The server keeps the latest 128 calls in memory per conversation, including failed
+attempts. The flow stores measurements and call names only.
+
 With `useutils=true`, Advanced agent runs can request browser input using
 `userInput` (the default tool catalog), or `question` when `usestdutils=true`.
 For example, submit: "Ask me to choose between a short and detailed explanation,
@@ -4907,12 +4939,12 @@ and `public/advanced.css` add browser presentation without a frontend framework.
 Validation commands:
 
 ```sh
-node tests/consolePaths.cjs
-node tests/entryPointParity.cjs
-node tests/webSessions.cjs
-node tests/webActivity.cjs
-node --test tests/webAdvanced*.cjs
-node tests/webStreamCompletion.cjs
+oaf -f tests/run.js -- consolePaths
+oaf -f tests/run.js -- entryPointParity
+oaf -f tests/run.js -- webSessions
+oaf -f tests/run.js -- webActivity
+oaf -f tests/run.js -- --match webAdvanced
+oaf -f tests/run.js -- webStreamCompletion
 oaf -f tests/modePresets.js
 oaf -f tests/webAdvanced.js
 oaf -f tests/webAdvancedSlash.js
@@ -5071,7 +5103,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
-| `mcptest` | boolean | `false` | Start the MCP test mode instead of the console. |
+| `mcptest` | boolean | `false` | Start the MCP tester. Supply `onport=<port>` for the browser interface. |
 | `mcptestreport` | boolean | `false` | With `mcptest=true mcp=...`, print a non-interactive MCP feature report and exit non-zero on failure. |
 
 ### Tools and permissions — MCP proxy and programmatic calls

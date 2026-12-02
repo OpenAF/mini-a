@@ -1,5 +1,5 @@
 // Environment-backed model restore integration; no model requests.
-// Run: node tests/webAdvancedModelRestore.cjs
+// Run: oaf -f tests/run.js -- webAdvancedModelRestore
 load('js/session/mini-a-session.js')
 load('js/web/mini-a-web-attachments.js')
 load('js/web/mini-a-advanced.js')

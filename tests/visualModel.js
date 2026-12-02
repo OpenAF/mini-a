@@ -1,4 +1,4 @@
-// Run: node tests/visualModel.cjs (no provider requests).
+// Run: oaf -f tests/run.js -- visualModel (no provider requests).
 load('mini-a.js')
 global.__mini_a_ingest_lib_mode = true
 load('js/wiki/mini-a-ingest.js')

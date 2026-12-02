@@ -50,6 +50,16 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/historyVM.js").testNativeRoundBudgetGuard
 
+- name: MiniA History VM Tests::UnknownOllamaWindows
+  from: MiniA History VM Tests::Init
+  to: oJob Test
+  exec: args.func = require("tests/historyVM.js").testUnknownOllamaWindows
+
+- name: MiniA History VM Tests::ResumeOllamaSvgWithinBudget
+  from: MiniA History VM Tests::Init
+  to: oJob Test
+  exec: args.func = require("tests/historyVM.js").testResumeOllamaSvgWithinBudget
+
 - name: MiniA History VM Tests::EmergencyRecovery
   from: MiniA History VM Tests::Init
   to: oJob Test
@@ -277,6 +287,8 @@ todo:
 - MiniA History VM Tests::ConcurrentAppends
 - MiniA History VM Tests::GoalAndEvidencePaging
 - MiniA History VM Tests::NativeRoundBudgetGuard
+- MiniA History VM Tests::UnknownOllamaWindows
+- MiniA History VM Tests::ResumeOllamaSvgWithinBudget
 - MiniA History VM Tests::EmergencyRecovery
 - MiniA History VM Tests::EmergencyToolProtocol
 - MiniA History VM Tests::CleanupSymbolicLinks
