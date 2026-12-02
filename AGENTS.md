@@ -23,7 +23,7 @@ JavaScript executes inside OpenAF; keep two-space indentation and prefer `var` w
 ## Testing Guidelines
 Automated tests exist for utility modules under `tests/`. Run the mini-a-utils test suite with `ojob tests/miniAUtils.yaml` to verify file operations, mathematical operations, and time operations. When adding new functionality to `js/core/mini-a-utils.js`, extend the corresponding test file (`tests/miniAUtils.js`) and update the job configuration (`tests/miniAUtils.yaml`) with new test cases.
 
-For module layout and loading changes, run `node tests/modulePaths.cjs` and `python3 tests/modulePaths.py`; these cover path precedence, unrelated working directories, copied packages, reloads, and repeated command entry points.
+For module layout and loading changes, run `oaf -f tests/run.js -- modulePaths` and `python3 tests/modulePaths.py`; these cover path precedence, unrelated working directories, copied packages, reloads, and repeated command entry points.
 
 For core agent behavior, validate by scripting representative goals (see `USAGE.md`) and capture the agent transcript with `debug=true`. When adding MCP integrations, run the corresponding `mcp-*.yaml` job standalone before wiring it into Mini-A. Document manual verification steps in the PR description, and note any scenarios not exercised.
 

@@ -169,7 +169,7 @@ Development checks:
 ```sh
 openaf -f tests/pluginManager.js
 ojob tests/agentPlugins.yaml
-node tests/modulePaths.cjs
+oaf -f tests/run.js -- modulePaths
 python3 tests/modulePaths.py
 ```
 
@@ -249,4 +249,4 @@ must be included explicitly during assembly.
 
 Additional validation: `openaf -f tests/pluginTargets.js`.
 
-Guided web form validation: `node tests/webPluginCreation.cjs`. Chrome verification on 2026-11-14 covered the guided creation layout, collapsed Advanced settings, successful plugin creation, OpenCode conversion, completed all-target download, and explicit hook exclusion blocking/recovery. The downloaded archive was checked for all five destination ZIPs, and the excluded hook was confirmed absent from output. Vendor runtime execution remains unverified.
+Guided web form validation: `oaf -f tests/run.js -- webPluginCreation`. Chrome verification on 2026-11-14 covered the guided creation layout, collapsed Advanced settings, successful plugin creation, OpenCode conversion, completed all-target download, and explicit hook exclusion blocking/recovery. The downloaded archive was checked for all five destination ZIPs, and the excluded hook was confirmed absent from output. Vendor runtime execution remains unverified.

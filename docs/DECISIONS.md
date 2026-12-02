@@ -218,7 +218,7 @@ The MCP returns typed failures without retries or model fallback. OpenAF error c
 ```bash
 ojob tests/decision.yaml
 ojob tests/decisionUtils.yaml
-node tests/decideCommand.cjs
+oaf -f tests/run.js -- decideCommand
 OAF_DECIDE_MODEL="(type: ollama, model: env-decision)" oaf -f tests/decideCommand.js
 ojob tests/capabilityPolicy.yaml
 ojob tests/eval.yaml

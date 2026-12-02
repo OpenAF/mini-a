@@ -4939,12 +4939,12 @@ and `public/advanced.css` add browser presentation without a frontend framework.
 Validation commands:
 
 ```sh
-node tests/consolePaths.cjs
-node tests/entryPointParity.cjs
-node tests/webSessions.cjs
-node tests/webActivity.cjs
-node --test tests/webAdvanced*.cjs
-node tests/webStreamCompletion.cjs
+oaf -f tests/run.js -- consolePaths
+oaf -f tests/run.js -- entryPointParity
+oaf -f tests/run.js -- webSessions
+oaf -f tests/run.js -- webActivity
+oaf -f tests/run.js -- --match webAdvanced
+oaf -f tests/run.js -- webStreamCompletion
 oaf -f tests/modePresets.js
 oaf -f tests/webAdvanced.js
 oaf -f tests/webAdvancedSlash.js

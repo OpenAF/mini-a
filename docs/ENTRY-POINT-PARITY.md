@@ -58,13 +58,13 @@ this repair. Web session reuse remains intentional and is covered by route tests
 
 ## Verification
 
-- `node tests/entryPointParity.cjs`: production launcher snippets, console argument
+- `oaf -f tests/run.js -- entryPointParity`: production launcher snippets, console argument
   building, fallback output, streaming/outfile behavior, prefixing, fence preservation,
   hook parsing, diagnostics, filters and failed/throwing hooks.
-- `node tests/webSessions.cjs`: production route bodies with deterministic agents;
+- `oaf -f tests/run.js -- webSessions`: production route bodies with deterministic agents;
   session ownership, cleanup, repeated turns, result shapes and missing-result handling.
-- `node tests/consolePaths.cjs`, `node tests/webActivity.cjs`,
-  `node tests/webStreamCompletion.cjs`, `node tests/testRunners.cjs`: passed.
+- `oaf -f tests/run.js -- consolePaths`, `oaf -f tests/run.js -- webActivity`,
+  `oaf -f tests/run.js -- webStreamCompletion`, `oaf -f tests/run.js -- testRunners`: passed.
 - OpenAF `testEntryPointFinalAnswerParity`: passed, exercising core final-answer
   processing and original-answer reset. Registered in `tests/coreFunctionality.yaml`.
 - Full core run: 220 passed, 2 failed before adding the new passing parity test.

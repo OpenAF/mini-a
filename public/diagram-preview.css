@@ -2,7 +2,7 @@
     :is(body.markdown-body-dark, html[data-theme=dark]) .svg-rendered-block { --svg-control-bg: #252b36; --svg-control-text: #d1d9e6; --svg-control-border: #475569; }
     .svg-viewport { overflow: auto; }
     .svg-image-stage { width: 100%; }
-    .svg-image-stage img { margin-inline: auto; }
+    .svg-image-stage img { margin-inline: auto; max-width: var(--svg-image-max-width, 100%); }
     .svg-actions { position: absolute; top: 4px; right: 4px; z-index: 1; }
     .svg-actions summary { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; list-style: none; cursor: pointer; border: 1px solid var(--svg-control-border); border-radius: 5px; color: var(--svg-control-text); background: var(--svg-control-bg); font-size: 18px; }
     .svg-actions summary::-webkit-details-marker { display: none; }

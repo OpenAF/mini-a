@@ -18,10 +18,10 @@ then bounded enrichment, resume, inference and dream tag safeguards.
 | `ojob tests/dreams.yaml` | 75 passed |
 | `ojob tests/miniAUtils.yaml` | 56 passed |
 | `ojob tests/wikiUtilsJobs.yaml` | 9 passed |
-| `node tests/wikiStudioUI.cjs` | Passed, including settings and visible progress counters |
-| `node tests/wikiStudioRequests.cjs` | Passed |
+| `oaf -f tests/run.js -- wikiStudioUI` | Passed, including settings and visible progress counters |
+| `oaf -f tests/run.js -- wikiStudioRequests` | Passed |
 | `python3 tests/wikiGraph.py` | 4 passed |
-| `node tests/modulePaths.cjs` and `python3 tests/modulePaths.py` | Passed |
+| `oaf -f tests/run.js -- modulePaths` and `python3 tests/modulePaths.py` | Passed |
 
 Build acceptance uses deterministic model stubs. It covers zero-call structural and
 model-off execution, restart/resume, forced and full builds, budgets, cancellation,
@@ -95,9 +95,9 @@ OpenAF `20261114`; they do not establish production-corpus quality or hosted CI.
 | `ojob tests/wikiStudio.yaml` | 27 jobs passed |
 | `ojob tests/wikiUtilsJobs.yaml` | Nine jobs passed |
 | `python3 tests/wikiStudioHttp.py` | 271 HTTP assertions, including new preview/upgrade/reconcile/detailed-stat routes and real isolated workers |
-| `node tests/wikiStudioUI.cjs`, `node tests/wikiStudioRequests.cjs` | Passed |
-| `node tests/embeddingStats.cjs` | Passed |
-| `node tests/modulePaths.cjs`, `python3 tests/modulePaths.py` | Passed, including copied packages and unrelated working directories |
+| `oaf -f tests/run.js -- wikiStudioUI`, `oaf -f tests/run.js -- wikiStudioRequests` | Passed |
+| `oaf -f tests/run.js -- embeddingStats` | Passed |
+| `oaf -f tests/run.js -- modulePaths`, `python3 tests/modulePaths.py` | Passed, including copied packages and unrelated working directories |
 | `python3 tests/wikiStudioPackage.py` | Explicit 254-file manifest, generated oPack, extracted layout and real-worker workflow passed |
 | `oaf -f tests/graphParity.js` | 14 assertions and existing OpenAF graph channel tests passed |
 | `ojob tests/graphLift.yaml`, `python3 tests/wikiGraph.py` | Passed |

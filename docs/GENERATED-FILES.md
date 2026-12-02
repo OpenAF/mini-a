@@ -106,10 +106,10 @@ settings and do not enter this retention/storage lifecycle.
 
 ```sh
 MINIA_ARTIFACT_WORKER_TOKEN=fixture-only-worker-token-000000000 oaf -f tests/webArtifacts.js
-node tests/webArtifactDownloads.cjs
-node tests/webSessions.cjs
-node tests/webSvgDownloads.cjs
-node tests/modulePaths.cjs
+oaf -f tests/run.js -- webArtifactDownloads
+oaf -f tests/run.js -- webSessions
+oaf -f tests/run.js -- webSvgDownloads
+oaf -f tests/run.js -- modulePaths
 python3 tests/modulePaths.py
 ```
 

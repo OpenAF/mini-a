@@ -121,8 +121,8 @@ The parent must allow Mini-A through its `frame-src` policy. No CORS relaxation 
 
 ## Verification
 
-Run `node tests/webEmbed.cjs`, `node tests/webEmbedUI.cjs`,
-`node tests/webSessions.cjs`, `oaf -f tests/webEmbed.js`, and
+Run `oaf -f tests/run.js -- webEmbed`, `oaf -f tests/run.js -- webEmbedUI`,
+`oaf -f tests/run.js -- webSessions`, `oaf -f tests/webEmbed.js`, and
 `oaf -f tests/webAdvanced.js`. These use fixtures, with no live model calls.
 Run the existing composer, attachment, Advanced prompt/settings and module-path
 suites when changing the integration.

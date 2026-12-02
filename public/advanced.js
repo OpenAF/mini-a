@@ -1195,21 +1195,21 @@ window.MiniAAdvancedUI = function(bridge) {
       if (!window.mermaid) continue;
       const source = code.textContent;
       const preview = el('div')
-      renderAdvancedDiagram(preview, source, node).then(function(rendered) {
-        if (rendered && node.isConnected) code.parentElement.after(preview)
+      renderAdvancedDiagram(source).then(function(svg) {
+        if (!node.isConnected) return
+        bridge.renderMermaidPreview(preview, svg)
+        code.parentElement.after(preview)
       }).catch(() => { /* Keep the original diagram source readable. */ })
     }
     return node;
   }
 
-  // Use the chat's isolated SVG image, fullscreen and export controls in Advanced readers.
-  async function renderAdvancedDiagram(preview, source, owner) {
+  // Render diagrams in the current Advanced theme.
+  async function renderAdvancedDiagram(source) {
     var dark = document.body.classList.contains('markdown-body-dark')
     window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
     var rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source)
-    if (!(owner || preview).isConnected) return false
-    bridge.renderMermaidPreview(preview, rendered.svg)
-    return true
+    return rendered.svg
   }
   function reader(text, raw = false, name = 'result.md') {
     const container = el('section', undefined, 'advanced-reader-container'), content = el('div');
@@ -2102,13 +2102,16 @@ window.MiniAAdvancedUI = function(bridge) {
   function callFlowScreen() {
     var uuid = bridge.uuid(), generation = resultGeneration
     var revision = -1, pending = false, calls = [], dropped = 0, lastId = null, pageSize = 8
-    var theme, mermaidReady
+    var theme, mermaidReady, diagramSource, diagramRevision = 0
     var controls = el('div', undefined, 'advanced-actions')
     var note = el('span')
     var content = el('div', undefined, 'advanced-call-flow')
+    var preview = el('div')
+    var measurements = el('div')
     var older = button('Earlier', () => page(-1))
     var newer = button('Later', () => page(1))
     controls.append(older, newer, note)
+    content.append(preview, measurements)
     screen.append(controls, content)
 
     // Keep an inspected page anchored as additional calls arrive.
@@ -2143,39 +2146,53 @@ window.MiniAAdvancedUI = function(bridge) {
       headings.forEach(heading => child('th', heading, header).scope = 'col')
       return child('tbody', undefined, node)
     }
+    // Keep the preview mounted while the call measurements and source update.
     async function diagram(parent, source) {
-      var preview = child('div', undefined, parent)
       var raw = details(parent, 'Diagram source')
       child('pre', source, raw)
+      if (source === diagramSource) return
+      diagramSource = source
+      var current = ++diagramRevision
+      preview.hidden = false
       try {
-        await renderAdvancedDiagram(preview, source)
+        var svg = await renderAdvancedDiagram(source)
+        if (current === diagramRevision && preview.isConnected) bridge.renderMermaidPreview(preview, svg)
       } catch (error) {
-        preview.textContent = 'Diagram preview unavailable. Open Events and timestamps or Diagram source.'
+        if (current === diagramRevision && preview.isConnected) {
+          preview.textContent = 'Diagram preview unavailable. Open Events and timestamps or Diagram source.'
+        }
       }
     }
     var views = MiniACallViews({ el: child, disclosure: details, table: table, diagram: diagram })
 
     // Preserve disclosure choices across live updates and provide exact measurements beside the diagram.
     function draw() {
-      var opened = new Map(Array.from(content.querySelectorAll('details'), group => [group.firstChild.textContent, group.open]))
+      var opened = new Map(Array.from(measurements.querySelectorAll('details'), group => [group.firstChild.textContent, group.open]))
       var end = endIndex(), start = Math.max(0, end - pageSize)
-      theme = document.body.classList.contains('markdown-body-dark')
-      mermaidReady = !!window.mermaid
+      var dark = document.body.classList.contains('markdown-body-dark')
+      var ready = !!window.mermaid
+      if (theme !== dark || mermaidReady !== ready) diagramSource = undefined
+      theme = dark
+      mermaidReady = ready
       controls.hidden = !calls.length
       older.hidden = newer.hidden = calls.length <= pageSize
       older.disabled = start === 0
       newer.disabled = end === calls.length
       note.textContent = calls.length ? 'Calls ' + (start + 1) + '–' + end + ' of ' + calls.length + (dropped ? ' retained' : '') : ''
-      content.replaceChildren()
+      measurements.replaceChildren()
       if (!calls.length) {
-        content.append(el('p', 'Send a message to see its model and tool calls here.'))
+        diagramSource = undefined
+        diagramRevision++
+        preview.replaceChildren()
+        preview.hidden = true
+        measurements.append(el('p', 'Send a message to see its model and tool calls here.'))
         return
       }
-      views.liveFlow(content, calls.slice(start, end))
-      content.querySelectorAll('details').forEach(function(group) {
+      views.liveFlow(measurements, calls.slice(start, end))
+      measurements.querySelectorAll('details').forEach(function(group) {
         if (opened.has(group.firstChild.textContent)) group.open = opened.get(group.firstChild.textContent)
       })
-      content.append(el('p', 'Input includes cache reads and writes. A dash means the counter was unavailable. Byte labels identify provider reports, compact UTF-8 JSON, streamed bytes or prompt and answer content.', 'advanced-screen-description'))
+      measurements.append(el('p', 'Input includes cache reads and writes. A dash means the counter was unavailable. Byte labels identify provider reports, compact UTF-8 JSON, streamed bytes or prompt and answer content.', 'advanced-screen-description'))
     }
 
     // Request another snapshot only when dispatch or completion has changed the conversation.
@@ -2194,13 +2211,15 @@ window.MiniAAdvancedUI = function(bridge) {
         dropped = data.dropped
         draw()
       } catch (error) {
-        if (generation === resultGeneration && uuid === bridge.uuid()) content.textContent = 'Could not load call flow. ' + error.message
+        if (generation === resultGeneration && uuid === bridge.uuid()) {
+          measurements.textContent = 'Could not load call flow. ' + error.message
+        }
       } finally {
         pending = false
       }
     }
     controls.hidden = true
-    content.textContent = 'Loading calls…'
+    measurements.textContent = 'Loading calls…'
     refreshCallFlow(snapshot.flowRevision)
   }
 

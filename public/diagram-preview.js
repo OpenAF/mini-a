@@ -172,8 +172,10 @@
         return menu;
     }
 
-    function addSvgDownloadControl(container, svgText, kind = 'SVG') {
+    function addSvgDownloadControl(container, source, kind = 'SVG') {
         let scale = 1
+        // Live previews resolve the current SVG when an action is selected.
+        var getSvgText = typeof source === 'function' ? source : () => source
         const filename = kind === 'Mermaid' ? 'mermaid' : 'diagram';
         if (container.querySelector('.svg-download-button')) return;
         const control = document.createElement('button');
@@ -182,7 +184,7 @@
         control.title = 'Download SVG';
         control.setAttribute('aria-label', 'Download SVG');
         control.innerHTML = diagramActionIcon('download-svg') + '<span>Download SVG</span>';
-        control.addEventListener('click', () => exportSvgDiagram(svgText, 'download-svg', control, status, filename, scale))
+        control.addEventListener('click', () => exportSvgDiagram(getSvgText(), 'download-svg', control, status, filename, scale))
         const controls = document.createElement('div');
         controls.className = 'svg-controls';
         controls.setAttribute('role', 'group');
@@ -190,6 +192,7 @@
         const image = container.querySelector('img');
         if (image) {
             let baseWidth = 0
+            var initialMaxWidth = image.style.maxWidth || ''
             const resizeButton = (label, icon, action) => {
                 const button = document.createElement('button');
                 button.type = 'button'; button.className = 'svg-resize-button';
@@ -211,7 +214,8 @@
             const larger = resizeButton(kind === 'SVG' ? 'Enlarge SVG' : 'Zoom in', 'zoom-in', () => resize(scale + .25));
             resizeButton(kind === 'SVG' ? 'Reset SVG size' : 'Reset view', 'reset', () => {
                 scale = 1; baseWidth = 0;
-                image.style.width = ''; image.style.maxWidth = '100%';
+                image.style.width = ''
+                image.style.maxWidth = initialMaxWidth
                 smaller.disabled = false; larger.disabled = false;
             });
         }
@@ -229,7 +233,7 @@
             png.dataset.action = action
             png.setAttribute('aria-label', label)
             png.innerHTML = diagramActionIcon('download-png') + '<span>' + label + '</span>'
-            png.addEventListener('click', () => exportSvgDiagram(svgText, action, png, status, filename, scale, image?.getBoundingClientRect().width))
+            png.addEventListener('click', () => exportSvgDiagram(getSvgText(), action, png, status, filename, scale, image?.getBoundingClientRect().width))
             controls.appendChild(png)
         }
         const fullscreen = document.createElement('button');
@@ -238,9 +242,11 @@
         fullscreen.innerHTML = diagramActionIcon('fullscreen') + '<span>Open full screen</span>';
         fullscreen.addEventListener('click', () => {
             // Restore focus to the visible menu trigger when the dialog closes.
-            menu.open = false; trigger.focus();
-            const svg = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement;
-            openMermaidFullscreen(svg, svg.getAttribute('viewBox'), svg.getAttribute('preserveAspectRatio'), svgText, kind);
+            menu.open = false
+            trigger.focus()
+            var svgText = getSvgText()
+            var svg = new DOMParser().parseFromString(svgText, 'image/svg+xml').documentElement
+            openMermaidFullscreen(svg, svg.getAttribute('viewBox'), svg.getAttribute('preserveAspectRatio'), svgText, kind)
         });
         controls.appendChild(fullscreen);
         const menu = document.createElement('details');
@@ -258,11 +264,12 @@
     }
 
     function bindDiagramMenu(menu) {
-        // Safari can blur a summary without focusing the tapped button. Closing on
-        // a null relatedTarget removes the button before its click is dispatched.
-        menu.addEventListener('focusout', event => {
-            if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
-        });
+        // Safari can focus a containing pane (or report no target) before an action's click.
+        // Outside pointer presses already dismiss the menu, so leave that click intact.
+        menu.addEventListener('focusout', function(event) {
+            var next = event.relatedTarget
+            if (next && !menu.contains(next) && !next.contains?.(menu)) menu.open = false
+        })
         menu.addEventListener('keydown', event => {
             if (event.key === 'Escape' && menu.open) {
                 event.preventDefault(); event.stopPropagation();
@@ -280,27 +287,43 @@
     }
 
     function renderMermaidPreview(container, svgText) {
-        const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
-        const svg = doc.documentElement;
+        var doc = new DOMParser().parseFromString(svgText, 'image/svg+xml')
+        var svg = doc.documentElement
         if (doc.querySelector('parsererror') || svg.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg') {
-            throw new Error('Invalid Mermaid SVG');
+            throw new Error('Invalid Mermaid SVG')
         }
-        const bounds = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+
+        // Give the isolated image the diagram's natural dimensions.
+        var bounds = (svg.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number)
         if (bounds.length === 4 && bounds.every(Number.isFinite) && bounds[2] > 0 && bounds[3] > 0) {
-            svg.setAttribute('width', bounds[2]); svg.setAttribute('height', bounds[3]);
-            svg.style.width = bounds[2] + 'px'; svg.style.height = bounds[3] + 'px'; svg.style.maxWidth = 'none';
+            svg.setAttribute('width', bounds[2])
+            svg.setAttribute('height', bounds[3])
+            svg.style.width = bounds[2] + 'px'
+            svg.style.height = bounds[3] + 'px'
+            svg.style.maxWidth = 'none'
         }
-        const text = new XMLSerializer().serializeToString(svg);
-        container.className = 'svg-rendered-block mermaid-image-preview';
-        const viewport = document.createElement('div'); viewport.className = 'svg-viewport';
-        const stage = document.createElement('div'); stage.className = 'svg-image-stage';
-        const image = document.createElement('img'); image.alt = 'Rendered Mermaid diagram';
-        // SVG image documents isolate styles/IDs and disable scripts and external
-        // resources, retaining isolation without putting controls inside an iframe.
-        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
-        image.style.display = 'block'; image.style.maxWidth = '100%'; image.style.height = 'auto';
-        stage.appendChild(image); viewport.appendChild(stage); container.appendChild(viewport);
-        addSvgDownloadControl(container, text, 'Mermaid');
+
+        // Keep the image and controls mounted through live updates to preserve zoom and focus.
+        var imagePrefix = 'data:image/svg+xml;charset=utf-8,'
+        var image = container.querySelector('.svg-image-stage img')
+        if (!image) {
+            container.className = 'svg-rendered-block mermaid-image-preview'
+            var viewport = document.createElement('div')
+            viewport.className = 'svg-viewport'
+            var stage = document.createElement('div')
+            stage.className = 'svg-image-stage'
+            image = document.createElement('img')
+            image.alt = 'Rendered Mermaid diagram'
+            image.style.display = 'block'
+            image.style.height = 'auto'
+            stage.appendChild(image)
+            viewport.appendChild(stage)
+            container.replaceChildren(viewport)
+            addSvgDownloadControl(container, () => decodeURIComponent(image.src.slice(imagePrefix.length)), 'Mermaid')
+        }
+
+        // SVG image documents isolate IDs and styles and disable scripts and external resources.
+        image.src = imagePrefix + encodeURIComponent(new XMLSerializer().serializeToString(svg))
     }
 
     function diagramActionIcon(action) {

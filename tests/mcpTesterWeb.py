@@ -216,7 +216,10 @@ def run(base, tmp, browser):
         api("close", {})
         session = first
         if browser:
-            subprocess.run(["node", str(Path(__file__).with_name("mcpTesterBrowser.cjs")), origin, token, str(tmp)], check=True, timeout=140)
+            subprocess.run(
+                ["oaf", "-f", str(Path(__file__).with_name("run.js")), "--", "mcpTesterBrowser", origin, token, str(tmp)],
+                check=True, timeout=140,
+            )
         api("close", {})
         api("state", status=410)
         print("PASS: public launcher, authentication, sessions, capabilities, real calls, verified skills, task input, OAuth callback, stats, conversions and LLM replay")
@@ -343,8 +346,11 @@ def chat_boundary(base, tmp, browser):
         assert row["stream"] and (row["prompt_tokens"], row["completion_tokens"], row["cached_tokens"]) == (21, 2, 0)
         assert row["output_bytes"] == model.stream_size
         if browser:
-            subprocess.run(["node", str(Path(__file__).with_name("mcpTesterBrowser.cjs")), origin, token, str(tmp), "--advanced", session],
-                           check=True, timeout=85)
+            subprocess.run(
+                ["oaf", "-f", str(Path(__file__).with_name("run.js")), "--", "mcpTesterBrowser", origin, token, str(tmp),
+                 "--advanced", session],
+                check=True, timeout=85,
+            )
         print("PASS: authenticated Advanced model → MCP → model flow, provider token counts, byte sizes and isolated sessions")
     finally:
         if proc.poll() is None:

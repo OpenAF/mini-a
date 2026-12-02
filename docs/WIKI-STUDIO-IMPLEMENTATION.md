@@ -45,7 +45,7 @@ real raw hydration/rerun/manual conflicts, injected-model saved-plan absorption,
 verified snapshots/corruption/restore and deterministic injected restructuring.
 No live-provider reorg/absorption quality claim is made.
 
-Existing Web checks: all 36 `tests/web*.cjs` scripts pass. Standalone exporter:
+The implementation was validated with 36 web checks. Run the current web checks with `oaf -f tests/run.js -- --match web`. Standalone exporter:
 `python3 tests/wikiGraph.py` passes four tests. The extended
 `node tests/wikiGraphUI.js <embedded export>` interaction test passes, including
 the versioned document-node bridge. It uses DOM/canvas stubs, not a browser.
