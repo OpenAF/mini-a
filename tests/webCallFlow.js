@@ -48,3 +48,69 @@ check(flow.snapshot().calls.length === 128 && flow.snapshot().dropped === 4, "bo
 flow.clear()
 check(!flow.snapshot().calls.length && other.snapshot().calls.length === 1, "clearing one conversation leaves the other intact")
 print("PASS: live streaming counters, UTF-8 bytes, failed attempts, adapter fallback and per-session retention")
+
+// Keep separate usage even when a Responses tool continuation produces large terminal events.
+var eventsFlow = new MiniAWebCallFlow()
+var responsesConfig = { type: "openai", key: "fixture", model: "fixture", promptTransport: "responses" }
+var responses = $llm(responsesConfig)
+var responsesModel = responses.getGPT().model
+var largeText = Array(270001).join("é")
+var responseRound = 0
+responses.withTool("lookup", "Look up a fixture", { type: "object", properties: {} }, function() { return "fixture" })
+responsesModel._requestStream = function(uri, body) {
+  check(/\/responses$/.test(uri) && isUnDef(body.stream_options), "stream usage opt-in is scoped to Chat Completions")
+  responseRound++
+  var tool = { type: "function_call", status: "completed", call_id: "call_1", name: "lookup", arguments: "{}" }
+  var reasoning = { type: "reasoning", encrypted_content: largeText, usage: { output_tokens: 999 } }
+  var message = { type: "message", role: "assistant", content: [{ type: "output_text", text: "Done" }] }
+  var providerUsage = { input_tokens: responseRound === 1 ? 12 : 20, output_tokens: responseRound === 1 ? 4 : 7 }
+  var providerResponse = { id: "response_" + responseRound, status: "completed", output: [reasoning, responseRound === 1 ? tool : message], usage: providerUsage }
+  if (responseRound === 1) {
+    delete providerResponse.usage
+    // Put the first round's usage before the large output and send the event on multiple SSE data lines.
+    providerResponse = Object.assign({ usage: providerUsage }, providerResponse)
+  }
+  var event = 'data: {"type":"response.completed",\r\ndata: "response":' + JSON.stringify(providerResponse) + '}\r\n\r\n'
+  return new java.io.ByteArrayInputStream(af.fromString2Bytes(event, "UTF-8"))
+}
+var result = eventsFlow.model(responses, "main", responses.promptStreamWithStats, ["Use lookup"], true)
+var rounds = eventsFlow.snapshot().calls
+check(result.response === "Done" && responseRound === 2, "OpenAF completes the native tool continuation")
+check(rounds[0].prompt_tokens === 12 && rounds[0].completion_tokens === 4 &&
+      rounds[1].prompt_tokens === 20 && rounds[1].completion_tokens === 7 &&
+      rounds.every(call => call.stream && call.output_bytes > 262144) &&
+      JSON.stringify(rounds).indexOf(largeText.slice(0, 100)) < 0, "capture both oversized per-request counters and discard content")
+
+// Verify the Gemini Decisions names at the raw transport boundary.
+var decisions = {
+  _decisionRequest: function() {
+    return { usage: { total_input_tokens: 13, total_output_tokens: 0, total_cached_tokens: 5, total_tokens: 13 } }
+  }
+}
+eventsFlow.model({ getGPT: () => ({ model: decisions }) }, "decision", function() {
+  return decisions._decisionRequest("decisions", {})
+}, ["test"])
+row = eventsFlow.snapshot().calls[2]
+check(row.prompt_tokens === 13 && row.completion_tokens === 0 && row.cached_tokens === 5 && row.total_tokens === 13, "Gemini Decisions usage including zero")
+
+// Opt in per client invocation, preserve explicit parameters and leave ordinary requests alone.
+var chat = $llm({ type: "openai", key: "fixture", model: "fixture" })
+var chatModel = chat.getGPT().model
+var sent = []
+chatModel._requestStream = function(uri, body) {
+  sent.push(body)
+  var frames = 'data: {"choices":[{"index":0,"delta":{"content":"Done"},"finish_reason":"stop"}]}\n\n'
+  if (body.stream_options && body.stream_options.include_usage) frames += 'data: {"choices":[],"usage":{"completion_tokens":9}}\n\n'
+  return new java.io.ByteArrayInputStream(af.fromString2Bytes(frames + "data: [DONE]\n\n", "UTF-8"))
+}
+eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["Default"])
+eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["Opted in"], true)
+var explicit = { stream: true, stream_options: { include_usage: false } }
+eventsFlow.model(chat, "main", function() {
+  chatModel._requestStream("/chat/completions", explicit).close()
+}, [], true)
+rounds = eventsFlow.snapshot().calls
+check(isUnDef(sent[0].stream_options) && isUnDef(rounds[3].completion_tokens) &&
+      sent[1].stream_options.include_usage === true && rounds[4].completion_tokens === 9 &&
+      sent[2] === explicit && sent[2].stream_options.include_usage === false, "Chat stream usage is opt-in and explicit values take precedence")
+print("PASS: oversized Responses tool continuation, Gemini decision usage and Chat stream usage opt-in")

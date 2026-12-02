@@ -5,6 +5,9 @@ function MiniAPaneDock(options) {
   var sides = ["right", "bottom", "top", "left"]
   var media = window.matchMedia(options.breakpoint || "(max-width:900px)")
   var size = options.size || 45
+  var sideMinimum = options.sideMinimum || 30
+  var minimum
+  var appliedSize
   var preference
   var drag
   var paths = {
@@ -35,7 +38,6 @@ function MiniAPaneDock(options) {
   split.tabIndex = 0
   split.setAttribute("role", "separator")
   split.setAttribute("aria-label", "Resize " + options.label)
-  split.setAttribute("aria-valuemin", "30")
   split.setAttribute("aria-valuemax", "70")
   if (options.controls) split.setAttribute("aria-controls", options.controls)
   split.title = "Drag to resize the " + options.label
@@ -104,16 +106,28 @@ function MiniAPaneDock(options) {
     var side = localStorage.getItem(options.key + "-dock")
     if (sides.includes(side)) preference = side
     var stored = Number(localStorage.getItem(options.key + "-split"))
-    if (stored >= 30 && stored <= 70) size = stored
+    if (stored >= sideMinimum && stored <= 70) size = stored
   } catch (ignore) {}
+
+  // Follow the viewport until the user chooses a dock position.
   function position() {
     return preference || (media.matches ? options.narrow : options.wide)
   }
+
+  // Keep the narrower preference available when switching back to a wide side dock.
+  function minimumFor(side) {
+    return !media.matches && (side === "left" || side === "right") ? sideMinimum : 30
+  }
+
+  // Apply the effective size to the layout and the accessible separator together.
   function refresh() {
     var side = position()
-    var percent = Math.round(size)
-    root.style.setProperty("--advanced-size", String(size))
+    minimum = minimumFor(side)
+    appliedSize = Math.max(minimum, size)
+    var percent = Math.round(appliedSize)
+    root.style.setProperty("--advanced-size", String(appliedSize))
     root.dataset.advancedDock = side
+    split.setAttribute("aria-valuemin", String(minimum))
     split.setAttribute("aria-valuenow", String(percent))
     split.setAttribute("aria-valuetext", options.label + " " + percent + " percent")
     split.setAttribute("aria-orientation", ["top", "bottom"].includes(side) ? "horizontal" : "vertical")
@@ -125,8 +139,12 @@ function MiniAPaneDock(options) {
     }
     if (options.onResize) options.onResize()
   }
+
+  // Preserve the saved size when the divider is already at its current limit.
   function resize(value) {
-    size = Math.max(30, Math.min(70, value))
+    var nextSize = Math.max(minimum, Math.min(70, value))
+    if (nextSize === appliedSize) return
+    size = nextSize
     refresh()
   }
 
@@ -145,7 +163,7 @@ function MiniAPaneDock(options) {
     split.focus()
     var vertical = ["left", "right"].includes(position())
     var bounds = options.workspace && options.workspace.getBoundingClientRect()
-    drag = { id: event.pointerId, size: size, axis: vertical ? "clientX" : "clientY",
+    drag = { id: event.pointerId, size: appliedSize, axis: vertical ? "clientX" : "clientY",
       extent: vertical ? (bounds ? bounds.width : innerWidth) : (bounds ? bounds.height : innerHeight),
       sign: ["left", "top"].includes(position()) ? 1 : -1 }
     drag.start = event[drag.axis]
@@ -162,20 +180,23 @@ function MiniAPaneDock(options) {
     var decrease = { right: "ArrowRight", left: "ArrowLeft", top: "ArrowUp", bottom: "ArrowDown" }[side]
     if (![increase, decrease, "Home", "End"].includes(event.key)) return
     event.preventDefault()
-    resize(event.key === "Home" ? 30 : event.key === "End" ? 70 : size + (event.key === increase ? 2 : -2))
+    resize(event.key === "Home" ? minimum : event.key === "End" ? 70 : appliedSize + (event.key === increase ? 2 : -2))
     save("split", size)
   })
+
+  // End pointer capture before applying new layout constraints.
   function orientationChanged() {
     finishDrag()
     refresh()
   }
   // Some browsers defer media-query change events for background tabs even after resize.
-  function refreshAutomaticPosition() {
-    if (!preference && position() !== root.dataset.advancedDock) orientationChanged()
+  function refreshLayout() {
+    var side = position()
+    if (side !== root.dataset.advancedDock || minimumFor(side) !== minimum) orientationChanged()
   }
-  window.addEventListener("resize", refreshAutomaticPosition)
+  window.addEventListener("resize", refreshLayout)
   document.addEventListener("visibilitychange", function() {
-    if (!document.hidden) refreshAutomaticPosition()
+    if (!document.hidden) refreshLayout()
   })
   if (media.addEventListener) media.addEventListener("change", orientationChanged)
   else media.addListener(orientationChanged)

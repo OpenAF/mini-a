@@ -200,7 +200,8 @@ function MiniACallViews(ui) {
       events.push({ seq: call.id, time: call.start, from: "app", to: target, name: label, measurement: outgoing.filter(Boolean).join(" · ") })
       if (call.reply) events.push({ seq: call.reply, time: call.end, from: target, to: "app", direction: "reply", name: call.name + " " + status.toLowerCase(), measurement: incoming.filter(Boolean).join(" · ") })
       var row = el("tr", undefined, table)
-      ;[label, status, number(usage.input), number(usage.cached), number(usage.written), number(usage.output), sent, received].forEach(value => el("td", value, row))
+      var cells = [label, status, number(usage.input), number(usage.cached), number(usage.written), number(usage.output), sent, received].map(value => el("td", value, row))
+      if (model && call.reply && !Number.isSafeInteger(usage.output)) cells[5].title = "Provider output token count unavailable for this request."
       if (model) models.push(Object.assign({ label: label }, call))
     })
     events.sort((a, b) => a.time - b.time || a.seq - b.seq)

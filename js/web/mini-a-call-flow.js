@@ -33,10 +33,10 @@ MiniAWebCallFlow.usage = function(target, data) {
       }
     }
   }
-  take("prompt_tokens", [usage.prompt_tokens, usage.input_tokens, usage.inputTokens, usage.promptTokenCount, data.prompt_eval_count, tokens.prompt, data.prompt_tokens])
-  take("completion_tokens", [usage.completion_tokens, usage.output_tokens, usage.outputTokens, usage.candidatesTokenCount, data.eval_count, tokens.completion, data.completion_tokens])
+  take("prompt_tokens", [usage.prompt_tokens, usage.input_tokens, usage.total_input_tokens, usage.inputTokens, usage.promptTokenCount, data.prompt_eval_count, tokens.prompt, data.prompt_tokens])
+  take("completion_tokens", [usage.completion_tokens, usage.output_tokens, usage.total_output_tokens, usage.outputTokens, usage.candidatesTokenCount, data.eval_count, tokens.completion, data.completion_tokens])
   take("total_tokens", [usage.total_tokens, usage.totalTokenCount, usage.totalTokens, tokens.total, data.total_tokens])
-  take("cached_tokens", [details.cached_tokens, usage.cachedContentTokenCount, tokens.cached])
+  take("cached_tokens", [details.cached_tokens, usage.total_cached_tokens, usage.cachedContentTokenCount, tokens.cached])
   take("cache_read_tokens", [usage.cache_read_input_tokens, usage.cacheReadInputTokens, tokens.cacheRead])
   take("cache_creation_tokens", [usage.cache_creation_input_tokens, usage.cacheWriteInputTokens, tokens.cacheCreation])
   take("reported_input_bytes", [usage.input_bytes, usage.prompt_bytes])
@@ -89,22 +89,136 @@ MiniAWebCallFlow.prototype.clear = function() {
   } finally { this.lock.unlock() }
 }
 
-// Count bytes consumed by the adapter, retaining at most one bounded line while looking for usage.
+// Read large JSON events incrementally and copy only fields used to measure a call.
+MiniAWebCallFlow.largeEvent = function() {
+  var parser = new Packages.com.fasterxml.jackson.core.JsonFactory().createNonBlockingByteArrayParser()
+  var feeder = parser.getNonBlockingInputFeeder()
+  var event = {}
+  var usageField = /^(?:\/(?:response|message))?\/(?:usage|usageMetadata|tokens)(?:\/(?:prompt_tokens_details|input_tokens_details))?\/([a-zA-Z_]+)$/
+  var counter = /^\/(?:eval_count|prompt_eval_count|prompt_tokens|completion_tokens|total_tokens)$/
+  var usageKeys = [
+    "prompt_tokens", "completion_tokens", "input_tokens", "output_tokens", "total_tokens", "cached_tokens",
+    "total_input_tokens", "total_output_tokens", "total_cached_tokens", "cache_read_input_tokens", "cache_creation_input_tokens",
+    "inputTokens", "outputTokens", "totalTokens", "cacheReadInputTokens", "cacheWriteInputTokens",
+    "promptTokenCount", "candidatesTokenCount", "totalTokenCount", "cachedContentTokenCount",
+    "input_bytes", "output_bytes", "prompt_bytes", "completion_bytes",
+    "prompt", "completion", "total", "cached", "cacheRead", "cacheCreation"
+  ]
+
+  // Select by JSON path so text and nested tool payloads cannot masquerade as usage.
+  function read() {
+    var token
+    while ((token = parser.nextToken()) !== null && String(token) !== "NOT_AVAILABLE") {
+      var type = String(token)
+      var context = parser.getParsingContext()
+      if (context.getNestingDepth() > 5 || type === "FIELD_NAME" || type.indexOf("END_") === 0) continue
+      var path = String(context.pathAsPointer())
+      if (path === "/error" && type !== "VALUE_NULL" && type !== "VALUE_FALSE") event.error = true
+      if (path === "/type" && type === "VALUE_STRING" && String(parser.getText()) === "response.failed") event.type = "response.failed"
+      if (type !== "VALUE_NUMBER_INT" && type !== "VALUE_NUMBER_FLOAT") continue
+      var field = usageField.exec(path)
+      if (!counter.test(path) && !(field && usageKeys.indexOf(field[1]) >= 0)) continue
+      var keys = path.slice(1).split("/")
+      var name = keys.pop()
+      var node = event
+      keys.forEach(function(key) {
+        if (!Object.prototype.hasOwnProperty.call(node, key)) node[key] = {}
+        node = node[key]
+      })
+      node[name] = Number(parser.getDoubleValue())
+    }
+  }
+
+  return {
+    // The byte-counting stream represents raw bytes as Latin-1 code units.
+    append: function(chunk) {
+      var buffer = af.fromString2Bytes(chunk, "ISO-8859-1")
+      feeder.feedInput(buffer, 0, buffer.length)
+      read()
+    },
+    finish: function() {
+      feeder.endOfInput()
+      read()
+      return event
+    },
+    close: function() { parser.close() }
+  }
+}
+
+// Count consumed bytes and observe each SSE or NDJSON event on its own request.
 MiniAWebCallFlow.prototype.observeStream = function(stream, row, frame) {
-  var flow = this, usage = {}, bytes = 0, tail = "", oversized = false, ended = false, failed = false
-  function line(text) {
-    if (!/"(?:usage|usageMetadata|eval_count|prompt_eval_count|error)"\s*:|"response\.failed"/.test(text)) return
+  var flow = this, usage = {}, bytes = 0, ended = false, failed = false
+  var payload = "", parser, invalid = false, sse = false, prefix = "", lineKind
+
+  // Parse small events as before and switch to incremental parsing for large ones.
+  function append(chunk) {
+    if (!chunk.length || invalid) return
+    if (!parser && payload.length + chunk.length <= 262144) {
+      payload += chunk
+      return
+    }
     try {
-      var event = JSON.parse(text.replace(/^data:\s*/, "").trim())
+      if (!parser) {
+        parser = MiniAWebCallFlow.largeEvent()
+        if (payload.length) parser.append(payload)
+        payload = ""
+      }
+      parser.append(chunk)
+    } catch (ignoreNonJson) {
+      invalid = true
+    }
+  }
+
+  // Keep the parsed measurements and release all event data before the next record.
+  function record() {
+    try {
+      if (invalid || (!parser && !/"(?:usage|usageMetadata|tokens|prompt_tokens|completion_tokens|total_tokens|eval_count|prompt_eval_count|error)"\s*:|"response\.failed"/.test(payload))) return
+      var event = parser ? parser.finish() : JSON.parse(payload.trim())
       MiniAWebCallFlow.usage(usage, event)
       if (event.error || event.type === "response.failed") failed = true
-    } catch (ignoreNonJson) {}
+    } catch (ignoreNonJson) {
+    } finally {
+      if (parser) parser.close()
+      parser = __
+      payload = ""
+      invalid = false
+    }
   }
+
+  // SSE ends events on blank lines. Ollama NDJSON ends each record on its newline.
+  function linePart(part, end) {
+    if (isUnDef(lineKind)) {
+      var count = Math.min(5 - prefix.length, part.length)
+      prefix += part.slice(0, count)
+      if (prefix.length < 5 && !end) return
+      part = prefix + part.slice(count)
+      prefix = ""
+      if (part.indexOf("data:") === 0) {
+        if (sse) append("\n")
+        sse = true
+        lineKind = "data"
+        part = part.slice(5)
+      } else if (end && /^\r?$/.test(part)) {
+        if (sse) record()
+        sse = false
+        return
+      } else {
+        lineKind = !sse && /^\s*\{/.test(part) ? "json" : "ignore"
+      }
+    }
+    if (lineKind !== "ignore") append(part)
+    if (end) {
+      if (lineKind === "json") record()
+      lineKind = __
+    }
+  }
+
+  // OpenAF may close the stream before the final newline is consumed.
   function finish(error) {
     if (ended) return
     ended = true
-    if (!oversized && tail) line(tail)
-    tail = ""
+    linePart("", true)
+    if (sse) record()
     flow.finish(row, __, usage, failed || error === true, bytes)
   }
   var sink = new JavaAdapter(java.io.OutputStream, {
@@ -115,15 +229,7 @@ MiniAWebCallFlow.prototype.observeStream = function(stream, row, frame) {
       try {
         var chunk = single ? String.fromCharCode(buffer & 255) : String(new java.lang.String(buffer, offset || 0, count, "ISO-8859-1"))
         var parts = chunk.split("\n")
-        for (var i = 0; i < parts.length; i++) {
-          if (!oversized && tail.length + parts[i].length <= 262144) tail += parts[i]
-          else oversized = true
-          if (i + 1 < parts.length) {
-            if (!oversized) line(tail)
-            tail = ""
-            oversized = false
-          }
-        }
+        parts.forEach((part, index) => linePart(part, index + 1 < parts.length))
       } catch (ignoreObservation) {}
     },
     close: function() { finish(false) }
@@ -136,25 +242,35 @@ MiniAWebCallFlow.prototype.observeStream = function(stream, row, frame) {
 // Observe this model instance's transport on the calling thread, including native tool continuations and retries.
 MiniAWebCallFlow.prototype.modelContext = function(llm) {
   if (!isFunction(llm.getGPT)) return
-  var model = llm.getGPT().model
+  var gpt = llm.getGPT()
+  var model = gpt.model
   if (!model) return
   MiniAWebCallFlow.installLock.lock()
   try {
     if (model.__miniACallFlowObserved) return model
     var transports = ["_request", "_requestStream", "_decisionRequest"].filter(method => isFunction(model[method]))
     if (!transports.length) return
+    var openAI = isFunction(gpt.getType) && gpt.getType() === "openai"
     transports.forEach(function(method) {
       var send = model[method]
       model[method] = function(uri, body, verb) {
         var frame = MiniAWebCallFlow.frame.get()
         if (!frame || frame.transport !== model || (isString(verb) && verb.toUpperCase() !== "POST")) return send.apply(this, arguments)
         if (frame.finishStream) frame.finishStream(false)
+        // Request usage only for opted-in Chat streams. Preserve an explicit provider parameter.
+        var requestArgs = arguments
+        if (frame.streamUsage && openAI && method === "_requestStream" && isString(uri) && /(?:^|\/)chat\/completions(?:\?|$)/.test(uri) &&
+            isMap(body) && body.stream === true && (isUnDef(body.stream_options) || (isMap(body.stream_options) && isUnDef(body.stream_options.include_usage)))) {
+          body = Object.assign({}, body, { stream_options: Object.assign({}, body.stream_options, { include_usage: true }) })
+          requestArgs = Array.prototype.slice.call(arguments)
+          requestArgs[1] = body
+        }
         frame.requests++
         var flow = frame.flow
         var row = flow.begin("llm", frame.role, body, "json")
         frame.last = row
         var result
-        try { result = send.apply(this, arguments) } catch (error) {
+        try { result = send.apply(this, requestArgs) } catch (error) {
           flow.finish(row, __, __, true)
           throw error
         }
@@ -176,11 +292,11 @@ MiniAWebCallFlow.prototype.modelContext = function(llm) {
 }
 
 // Adapters without a visible transport still expose their prompt, answer and normalized provider usage.
-MiniAWebCallFlow.prototype.model = function(llm, role, invoke, args) {
+MiniAWebCallFlow.prototype.model = function(llm, role, invoke, args, streamUsage) {
   var local = MiniAWebCallFlow.frame
   var previous = local.get()
   if (previous && previous.llm === llm && previous.flow === this) return invoke.apply(llm, args)
-  var frame = { flow: this, llm: llm, role: role, requests: 0 }
+  var frame = { flow: this, llm: llm, role: role, requests: 0, streamUsage: streamUsage === true }
   try { frame.transport = this.modelContext(llm) } catch (ignoreUnsupportedAdapter) {}
   local.set(frame)
   var start = Date.now(), response, failed = true

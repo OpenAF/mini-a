@@ -981,7 +981,7 @@ async function unlock(token) {
 // Position the controls independently from the result being inspected.
 MiniAPaneDock({ workspace: byId("body"), header: byId("dock-control"), menuBounds: document.documentElement,
   controls: "controls-pane", menuId: "tester-dock-options", label: "controls pane", key: "mini-a-mcptest",
-  wide: "left", narrow: "top", size: 30, breakpoint: "(max-width:760px)" })
+  wide: "left", narrow: "top", size: 30, sideMinimum: 15, breakpoint: "(max-width:760px)" })
 
 // Start with the focused workspace. Theme changes apply to mounted trees and charts.
 byId("unlock").onsubmit = function(event) {

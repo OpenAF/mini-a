@@ -2192,7 +2192,7 @@ window.MiniAAdvancedUI = function(bridge) {
       measurements.querySelectorAll('details').forEach(function(group) {
         if (opened.has(group.firstChild.textContent)) group.open = opened.get(group.firstChild.textContent)
       })
-      measurements.append(el('p', 'Input includes cache reads and writes. A dash means the counter was unavailable. Byte labels identify provider reports, compact UTF-8 JSON, streamed bytes or prompt and answer content.', 'advanced-screen-description'))
+      measurements.append(el('p', 'Input includes cache reads and writes. A dash means the measurement is unavailable. Some providers omit token counts, especially when streaming. Byte labels identify provider reports, compact UTF-8 JSON, streamed bytes or prompt and answer content.', 'advanced-screen-description'))
     }
 
     // Request another snapshot only when dispatch or completion has changed the conversation.

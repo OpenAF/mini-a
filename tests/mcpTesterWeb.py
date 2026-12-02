@@ -240,8 +240,10 @@ class FlowModel(CountingMcp):
             frames = [
                 {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "Café 🌱"}}]},
                 {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
-                {"choices": [], "usage": {"prompt_tokens": 21, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 0}}}
             ]
+            if body.get("stream_options", {}).get("include_usage"):
+                frames.append({"choices": [], "usage": {"prompt_tokens": 21, "completion_tokens": 2,
+                               "prompt_tokens_details": {"cached_tokens": 0}}})
             data = ("".join("data: " + json.dumps(f, ensure_ascii=False) + "\n\n" for f in frames) + "data: [DONE]\n\n").encode()
             self.server.stream_size = len(data)
             self.send_response(200)
@@ -250,6 +252,7 @@ class FlowModel(CountingMcp):
             self.end_headers()
             self.wfile.write(data)
             return
+        assert "stream_options" not in body
         tool = next((t["function"]["name"] for t in body.get("tools", []) if "report" in t["function"]["name"]), None)
         invoke = tool and not any(m["role"] == "tool" for m in body["messages"])
         message = {"role": "assistant", "content": "Flow fixture complete."}
@@ -280,7 +283,8 @@ def chat_boundary(base, tmp, browser):
     Thread(target=model.serve_forever, daemon=True).start()
     remote = f"http://127.0.0.1:{model.server_port}"
     env = {k: v for k, v in os.environ.items() if not k.endswith("_MODEL")}
-    env["OAF_MODEL"] = json.dumps({"type": "openai", "model": "fixture", "key": "fixture", "url": remote + "/v1"})
+    env["OAF_MODEL"] = json.dumps({"type": "openai", "model": "fixture", "key": "fixture", "url": remote + "/v1",
+                                   "streamUsage": True})
     mcp = json.dumps({"type": "remote", "url": remote + "/mcp"}, separators=(",", ":"))
     log = tmp / "chat.log"
     proc = subprocess.Popen(["ojob", str(base / "mini-a-web.yaml"), f"onport={port}", "webadvanced=true",
@@ -288,13 +292,25 @@ def chat_boundary(base, tmp, browser):
                              "usestream=false", "usehistory=false", "sessionprewarm=false", "maxsteps=3",
                              f"homedir={tmp}", f"webadvancedpath={tmp}/advanced"], cwd=tmp, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT,
                             start_new_session=True)
+    session = str(uuid.uuid4())
+    action = {"action": "call-flow", "uuid": session}
+
+    def post(path, body, credential=token, timeout=10):
+        req = Request(origin + path, data=json.dumps(body).encode(), headers={
+            "Content-Type": "application/json", "x-mini-a-token": credential})
+        with urlopen(req, timeout=timeout) as response:
+            return json.load(response)
+
     try:
+        # A static asset can be served before the Advanced HTTP handler is registered.
         for _ in range(150):
             try:
                 with urlopen(origin + "/call-views.js?raw=true", timeout=1) as response:
-                    if b"function MiniACallViews" in response.read():
-                        break
-            except (TimeoutError, URLError):
+                    ready = b"function MiniACallViews" in response.read()
+                if ready:
+                    unauthorized = post("/advanced", action, "", timeout=1)
+                    break
+            except (TimeoutError, URLError, json.JSONDecodeError):
                 pass
             if proc.poll() is not None:
                 break
@@ -302,6 +318,7 @@ def chat_boundary(base, tmp, browser):
         else:
             raise AssertionError("Chat startup timed out: " + log.read_text()[-2000:])
         assert proc.poll() is None, log.read_text()[-2000:]
+        assert unauthorized["error"] == "unauthorized"
         for path in ("/mcptest/index.html", "/studio/index.html", "/api/v1/tester/open", "/api/v1/wikis"):
             req = Request(origin + path, headers={"x-mini-a-token": token, "Authorization": "Bearer " + token},
                           data=b"{}" if path.endswith("/open") else None)
@@ -310,16 +327,6 @@ def chat_boundary(base, tmp, browser):
                     raise AssertionError((path, response.status, response.read(100)))
             except HTTPError as error:
                 assert error.code in (403, 404, 405), (path, error.code)
-        session = str(uuid.uuid4())
-
-        def post(path, body, credential=token):
-            req = Request(origin + path, data=json.dumps(body).encode(), headers={
-                "Content-Type": "application/json", "x-mini-a-token": credential})
-            with urlopen(req, timeout=10) as response:
-                return json.load(response)
-
-        action = {"action": "call-flow", "uuid": session}
-        assert post("/advanced", action, "")["error"] == "unauthorized"
         assert post("/advanced", action)["calls"] == []
         assert "error" not in post("/prompt", {"uuid": session, "prompt": "Fetch the report, then answer."})
         for _ in range(120):
@@ -339,12 +346,29 @@ def chat_boundary(base, tmp, browser):
         # Exercise the provider adapter's normal streaming reader and actual UTF-8 SSE payload.
         script = ('load(' + json.dumps(str(base / "js/web/mini-a-call-flow.js")) + ');'
                   'var flow = new MiniAWebCallFlow(), llm = $llm();'
-                  'flow.model(llm, "main", llm.promptStreamWithStats, ["Hello"]);'
+                  'flow.model(llm, "main", llm.promptStreamWithStats, ["Hello"], true);'
                   'print(JSON.stringify(flow.snapshot().calls))')
         streamed = subprocess.run(["oaf", "-c", script], cwd=tmp, env=env, check=True, capture_output=True, timeout=20)
         row, = json.loads(streamed.stdout)
         assert row["stream"] and (row["prompt_tokens"], row["completion_tokens"], row["cached_tokens"]) == (21, 2, 0)
         assert row["output_bytes"] == model.stream_size
+        # Exercise the model-definition opt-in through the authenticated Advanced web session.
+        streaming = dict(action, uuid=str(uuid.uuid4()))
+        snapshot = dict(streaming, action="snapshot")
+        settings = dict(streaming, action="settings", requestId=str(uuid.uuid4()), values={"usestream": True})
+        assert post("/advanced", settings).get("accepted")
+        for _ in range(120):
+            if not post("/advanced", snapshot)["busy"]:
+                break
+            time.sleep(.2)
+        assert "error" not in post("/prompt", {"uuid": streaming["uuid"], "prompt": "Say hello."})
+        for _ in range(120):
+            streamed_rows = post("/advanced", streaming)["calls"]
+            if streamed_rows and not post("/advanced", snapshot)["busy"]:
+                break
+            time.sleep(.2)
+        assert any(row.get("stream") and row.get("completion_tokens") == 2 for row in streamed_rows), (
+            streamed_rows, log.read_text()[-1500:])
         if browser:
             subprocess.run(
                 ["oaf", "-f", str(Path(__file__).with_name("run.js")), "--", "mcpTesterBrowser", origin, token, str(tmp),
