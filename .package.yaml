@@ -357,7 +357,7 @@ filesHash:
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 270c79546d9ae920eb90fd5ba40d43481bcc7df9
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: f8e784cc2ae67dfcd6cb5dd1546e8de20c789e48
+  USAGE.md: ddf0c6c590b94e809bffee8a10ea1219e028466f
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: adf662a69d15a5bf0f33f64df32142c2505be882
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
@@ -449,10 +449,10 @@ filesHash:
   js/core/mini-a-router.js: 381d0f2d34864fdca03d5d4f528fa0f827bbed48
   js/core/mini-a-sandbox.js: d2cb513e2bcde93fe9b9ba235e6fd5d7fb3743f5
   js/core/mini-a-subtask.js: 0a173abd8e1ac2430cff2d3442dcd3fe152e45f0
-  js/core/mini-a-supervised.js: f7aee934432fc16da7dcf9c9372afb0c5acbe11c
+  js/core/mini-a-supervised.js: 375cb6212b5fec6b4ff5912209ba9287e731c2d1
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: 3654c903459d23a152ab752fabe6c63b8ff20aee
+  js/core/mini-a.js: 77641ad9794b29a3a4b207bdfaa4c4b7b3379131
   js/memory/mini-a-dreams.js: 577ea92da3d1003c6634e06222d3de14700cb660
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a0ec22e5321f43d9b68da5496b51c4390b853144
@@ -488,7 +488,7 @@ filesHash:
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: c506fe9cc15ad82d3d9d20d118267ad0cc935715
   js/web/mini-a-advanced.js: 0526b0936ed6118868a13e6008f3f265c02a09f4
-  js/web/mini-a-call-flow.js: e04e9eb3f2a97e5e25f2cecb3f519b840c9b8605
+  js/web/mini-a-call-flow.js: a4f10413c544fbb9ec6ca1435c4068bad50b5176
   js/web/mini-a-mcp-context.js: aa0b3fb4b4c9f745954e65ef0be4173d3add3c8c
   js/web/mini-a-mcptest-web.js: 46b74567c1e35d8b061629a1eff861491a94e0c3
   js/web/mini-a-web-artifacts.js: e7fc3c4b64c701440a2c9b9ca7eb52b8c11033f2
@@ -571,10 +571,10 @@ filesHash:
   mini-a.sh: 0b8991af4014610f24260d0db202a2cd9f6e9f33
   mini-a.yaml: eb6717a6dcf356a7fc4c7e6b7801df44140b8a06
   public/advanced.css: 748e72cf002a7e2fe870a3c78fef24db96a34a99
-  public/advanced.js: 0e2bc4e91fc575ed68f125bc69921523188e96bf
+  public/advanced.js: e3d5046cfdd719a4a4a74ffcb8c87afaf3ac6731
   public/apple-touch-icon.png: 5e22ed6b303b377787779423b97c22f7b20b56ed
   public/call-views.css: 4c50368e3e7dd9b5cfb7d0a5ee206153399ca82b
-  public/call-views.js: 7f65bc5fdaa19f9c2023e2cdba5b7aa5b14354a2
+  public/call-views.js: 046e7adb44e6ccc8a477c8b862871f14bc1507d4
   public/data-editor.js: acf4c2a7390bbd4d4e00230e6cfda0d41673a996
   public/diagram-preview.css: d6aea3105f2bee1145e9e4b08b11aad342818b05
   public/diagram-preview.js: 6efb3212b4446373f44e6910145c11310365a9a7
@@ -586,9 +586,9 @@ filesHash:
   public/mcptest/context.js: c5f83420da365b402323b12992c0aeaae5c48e4c
   public/mcptest/index.html: d1b86391e1b7a0d05fd790c0e2114f552ea6f430
   public/mcptest/tester.css: 3d60cbf20e16894ce09b1d8ea6df7bb380ffa386
-  public/mcptest/tester.js: 70babef095e106c54146b53e3ba0f4635622a0c6
+  public/mcptest/tester.js: bcba1048055d18b4c647ecc8ab6be713168a3649
   public/mcptest/views.js: fbb31e6c73c62d0beb0109f7090a1534bd1ad127
-  public/pane-dock.js: b8fd806f56cbc759288395b3b510c71a4b7a52a9
+  public/pane-dock.js: ff7a0bfcf4adfebd069eecf1aeed4540ba397112
   public/result-actions.css: f0a3efd1114a51a121cbb9de075271894117083d
   public/result-actions.js: ad59d5514296140994b3ee959252b7cf5a465b15
   public/showdown.min.js: ecd6a073e7584a8f2d8babe895c8a2190776012f
