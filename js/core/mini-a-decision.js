@@ -128,7 +128,8 @@ MiniADecision.prototype.decide = function(state, questions, options) {
     // Inspect metadata without probing a provider or inferring support from its name.
     client.getCapabilities()
     called = true
-    var result = client.decideWithStats(state, questions, options)
+    var flow = this._options.callFlow
+    var result = flow ? flow.model(client, "decision", client.decideWithStats, arguments) : client.decideWithStats(state, questions, options)
     emit({ called: true, duration_ms: now() - started, stats: result.stats })
     return result
   } catch(e) {

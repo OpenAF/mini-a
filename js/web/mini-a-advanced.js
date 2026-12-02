@@ -1,4 +1,6 @@
 // Advanced web transport for the shared interactive session. No command implementations here.
+loadLib(__miniAPath("js/web/mini-a-call-flow.js"))
+
 function MiniAAdvanced(args) {
   this.args = args
   this.schedule = function(fn) { return $doV(fn) }
@@ -115,6 +117,7 @@ MiniAAdvanced.prototype._get = function(uuid) {
       item.lastEvent = "Server restarted; prior worker outcome requires reconciliation."
     }
   })
+  state.callFlow = new MiniAWebCallFlow()
   state.lock = new java.util.concurrent.locks.ReentrantLock()
   state.askLock = new java.util.concurrent.locks.ReentrantLock()
   // Recover the journal index, never materialize all diagnostic payloads in memory.
@@ -142,6 +145,7 @@ MiniAAdvanced.prototype._get = function(uuid) {
   var historyReservations = {}
   function emit(type, value) { self.emit(state, type, value) }
   state.runtime = MiniAInteractiveSession(options, {
+    callFlow: state.callFlow,
     conversationPath: function(directory) {
       var legacy = self.root + "/c-" + uuid + ".json"
       return io.fileExists(legacy) ? legacy : directory + "/c-" + uuid + ".json"
@@ -174,6 +178,7 @@ MiniAAdvanced.prototype._get = function(uuid) {
     print: function(value) { emit("output", value) },
     error: function(value) { emit("error", value) },
     event: function(type, value) {
+      if (type === "history-clear" || type === "history-replace") state.callFlow.clear()
       if (type === "history-clear") global._mini_a_web_transcript(uuid, "replace", [])
       if (type === "history-replace") global._mini_a_web_transcript(uuid, "replace", value)
       emit(type, value)
@@ -380,6 +385,7 @@ MiniAAdvanced.prototype.snapshot = function(state, after) {
   var definitions = state.runtime.definitions, defaults = state.runtime.defaultOptions(), options = state.runtime.options(), inherited = this.inheritedOptions(), self = this
   return {
     uuid: state.uuid, runId: global.__runTokens[state.uuid] || null, sequence: state.sequence, busy: !!global.__busy[state.uuid], closed: state.closed,
+    flowRevision: state.callFlow.sequence,
     operation: state.operation, operationView: state.operationView, kind: state.kind, pending: state.pending ? (state.pending.private ? state.pending : this.safe(state.pending)) : null,
     subagents: state.runtime.agent() && state.runtime.agent()._subtaskManager && state.runtime.agent()._subtaskManager.progress().length ? this.safe(state.runtime.agent()._subtaskManager.progress()) : state.subagentProgress || [],
     commandMetadata: state.runtime.commandMetadata(), commands: state.runtime.commands(), completions: state.runtime.completions(), events: this.events(state, after, 100),
@@ -438,6 +444,7 @@ MiniAAdvanced.prototype.request = function(data) {
     if (!isNumber(data.sequence) || data.sequence < 1 || data.sequence % 1) throw new Error("Invalid result sequence")
     return this.result(state, data.sequence)
   }
+  if (data.action === "call-flow") return state.callFlow.snapshot()
   if (data.action === "stats") {
     var agent = state.runtime.agent()
     // Export numeric statistics only; traces and prompt metadata are not chart data.

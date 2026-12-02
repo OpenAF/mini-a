@@ -13,6 +13,7 @@ function MiniAMcpWeb(args, base) {
   var c = wikiStudioListener(args, "MCP Tester", "MCPTEST_TOKEN")
   c.title = "MCP Tester"
   c.instance = WikiStudio.id()
+  c.historyScope = String(sha256("mini-a-mcptest-history-v1:" + c.token))
   c.base = base
   c.graphNonce = WikiStudio.id()
   c.maxBodyBytes = 8 * 1024 * 1024
@@ -393,7 +394,8 @@ MiniAMcpWeb.prototype.dispatch = function(req) {
       var s = { id: WikiStudio.id(), lock: new java.util.concurrent.locks.ReentrantLock(), touched: now(),
         seen: new java.util.HashSet(), stats: Object.create(null), events: [] }
       self.sessions.put(s.id, s)
-      return { session: s.id, instance: self.config.instance, connections: Object.keys(self.mcpConnections).map(id => ({ id: id, label: self.mcpConnections[id].label })),
+      return { session: s.id, instance: self.config.instance, historyScope: self.config.historyScope,
+        connections: Object.keys(self.mcpConnections).map(id => ({ id: id, label: self.mcpConnections[id].label })),
         encodings: mcpContextEncodings(), mermaid: !!self.config.assets["/mermaid.js"] }
     })
   }

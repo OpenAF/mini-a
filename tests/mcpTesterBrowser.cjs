@@ -51,6 +51,11 @@ async function test() {
   await click('Connect')
   await wait('!!btn("Send request")')
   assert.equal(await evaluate('tester.info.label'), 'Counter')
+  // Reset the active draft from the toolbar using the shared themed icon.
+  assert(await evaluate('btn("Reset request").querySelector("svg").getAttribute("stroke") === "currentColor"'))
+  await evaluate('set(input("label (required)"), "discard this draft")')
+  await click('Reset request')
+  assert(await evaluate('input("label (required)").value === "" && document.activeElement === input("label (required)") && !tester.activeTab.dirty'))
   // Exercise the real paste controls, including typed zero/false and a nested editor.
   await evaluate(`window.paste = [...editor().querySelectorAll("details")].find(d => d.firstChild.textContent === "Paste arguments")
     paste.open = true
@@ -118,10 +123,8 @@ async function test() {
   await click('View call flow')
   await wait('!!document.querySelector(".mermaid-image-preview img")')
   // Check decoded SVG messages, not just the presence of the preview element.
-  await evaluate(`window.svgLabels = image => {
-    const xml = new DOMParser().parseFromString(decodeURIComponent(image.src.slice(image.src.indexOf(",")+1)), "image/svg+xml")
-    return [...xml.querySelectorAll("text")].map(node => node.textContent).join(" ")
-  }`)
+  await evaluate(`window.svgDocument = image => new DOMParser().parseFromString(decodeURIComponent(image.src.slice(image.src.indexOf(",")+1)), "image/svg+xml")
+    window.svgLabels = image => [...svgDocument(image).querySelectorAll("text")].map(node => node.textContent).join(" ")`)
   await wait('document.querySelector(".mermaid-image-preview img").naturalWidth > 100 && svgLabels(document.querySelector(".mermaid-image-preview img")).includes("tools/call")')
   await evaluate('[...response().querySelectorAll("details")].find(d => d.firstChild.textContent==="Diagram source").open=true')
   await wait('response().querySelector("code.language-mermaid .hljs-keyword")?.textContent === "sequenceDiagram"')
@@ -156,7 +159,7 @@ async function test() {
   await evaluate('set(byId("request-filter"),"")')
   const previewImage = await cdp('Page.captureScreenshot', {format:'png'})
   writeFileSync(join(process.env.MCP_TEST_SCREENSHOTS || temp, 'tester-history-preview.png'), Buffer.from(previewImage.data,'base64'))
-  await click('Group calls')
+  await click('Manage history')
   await evaluate('input("Select all").click()')
   assert(await evaluate('byId("page-controls").querySelectorAll("input:checked").length === 3'))
   await click('Group selected calls')
@@ -173,8 +176,41 @@ async function test() {
   await click('Save virtual session')
   assert(await evaluate('tester.simulations[0].calls.length === 2 && byId("saved-sessions").children.length === 1'))
   await wait('document.querySelectorAll("#secondary .totals strong").length === 2')
-  await evaluate('[...document.querySelectorAll("#secondary details")].find(d => d.firstChild.textContent === "LLM session flow").open=true')
-  await wait('document.querySelector("#secondary .mermaid-image-preview img")?.naturalWidth > 100 && svgLabels(document.querySelector("#secondary img")).includes("Request 2")')
+  // Verify that the application lifeline sits between its two conversation partners.
+  await evaluate(`window.openSessionFlow = () => {
+    const flow = [...document.querySelectorAll("#secondary details")].find(d => d.firstChild.textContent === "LLM session flow")
+    flow.open = true
+    return flow
+  }`)
+  await evaluate('openSessionFlow()')
+  await wait('document.querySelector("#secondary .mermaid-image-preview img")?.naturalWidth > 100')
+  assert(await evaluate(`(() => {
+    const image = document.querySelector("#secondary .mermaid-image-preview img")
+    const xml = svgDocument(image)
+    const lifelines = [...xml.querySelectorAll("line.actor-line")].map(line => Number(line.getAttribute("x1")))
+    const messages = [...xml.querySelectorAll("line.messageLine0, line.messageLine1")]
+    return lifelines.length === 3 && messages.length > 0 && messages.every(line => {
+      const start = Number(line.getAttribute("x1"))
+      const end = Number(line.getAttribute("x2"))
+      return lifelines.every(x => x <= Math.min(start, end) || x >= Math.max(start, end))
+    }) && svgLabels(image).includes("Request 2")
+  })()`), 'Messages stay between adjacent lifelines')
+
+  // Render the same calls in one model round on a narrow dark screen.
+  await evaluate('input("Run in the same model round as the previous call").click()')
+  await wait('!document.querySelector("#secondary .mermaid-image-preview img")')
+  await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'dark'}]})
+  await cdp('Emulation.setDeviceMetricsOverride', {width:390, height:850, deviceScaleFactor:1, mobile:false})
+  await wait('document.body.classList.contains("markdown-body-dark")')
+  await evaluate('openSessionFlow()')
+  await wait('document.querySelector("#secondary .mermaid-image-preview img")?.naturalWidth > 100')
+  const parallel = await evaluate('svgLabels(document.querySelector("#secondary .mermaid-image-preview img"))')
+  assert.match(parallel, /\bpar\b/)
+  assert.match(parallel, /Tool result 1[\s\S]*Tool result 2/)
+  assert(!parallel.includes('Request 3'))
+  await cdp('Emulation.setEmulatedMedia', {features:[{name:'prefers-color-scheme', value:'light'}]})
+  await cdp('Emulation.setDeviceMetricsOverride', {width:1180, height:850, deviceScaleFactor:1, mobile:false})
+  await wait('!document.body.classList.contains("markdown-body-dark")')
   await evaluate('byId("calls-branch").open=true')
   await click('Stats')
   await wait('document.querySelectorAll("#secondary canvas").length === 4')
@@ -226,6 +262,7 @@ async function test() {
   await select('mode (optional)', 'wait')
   await click('Send request')
   await wait('tester.activeTab.running')
+  assert(await evaluate('btn("Reset request").disabled'))
   await evaluate('tester.tabs[0].entry.click()')
   await wait('tester.calls[0].arguments.label === "unsent copy"')
   assert(await evaluate('!tester.tabs[2].running && tester.activeTab === tester.tabs[0] && input("label (required)").value === "browser"'))
@@ -253,6 +290,21 @@ async function test() {
   const exported = join(temp, 'Weekly-report.json')
   for (let attempt = 0; attempt < 50 && !existsSync(exported); attempt++) await new Promise(resolve => setTimeout(resolve, 100))
   assert.equal(JSON.parse(readFileSync(exported, 'utf8')).arguments.label, 'weekly edit')
+
+  // Reset after sending in the narrow dark view. Retain the saved snapshot and captured call.
+  await evaluate(`window.savedPaste = [...editor().querySelectorAll("details")].find(d => d.firstChild.textContent === "Paste arguments")
+    set(savedPaste.querySelector("select"), "text")
+    set(savedPaste.querySelector("textarea"), "discard this paste")`)
+  await click('Reset request')
+  await wait('!tester.activeTab.running && input("label (required)").value === ""')
+  assert(await evaluate('editor().querySelector("details").open && !input("Include count").checked && !input("Include enabled").checked && !input("Include query").checked'))
+  assert.equal(await evaluate('input("count (optional)").value'), '')
+  assert.equal(await evaluate('input("enabled (optional)").value'), '0')
+  assert.deepEqual(await evaluate('editor().querySelector("mini-a-data-editor").value'), {})
+  assert(await evaluate('!savedPaste.open && savedPaste.querySelector("select").value === "json" && savedPaste.querySelector("textarea").value === ""'))
+  assert(await evaluate('response().textContent === "Send the request to see its response." && tester.activeTab.dirty && tester.saved[0].arguments.label === "browser" && tester.calls[0].arguments.label === "weekly edit"'))
+  assert(await evaluate('innerWidth === 390 && document.body.classList.contains("markdown-body-dark") && byId("results-pane").scrollWidth <= byId("results-pane").clientWidth + 2'))
+
   await evaluate('window.confirm = msg => msg.startsWith("Close this tab") || msg.startsWith("Disconnect")')
   await click('Close active tab')
   await evaluate('byId("saved-requests").firstChild.click()')
@@ -271,13 +323,72 @@ async function test() {
   await wait('tester.info && byId("request-list").children.length > 0')
   await evaluate('byId("calls-branch").open=true;byId("recent-calls").firstChild.click()')
   assert(await evaluate('tester.activeTab.preview && editor().innerText.includes("Previous connection") && !btn("Edit as new request")'))
+  const savedHistory = await evaluate('tester.calls')
+  assert(savedHistory.length > 1)
+
+  // Reload the page, unlock again, and inspect the captured exchange before reconnecting.
+  await cdp('Page.reload')
+  await wait('document.querySelector("#unlock")?.hidden === false && window.tester && !tester.session')
+  assert.deepEqual(await evaluate('tester.calls'), [])
+  await evaluate(helpers)
+  await evaluate('byId("token").value = ' + JSON.stringify(token) + '; byId("unlock").requestSubmit()')
+  await wait('!!tester.session && !byId("body").hidden')
+  assert.deepEqual(await evaluate('tester.calls'), savedHistory)
+  assert.equal(await evaluate('byId("calls-count").textContent'), String(savedHistory.length))
+  await evaluate('byId("calls-branch").open=true; byId("recent-calls").firstChild.click()')
+  assert(await evaluate('editor().innerText.includes("Previous connection") && !btn("Edit as new request")'))
+  await click('View call flow')
+  await wait('[...editor().querySelectorAll("td")].some(cell => cell.textContent.includes("tools/call"))')
+
+  // Cancel and then confirm deleting one entry. Its open preview must close.
+  await evaluate('window.confirm = () => false')
+  await click('Delete history entry')
+  assert.equal(await evaluate('tester.calls.length'), savedHistory.length)
+  await evaluate('window.confirm = () => true')
+  await click('Delete history entry')
+  await wait('!tester.tabs.some(tab => tab.preview) && byId("notice").textContent === "History entry deleted."')
+  assert.deepEqual(await evaluate('tester.calls'), savedHistory.slice(1))
+
+  // Check that the individual deletion survives reopening, then clear the rest in the narrow dark view.
+  await evaluate(`new MutationObserver(() => {
+    if (byId("calls-count").textContent === "0") localStorage.setItem("tester-test-history-cleared", "yes")
+  }).observe(byId("calls-count"), { childList: true })`)
+  await viewport('dark', 390)
+  await cdp('Page.navigate', {url: origin + '/#token=' + token})
+  await wait('window.tester?.session && !byId("body").hidden')
+  await evaluate(helpers)
+  assert.deepEqual(await evaluate('tester.calls'), savedHistory.slice(1))
+  await evaluate('byId("calls-branch").open=true')
+  await click('Manage history')
+  assert(await evaluate('document.body.classList.contains("markdown-body-dark") && byId("controls-pane").scrollWidth <= byId("controls-pane").clientWidth + 2'))
+  assert(await evaluate(`(() => {
+    const clear = btn("Clear call history").getBoundingClientRect()
+    const pane = byId("results-pane").getBoundingClientRect()
+    return clear.top >= pane.top && clear.bottom <= pane.bottom && clear.right <= pane.right
+  })()`))
+  const historyImage = await cdp('Page.captureScreenshot', {format:'png'})
+  writeFileSync(join(process.env.MCP_TEST_SCREENSHOTS || temp, 'tester-manage-history-dark.png'), Buffer.from(historyImage.data, 'base64'))
+  await evaluate('window.confirm = () => false')
+  await click('Clear call history')
+  assert.equal(await evaluate('tester.calls.length'), savedHistory.length - 1)
+  await evaluate('window.confirm = () => true')
+  await click('Clear call history')
+  await wait('byId("secondary").innerText.includes("No calls in history.") && byId("calls-count").textContent === "0"')
+  assert(await evaluate('document.activeElement.id === "history-heading" && !btn("Clear call history")'))
+  await wait('localStorage.getItem("tester-test-history-cleared") === "yes"')
+  const historySession = await evaluate('tester.session')
+  await cdp('Page.navigate', {url: origin + '/?cleared#token=' + token})
+  await wait('window.tester?.session && tester.session !== ' + JSON.stringify(historySession))
+  assert.deepEqual(await evaluate('tester.calls'), [])
+  console.log('PASS: browser history survives reload, restores captured exchanges, and persists deletions across tabs')
   console.log('PASS: request explorer, editable tabs, history preview, independent replay, background completion, saved requests, file round-trip and connection scoping')
   console.log('PASS: Chrome four-way dock, pointer and keyboard resizing, SLON, tool form, tree, format bands, Mermaid fullscreen, virtual session, charts, converter and narrow dark layout')
 }
 // Exercise the second consumer through the regular authenticated chat launcher.
 async function advanced() {
+  const url = origin + '/index.md?uuid=' + encodeURIComponent(process.argv.at(-1)) + '#token=' + token
   await viewport('light', 1180)
-  await cdp('Page.navigate', {url: origin + '/#token=' + token})
+  await cdp('Page.navigate', {url})
   await wait('!!document.querySelector(".advanced-toolbar")')
   await evaluate('window.btn = name => [...document.querySelectorAll("button")].find(b => b.textContent === name)')
   await click('Advanced')
@@ -290,7 +401,29 @@ async function advanced() {
   assert(await evaluate('document.querySelector(".advanced-divider").hidden'))
   await click('Restore split')
   assert(await evaluate('!document.querySelector(".advanced-divider").hidden && localStorage.getItem("mini-a-advanced-split")==="70"'))
-  console.log('PASS: authenticated Advanced chat docks, resizes and restores the shared pane')
+  // Verify the served Mermaid image and exact measurements in both pane arrangements.
+  for (const [theme, width] of [['light', 1180], ['dark', 390]]) {
+    if (theme === 'dark') {
+      await viewport(theme, width)
+      await cdp('Page.navigate', {url})
+      await wait('!!document.querySelector(".advanced-toolbar")')
+      await evaluate('window.btn = name => [...document.querySelectorAll("button")].find(b => b.textContent === name)')
+      await click('Advanced')
+      await evaluate('window.__isDark = true; __refreshDarkMode()')
+      assert(await evaluate('document.body.classList.contains("markdown-body-dark")'))
+    }
+    await evaluate('document.querySelector(".advanced-screen-picker .advanced-dock-toggle").click()')
+    await click('Call flow')
+    await wait('document.querySelector(".advanced-call-flow .mermaid-image-preview img")?.naturalWidth > 0')
+    const cells = await evaluate('[...document.querySelectorAll(".advanced-call-flow details[open] tbody tr")].map(r=>[...r.cells].map(c=>c.textContent))')
+    assert.deepEqual(cells.slice(0, 3).map(row => row.slice(1, 6)), [['Completed','13','4','—','5'], ['Completed','—','—','—','—'], ['Completed','13','4','—','5']])
+    await evaluate('[...document.querySelectorAll(".advanced-call-flow summary")].find(s=>s.textContent==="Token breakdown").click()')
+    assert(await evaluate('document.querySelector(".advanced-call-flow .band-legend").innerText.includes("Uncached input 9")'))
+    assert(await evaluate('document.querySelector(".advanced-screen").scrollWidth <= document.querySelector(".advanced-screen").clientWidth + 2'))
+    const shot = await cdp('Page.captureScreenshot', {format:'png'})
+    writeFileSync(join(process.env.MCP_TEST_SCREENSHOTS || temp, 'advanced-call-flow-' + theme + '.png'), Buffer.from(shot.data, 'base64'))
+  }
+  console.log('PASS: authenticated Advanced call flow, real model and MCP measurements, Mermaid preview and token bands in wide light and narrow dark panes')
 }
 
 (process.argv.includes("--advanced") ? advanced() : test()).catch(error => {console.error(error);process.exitCode=1}).finally(close)

@@ -24,7 +24,7 @@ required = [p.relative_to(base).as_posix() for p in (base / "js/studio").glob("w
 required += ["mini-a-wiki-studio.yaml", "mini-a-wiki-studio-worker.yaml", "js/core/mini-a-launcher.js"]
 required += [p.relative_to(base).as_posix() for p in (base / "public/studio").rglob("*") if p.is_file()]
 required += ["public/workspace-views.js", "public/mcp-arguments.js", "mini-a-mcptest-web.yaml", "js/session/mini-a-mcp-client.js", "js/web/mini-a-mcp-context.js",
-             "js/web/mini-a-mcptest-web.js", "public/call-views.js", "public/call-views.css",
+             "js/web/mini-a-mcptest-web.js", "js/web/mini-a-call-flow.js", "public/call-views.js", "public/call-views.css",
              "public/result-actions.js", "public/result-actions.css", "public/slon.js", "public/pane-dock.js", "public/diagram-preview.js", "public/diagram-preview.css"]
 required += [p.relative_to(base).as_posix() for p in (base / "public/mcptest").glob("*") if p.is_file()]
 assert all(name in files for name in required), "Production file missing from manifest"

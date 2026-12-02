@@ -136,10 +136,11 @@ function complete(data, failed = false) {
   assert.equal(await proceed,true); assert.equal(dirty('youare'),false);
   assert.equal(requests.length,beforeSwitch,'resolving a switch never submits draft settings implicitly');
   // Execute the actual reset hook, including collapse and draft cleanup on UUID changes.
-  Object.assign(context,{dialog:el('dialog'),previousSelections:{},events:el('div'),resultGeneration:0});
+  Object.assign(context,{dialog:el('dialog'),previousSelections:{},events:el('div'),resultGeneration:0,activeScreen:'flow'});
   context.resetActivity=()=>context.events.replaceChildren();
   vm.runInContext(source.slice(source.indexOf('  function resetSessionView() {'),source.indexOf('  async function mutate(')),context);
   uuid='second'; context.resetSessionView();
+  assert.equal(context.screen.children.length,0,'measurements clear immediately on session changes');
   assert.equal(evaluate('Object.keys(promptDrafts).length'),0,'drafts cannot leak to another conversation');
   assert.equal(evaluate('promptPending'),null);
   console.log('Prompt workspace fixtures passed: drafts, expansion, literal text, apply/reset, retries, presets and session isolation.');

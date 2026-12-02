@@ -10272,7 +10272,10 @@ MiniA.prototype._instrumentStartupLlm = function(llm, role) {
         }
       }
       depth++
-      try { response = original.apply(llm, arguments); return response }
+      try {
+        response = parent._callFlow ? parent._callFlow.model(llm, role, original, arguments) : original.apply(llm, arguments)
+        return response
+      }
       finally {
         depth--
         if (allocation) {
@@ -16191,7 +16194,17 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
       try {
         var call = client.__miniAOriginalCallTool || client.callTool
         return parent._withMcpPromptOwner(client, function() {
-          return call.call(client, toolName, params, opts.meta)
+          var flow = caller._callFlow
+          if (!flow) return call.call(client, toolName, params, opts.meta)
+          var measured = flow.begin("mcp", toolName, params, "json")
+          try {
+            var reply = call.call(client, toolName, params, opts.meta)
+            flow.finish(measured, reply, __, !!(reply && (reply.isError || reply.error)))
+            return reply
+          } catch (error) {
+            flow.finish(measured, __, __, true)
+            throw error
+          }
         })
       } catch(err) {
         if (opts.singleAttempt === true || (!hints.readOnly && !hints.idempotent)) {

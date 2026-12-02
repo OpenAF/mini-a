@@ -21,40 +21,44 @@ function MiniACallViews(ui) {
     legend.className = "band-legend"
     entries.forEach(function(entry, i) {
       var part = el("span", undefined, bar)
-      part.className = "band band-" + i
+      part.className = "band band-" + (entry.color ?? i)
       part.style.width = (100 * entry.value / Math.max(scale, 1)) + "%"
       part.title = entry.name + " · " + entry.value + " tokens"
       var text = entry.name + " " + entry.value.toLocaleString()
       var key = select ? button(legend, text, () => select(i)) : el("span", text, legend)
-      key.className = "band-key key-" + i
+      key.className = "band-key key-" + (entry.color ?? i)
     })
   }
 
   // Limit free-form server labels to diagram text, never Mermaid syntax.
   function flowLabel(value) {
-    return String(value).replace(/[^\p{L}\p{N} _./·-]/gu, " ").slice(0, 100)
+    return String(value).replace(/[^\p{L}\p{N} _,./·-]/gu, " ").slice(0, 100)
   }
 
-  function flow(parent, events) {
+  function flow(parent, events, measured) {
     if (!events.length) return el("p", "No recorded operations yet.", parent)
     var participants = { app: "T", mcp: "S", llm: "L", user: "U" }
-    var source = ["sequenceDiagram", "participant T as Application", "participant S as MCP server"]
+    var source = ["sequenceDiagram", "participant T as Application"]
+    if (events.some(event => !event.from || event.from === "mcp" || event.to === "mcp")) source.push("participant S as MCP server")
     if (events.some(event => event.from === "llm" || event.to === "llm")) source.push("participant L as Model")
     if (events.some(event => ["input", "answer"].includes(event.direction) || event.from === "user" || event.to === "user")) source.push("actor U as User")
+    var preview = measured ? el("div", undefined, parent) : parent
     var tableBox = disclosure(parent, "Events and timestamps")
-    var table = tableFor(tableBox, ["Time", "Operation", "Count", "Repeated polls (UTC)"])
+    var table = tableFor(tableBox, measured ? ["Time", "Operation", "Measurement"] : ["Time", "Operation", "Count", "Repeated polls (UTC)"])
     events.forEach(function(event) {
       var direction = { input: "S->>U", answer: "U-->>S", reply: "S-->>T", request: "T->>S" }[event.direction]
       if (Object.hasOwn(participants, event.from) && Object.hasOwn(participants, event.to)) {
         direction = participants[event.from] + (event.direction === "reply" ? "-->>" : "->>") + participants[event.to]
       }
       if (!direction) return
-      source.push(direction + ": " + flowLabel(event.name) + (event.count > 1 ? " × " + event.count : ""))
+      source.push(direction + ": " + flowLabel(event.name) + (event.measurement ? " · " + flowLabel(event.measurement) : "") + (event.count > 1 ? " × " + event.count : ""))
       var row = el("tr", undefined, table)
-      ;[new Date(event.time).toLocaleTimeString(), event.name, event.count || 1, event.times?.length ? event.times.map(t => new Date(t).toISOString().slice(11, 23)).join(", ") : "—"]
-        .forEach(value => el("td", value, row))
+      var cells = [new Date(event.time).toLocaleTimeString(), event.name]
+      if (measured) cells.push(event.measurement || "—")
+      else cells.push(event.count || 1, event.times?.length ? event.times.map(t => new Date(t).toISOString().slice(11, 23)).join(", ") : "—")
+      cells.forEach(value => el("td", value, row))
     })
-    diagram(parent, source.join("\n"))
+    diagram(preview, source.join("\n"))
   }
 
   // Group MCP calls into requests. The caller supplies only the tool display names.
@@ -76,7 +80,8 @@ function MiniACallViews(ui) {
     var timeline = disclosure(output, "LLM session flow")
     timeline.ontoggle = function() {
       if (!timeline.open || timeline.children.length > 1) return
-      var source = ["sequenceDiagram", "participant A as Application", "participant L as Model", "participant T as Tools"]
+      // Keep the application between its peers so messages do not cross a third lifeline.
+      var source = ["sequenceDiagram", "participant L as Model", "participant A as Application", "participant T as Tools"]
       rows.forEach(function(r, index) {
         source.push("A->>L: Request " + r.request + " · " + r.total + " tokens")
         var next = rows[index + 1]
@@ -127,25 +132,81 @@ function MiniACallViews(ui) {
     return { access: access, coverage: coverage, outcomes: outcomes, tools: rows }
   }
 
+  // Inclusive caches partition input. Additional cache reads and writes are added once.
+  function reported(request) {
+    var count = value => Number.isSafeInteger(value) && value >= 0
+    var raw = request.prompt_tokens, output = request.completion_tokens
+    var separate = count(request.cache_read_tokens) || count(request.cache_creation_tokens)
+    var cached = separate ? request.cache_read_tokens : request.cached_tokens
+    var written = request.cache_creation_tokens
+    var input = count(raw) ? raw + (separate ? (cached || 0) + (written || 0) : 0) : null
+    var total = count(request.total_tokens) ? request.total_tokens : count(input) && count(output) ? input + output : null
+    var values = []
+    function add(name, value, color) {
+      if (count(value)) values.push({ name: name, value: value, color: color })
+    }
+    if (!separate && count(cached) && count(raw) && cached > raw) {
+      // Retain inconsistent provider counters in the table without stacking an impossible subdivision.
+      add("Input", raw, 0)
+    } else {
+      add(count(cached) || count(written) ? "Uncached input" : "Input", count(raw) && !separate && count(cached) ? raw - cached : raw, 0)
+      add("Cached input", cached, 2)
+      add("Cache write", written, 3)
+    }
+    add("Output", output, 1)
+    if (!values.length) add("Reported total", total, 0)
+    return { input: input, output: output, cached: cached, written: written, total: total, values: values }
+  }
+
   // Render provider-reported per-request counts without inventing missing measurements.
   function providerUsage(parent, requests) {
-    var counts = value => Number.isSafeInteger(value) && value >= 0
-    var rows = requests.map(function(request, index) {
-      var values = [
-        { name: "Input", value: request.prompt_tokens },
-        { name: "Output", value: request.completion_tokens }
-      ].filter(item => counts(item.value))
-      var sum = values.reduce((total, item) => total + item.value, 0)
-      var total = counts(request.total_tokens) ? request.total_tokens : values.length === 2 ? sum : null
-      if (!values.length && total !== null) values.push({ name: "Reported total", value: total })
-      return { label: "Model request " + (index + 1), values: values, total: total, sum: sum }
-    })
-    var scale = rows.reduce((max, row) => Math.max(max, row.total || 0, row.sum), 1)
-    rows.forEach(function(row) {
-      var label = row.label + " · " + (row.total === null ? "total unavailable" : row.total.toLocaleString() + " tokens reported")
-      bandChart(parent, label, row.values, scale)
+    var rows = requests.map(reported)
+    var scale = rows.reduce((max, row) => Math.max(max, row.total || 0, row.values.reduce((n, item) => n + item.value, 0)), 1)
+    rows.forEach(function(row, index) {
+      var label = requests[index].label || "Model request " + (index + 1)
+      var total = row.total === null ? "total unavailable" : row.total.toLocaleString() + " tokens" + (Number.isSafeInteger(requests[index].total_tokens) ? " reported" : "")
+      bandChart(parent, label + " · " + total, row.values, scale)
     })
   }
 
-  return Object.freeze({ bands: bandChart, flow: flow, requests: requests, statistics: statistics, providerUsage: providerUsage })
+  // Present observed exchanges using the same Mermaid flow and token bands as the tester.
+  function liveFlow(parent, calls) {
+    var events = [], models = []
+    var number = value => Number.isSafeInteger(value) ? value.toLocaleString() : "—"
+    function bytes(row, input) {
+      var side = input ? "input" : "output"
+      var value = row["reported_" + side + "_bytes"]
+      if (Number.isSafeInteger(value)) return number(value) + " B reported"
+      value = row[side + "_bytes"]
+      if (!Number.isSafeInteger(value)) return "—"
+      return number(value) + " B " + (!input && row.stream ? "stream" : row.boundary === "content" ? "content" : "JSON")
+    }
+    var diagramBox = el("div", undefined, parent)
+    var measurements = disclosure(parent, "Call measurements")
+    measurements.open = true
+    var table = tableFor(measurements, ["Call", "Status", "Input tokens", "Cached read", "Cache write", "Output tokens", "Bytes sent", "Bytes received"])
+    calls.forEach(function(call) {
+      var model = call.kind === "llm"
+      var usage = reported(call)
+      var label = (model ? "Model" : "Tool") + " · " + call.name
+      var status = !call.reply ? "Running" : call.failed ? "Failed" : "Completed"
+      var sent = bytes(call, true), received = bytes(call, false)
+      var outgoing = [sent === "—" ? "" : sent]
+      var incoming = [received === "—" ? "" : received]
+      if (Number.isSafeInteger(usage.input)) outgoing.push(number(usage.input) + " input tokens")
+      if (Number.isSafeInteger(usage.cached)) outgoing.push(number(usage.cached) + " cached")
+      if (Number.isSafeInteger(usage.output)) incoming.push(number(usage.output) + " output tokens")
+      var target = model ? "llm" : "mcp"
+      events.push({ seq: call.id, time: call.start, from: "app", to: target, name: label, measurement: outgoing.filter(Boolean).join(" · ") })
+      if (call.reply) events.push({ seq: call.reply, time: call.end, from: target, to: "app", direction: "reply", name: call.name + " " + status.toLowerCase(), measurement: incoming.filter(Boolean).join(" · ") })
+      var row = el("tr", undefined, table)
+      ;[label, status, number(usage.input), number(usage.cached), number(usage.written), number(usage.output), sent, received].forEach(value => el("td", value, row))
+      if (model) models.push(Object.assign({ label: label }, call))
+    })
+    events.sort((a, b) => a.time - b.time || a.seq - b.seq)
+    flow(diagramBox, events, true)
+    if (models.length) providerUsage(disclosure(parent, "Token breakdown"), models)
+  }
+
+  return Object.freeze({ bands: bandChart, flow: flow, requests: requests, statistics: statistics, providerUsage: providerUsage, liveFlow: liveFlow })
 }

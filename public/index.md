@@ -4932,7 +4932,12 @@
     let advancedUI = null;
     async function enableAdvancedUI() {
         if (advancedUI) return;
-        const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = resolveAppUrl('advanced.css?raw=true'); document.head.append(css);
+        for (var name of ['advanced.css', 'call-views.css']) {
+            var css = document.createElement('link')
+            css.rel = 'stylesheet'
+            css.href = resolveAppUrl(name + '?raw=true')
+            document.head.append(css)
+        }
         // OpenAF serves these shared libraries through mapLibs.
         try {
             for (const [name, loaded] of [['openafsigil.js', typeof $$ === 'function'], ['njsmap.js', typeof window.nJSMap === 'function']]) {
@@ -4942,7 +4947,15 @@
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('slon.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('data-editor.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('pane-dock.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
-        await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('advanced.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
+        for (var name of ['call-views.js', 'advanced.js']) {
+            await new Promise(function(resolve, reject) {
+                var script = document.createElement('script')
+                script.src = resolveAppUrl(name + '?raw=true')
+                script.onload = resolve
+                script.onerror = reject
+                document.head.append(script)
+            })
+        }
         advancedUI = window.MiniAAdvancedUI({
             embedded: embeddedMode,
             embedSnapshot: captureEmbedContext,

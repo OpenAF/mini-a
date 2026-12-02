@@ -142,7 +142,7 @@ body:is([data-advanced-dock=top],[data-advanced-dock=bottom]) #body > .advanced-
 #app .response-views button { border: 0; border-bottom: 2px solid transparent; border-radius: 3px 3px 0 0; background: transparent; box-shadow: none; padding: .35rem .5rem; }
 #app .response-views [aria-pressed=true] { color: var(--accent); border-bottom-color: var(--accent); }
 #app .response-views button:last-child:not([aria-pressed]) { margin-inline-start: auto; }
-.request-actions { display: flex; align-items: center; gap: .45rem; }
+.request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 .save-request { margin-top: .5rem; padding: .65rem; border: 1px solid var(--border); border-radius: 6px; }
 #request-tabs [data-edited]::after { content: ""; flex: none; width: .38rem; height: .38rem; border-radius: 50%; background: currentColor; }
 .tool-target { display: block; color: var(--muted); font-size: .75rem; font-weight: normal; }

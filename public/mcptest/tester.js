@@ -2,6 +2,105 @@
 
 var tester = { token: "", session: "", info: null, calls: [], events: [], stats: {}, simulations: [],
   busy: false, page: "Tools", tabs: [], saved: [], encoding: "approx" }
+var historyLimit = 10
+var historyChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("mini-a-mcptest-history") : null
+
+// Keep large responses in IndexedDB and separate histories by authenticated tester scope.
+function openHistoryStorage() {
+  return new Promise(function(resolve, reject) {
+    var request = indexedDB.open("mini-a-mcptest-history", 1)
+    request.onupgradeneeded = () => request.result.createObjectStore("calls", { keyPath: ["scope", "time", "id"] })
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+// Commit mutations and retention together so two open tabs can't overwrite each other's changes.
+function historyTransaction(db, scope, change) {
+  return new Promise(function(resolve, reject) {
+    var transaction = db.transaction("calls", change ? "readwrite" : "readonly")
+    var store = transaction.objectStore("calls")
+    var range = IDBKeyRange.bound([scope], [scope, []], false, true)
+    var read
+    transaction.onabort = () => reject(transaction.error)
+    transaction.oncomplete = () => resolve(read.result.reverse().map(record => record.call))
+    if (change?.add) {
+      var call = change.add
+      store.put({ scope: scope, time: call.time, id: call.id, call: call })
+      var keys = store.getAllKeys(range)
+      keys.onsuccess = function() {
+        keys.result.slice(0, -historyLimit).forEach(key => store.delete(key))
+        read = store.getAll(range)
+      }
+      return
+    }
+    if (change?.remove) store.delete([scope, change.remove.time, change.remove.id])
+    else if (change) store.delete(range)
+    read = store.getAll(range)
+  })
+}
+
+// Drop a stale preview while leaving editable drafts and virtual sessions available.
+function refreshHistory(calls) {
+  tester.calls = calls
+  var preview = tester.tabs.find(tab => tab.preview)
+  if (preview && !calls.some(call => call.id === preview.call.id)) {
+    var index = removeTab(preview)
+    if (tester.activeTab === preview) {
+      tester.activeTab = tester.tabs[Math.max(0, index - 1)]
+      updateTabs()
+      if (tester.page === "Tools") {
+        page("Tools")
+        var target = tester.activeTab?.entry || byId("history-link")
+        target.focus()
+        return
+      }
+    }
+  }
+  if (tester.page === "Call history") page("Call history")
+  else refreshWorkspaceTree()
+}
+
+// Read the committed history when another tab changes it.
+if (historyChannel) historyChannel.onmessage = async function(event) {
+  var scope = tester.historyScope
+  if (!tester.historyDB || event.data !== scope) return
+  try {
+    var calls = await historyTransaction(tester.historyDB, scope)
+    if (scope === tester.historyScope) refreshHistory(calls)
+  } catch (error) {
+    if (scope === tester.historyScope) notice("Could not refresh browser history.", true)
+  }
+}
+
+// Retain the tab's history when browser storage is disabled.
+async function changeHistory(change) {
+  var scope = tester.historyScope
+  var calls
+  if (tester.historyDB) {
+    calls = await historyTransaction(tester.historyDB, scope, change)
+    historyChannel?.postMessage(scope)
+  } else if (change.add) calls = [change.add].concat(tester.calls).slice(0, historyLimit)
+  else if (change.remove) calls = tester.calls.filter(call => call.id !== change.remove.id)
+  else calls = []
+  if (scope === tester.historyScope) refreshHistory(calls)
+}
+
+// Confirm and commit a history deletion before reporting success.
+async function deleteHistory(call) {
+  var message = call ? "Delete this call from history?" : "Clear all call history for this tester?"
+  if (!confirm(message)) return
+  var scope = tester.historyScope
+  try {
+    await changeHistory(call ? { remove: call } : {})
+  } catch (error) {
+    if (scope === tester.historyScope) notice("Could not delete browser history. Try again.", true)
+    return
+  }
+  if (scope !== tester.historyScope) return
+  if (tester.page === "Call history") byId("history-heading").focus()
+  notice(call ? "History entry deleted." : "Call history cleared.")
+}
 
 // Send the launch credential and the separate tab handle only to this origin.
 async function api(route, body) {
@@ -143,7 +242,7 @@ function page(name) {
   var titles = { Converter: "Converted output", Prompts: "Prompt", Skills: "Skill", Resources: "Resource", Tasks: "Task status" }
   el("h2", titles[name] || name, display)
   var panel = el("div", undefined, controls)
-  if (!controls.hidden) el("h2", name === "Call history" ? "Group calls" : name, panel)
+  if (!controls.hidden && name !== "Call history") el("h2", name, panel)
   if (name === "Call flow") return callViews.flow(display, tester.events)
   if (name === "Converter") return converter(panel, display)
   if (name === "Virtual sessions") return sessionView(panel, display)
@@ -175,8 +274,32 @@ function page(name) {
 }
 
 async function newTabSession() {
+  var token = tester.token
   var data = await api("open", {})
-  if (tester.instance && tester.instance !== data.instance) clearCaptures()
+  if (tester.token !== token) return
+  if (tester.instance !== data.instance || tester.historyScope !== data.historyScope) {
+    tester.simulations = []
+    tester.activeSim = undefined
+  }
+  if (tester.historyScope !== data.historyScope) {
+    var db, calls
+    try {
+      db = await openHistoryStorage()
+      calls = await historyTransaction(db, data.historyScope)
+    } catch (error) {
+      db?.close()
+      db = null
+      calls = []
+    }
+    if (tester.token !== token) {
+      db?.close()
+      return
+    }
+    tester.historyDB?.close()
+    tester.historyDB = db
+    tester.historyScope = data.historyScope
+    tester.calls = calls
+  }
   tester.instance = data.instance
   tester.session = data.session
   byId("dock-control").hidden = false
@@ -202,6 +325,7 @@ async function newTabSession() {
   byId("connection-status").hidden = true
   connectionForm()
   page("Tools")
+  if (!tester.historyDB) notice("Browser storage is unavailable. Call history will last for this tab only.", true)
 }
 
 function connectionForm() {
@@ -349,14 +473,20 @@ function markEdited(tab, edited) {
   tab.entry.title = edited ? tab.label + " · Unsaved changes" : tab.label
 }
 
-// Close a tab explicitly. The ten captured exchanges still belong to History.
-function closeTab(tab) {
-  if (!tab || tab.running) return
-  if (tab.dirty && !confirm("Close this tab and discard its edited arguments?")) return
+// Remove a tab and return its position so the caller can restore focus.
+function removeTab(tab) {
   var index = tester.tabs.indexOf(tab)
   tab.panel.remove()
   tab.entry.remove()
   tester.tabs.splice(index, 1)
+  return index
+}
+
+// Close a tab explicitly while keeping its captured exchange in History.
+function closeTab(tab) {
+  if (!tab || tab.running) return
+  if (tab.dirty && !confirm("Close this tab and discard its edited arguments?")) return
+  var index = removeTab(tab)
   activateTab(tester.tabs[Math.max(0, index - 1)])
   if (tester.activeTab) tester.activeTab.entry.focus()
   else (tester.info ? byId("requests-branch").querySelector("summary") : byId("home")).focus()
@@ -448,7 +578,8 @@ function openTool(tool, args, label, saved) {
   el("small", tool.testerAccess + " · server annotations", form)
   tab.result = el("div", undefined, tab.panel)
   tab.result.className = "tab-result"
-  el("p", "Send the request to see its response.", tab.result).className = "muted"
+  var emptyResponse = el("p", "Send the request to see its response.", tab.result)
+  emptyResponse.className = "muted"
   form.addEventListener("input", () => markEdited(tab, true))
   form.addEventListener("change", () => markEdited(tab, true))
   var controls = el("fieldset", undefined, form)
@@ -469,27 +600,47 @@ function openTool(tool, args, label, saved) {
   dest.parentElement.hidden = true
   format.onchange = () => { dest.parentElement.hidden = format.value !== "text" }
   iconButton(paste, "Apply", "check", "Use arguments", async function() {
-    var value
     if (format.value === "text") {
       if (!dest.value || !read.setText) throw Error("This tool has no string argument for plain text")
       read.setText(dest.value, source.value)
       paste.open = false
       return
-    } else value = (await api("convert", { source: source.value, from: format.value, to: "json" })).value
+    }
+    var editor = read
+    var value = (await api("convert", { source: source.value, from: format.value, to: "json" })).value
+    if (editor !== read || !fields.isConnected) return
     if (!value || Array.isArray(value) || typeof value !== "object") throw Error("Tool arguments must be a map")
     await api("validate", { name: tool.name, arguments: value })
+    if (editor !== read || !fields.isConnected) return
     fill(value)
     paste.open = false
   })
   tab.fill = fill
   var output = tab.result
+
+  // Start a fresh draft on this tab while keeping any saved request and call history available.
+  var reset = iconButton(actions, "Reset", "reset", "Reset request", function() {
+    fill()
+    format.selectedIndex = 0
+    source.value = ""
+    dest.selectedIndex = 0
+    dest.parentElement.hidden = true
+    paste.open = false
+    output.replaceChildren(emptyResponse)
+    fieldsBox.open = true
+    markEdited(tab, !!tab.saved)
+    notice("")
+    var firstField = fields.querySelector("input:not(:disabled), select:not(:disabled), textarea:not(:disabled)")
+    if (firstField) firstField.focus()
+  })
+
   var go = iconButton(actions, "Send", "play", "Send request", async function() {
     if (tester.busy) throw Error("Finish the current operation first.")
     var args = snapshot()
     if ((tool.annotations?.destructiveHint || tool.metadata?.destructiveHint) && !confirm("Run the potentially destructive tool " + tool.name + "?")) return
     var owner = tester.session
     page("Tools")
-    tab.running = go.disabled = controls.disabled = true
+    tab.running = go.disabled = reset.disabled = controls.disabled = true
     fieldsBox.open = false
     updateTabs()
     var pending = { name: tool.name, server: tester.info.label, arguments: args, time: Date.now() }
@@ -512,13 +663,14 @@ function openTool(tool, args, label, saved) {
         session: tester.session, events: tester.events.filter(event => event.run === tester.lastRun.id),
         description: tool.description || "", schema: tool.inputSchema || {}, elapsed: tester.lastRun.end - tester.lastRun.start }
       if (!tab.saved) markEdited(tab, false)
-      tester.calls.unshift(item)
-      tester.calls.length = Math.min(tester.calls.length, 10)
-      refreshWorkspaceTree()
+      var saving = changeHistory({ add: item }).catch(function() {
+        if (owner === tester.session) notice("Could not save this call to browser history. The response is still in its request tab.", true)
+      })
       var requestOpen = output.querySelector("details")?.open
       output.replaceChildren()
       showCall(output, item, false)
       if (requestOpen) output.querySelector("details").open = true
+      await saving
     } catch (error) {
       if (owner === tester.session) {
         response.replaceChildren()
@@ -526,7 +678,7 @@ function openTool(tool, args, label, saved) {
         el("p", error.message, response).className = "error"
       }
     } finally {
-      tab.running = go.disabled = controls.disabled = false
+      tab.running = go.disabled = reset.disabled = controls.disabled = false
       if (owner === tester.session) updateTabs()
     }
   })
@@ -570,6 +722,7 @@ function exchange(host, item, history) {
     withIcon(title, "clock")
     var tool = item.session === tester.session && tester.info?.tools.find(tool => tool.name === item.name)
     if (tool) iconButton(heading, "Edit as new", "edit", "Edit as new request", () => openTool(tool, item.arguments))
+    iconButton(heading, "Delete entry", "trash", "Delete history entry", () => deleteHistory(item)).classList.add("danger")
   }
   if (item.outcome) el("strong", item.outcome === "failed" || item.result?.isError ? "Failed" : "Completed", heading).className = "response-status"
   el("small", [item.server, new Date(item.time).toLocaleTimeString(),
@@ -752,10 +905,25 @@ function tasksView(panel, display) {
   })
 }
 
+// Manage the stored calls and group selected captures into a virtual session.
 function historyView(panel, display) {
   display.replaceChildren()
+  var toolbar = el("div", undefined, display)
+  toolbar.className = "row exchange-heading"
+  var heading = el("h2", "Call history", toolbar)
+  heading.id = "history-heading"
+  heading.tabIndex = -1
+  if (!tester.calls.length) {
+    el("p", "No calls in history.", display).className = "muted"
+    return
+  }
+  iconButton(toolbar, "Clear history", "trash", "Clear call history", () => deleteHistory()).classList.add("danger")
+  var capture = el("div", undefined, display)
+  showCall(capture, tester.calls[0])
+
+  el("h2", "Group calls", panel)
   var selected = []
-  var all = tester.calls.length ? check(panel, "Select all") : null
+  var all = check(panel, "Select all")
   var group
   function selectionChanged() {
     var eligible = selected.filter(item => !item.check.disabled)
@@ -765,12 +933,10 @@ function historyView(panel, display) {
     all.indeterminate = count > 0 && count < eligible.length
     group.disabled = count === 0
   }
-  if (all) all.onchange = function() {
+  all.onchange = function() {
     selected.forEach(item => { if (!item.check.disabled) item.check.checked = all.checked })
     selectionChanged()
   }
-  if (tester.calls.length) showCall(display, tester.calls[0])
-  else el("p", "Run a tool to see its captured result here.", display).className = "muted"
   tester.calls.forEach(function(call) {
     var row = el("div", undefined, panel)
     row.className = "row"
@@ -780,16 +946,16 @@ function historyView(panel, display) {
     pick.onchange = selectionChanged
     selected.push({ call: call, check: pick })
     iconButton(row, "View", "search", "Inspect result", function() {
-      display.replaceChildren()
-      showCall(display, call)
+      capture.replaceChildren()
+      showCall(capture, call)
     })
   })
-  if (selected.length) group = iconButton(panel, "Group", "add", "Group selected calls", function() {
+  group = iconButton(panel, "Group", "add", "Group selected calls", function() {
     var items = selected.filter(item => item.check.checked).reverse().map(item => item.call)
     if (!items.length) throw Error("Select at least one call")
     addToSession(items)
   })
-  if (all) selectionChanged()
+  selectionChanged()
 }
 
 function statsView(panel) {
@@ -797,19 +963,19 @@ function statsView(panel) {
   iconButton(panel, "Download", "download", "Download stats JSON", () => saveJson("mcp-stats", Object.assign({ server: tester.info.label, protocol: tester.info.protocol }, summary)))
 }
 
-// Captures belong to one browser tab, credential and tester process.
-function clearCaptures() {
-  tester.calls = []
-  tester.simulations = []
-  tester.activeSim = undefined
-}
+// Restore browser history only after the launch credential has been accepted.
 async function unlock(token) {
-  if (tester.token && tester.token !== token) clearCaptures()
+  if (tester.unlocking) return
+  tester.unlocking = true
   tester.token = token
   try {
     await newTabSession()
     byId("token").value = ""
-  } catch (error) { notice(error.message, true) }
+  } catch (error) {
+    notice(error.message, true)
+  } finally {
+    tester.unlocking = false
+  }
 }
 
 // Position the controls independently from the result being inspected.
@@ -857,12 +1023,15 @@ importFile(imported, "Request file", async function(file) {
 })
 
 byId("home").onclick = () => activateTab(null)
-byId("history-link").onclick = () => page("Call history")
+byId("history-link").onclick = function() {
+  page("Call history")
+  byId("results-pane").scrollTop = 0
+}
 byId("sessions-link").onclick = () => page("Virtual sessions")
 withIcon(byId("home"), "open")
 withIcon(byId("requests-branch").querySelector("summary"), "folder")
 withIcon(byId("saved-branch").querySelector("summary"), "save")
-withIcon(byId("history-link"), "add")
+withIcon(byId("history-link"), "settings")
 ;[["flow-link", "graph"], ["stats-link", "stats"], ["converter-link", "sync"]].forEach(function(pair) {
   var link = withIcon(byId(pair[0]), pair[1])
   link.onclick = () => page(link.dataset.page)

@@ -227,17 +227,63 @@ def run(base, tmp, browser):
         remote.shutdown()
 
 
-# Exercise the standard chat's real file handler and its independent authentication.
+# A local model asks for the advertised MCP tool, then answers using its result.
+class FlowModel(CountingMcp):
+    def do_POST(self):
+        if self.path == "/mcp":
+            return super().do_POST()
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if body.get("stream"):
+            frames = [
+                {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "Café 🌱"}}]},
+                {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                {"choices": [], "usage": {"prompt_tokens": 21, "completion_tokens": 2, "prompt_tokens_details": {"cached_tokens": 0}}}
+            ]
+            data = ("".join("data: " + json.dumps(f, ensure_ascii=False) + "\n\n" for f in frames) + "data: [DONE]\n\n").encode()
+            self.server.stream_size = len(data)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        tool = next((t["function"]["name"] for t in body.get("tools", []) if "report" in t["function"]["name"]), None)
+        invoke = tool and not any(m["role"] == "tool" for m in body["messages"])
+        message = {"role": "assistant", "content": "Flow fixture complete."}
+        if invoke:
+            message.update(content=None, tool_calls=[{"id": "test-call", "type": "function",
+                           "function": {"name": tool, "arguments": '{"label":"private-flow","mode":"text"}'}}])
+        payload = {"id": "fixture", "model": "fixture", "choices": [{"index": 0, "message": message,
+                   "finish_reason": "tool_calls" if invoke else "stop"}], "usage": {"prompt_tokens": 13,
+                   "prompt_tokens_details": {"cached_tokens": 4}, "completion_tokens": 5, "total_tokens": 18}}
+        data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
+        self.server.sizes.append((len(json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()), len(data)))
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+# Exercise normal authenticated chat, model, and MCP routes in a disposable conversation.
 def chat_boundary(base, tmp, browser):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"
     token = uuid.uuid4().hex
-    env = dict(os.environ, OAF_MODEL="(type: openai, model: fixture, key: fixture)")
+    model = ThreadingHTTPServer(("127.0.0.1", 0), FlowModel)
+    model.sizes = []
+    Thread(target=model.serve_forever, daemon=True).start()
+    remote = f"http://127.0.0.1:{model.server_port}"
+    env = {k: v for k, v in os.environ.items() if not k.endswith("_MODEL")}
+    env["OAF_MODEL"] = json.dumps({"type": "openai", "model": "fixture", "key": "fixture", "url": remote + "/v1"})
+    mcp = json.dumps({"type": "remote", "url": remote + "/mcp"}, separators=(",", ":"))
     log = tmp / "chat.log"
     proc = subprocess.Popen(["ojob", str(base / "mini-a-web.yaml"), f"onport={port}", "webadvanced=true",
-                             "webtoken=" + token], cwd=tmp, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT,
+                             "webtoken=" + token, "chatbotmode=true", "usetools=true", "useutils=false", "mcp=" + mcp,
+                             "usestream=false", "usehistory=false", "sessionprewarm=false", "maxsteps=3",
+                             f"homedir={tmp}", f"webadvancedpath={tmp}/advanced"], cwd=tmp, env=env, stdout=log.open("w"), stderr=subprocess.STDOUT,
                             start_new_session=True)
     try:
         for _ in range(150):
@@ -261,14 +307,51 @@ def chat_boundary(base, tmp, browser):
                     raise AssertionError((path, response.status, response.read(100)))
             except HTTPError as error:
                 assert error.code in (403, 404, 405), (path, error.code)
+        session = str(uuid.uuid4())
+
+        def post(path, body, credential=token):
+            req = Request(origin + path, data=json.dumps(body).encode(), headers={
+                "Content-Type": "application/json", "x-mini-a-token": credential})
+            with urlopen(req, timeout=10) as response:
+                return json.load(response)
+
+        action = {"action": "call-flow", "uuid": session}
+        assert post("/advanced", action, "")["error"] == "unauthorized"
+        assert post("/advanced", action)["calls"] == []
+        assert "error" not in post("/prompt", {"uuid": session, "prompt": "Fetch the report, then answer."})
+        for _ in range(120):
+            records = post("/advanced", action)["calls"]
+            if records and not post("/advanced", dict(action, action="snapshot"))["busy"]:
+                break
+            time.sleep(.2)
+        kinds = [r["kind"] for r in records]
+        assert kinds[:3] == ["llm", "mcp", "llm"] and kinds.count("mcp") == 1, (kinds, log.read_text()[-1500:])
+        llms = [r for r in records if r["kind"] == "llm"]
+        assert [(r["input_bytes"], r["output_bytes"]) for r in llms] == model.sizes
+        assert all((r["prompt_tokens"], r["completion_tokens"], r["cached_tokens"]) == (13, 5, 4) for r in llms)
+        assert records[1]["input_bytes"] > 0 and records[1]["output_bytes"] > 0
+        assert not any(r["failed"] for r in records)
+        assert "private-flow" not in json.dumps(records)
+        assert post("/advanced", dict(action, uuid=str(uuid.uuid4())))["calls"] == []
+        # Exercise the provider adapter's normal streaming reader and actual UTF-8 SSE payload.
+        script = ('load(' + json.dumps(str(base / "js/web/mini-a-call-flow.js")) + ');'
+                  'var flow = new MiniAWebCallFlow(), llm = $llm();'
+                  'flow.model(llm, "main", llm.promptStreamWithStats, ["Hello"]);'
+                  'print(JSON.stringify(flow.snapshot().calls))')
+        streamed = subprocess.run(["oaf", "-c", script], cwd=tmp, env=env, check=True, capture_output=True, timeout=20)
+        row, = json.loads(streamed.stdout)
+        assert row["stream"] and (row["prompt_tokens"], row["completion_tokens"], row["cached_tokens"]) == (21, 2, 0)
+        assert row["output_bytes"] == model.stream_size
         if browser:
-            subprocess.run(["node", str(Path(__file__).with_name("mcpTesterBrowser.cjs")), origin, token, str(tmp), "--advanced"],
+            subprocess.run(["node", str(Path(__file__).with_name("mcpTesterBrowser.cjs")), origin, token, str(tmp), "--advanced", session],
                            check=True, timeout=85)
-        print("PASS: live Advanced listener serves passive call views and isolates both standalone managers")
+        print("PASS: authenticated Advanced model → MCP → model flow, provider token counts, byte sizes and isolated sessions")
     finally:
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(timeout=20)
+        model.shutdown()
+        model.server_close()
 
 
 if __name__ == "__main__":

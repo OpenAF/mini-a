@@ -146,7 +146,9 @@ function addToSession(items) {
 function sessionView(panel, display) {
   var current = tester.simulations[tester.activeSim]
   if (current) display.firstElementChild.textContent = current.name
-  var files = disclosure(panel, "Session files")
+  // Keep importing visible beside the session even when the controls pane is out of view.
+  var files = disclosure(display, "Session files")
+  files.open = true
   importFile(files, "Import virtual session", async function(file) {
     if (file.kind !== "mini-a-mcp-session" || file.version !== 1 || typeof file.name !== "string" || !Array.isArray(file.calls)) throw Error("Choose a version 1 MCP virtual session")
     var sim = newSimulation(file.name)

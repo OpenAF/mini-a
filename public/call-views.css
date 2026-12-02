@@ -11,3 +11,5 @@
 .call-stat-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: .75rem; }
 .call-stat-charts > section { margin: 0; }
 .call-stat-charts .chart-frame { height: 190px; }
+
+.band-3, .key-3::before { background: #aa7a36; }

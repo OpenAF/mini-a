@@ -5,6 +5,7 @@ window.MiniAAdvancedUI = function(bridge) {
   let history = [], historyIndex = 0, activeScreen = 'activity';
   let viewParams = {}, resultGeneration = 0, resultRefresh = null, submittedView = null, liveFloor = 0, liveClearRun = null;
   const previousSelections = {};
+  var refreshCallFlow = null
   const promptFields = [
     ['youare', 'Agent persona', 'Define the agent role and opening instruction.'],
     ['chatyouare', 'Chatbot persona', 'Define the role used when chatbot mode is enabled.'],
@@ -203,6 +204,7 @@ window.MiniAAdvancedUI = function(bridge) {
     ['help', 'Help', 'Search command syntax, prerequisites, aliases and custom commands. Insert a command to edit it before running.'],
     ['answer', 'Answer', 'Read the previous answer, copy it or download it to your browser.'],
     ['activity', 'Live activity', 'Follow agent actions, tool calls, progress, and results in real time.'],
+    ['flow', 'Call flow', 'Follow model requests and MCP tool calls in this conversation.'],
     ['settings', 'Settings', 'Adjust parameters for this session and manage saved presets.'],
     ['prompts', 'Prompt workspace', 'Edit personas, instructions, knowledge, and the goal prefix for this session.'],
     ['decide', 'Decisions', 'Ask the configured decision model using shared evidence and typed questions.'],
@@ -228,6 +230,7 @@ window.MiniAAdvancedUI = function(bridge) {
     editor: 'm4 16 12-12 4 4-12 12H4ZM13 7l4 4',
     chevronDown: 'm8 10 4 4 4-4',
     activity: 'M3 12h4l3-7 4 14 3-7h4',
+    flow: 'M4 3v18M20 3v18M6 7h11l-3-3m3 3-3 3M18 16H7l3-3m-3 3 3 3',
     settings: 'M4 7h7m4 0h5M4 17h3m4 0h9M11 4v6M7 14v6',
     prompts: 'M5 3h14v18H5ZM8 7h8m-8 4h8m-8 4h6',
     apply: 'm5 12 4 4L19 6',
@@ -329,6 +332,8 @@ window.MiniAAdvancedUI = function(bridge) {
   }
   function showError(error) { status.textContent = String(error.message || error); paneStatus.textContent = 'Error'; paneStatus.dataset.state = 'error'; }
   function resetSessionView() {
+    refreshCallFlow = null
+    if (activeScreen === 'flow') screen.replaceChildren()
     if (dialog.open) dialog.close();
     if (promptPopup) promptPopup.close();
     if (draftDialog) draftDialog.close();
@@ -448,6 +453,7 @@ window.MiniAAdvancedUI = function(bridge) {
       if (first || (['settings','models'].includes(activeScreen) && !screen.contains(document.activeElement) && data.events.some(e => e.type === 'complete' && (['settings','preset'].includes(e.value?.action) || e.value?.settingsChanged)))) renderScreen();
       if (promptRefresh) promptRefresh();
       if (settingsRefresh) settingsRefresh();
+      if (enabled && refreshCallFlow) refreshCallFlow(data.flowRevision)
       if (first || data.events.some(e => ['history-clear','history-replace'].includes(e.type))) bridge.refresh();
       if (resultRefresh && data.events.some(e => ['command-result','complete','result-part','output','error','interaction'].includes(e.type))) resultRefresh();
       if (activeScreen === 'subtasks' && subtaskRefresh && Date.now() - subtaskTick > 3000) { subtaskTick = Date.now(); subtaskRefresh(); }
@@ -1188,22 +1194,22 @@ window.MiniAAdvancedUI = function(bridge) {
     for (const code of node.querySelectorAll('code.language-mermaid')) {
       if (!window.mermaid) continue;
       const source = code.textContent;
-      Promise.resolve().then(async () => {
-        window.mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:document.body.classList.contains('markdown-body-dark')?'dark':'default'});
-        const rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source);
-        if (!node.isConnected) return;
-        if (bridge.renderMermaidPreview) {
-          const preview = el('div');
-          bridge.renderMermaidPreview(preview, rendered.svg);
-          code.parentElement.after(preview);
-        } else {
-          const frame = el('iframe'); frame.title = 'Mermaid preview'; frame.setAttribute('sandbox','');
-          frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">' + rendered.svg;
-          code.parentElement.after(frame);
-        }
-      }).catch(() => { /* Keep the original diagram source readable. */ });
+      const preview = el('div')
+      renderAdvancedDiagram(preview, source, node).then(function(rendered) {
+        if (rendered && node.isConnected) code.parentElement.after(preview)
+      }).catch(() => { /* Keep the original diagram source readable. */ })
     }
     return node;
+  }
+
+  // Use the chat's isolated SVG image, fullscreen and export controls in Advanced readers.
+  async function renderAdvancedDiagram(preview, source, owner) {
+    var dark = document.body.classList.contains('markdown-body-dark')
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
+    var rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source)
+    if (!(owner || preview).isConnected) return false
+    bridge.renderMermaidPreview(preview, rendered.svg)
+    return true
   }
   function reader(text, raw = false, name = 'result.md') {
     const container = el('section', undefined, 'advanced-reader-container'), content = el('div');
@@ -2092,7 +2098,114 @@ window.MiniAAdvancedUI = function(bridge) {
 
   }
 
+  // Follow the newest calls until the user pages back to inspect an earlier exchange.
+  function callFlowScreen() {
+    var uuid = bridge.uuid(), generation = resultGeneration
+    var revision = -1, pending = false, calls = [], dropped = 0, lastId = null, pageSize = 8
+    var theme, mermaidReady
+    var controls = el('div', undefined, 'advanced-actions')
+    var note = el('span')
+    var content = el('div', undefined, 'advanced-call-flow')
+    var older = button('Earlier', () => page(-1))
+    var newer = button('Later', () => page(1))
+    controls.append(older, newer, note)
+    screen.append(controls, content)
+
+    // Keep an inspected page anchored as additional calls arrive.
+    function endIndex() {
+      if (lastId === null) return calls.length
+      var index = calls.findIndex(call => call.id >= lastId)
+      return index < 0 ? calls.length : calls[index].id === lastId ? index + 1 : Math.min(pageSize, calls.length)
+    }
+
+    function page(direction) {
+      var end = Math.min(calls.length, Math.max(1, endIndex() + direction * pageSize))
+      lastId = end === calls.length ? null : calls[end - 1].id
+      draw()
+    }
+
+    // Adapt the tester's passive renderer to Advanced's themed HTML and chat diagram controls.
+    function child(tag, text, parent) {
+      var node = el(tag, text)
+      if (parent) parent.append(node)
+      return node
+    }
+    function details(parent, title) {
+      var group = child('details', undefined, parent)
+      child('summary', title, group)
+      return group
+    }
+    function table(parent, headings) {
+      var wrap = child('div', undefined, parent)
+      wrap.className = 'advanced-flow-table'
+      var node = child('table', undefined, wrap)
+      var header = child('tr', undefined, child('thead', undefined, node))
+      headings.forEach(heading => child('th', heading, header).scope = 'col')
+      return child('tbody', undefined, node)
+    }
+    async function diagram(parent, source) {
+      var preview = child('div', undefined, parent)
+      var raw = details(parent, 'Diagram source')
+      child('pre', source, raw)
+      try {
+        await renderAdvancedDiagram(preview, source)
+      } catch (error) {
+        preview.textContent = 'Diagram preview unavailable. Open Events and timestamps or Diagram source.'
+      }
+    }
+    var views = MiniACallViews({ el: child, disclosure: details, table: table, diagram: diagram })
+
+    // Preserve disclosure choices across live updates and provide exact measurements beside the diagram.
+    function draw() {
+      var opened = new Map(Array.from(content.querySelectorAll('details'), group => [group.firstChild.textContent, group.open]))
+      var end = endIndex(), start = Math.max(0, end - pageSize)
+      theme = document.body.classList.contains('markdown-body-dark')
+      mermaidReady = !!window.mermaid
+      controls.hidden = !calls.length
+      older.hidden = newer.hidden = calls.length <= pageSize
+      older.disabled = start === 0
+      newer.disabled = end === calls.length
+      note.textContent = calls.length ? 'Calls ' + (start + 1) + '–' + end + ' of ' + calls.length + (dropped ? ' retained' : '') : ''
+      content.replaceChildren()
+      if (!calls.length) {
+        content.append(el('p', 'Send a message to see its model and tool calls here.'))
+        return
+      }
+      views.liveFlow(content, calls.slice(start, end))
+      content.querySelectorAll('details').forEach(function(group) {
+        if (opened.has(group.firstChild.textContent)) group.open = opened.get(group.firstChild.textContent)
+      })
+      content.append(el('p', 'Input includes cache reads and writes. A dash means the counter was unavailable. Byte labels identify provider reports, compact UTF-8 JSON, streamed bytes or prompt and answer content.', 'advanced-screen-description'))
+    }
+
+    // Request another snapshot only when dispatch or completion has changed the conversation.
+    refreshCallFlow = async function(nextRevision) {
+      if (pending) return
+      if (revision === nextRevision) {
+        if (theme !== document.body.classList.contains('markdown-body-dark') || mermaidReady !== !!window.mermaid) draw()
+        return
+      }
+      pending = true
+      try {
+        var data = await api({ action: 'call-flow' })
+        if (generation !== resultGeneration || uuid !== bridge.uuid()) return
+        revision = data.revision
+        calls = data.calls
+        dropped = data.dropped
+        draw()
+      } catch (error) {
+        if (generation === resultGeneration && uuid === bridge.uuid()) content.textContent = 'Could not load call flow. ' + error.message
+      } finally {
+        pending = false
+      }
+    }
+    controls.hidden = true
+    content.textContent = 'Loading calls…'
+    refreshCallFlow(snapshot.flowRevision)
+  }
+
   function renderScreen(focusRequest = '') {
+    refreshCallFlow = null
     screen.dataset.focusResult = focusRequest;
     promptRefresh = null;
     settingsRefresh = null;
@@ -2110,6 +2223,10 @@ window.MiniAAdvancedUI = function(bridge) {
     screen.replaceChildren(el('h3', selected[1]), el('p', selected[2], 'advanced-screen-description'));
     if (activeScreen === 'plugins') { pluginScreen(); return; }
     if (!snapshot) return;
+    if (activeScreen === 'flow') {
+      callFlowScreen()
+      return
+    }
     if (!['subtasks','prompts','settings','models','history','wiki','graph','ingest','absorb','dream','context','debug','help','skills','decide'].includes(activeScreen)) resultPanel();
     if (activeScreen === 'help') { helpScreen(); secondarySection('Previous command results', () => resultPanel()); }
     else if (activeScreen === 'decide') { screen.append(el('p','1. Add evidence and questions → 2. Review the request → 3. Submit and inspect the result','advanced-workflow-status')); decisionScreen(); resultPanel(); }

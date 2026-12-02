@@ -1544,6 +1544,7 @@ SubtaskManager.prototype._startLocalSubtask = function(subtask, prefix) {
       if (subtask.status !== "running") return
 
       childAgent = new MiniA()
+      if (parent.parentAgent && parent.parentAgent._callFlow) childAgent._callFlow = parent.parentAgent._callFlow
       var assignedTask = parent._executionTask(subtask)
       childAgent._researchOnly = !!(assignedTask && assignedTask.mode === "research")
       childAgent._awaitingParentAcceptance = !!assignedTask

@@ -6841,7 +6841,7 @@ function MiniAInteractiveSession(args, adapter) {
       if (isDef(sessionOptions.usedecide) && toBoolean(sessionOptions.usedecide) === false) {
         printErr("Decision calls are disabled. Use /set usedecide true to enable them."); return
       }
-      var client = new MiniADecision({ modeldec: sessionOptions.modeldec, configureClient: function(llm) {
+      var client = new MiniADecision({ modeldec: sessionOptions.modeldec, callFlow: adapter && adapter.callFlow, configureClient: function(llm) {
         __miniAConfigureDebugChannel(llm, sessionOptions.debugdecch, "__mini_a_de_llm_debug", "Decision LLM",
           function(level, message) { if (level === "warn") printErr(message) }, {})
       }, observe: function(event) {
@@ -8530,6 +8530,7 @@ function MiniAInteractiveSession(args, adapter) {
       stopDream: function() { if (activeDream) activeDream.requestStop() },
       attach: function(agent) {
         activeAgent = agent
+        if (adapter && adapter.callFlow) agent._callFlow = adapter.callFlow
         if (isFunction(agent.setUserInputFn)) agent.setUserInputFn(function(request) {
           if (request.private === true) return adapter.ask(isArray(request.choices) ? "choice" : "text",
             request.label, request.choices, request.url ? { url: request.url } : __, true)
