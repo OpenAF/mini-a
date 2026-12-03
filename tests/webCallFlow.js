@@ -9,7 +9,7 @@ function check(value, message) {
 var flow = new MiniAWebCallFlow()
 var other = new MiniAWebCallFlow()
 var events = [
-  'data: {"message":{"usage":{"input_tokens":10,"cache_read_input_tokens":4,"cache_creation_input_tokens":0}}}',
+  'data: {"message":{"usage":{"input_tokens":10,"output_tokens":0,"cache_read_input_tokens":4,"cache_creation_input_tokens":0}}}',
   'data: {"delta":{"text":"Café 🌱"}}',
   'data: {"usage":{"output_tokens":5}}',
   'data: [DONE]'
@@ -25,7 +25,10 @@ flow.model(llm, "main", function() {
   var stream = provider._requestStream("/events", input)
   try {
     check(flow.snapshot().calls[0].reply === __, "stream is running")
+    var started = flow.snapshot().revision
     check(String(new java.lang.String(stream.readAllBytes(), "UTF-8")) === events, "consumer receives original stream")
+    var live = flow.snapshot()
+    check(isUnDef(live.calls[0].reply) && live.calls[0].completion_tokens === 5 && live.revision > started, "received usage is visible before the stream closes")
   } finally { stream.close() }
   try { provider._request("/retry", {}) } catch (expected) {}
 }, [input])
@@ -73,7 +76,7 @@ responsesModel._requestStream = function(uri, body) {
   var event = 'data: {"type":"response.completed",\r\ndata: "response":' + JSON.stringify(providerResponse) + '}\r\n\r\n'
   return new java.io.ByteArrayInputStream(af.fromString2Bytes(event, "UTF-8"))
 }
-var result = eventsFlow.model(responses, "main", responses.promptStreamWithStats, ["Use lookup"], true)
+var result = eventsFlow.model(responses, "main", responses.promptStreamWithStats, ["Use lookup"], responsesConfig)
 var rounds = eventsFlow.snapshot().calls
 check(result.response === "Done" && responseRound === 2, "OpenAF completes the native tool continuation")
 check(rounds[0].prompt_tokens === 12 && rounds[0].completion_tokens === 4 &&
@@ -93,8 +96,10 @@ eventsFlow.model({ getGPT: () => ({ model: decisions }) }, "decision", function(
 row = eventsFlow.snapshot().calls[2]
 check(row.prompt_tokens === 13 && row.completion_tokens === 0 && row.cached_tokens === 5 && row.total_tokens === 13, "Gemini Decisions usage including zero")
 
-// Opt in per client invocation, preserve explicit parameters and leave ordinary requests alone.
-var chat = $llm({ type: "openai", key: "fixture", model: "fixture" })
+// Direct OpenAI requests usage by default. Compatible endpoints can opt in.
+var chatConfig = { type: "openai", key: "fixture", model: "fixture" }
+var proxyConfig = Object.assign({}, chatConfig, { url: "https://api.openai.com.example.test/v1" })
+var chat = $llm(chatConfig)
 var chatModel = chat.getGPT().model
 var sent = []
 chatModel._requestStream = function(uri, body) {
@@ -103,14 +108,44 @@ chatModel._requestStream = function(uri, body) {
   if (body.stream_options && body.stream_options.include_usage) frames += 'data: {"choices":[],"usage":{"completion_tokens":9}}\n\n'
   return new java.io.ByteArrayInputStream(af.fromString2Bytes(frames + "data: [DONE]\n\n", "UTF-8"))
 }
-eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["Default"])
-eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["Opted in"], true)
+eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["Proxy default"], proxyConfig)
+eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["Proxy opted in"], Object.assign({}, proxyConfig, { streamUsage: true }))
 var explicit = { stream: true, stream_options: { include_usage: false } }
 eventsFlow.model(chat, "main", function() {
   chatModel._requestStream("/chat/completions", explicit).close()
-}, [], true)
+}, [], chatConfig)
+eventsFlow.model(chat, "main", chat.promptStreamWithStats, ["OpenAI opted out"], Object.assign({}, chatConfig, { streamUsage: false }))
+load("mini-a.js")
+var agent = Object.create(MiniA.prototype)
+agent._callFlow = eventsFlow
+agent._promptStreamWithStatsCompat(chat, "OpenAI executor", true, __, "main", chatConfig)
 rounds = eventsFlow.snapshot().calls
 check(isUnDef(sent[0].stream_options) && isUnDef(rounds[3].completion_tokens) &&
       sent[1].stream_options.include_usage === true && rounds[4].completion_tokens === 9 &&
-      sent[2] === explicit && sent[2].stream_options.include_usage === false, "Chat stream usage is opt-in and explicit values take precedence")
-print("PASS: oversized Responses tool continuation, Gemini decision usage and Chat stream usage opt-in")
+      sent[2] === explicit && sent[2].stream_options.include_usage === false &&
+      isUnDef(sent[3].stream_options) && sent[4].stream_options.include_usage === true &&
+      rounds[7].completion_tokens === 9, "Chat usage defaults, overrides and executor streaming")
+print("PASS: oversized Responses tool continuation, Gemini decision usage and Chat stream usage")
+
+// A provider adapter can return normalized stats even when its transport omits usage.
+var normalizedFlow = new MiniAWebCallFlow()
+var normalized = { _request: function() { return { text: "Done", usage: { prompt_tokens: 7 } } } }
+normalizedFlow.model({ getGPT: () => ({ model: normalized }) }, "main", function() {
+  var response = normalized._request("generate", {})
+  return { response: response, stats: { tokens: { prompt: 8, completion: 3 } } }
+}, ["Fixture"])
+row = normalizedFlow.snapshot().calls[0]
+check(row.prompt_tokens === 7 && row.completion_tokens === 3, "use normalized stats for missing transport counters")
+
+// Ollama can return its last NDJSON record without a newline.
+var ollama = { _requestStream: function() {
+  var frames = '{"message":{"content":"Done"},"done":false}\n{"done":true,"prompt_eval_count":11,"eval_count":4}'
+  return new java.io.ByteArrayInputStream(af.fromString2Bytes(frames, "UTF-8"))
+} }
+normalizedFlow.model({ getGPT: () => ({ model: ollama }) }, "main", function() {
+  var stream = ollama._requestStream("/api/chat", {})
+  try { stream.readAllBytes() } finally { stream.close() }
+}, ["Fixture"])
+row = normalizedFlow.snapshot().calls[1]
+check(row.prompt_tokens === 11 && row.completion_tokens === 4, "capture final Ollama NDJSON counters")
+print("PASS: normalized adapter usage and Ollama NDJSON counters")

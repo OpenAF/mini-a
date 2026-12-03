@@ -4423,14 +4423,18 @@ MiniA.prototype._nativeToolFinalText = function(response) {
   return text
 }
 
-MiniA.prototype._promptStreamWithStatsCompat = function(llmInstance, prompt, jsonFlag, onDelta) {
+// Preserve the raw streaming envelope while recording the direct adapter call in Advanced.
+MiniA.prototype._promptStreamWithStatsCompat = function(llmInstance, prompt, jsonFlag, onDelta, role, modelConfig) {
   if (!isObject(llmInstance)) throw new Error("Invalid LLM instance for streaming")
 
   var gptInstance = isFunction(llmInstance.getGPT) ? llmInstance.getGPT() : __
   if (isObject(gptInstance)) {
     if (isObject(gptInstance.model) && isFunction(gptInstance.model.rawPromptStream) && isFunction(gptInstance.getLastStats)) {
-      var response = gptInstance.model.rawPromptStream(prompt, void 0, void 0, jsonFlag === true, void 0, onDelta)
-      return { response: response, stats: gptInstance.getLastStats() }
+      var invoke = function(input) {
+        var response = gptInstance.model.rawPromptStream(input, void 0, void 0, jsonFlag === true, void 0, onDelta)
+        return { response: response, stats: gptInstance.getLastStats() }
+      }
+      return this._callFlow ? this._callFlow.model(llmInstance, role, invoke, [prompt], modelConfig) : invoke(prompt)
     }
   }
 
@@ -10273,7 +10277,7 @@ MiniA.prototype._instrumentStartupLlm = function(llm, role, modelConfig) {
       }
       depth++
       try {
-        response = parent._callFlow ? parent._callFlow.model(llm, role, original, arguments, modelConfig && modelConfig.streamUsage) : original.apply(llm, arguments)
+        response = parent._callFlow ? parent._callFlow.model(llm, role, original, arguments, modelConfig) : original.apply(llm, arguments)
         return response
       }
       finally {
@@ -23012,6 +23016,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       // tool_calls from the final chunk and continues streaming the follow-up text,
       // mirroring the non-streaming promptWithStats fallback.
       var currentModelConfig = useLowCost ? this._oaf_lc_model : this._oaf_model
+      var currentModelRole = useLowCost ? "lc" : "main"
       var isOllamaToolJsonConflict = this._shouldDisableStreamingForOllamaToolCallTurn(
         currentModelConfig,
         this._useToolsActual === true,
@@ -23066,9 +23071,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           // native tools, so usejsontool remains stream-compatible there.
           var isNativeJsonToolCallMode = this._shouldDisableStreamingForJsonToolTurn(args.usejsontool, this._useToolsActual)
           if (canStreamJson && !noJsonPromptFlag && !isOllamaToolJsonConflict && !isNativeJsonToolCallMode) {
-            return this._promptStreamWithStatsCompat(currentLLM, prompt, true, onDelta)
+            return this._promptStreamWithStatsCompat(currentLLM, prompt, true, onDelta, currentModelRole, currentModelConfig)
           } else if (canStream && !isNativeJsonToolCallMode) {
-            return this._promptStreamWithStatsCompat(currentLLM, prompt, false, onDelta)
+            return this._promptStreamWithStatsCompat(currentLLM, prompt, false, onDelta, currentModelRole, currentModelConfig)
           }
           if (!noJsonPromptFlag && !isOllamaToolJsonConflict && isDef(currentLLM.promptJSONWithStats)) {
             return this._promptStructuredWithStats(currentLLM, prompt, this._actionResponseSchema(), args, this._useToolsActual === true)

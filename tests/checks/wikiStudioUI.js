@@ -3,6 +3,7 @@ class Element {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attributes = {}; this.dataset = {}; this.listeners = {}; this.value = ''; this.hidden = false; this._text = ''; this.className = ''; this.classList = { add: (...names) => this.className += ' ' + names.join(' '), contains: n => this.className.split(' ').includes(n), toggle: (n, on) => { this.className = this.className.split(' ').filter(x => x !== n).concat(on ? [n] : []).join(' ') } } }
   get textContent() { return this._text + this.children.map(n => n.textContent).join('') }
   set textContent(v) { this._text = String(v); this.children = [] }
+  get options() { return this.tagName === 'SELECT' ? this.children : undefined }
   get isConnected() { return this.tagName === 'BODY' || !!this.parentElement?.isConnected }
   append(...nodes) {
     for (const n of nodes) {
@@ -107,6 +108,8 @@ context.api = async (path, method = 'GET', body) => {
     return { path: 'Guides/intro.md', content: '# Introduction\nSafe text', revision: 'revision-1' }
   if (path.includes('/backlinks'))
     return { links: [] }
+  if (/^(wikis\/a\/)?search\?/.test(path))
+    return { results: [{ path: 'index.md' }] }
   if (path.includes('/overview'))
     return { studio: { pageCount: 2, pendingRecovery: [] } }
   if (path.includes('/sources') && method === 'POST')
@@ -146,6 +149,35 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   assert.equal(run('jobTitle({operation:"ingest.run",status:"completed",params:{dryrun:true,sourceId:"old-source"}})'), 'Previewed old-source')
   assert.equal(run('jobTitle({operation:"ingest.run",status:"completed",params:{dryrun:false,sourceName:"Team notes"}})'), 'Imported Team notes')
   const view = document.getElementById('view')
+  // Returning to Pages after typing, without first submitting, restores a valid mode and scope.
+  const searchMode = field(view, 'Search mode')
+  assert(!searchMode.closest('.studio-disclosure'), 'Search mode stays visible with Advanced options collapsed')
+  assert.equal(searchMode.value, 'Index')
+  assert(searchMode.options.find(option => option.value === 'Graph').disabled)
+  const query = field(view, 'Search pages')
+  query.value = 'local notes'
+  await query.fire('input')
+  await run('navigate("Overview")')
+  await run('navigate("Pages")')
+  const lastSearch = () => calls.filter(c => /^(wikis\/a\/)?search\?/.test(c.path)).at(-1).path
+  assert(lastSearch().startsWith('wikis/a/search?'))
+  assert.equal(new URLSearchParams(lastSearch().split('?')[1]).get('mode'), 'index')
+  // Changing scope allows graph modes again and sends the selected mode to all-wiki search.
+  const searchScope = field(view, 'Search in')
+  searchScope.value = 'All registered wikis'
+  await searchScope.fire('change')
+  const restoredMode = field(view, 'Search mode')
+  assert(!restoredMode.options.find(option => option.value === 'Combined').disabled)
+  restoredMode.value = 'Combined'
+  await restoredMode.fire('change')
+  await click(view, 'Search')
+  assert(lastSearch().startsWith('search?'))
+  assert.equal(new URLSearchParams(lastSearch().split('?')[1]).get('mode'), 'combined')
+  searchScope.value = 'This wiki'
+  await searchScope.fire('change')
+  assert.equal(restoredMode.value, 'Index')
+  field(view, 'Search pages').value = ''
+  await field(view, 'Search pages').fire('input')
   await run('SummaryCache.load("a")')
   const scans = () => calls.filter(c => /\/(overview|lint|graph\/stats)$/.test(c.path)).length
   const gathered = scans()

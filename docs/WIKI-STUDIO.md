@@ -144,8 +144,7 @@ root never counts as an overlap, and new (virtual) folders are not offered.
 
 ### Search modes
 
-Under **Pages → Advanced options**, the **Search with** selector works for one wiki or all registered
-wikis:
+On **Pages**, choose a **Search mode** next to the search box. Use **Search in** under **Advanced options** to search across all registered wikis.
 
 - **Index**: the full-text search index (`wiki.search`), as before.
 - **Graph**: pages that the knowledge-graph snapshot links to matching concepts

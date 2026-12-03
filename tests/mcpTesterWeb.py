@@ -346,7 +346,7 @@ def chat_boundary(base, tmp, browser):
         # Exercise the provider adapter's normal streaming reader and actual UTF-8 SSE payload.
         script = ('load(' + json.dumps(str(base / "js/web/mini-a-call-flow.js")) + ');'
                   'var flow = new MiniAWebCallFlow(), llm = $llm();'
-                  'flow.model(llm, "main", llm.promptStreamWithStats, ["Hello"], true);'
+                  'flow.model(llm, "main", llm.promptStreamWithStats, ["Hello"], {streamUsage:true});'
                   'print(JSON.stringify(flow.snapshot().calls))')
         streamed = subprocess.run(["oaf", "-c", script], cwd=tmp, env=env, check=True, capture_output=True, timeout=20)
         row, = json.loads(streamed.stdout)

@@ -4648,17 +4648,18 @@ MCP byte counts cover tool arguments and results. These sizes exclude HTTP heade
 The server keeps the latest 128 calls in memory per conversation, including failed
 attempts. The flow stores measurements and call names only.
 
-For an OpenAI-compatible Chat Completions endpoint that supports streaming usage,
-add `streamUsage: true` to that model definition.
+Advanced conversations request streaming usage by default for Chat Completions
+on `api.openai.com`. For another OpenAI-compatible endpoint that supports
+streaming usage, add `streamUsage: true` to its model definition. Set
+`streamUsage: false` to disable the default for OpenAI.
 
 ```bash
-export OAF_MODEL="(type: openai, model: gpt-5-mini, key: 'your-openai-key', streamUsage: true)"
+export OAF_MODEL="(type: openai, url: 'https://provider.example/v1', model: 'your-model', key: 'your-provider-key', streamUsage: true)"
 ```
 
-In Advanced conversations this sends `stream_options.include_usage=true` on
-streaming Chat Completions requests. An explicit `include_usage` value in the
-provider parameters takes precedence. Output tokens remain unavailable when the
-provider omits the counter.
+An explicit `stream_options.include_usage` value in the provider parameters takes
+precedence. Call Flow updates when a usage report arrives. Output tokens remain
+unavailable when the provider omits the counter.
 
 With `useutils=true`, Advanced agent runs can request browser input using
 `userInput` (the default tool catalog), or `question` when `usestdutils=true`.

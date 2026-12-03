@@ -291,6 +291,8 @@
     ops.execute(ops.spec("graph.build", { extraction: "structural", modelHelp: "off" }), { confirm: true })
     var index = search("index")
     assert(index.results[0].path, "kafka.md", "Index search ranks the Kafka page first")
+    assert(search(__).results[0].path, "kafka.md", "Omitted mode defaults to index")
+    assert(search("").results[0].path, "kafka.md", "Empty mode from older clients defaults to index")
     var graph = search("graph")
     assert(graph.results.some(function(r) { return r.path === "kafka.md" && r.matchedBy.join() === "graph" }), true, "Graph search returns grounded pages")
     var combined = search("combined")

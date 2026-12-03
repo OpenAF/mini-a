@@ -246,7 +246,8 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
     }
     if (read) {
       if (route === "graph/stats" && (!w.graph.enabled || !io.fileExists(w.root + "/.mini-a-wiki-graph/graph.json"))) return { stats: { enabled: w.graph.enabled, snapshotAvailable: false }, source: "markdown-links-fallback", freshness: "No active extracted graph snapshot. The graph viewer uses current Markdown links.", semantic: "Not inferred; semantic extraction is opt-in" }
-      if (route === "search" && isDef(q.mode) && q.mode !== "index") return self.modeSearch(w, q)
+      // Older Studio clients can send an empty mode when restoring a search.
+      if (route === "search" && isDef(q.mode) && q.mode !== "" && q.mode !== "index") return self.modeSearch(w, q)
       var operations = { overview: "wiki.context", tree: "wiki.tree", pages: "wiki.list", search: "wiki.search", backlinks: "wiki.backlinks", lint: "wiki.lint", "graph/stats": "graph.stats", "graph/related": "graph.neighbors" }, op = operations[route]
       WikiStudio.assert(op, 404, "not_found", "Route not found")
       var params = {}, paging = WikiStudioServer.paginate([], q)

@@ -73,6 +73,16 @@ MiniAWebCallFlow.prototype.finish = function(row, output, usage, failed, streamB
   } finally { this.lock.unlock() }
 }
 
+// Publish provider counters as they arrive, without adding a reply event.
+MiniAWebCallFlow.prototype.updateUsage = function(row, usage, fillMissing) {
+  this.lock.lock()
+  try {
+    var changed = Object.keys(usage).filter(key => fillMissing ? isUnDef(row[key]) : row[key] !== usage[key])
+    changed.forEach(key => { row[key] = usage[key] })
+    if (changed.length) this.sequence++
+  } finally { this.lock.unlock() }
+}
+
 MiniAWebCallFlow.prototype.snapshot = function() {
   this.lock.lock()
   try { return { calls: this.calls.map(row => Object.assign({}, row)), dropped: this.dropped, revision: this.sequence } }
@@ -147,7 +157,7 @@ MiniAWebCallFlow.largeEvent = function() {
 
 // Count consumed bytes and observe each SSE or NDJSON event on its own request.
 MiniAWebCallFlow.prototype.observeStream = function(stream, row, frame) {
-  var flow = this, usage = {}, bytes = 0, ended = false, failed = false
+  var flow = this, bytes = 0, ended = false, failed = false
   var payload = "", parser, invalid = false, sse = false, prefix = "", lineKind
 
   // Parse small events as before and switch to incremental parsing for large ones.
@@ -174,7 +184,9 @@ MiniAWebCallFlow.prototype.observeStream = function(stream, row, frame) {
     try {
       if (invalid || (!parser && !/"(?:usage|usageMetadata|tokens|prompt_tokens|completion_tokens|total_tokens|eval_count|prompt_eval_count|error)"\s*:|"response\.failed"/.test(payload))) return
       var event = parser ? parser.finish() : JSON.parse(payload.trim())
+      var usage = {}
       MiniAWebCallFlow.usage(usage, event)
+      if (Object.keys(usage).length) flow.updateUsage(row, usage)
       if (event.error || event.type === "response.failed") failed = true
     } catch (ignoreNonJson) {
     } finally {
@@ -219,7 +231,7 @@ MiniAWebCallFlow.prototype.observeStream = function(stream, row, frame) {
     ended = true
     linePart("", true)
     if (sse) record()
-    flow.finish(row, __, usage, failed || error === true, bytes)
+    flow.finish(row, __, __, failed || error === true, bytes)
   }
   var sink = new JavaAdapter(java.io.OutputStream, {
     write: function(buffer, offset, length) {
@@ -257,7 +269,7 @@ MiniAWebCallFlow.prototype.modelContext = function(llm) {
         var frame = MiniAWebCallFlow.frame.get()
         if (!frame || frame.transport !== model || (isString(verb) && verb.toUpperCase() !== "POST")) return send.apply(this, arguments)
         if (frame.finishStream) frame.finishStream(false)
-        // Request usage only for opted-in Chat streams. Preserve an explicit provider parameter.
+        // Request Chat stream usage where supported. Preserve an explicit provider parameter.
         var requestArgs = arguments
         if (frame.streamUsage && openAI && method === "_requestStream" && isString(uri) && /(?:^|\/)chat\/completions(?:\?|$)/.test(uri) &&
             isMap(body) && body.stream === true && (isUnDef(body.stream_options) || (isMap(body.stream_options) && isUnDef(body.stream_options.include_usage)))) {
@@ -292,11 +304,16 @@ MiniAWebCallFlow.prototype.modelContext = function(llm) {
 }
 
 // Adapters without a visible transport still expose their prompt, answer and normalized provider usage.
-MiniAWebCallFlow.prototype.model = function(llm, role, invoke, args, streamUsage) {
+MiniAWebCallFlow.prototype.model = function(llm, role, invoke, args, modelConfig) {
   var local = MiniAWebCallFlow.frame
   var previous = local.get()
   if (previous && previous.llm === llm && previous.flow === this) return invoke.apply(llm, args)
-  var frame = { flow: this, llm: llm, role: role, requests: 0, streamUsage: streamUsage === true }
+  var config = modelConfig || {}
+  // OpenAI supports this option. Proxies and other compatible endpoints may reject it.
+  var directOpenAI = config.type === "openai" && (isUnDef(config.mode) || config.mode === "openai") &&
+    (isUnDef(config.url) || /^https:\/\/api\.openai\.com(?:\/v1)?\/*$/i.test(config.url))
+  var streamUsage = isDef(config.streamUsage) ? config.streamUsage === true : directOpenAI
+  var frame = { flow: this, llm: llm, role: role, requests: 0, streamUsage: streamUsage }
   try { frame.transport = this.modelContext(llm) } catch (ignoreUnsupportedAdapter) {}
   local.set(frame)
   var start = Date.now(), response, failed = true
@@ -310,16 +327,12 @@ MiniAWebCallFlow.prototype.model = function(llm, role, invoke, args, streamUsage
     if (previous) local.set(previous)
     else local.remove()
     if (frame.finishStream) frame.finishStream(failed)
-    if (frame.requests === 1 && frame.last.stream && response && response.stats) {
-      // Some providers attach usage to a large terminal SSE record. OpenAF may already have parsed it.
+    if (frame.requests === 1 && !frame.last.failed && response && response.stats) {
+      // Some adapters expose additional counters only in their normalized stats.
+      // A prompt with several transport attempts cannot safely attribute those stats to a row.
       var finalUsage = {}
       MiniAWebCallFlow.usage(finalUsage, response.stats)
-      this.lock.lock()
-      try {
-        var missing = Object.keys(finalUsage).filter(key => isUnDef(frame.last[key]))
-        missing.forEach(key => { frame.last[key] = finalUsage[key] })
-        if (missing.length) this.sequence++
-      } finally { this.lock.unlock() }
+      this.updateUsage(frame.last, finalUsage, true)
     } else if (!frame.requests) {
       var row = content || this.begin("llm", role, input, "content", start)
       var usage = {}

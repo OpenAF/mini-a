@@ -283,6 +283,7 @@ button[aria-pressed=true], .page-tree [role=treeitem][aria-selected=true] > .tre
 }
 #view .metrics > button { margin: 0 }
 .pages-view .page-preview { line-height: 1.65 }
+.row > label.page-search-mode { flex: 0 0 auto }
 .page-preview p, .page-preview li { max-width: 78ch }
 .page-preview button, article[aria-label="Safe Markdown preview"] p button {
   display: inline;

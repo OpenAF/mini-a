@@ -1458,23 +1458,30 @@ function showMenu(anchor, entries) {
 async function pagesView(content, requestedPath, pane) {
   content.classList.add("pages-view")
   const state=pageState(), toolbar=row(content), kinds=new Map();
-  const search=field(toolbar,"Search pages"); search.type="search";
-  button(toolbar, "Search", () => searchPages())
   var searchTuning = await workflowTuning(content, "search", { limit: "Results per page (1–200)" })
-  const scope=field(searchTuning.box,"Search in",["This wiki","All registered wikis"]);
-  // Index = full-text search index; Graph = pages grounded in the knowledge graph; Combined = both, rank-fused.
-  const mode=field(searchTuning.box,"Search with",["Index","Graph","Combined"]);
-  mode.title="Index: full-text search index. Graph: pages linked to matching graph concepts and metadata. Combined: both, merged by rank.";
 
-  el("p", "All-wiki search examines at most 100 hits per wiki.", searchTuning.box).className = "muted";
-  const graphOff=currentWiki.graph?.enabled!==true;
-  function syncModes(){
-    const local=scope.value==="This wiki";
-    [...mode.children].forEach(option=>{option.disabled=local&&graphOff&&option.value!=="Index";});
-    if([...mode.children].find(option => option.value === mode.value)?.disabled)mode.value="Index";
-    mode.title=local&&graphOff?"Graph is disabled for this wiki in Settings; only index search is available.":"Index: full-text search index. Graph: pages linked to matching graph concepts and metadata. Combined: both, merged by rank.";
+  // Keep the search mode visible and restore valid selections when returning to Pages.
+  var search = field(toolbar, "Search pages", undefined, state.query || "")
+  search.type = "search"
+  var searchModes = ["Index", "Graph", "Combined"]
+  var mode = field(toolbar, "Search mode", searchModes, searchModes.includes(state.mode) ? state.mode : "Index")
+  mode.parentElement.classList.add("page-search-mode")
+  button(toolbar, "Search", () => searchPages())
+  var scope = field(searchTuning.box, "Search in", ["This wiki", "All registered wikis"], state.scope === "All registered wikis" ? state.scope : "This wiki")
+  el("p", "All-wiki search examines at most 100 hits per wiki.", searchTuning.box).className = "muted"
+  var graphOff = currentWiki.graph?.enabled !== true
+
+  // Graph modes require a graph for local search and can report per-wiki coverage for all-wiki search.
+  function syncModes() {
+    var indexOnly = scope.value === "This wiki" && graphOff
+    Array.from(mode.options).forEach(function(option) {
+      option.disabled = indexOnly && option.value !== "Index"
+    })
+    if (indexOnly || !searchModes.includes(mode.value)) mode.value = "Index"
+    mode.title = indexOnly
+      ? "Graph is disabled for this wiki in Settings. Index search is available."
+      : "Index: full-text search index. Graph: pages linked to matching graph concepts and metadata. Combined: both, merged by rank."
   }
-  scope.onchange = syncModes
   syncModes()
   button(toolbar, "Graph", () => navigate("Graph"), "graph")
   const split=el("div",undefined,content);split.className="split";
@@ -1843,13 +1850,25 @@ async function pagesView(content, requestedPath, pane) {
     button(toolbar, "New folder", () => newFolderAt(state.folder), "folder")
   }
   var searchVersion = 0
+
+  // A change of search options invalidates results and paging from the previous search.
+  function searchOptionsChanged() {
+    syncModes()
+    searchVersion++
+    Object.assign(state, { scope: scope.value, mode: mode.value, offset: 0 })
+    results.hidden = true
+  }
+  scope.onchange = searchOptionsChanged
+  mode.onchange = searchOptionsChanged
+
+  // Send an explicit mode for local and all-wiki searches.
   async function searchPages(offset=0){
     const version = ++searchVersion
     Object.assign(state, { query: search.value, scope: scope.value, mode: mode.value, offset })
     const query=search.value.trim();results.replaceChildren();results.hidden=!query;if(!query)return;
     el("h4","Search results",results);
-    const modeParam=mode.value==="Index"?"":"&mode="+mode.value.toLowerCase();
-    const response=await StudioApi.request((scope.value==="All registered wikis"?"search":wikiPath("search"))+"?q="+encodeURIComponent(query)+"&limit="+searchTuning.values().limit+"&offset="+offset+modeParam);
+    var params = new URLSearchParams({ q: query, limit: searchTuning.values().limit, offset: offset, mode: mode.value.toLowerCase() })
+    var response = await StudioApi.request((scope.value === "All registered wikis" ? "search" : wikiPath("search")) + "?" + params)
     if (version !== searchVersion || !results.isConnected) return
     if(response.warning)el("p",response.warning,results);if(response.coverage)technical(response.coverage,results,"Search coverage");
     const items=response.results||response.items||[];
@@ -1876,17 +1895,12 @@ async function pagesView(content, requestedPath, pane) {
   search.onkeydown=safely(async e=>{if(e.key==="Enter"){e.preventDefault();await searchPages();}});search.oninput = function() {
     searchVersion++
     state.query = search.value
+    state.offset = 0
     if (!search.value) results.hidden = true
   }
   const savedScroll = state.scroll
   await refresh()
-  if (state.query) {
-    search.value = state.query
-    scope.value = state.scope
-    mode.value = state.mode
-    syncModes()
-    await searchPages(state.offset)
-  }
+  if (state.query) await searchPages(state.offset)
   aside.scrollTop = savedScroll
   aside.onscroll = () => { state.scroll = aside.scrollTop }
   const landing = treeItems().find(item => item.dataset.path === "index.md")
