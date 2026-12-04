@@ -1648,6 +1648,60 @@ function __miniAEstimateTextTokens(value) {
   return Math.ceil((isString(value) ? value : stringify(value, __, "")).length / 4)
 }
 
+// Estimate the mix of the input. The provider's input count sets the total.
+function __miniAContextInputWeights(body) {
+  var messages = body.messages || body.contents || body.input
+  if (isString(messages)) messages = [{ role: "user", content: messages }]
+  if (!isArray(messages)) return
+
+  var weights = { system: 0, user: 0, tool: 0, other: 0, toolDefinitions: 0, toolResults: 0 }
+  var instructions = body.system || body.system_instruction || body.systemInstruction || body.instructions
+  if (isMap(instructions) && isArray(instructions.parts)) instructions = instructions.parts
+  if (!isArray(instructions) || instructions.length > 0) weights.system = __miniAEstimateTextTokens(instructions)
+  var tools = body.tools || body.toolConfig
+  if (!isArray(tools) || tools.length > 0) weights.toolDefinitions = __miniAEstimateTextTokens(tools)
+
+  messages.forEach(function(message) {
+    if (isUnDef(message) || message === null) return
+    if (isString(message)) {
+      weights.user += __miniAEstimateTextTokens(message)
+      return
+    }
+    var role = message.role
+    if (role === "system" || role === "developer") {
+      weights.system += __miniAEstimateTextTokens(message.content || message.parts || message)
+    } else if (role === "tool" || role === "function" || role === "observation" ||
+               message.type === "function_call_output" || message.type === "custom_tool_call_output") {
+      weights.toolResults += __miniAEstimateTextTokens(message)
+    } else if (role === "user") {
+      var content = message.parts || message.content
+      if (!isArray(content)) content = [content]
+      content.forEach(function(part) {
+        if (isUnDef(part) || part === null) return
+        var tool = part.type === "tool_result" || part.functionResponse || part.toolResult
+        var target = tool ? "toolResults" : "user"
+        weights[target] += __miniAEstimateTextTokens(isString(part.text) ? part.text : part)
+      })
+    } else {
+      // Earlier assistant turns and opaque provider items consume input capacity.
+      weights.other += __miniAEstimateTextTokens(message)
+    }
+  })
+  weights.tool = weights.toolDefinitions + weights.toolResults
+  return weights
+}
+
+// Use the last conversation's input when an adapter or older snapshot lacks request weights.
+function __miniAConversationInputWeights(entries) {
+  if (!isArray(entries) || entries.length === 0) return
+  var last = entries[entries.length - 1]
+  var lastIsOutput = isMap(last) && (last.role === "assistant" || last.role === "model")
+  var weights = __miniAContextInputWeights({ messages: lastIsOutput ? entries.slice(0, -1) : entries })
+  // Saved messages omit the definitions attached to the request.
+  delete weights.toolDefinitions
+  return weights
+}
+
 // Resolve access declarations consistently for execution and tester diagnostics.
 function __miniAToolExecutionHints(tool) {
   var info = isObject(tool) ? tool : {}, a = info.annotations || {}, m = info.metadata || {}

@@ -2419,7 +2419,7 @@ MiniAWikiRetrievalV2.prototype.search = function(query, options) {
       }
       if (opts.__wikiSuppressSource !== true) {
         if (out.stages.indexOf("cite") < 0) out.stages.push("cite")
-        measure("citationDecoration", function() { self.manager._decorateEntry(result) })
+        measure("citationDecoration", function() { self.manager._decorateEntry(result, { sourceBrowser: hit.page.metadata.source_browser }) })
       }
       results.push(result)
     })
@@ -2486,7 +2486,7 @@ MiniAWikiRetrievalV2.prototype._clipEvidence = function(record, window, query, c
   if(record.structure&&record.charEnd<record.structure.charEnd)record.next={path:record.ref,revision:record.revision,charStart:record.charEnd,charEnd:record.structure.charEnd,maxChars:8000,reason:"remaining-structure"}
   if(record.charStart>window.charStart)record.before={path:record.ref,revision:record.revision,charStart:window.charStart,charEnd:record.charStart,maxChars:8000,reason:"omitted-prefix-output-budget"}
   delete record[this.manager._sourceField]; delete record.citation
-  this.manager._decorateEntry(record,{section:window.headingId,lineStart:record.lineStart,lineEnd:record.lineEnd,startLine:record.lineStart,endLine:record.lineEnd,revision:record.revision})
+  this.manager._decorateEntry(record,{section:window.headingId,lineStart:record.lineStart,lineEnd:record.lineEnd,startLine:record.lineStart,endLine:record.lineEnd,revision:record.revision,sourceBrowser:window.sourceBrowser})
   if(record[this.manager._sourceField])record.citation=record[this.manager._sourceField]
 }
 
@@ -2542,7 +2542,7 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
         if (hit.graphSupports) record.graphReferences = hit.graphSupports.map(function(s) {return {path:s.path,revision:s.page.revision}})
         var provenance = MiniAWikiRetrievalV2.trustedProvenance(hit.page.metadata)
         if (Object.keys(provenance).length) record.provenance = provenance
-        var window = { text: text, charStart: r.charStart, charEnd: r.charEnd, startLine: r.startLine, headingId: r.headingId }
+        var window = { text: text, charStart: r.charStart, charEnd: r.charEnd, startLine: r.startLine, headingId: r.headingId, sourceBrowser: hit.page.metadata.source_browser }
         windows[r.wikiId + ":" + r.passageId] = window
         if (r.structure) record.structure = clone(r.structure)
         clip(record, window, query, text.length)

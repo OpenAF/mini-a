@@ -439,6 +439,82 @@
     ow.test.assert(gemini.conv()[0].parts[0].text === prompt2, true, "Gemini parts shape preserved")
   }
 
+  exports.testModelContextDiscovery = function() {
+    load("mini-a.js")
+    withVm(function(vm) {
+      var agent = new MiniA(), reads = [], conversation = []
+      var gpt = {
+        __type: "gemini",
+        getModelName: function() { return "large" },
+        getModelLimits: function(model) {
+          reads.push(model)
+          return model === "large" ? { maxInputTokens: 14000, maxOutputTokens: 1000, source: "fixture" } :
+            { contextWindow: 2500, maxInputTokens: 2000, maxOutputTokens: 800, source: "fixture" }
+        },
+        getConversation: function() { return conversation },
+        setConversation: function(value) { conversation = value }
+      }
+      var llm = { getGPT: function() { return gpt } }
+      agent._historyVm = vm
+      agent._oaf_model = { type: "gemini", options: { params: { generationConfig: { maxOutputTokens: 500 } } } }
+      agent._sessionArgs = { goal: "Inspect", maxcontextdiscovery: true }
+      agent._projectContextInvocation(llm, "Inspect", "executor")
+      ow.test.assert(agent.getHistoryVmDiagnostics().model_budget.input_budget, 14000, "Separate input ceiling keeps the full prompt budget")
+      agent._projectContextInvocation(llm, "Inspect", "executor", { modelId: "small" })
+      var budget = agent.getHistoryVmDiagnostics().model_budget
+      ow.test.assert(budget.input_budget, 2000, "Shared context accounts for output once")
+      ow.test.assert(budget.output_reserve, 500, "Nested generation options control the reserve")
+      agent._projectContextInvocation(llm, "Inspect", "executor", { modelId: "small" })
+      ow.test.assert(reads, ["large", "small"], "Cache is scoped to the dispatched model")
+      agent._sessionArgs.contextguard = true
+      agent._sessionArgs.contextguardbudget = 2100
+      agent._projectContextInvocation(llm, "Inspect", "executor", { modelId: "small" })
+      ow.test.assert(agent.getHistoryVmDiagnostics().model_budget.input_budget, 1600, "Explicit guard can reduce the discovered budget")
+      agent._sessionArgs.maxcontext = 10000
+      agent._projectContextInvocation(llm, "Inspect", "executor", { modelId: "unseen" })
+      ow.test.assert(reads, ["large", "small"], "An explicit maxcontext skips discovery on the request path")
+      agent._recordConversationContextUsage({ prompt_tokens: 1100, completion_tokens: 20 }, llm)
+      ow.test.assert(agent._conversationContextUsage.discoveredMaxInput, 14000, "Opted-in usage display retains provider metadata with an explicit limit")
+      ow.test.assert(agent._getEffectiveContextBudget(agent._sessionArgs, 0, llm), 10000, "Display metadata does not change request budgeting")
+      ow.test.assert(reads, ["large", "small"], "Display metadata shares the existing lookup cache")
+    }, { contextVirtualization: true })
+
+    var idle = new MiniA(), catalogCalls = 0
+    idle._readModelLimitCatalog = function() {
+      catalogCalls++
+      return { fetched: now() - 60000, models: { openai: { models: { sample: { limit: { context: 24000, output: 1000 } } } } } }
+    }
+    var openai = { __type: "openai", getModelName: function() { return "sample" }, getModelInfo: function() { throw "fixture unavailable" } }
+    var config = { type: "openai", options: { model: "sample" } }
+    ow.test.assert(isUnDef(idle._discoverContextBudget(openai, config, __, 4096, {})), true, "Discovery defaults off")
+    ow.test.assert(isUnDef(idle._discoverContextBudget(openai, config, __, 4096, { maxcontextdiscovery: true, maxcontent: 3000 })), true, "Positive maxcontent alias skips discovery")
+    var fallback = idle._discoverContextBudget(openai, config, __, 4096, { maxcontextdiscovery: true })
+    ow.test.assert(fallback.input_budget, 23000, "Catalog is used after a failed provider lookup")
+    ow.test.assert(fallback.catalog_age_seconds >= 60, true, "Last successful catalog age is reported")
+    config.options.url = "https://private.example"
+    var unknown = idle._discoverContextBudget(openai, config, __, 4096, { maxcontextdiscovery: true })
+    ow.test.assert(unknown.source, "unknown", "Private endpoint must not borrow a public model limit")
+    ow.test.assert(catalogCalls, 1, "Only explicitly eligible endpoints fetch the catalog")
+    ow.test.assert(idle.getHistoryVmDiagnostics().active, false, "Discovery does not enable History VM")
+  }
+
+  exports.testProviderUsageAccounting = function() {
+    load("mini-a.js")
+    var agent = new MiniA()
+    ow.test.assert(agent._getReportedUsage({ vendor: "anthropic", tokens: { prompt: 8, cacheRead: 90, cacheCreation: 2, completion: 0 } }),
+      { input: 100, output: 0, total: 100 }, "Anthropic cache counters are additional input")
+    ow.test.assert(agent._getReportedUsage({ vendor: "openai", tokens: { prompt: 80, cached: 30, completion: 20, reasoning: 10 } }),
+      { input: 80, output: 20, total: 100 }, "OpenAI cached and reasoning tokens are subsets")
+    ow.test.assert(agent._getReportedUsage({ vendor: "gemini", tokens: { prompt: 80, completion: 10, thoughts: 5, total: 95 } }),
+      { input: 80, output: 15, total: 95 }, "Gemini reports thoughts separately from candidates")
+    ow.test.assert(agent._getReportedUsage({ tokens: { prompt: 100 }, rounds: [
+      { vendor: "bedrock", cacheTokensAdditional: true, tokens: { prompt: 10, cacheRead: 30, completion: 4, total: 14 } },
+      { tokens: { prompt: 15, completion: 1 } }, {}
+    ] }), { input: 55, output: 5, total: 60 }, "Round totals use effective input exactly once")
+    ow.test.assert(agent._resolveTrackedTokenTotal({ tokens: { prompt: 0, completion: 0 } }, 75), 0, "A reported zero is not an estimate")
+    ow.test.assert(agent._resolveTrackedTokenTotal({ usage: { currentTokens: 100 } }, 75), 75, "Session occupancy is not model usage")
+  }
+
   exports.testNativeRoundBudgetGuard = function() {
     load("mini-a.js")
     ;[false, true].forEach(function(streaming) {
@@ -460,10 +536,11 @@
           { role: "tool", tool_call_id: "old", tool_name: "lookup", content: huge },
           { role: "assistant", content: "Previous result consumed" }
         ])
-        var model = llm.getGPT().model
+        var model = llm.getGPT().model, lastInputWeights
         var reply = function(uri, body) {
           if (isArray(body.messages) && body.messages.length === 0) return { message: { role: "assistant", content: "" }, done: true }
           requests++
+          lastInputWeights = __miniAContextInputWeights(body)
           ow.test.assert(vm.estimateTokens(stringify(body.messages, __, "")) + vm.estimateTokens(stringify(body.tools, __, "")) + 256 + 256 <= 5000, true, "Every actual native dispatch fits, including recursive tool rounds")
           if (requests > 1) ow.test.assert(body.messages.some(function(entry) { return entry.role === "tool" && entry.content === current }), true, "Pending provider continuation sees the exact result")
           return { message: requests < 3
@@ -482,6 +559,9 @@
         ow.test.assert(agent._extractPrimaryResponseText(response), "Complete report", "Final native response survives paging")
         ow.test.assert(requests, 3, "Both recursive rounds dispatch exactly once")
         ow.test.assert(executions, 2, "Tools are never replayed")
+        agent._recordConversationContextUsage(model.getLastStats(), llm)
+        ow.test.assert(agent._conversationContextUsage.input, 100, "Context uses the final native round's reported input")
+        ow.test.assert(agent._conversationContextUsage.inputWeights, lastInputWeights, "Context role weights describe the final dispatched input")
         var canonical = vm.materializeConversation(llm.getGPT().getConversation())
         ow.test.assert(canonical.filter(function(entry) { return entry.role === "tool" && entry.content === current }).length, 2, "Full current tool results remain available in canonical history")
         ow.test.assert(canonical.filter(function(entry) { return entry.role === "tool" && entry.content === huge }).length, 1, "Archived prior result stays exact")

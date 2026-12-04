@@ -350,6 +350,7 @@
         if (!ready) throw new Error('Load valid JSON or SLON first.');
         if (!field.isConnected || field.disabled || field.readOnly || field.value !== original) throw new Error('The original field changed or is no longer available. Cancel and reopen its editor.');
         // Text inputs strip newlines: JSON must be compact when writing to them.
+        if (options.validate) options.validate(editor.value);
         var output = editor.format === 'json' ? JSON.stringify(editor.value) : editor.serialize('slon');
         if (!editor.valid) throw new Error('Correct the invalid fields first.');
         field.value = output;

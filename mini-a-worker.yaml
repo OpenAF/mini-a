@@ -92,6 +92,10 @@ help:
   - name     : delegationmaxretries
     desc     : "Default retry count for failed subtasks"
     mandatory: false
+  - name     : maxcontextdiscovery
+    desc     : Discover model limits for display and use them for request budgeting when maxcontext is unset or zero
+    mandatory: false
+    options  : ["true", "false"]
   - name     : maxcontext
     desc     : "Maximum allowed context tokens"
     mandatory: false
@@ -566,6 +570,7 @@ jobs:
     }
 
     // Initialize global state
+    args.maxcontextdiscovery = toBoolean(args.maxcontextdiscovery) === true
     global.__worker_args = args
     global.__worker_tasks = {}
     global.__worker_instanceId = genUUID()

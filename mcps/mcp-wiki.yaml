@@ -318,7 +318,7 @@ todo:
 
       read:
         name       : read
-        description: "Read a page from {{label}} by path. For long pages: call with countLines=true first, then with section= to read only the relevant heading. Never read a full page when a section read suffices.{{#if ($wikiHasSourceUrl)}} The result carries a {{$wikiSourceField}} URL, that page's canonical citation source; cite it when you use the page's content.{{/if}}"
+        description: "Read a page from {{label}} by path. For long pages: call with countLines=true first, then with section= to read only the relevant heading. Never read a full page when a section read suffices.{{#if ($wikiHasSourceUrl)}} Use the {{$wikiSourceField}} URL as the citation when present. Optional originalUrl and rawUrl identify the original document and its download.{{/if}}"
         inputSchema:
           type      : object
           properties:
@@ -368,7 +368,7 @@ todo:
 
       open:
         name       : open
-        description: "Inspect a page cheaply before reading it. Returns front matter, size, links, and heading boundaries, never the Markdown body. Pass a path or a wiki: reference returned by agentic search.{{#if ($wikiHasSourceUrl)}} The result carries a {{$wikiSourceField}} URL, that page's canonical citation source; cite it when you use the page's content.{{/if}}"
+        description: "Inspect a page cheaply before reading it. Returns front matter, size, links, and heading boundaries, never the Markdown body. Pass a path or a wiki: reference returned by agentic search.{{#if ($wikiHasSourceUrl)}} Use the {{$wikiSourceField}} URL as the citation when present. Optional originalUrl and rawUrl identify the original document and its download.{{/if}}"
         inputSchema:
           type      : object
           properties:
@@ -405,7 +405,7 @@ todo:
 
       grep:
         name       : grep
-        description: "Find exact terms inside one known page or folder. Returns bounded matching lines and small surrounding context; it never returns a whole document.{{#if ($wikiHasSourceUrl)}} The result carries a {{$wikiSourceField}} URL, that page's canonical citation source; cite it when you use the page's content.{{/if}}"
+        description: "Find exact terms inside one known page or folder. Returns bounded matching lines and small surrounding context; it never returns a whole document.{{#if ($wikiHasSourceUrl)}} Use the {{$wikiSourceField}} URL as the citation when present. Optional originalUrl and rawUrl identify the original document and its download.{{/if}}"
         inputSchema:
           type      : object
           properties:

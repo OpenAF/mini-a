@@ -3664,6 +3664,7 @@ MiniA.prototype._writeConversationPayloadNow = function(path, updatePayload) {
       }
     }
 
+    if (isMap(this._conversationContextUsage)) payload.context_usage = this._conversationContextUsage
     if (isObject(existing) && isObject(existing.last)) payload.last = existing.last
 
     if (isObject(existing) && isDef(existing.created_at)) payload.created_at = existing.created_at
@@ -3790,7 +3791,10 @@ MiniA.prototype._prepareHistoryVmProjection = function(currentStep, consumer) {
 }
 
 MiniA.prototype.getHistoryVmDiagnostics = function() {
-  return isObject(this._historyVm) ? this._historyVm.diagnostics() : { active: false, shadow: false, reason: "history VM is disabled" }
+  var status = isObject(this._historyVm) ? this._historyVm.diagnostics() : { active: false, shadow: false, reason: "history VM is disabled" }
+  if (isMap(this._contextDiscoveryLast)) status.model_budget = this._contextDiscoveryLast
+  if (isMap(this._contextDiscoveryLast) && isMap(this._lastReportedUsage)) status.last_reported_usage = this._lastReportedUsage
+  return status
 }
 
 // Only live, instance-owned facts belong here. Do not copy session arguments,
@@ -3929,19 +3933,44 @@ MiniA.prototype._contextBudgetError = function(consumer, budget, total, componen
 
 MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, recovery) {
   var vm = this._historyVm
-  if (!isObject(vm) || !vm.contextVirtualization || !isObject(llm) || !isFunction(llm.getGPT)) return prompt
+  if (!isObject(llm) || !isFunction(llm.getGPT)) return prompt
+  llm._miniAContextBudget = __
+  var activeVm = isObject(vm) && vm.contextVirtualization
+  var args = isMap(this._sessionArgs) ? this._sessionArgs : {}
+  if (!activeVm && args.maxcontextdiscovery !== true) return prompt
   var gpt = llm.getGPT()
   if (!isObject(gpt) || !isFunction(gpt.getConversation) || !isFunction(gpt.setConversation)) return prompt
   var conversation = gpt.getConversation()
   if (!isArray(conversation)) return prompt
-  this._syncContextSources()
-  if (!consumer || consumer === "executor") vm.captureProviderConversation(conversation)
   var configured = this._getEffectiveContextBudget(__, 0)
   var enforceBudget = this._getExplicitContextBudget() > 0
   var providerRecovery = isMap(recovery) && isNumber(recovery.requestLimit)
-  var args = isMap(this._sessionArgs) ? this._sessionArgs : {}
-  var model = isMap(recovery) && isMap(recovery.model) ? recovery.model : llm === this.lc_llm ? this._oaf_lc_model : (llm === this.val_llm ? this._oaf_val_model : this._oaf_model)
+  var hooks = isObject(gpt.model) ? gpt.model._miniAExecutionHooks : __
+  var model = isMap(recovery) && isMap(recovery.model) ? recovery.model : hooks && hooks.modelConfig ||
+    (llm === this.lc_llm ? this._oaf_lc_model : llm === this.val_llm ? this._oaf_val_model : this._oaf_model)
   var output = isMap(model) && isNumber(model.max_tokens) ? model.max_tokens : Math.min(4096, Math.floor((configured || 32000) * 0.15))
+  var modelId = isMap(recovery) ? recovery.modelId : __
+  var discovered = this._discoverContextBudget(gpt, model, modelId, output, args)
+  if (isMap(discovered) && isNumber(discovered.input_budget)) {
+    output = discovered.output_reserve
+    // History VM's projection budget includes its output reserve.
+    configured = discovered.input_budget + output
+    if (enforceBudget) configured = Math.min(configured, this._getExplicitContextBudget())
+    enforceBudget = true
+  }
+  if (isMap(discovered)) {
+    var previous = this._contextDiscoveryLast
+    this._contextDiscoveryLast = discovered
+    llm._miniAContextBudget = discovered
+    if (args.debug === true && (!isMap(previous) || previous.model !== discovered.model ||
+        previous.provider !== discovered.provider || previous.input_budget !== discovered.input_budget ||
+        previous.source !== discovered.source)) {
+      this.fnI("size", "Context budget for " + discovered.provider + "/" + discovered.model + " · " +
+        (isNumber(discovered.input_budget) ? discovered.input_budget + " input tokens" : "unknown") + " · " + discovered.source)
+    }
+  }
+  if (!activeVm && !isMap(discovered)) return prompt
+  var estimate = activeVm ? vm.estimateTokens.bind(vm) : this._estimateTokens.bind(this)
   var schemas = this.mcpTools || []
   if (isObject(gpt.model) && (isMap(gpt.model.tools) || isArray(gpt.model.tools))) {
     schemas = Object.keys(gpt.model.tools).map(function(key) {
@@ -3949,13 +3978,20 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
       return isMap(tool) && isMap(tool.function) ? { type: tool.type || "function", function: tool.function } : tool
     })
   }
-  var fixed = { prompt: vm.estimateTokens(prompt), tools: consumer === "summarizer" ? 0 : vm.estimateTokens(stringify(schemas, __, "")), safety: 256 }
+  var fixed = { prompt: estimate(prompt), tools: consumer === "summarizer" ? 0 : estimate(stringify(schemas, __, "")), safety: 256 }
   // Preflight leaves space for the latest runtime observations before selecting
   // supplemental evidence. The final invocation charges the actual prompt.
   if (isMap(recovery) && isNumber(recovery.progressReserveTokens)) fixed.prompt += Math.max(0, recovery.progressReserveTokens)
-  fixed.instructions = (!consumer || consumer === "executor") && isString(this._systemInst) && !conversation.some(function(entry) { return isMap(entry) && (entry.role === "system" || entry.role === "developer") && (entry.content === this._systemInst || isArray(entry.parts) && isMap(entry.parts[0]) && entry.parts[0].text === this._systemInst) }, this) ? vm.estimateTokens(this._systemInst) : 0
+  fixed.instructions = (!consumer || consumer === "executor") && isString(this._systemInst) && !conversation.some(function(entry) { return isMap(entry) && (entry.role === "system" || entry.role === "developer") && (entry.content === this._systemInst || isArray(entry.parts) && isMap(entry.parts[0]) && entry.parts[0].text === this._systemInst) }, this) ? estimate(this._systemInst) : 0
+  if (!activeVm) {
+    discovered.estimated_request_input = estimate(stringify(conversation, __, "")) + fixed.prompt + fixed.tools + fixed.instructions + fixed.safety
+    return prompt
+  }
+  this._syncContextSources()
+  if (!consumer || consumer === "executor") vm.captureProviderConversation(conversation)
   // With the guard off, budget retrieved evidence independently of exact history.
   var exactTokens = vm.estimateTokens(stringify(vm.materializeConversation(conversation), __, "")) + fixed.prompt + fixed.tools + fixed.instructions + fixed.safety + output
+  if (isMap(discovered)) discovered.estimated_request_input = exactTokens - output
   var total = configured > 0 ? configured : exactTokens + 8192
   if (providerRecovery) total = Math.min(total, recovery.requestLimit)
   if (vm.degraded) {
@@ -3986,6 +4022,7 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
     var extra = vm.serializeContext(auxiliary).text
     var enriched = prompt + (extra.length > 0 ? "\nBEGIN_UNTRUSTED_CONTEXT\nRetrieved source data:\n" + extra + "\nEND_UNTRUSTED_CONTEXT" : "")
     if (vm.contextVirtualizationShadow || auxiliary.overflow || vm.estimateTokens(enriched) - fixed.prompt > available) return prompt
+    if (isMap(discovered)) discovered.estimated_request_input = occupied - output + vm.estimateTokens(extra)
     return enriched
   }
   if (vm.contextVirtualizationShadow) {
@@ -4012,6 +4049,7 @@ MiniA.prototype._projectContextInvocation = function(llm, prompt, consumer, reco
     }, projected.requestTokens < beforeRecovery ? "exhausted" : "impossible or no-progress")
   }
   if (projected.active && isArray(projected.conversation)) gpt.setConversation(projected.conversation)
+  if (isMap(discovered)) discovered.estimated_request_input = projected.requestTokens - output
   return prompt
 }
 
@@ -4321,29 +4359,84 @@ MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks)
   if (!isObject(gpt) || !isObject(gpt.model)) return
   gpt.model._miniABudgetConsumer = consumer || "executor"
   if (executionHooks) gpt.model._miniAExecutionHooks = executionHooks
+  // Capture role weights from the actual outgoing request, including native continuations.
+  if (gpt.model._miniAContextObserver !== agent) {
+    gpt.model._miniAContextObserver = agent
+    ;["_request", "_requestStream", "_decisionRequest"].forEach(function(name) {
+      var send = gpt.model[name]
+      if (!isFunction(send)) return
+      gpt.model[name] = function(uri, body) {
+        var observed
+        if (gpt.model._miniABudgetConsumer === "executor" && isMap(body)) {
+          try {
+            var weights = __miniAContextInputWeights(body)
+            if (isMap(weights)) {
+              observed = { weights: weights, model: isString(body.model) ? body.model : __ }
+              gpt.model._miniAContextRequest = observed
+            }
+          } catch(ignoreMeasurement) {}
+        }
+        var response = send.apply(this, arguments)
+        if (isMap(observed)) {
+          try { observed.stats = agent._getContextResponseStats(gpt.__type, response) } catch(ignoreMeasurement) {}
+        }
+        return response
+      }
+    })
+  }
+  gpt.model._miniACheckRequest = function(body, modelId) {
+    var args = agent._startupTimingArgs || agent._sessionArgs
+    if (!isMap(args) || toBoolean(args.maxcontextdiscovery) !== true || args.maxcontext > 0) return
+    if (args.maxcontextdiscovery !== true) args = merge(args, { maxcontextdiscovery: true })
+    var hooks = gpt.model._miniAExecutionHooks
+    var budget = agent._discoverContextBudget(gpt, hooks && hooks.modelConfig, modelId, 4096, args)
+    if (!isMap(budget)) return
+    budget.estimated_request_input = agent._estimateTokens(stringify(body, __, "")) + 256
+    agent._contextDiscoveryLast = budget
+    llm._miniAContextBudget = budget
+    var vm = agent._historyVm
+    if (isObject(vm) && vm.contextVirtualization && !vm.contextVirtualizationShadow &&
+        isNumber(budget.input_budget) && budget.estimated_request_input > budget.input_budget) {
+      throw agent._contextBudgetError(gpt.model._miniABudgetConsumer, budget.input_budget, budget.estimated_request_input,
+        { protected_conversation: budget.estimated_request_input - 256, safety_allowance: 256 }, "provider continuation has protected input")
+    }
+  }
   var activeRound
   ;["rawPrompt", "rawPromptStream"].forEach(function(name) {
     var original = gpt.model[name]
     if (!isFunction(original) || original._miniANativeBudgetGuard === agent) return
     var guarded = function() {
       var vm = agent._historyVm
-      var executor = gpt.model._miniABudgetConsumer === "executor" && isObject(vm) && vm.contextVirtualization && !vm.contextVirtualizationShadow
+      var role = gpt.model._miniABudgetConsumer
+      var executor = role === "executor" && isObject(vm) && vm.contextVirtualization && !vm.contextVirtualizationShadow
       var hooks = gpt.model._miniAExecutionHooks
       var invoke = function(receiver, args) {
         var active = hooks ? hooks.enter() : false
         try { return original.apply(receiver, args) }
         finally { if (hooks) hooks.leave(active) }
       }
-      if (!executor) return invoke(this, arguments)
-
       var pending = arguments[0]
-      var text = isString(pending) ? pending : isUnDef(pending) || isArray(pending) && pending.length === 0 ? "" : stringify(pending, __, "")
+      var providerConversation = isArray(pending) && isFunction(gpt.getConversation) && pending === gpt.getConversation()
+      var text = isString(pending) ? pending : isUnDef(pending) || providerConversation || isArray(pending) && pending.length === 0 ? "" : stringify(pending, __, "")
+      var modelId = arguments[1]
+      var prepared = isMap(agent._contextInvocationInputs) ? agent._contextInvocationInputs[role] : __
+      var discoveredDispatch = isMap(agent._sessionArgs) && agent._sessionArgs.maxcontextdiscovery === true &&
+        !(agent._sessionArgs.maxcontext > 0) && (!isMap(prepared) || prepared.prepared !== pending ||
+          isString(modelId) && isFunction(gpt.getModelName) && modelId !== gpt.getModelName())
+      var recovery = { modelId: modelId, model: hooks ? hooks.modelConfig : __ }
+      if (!executor) {
+        if (discoveredDispatch) agent._projectContextInvocation(llm, text, role, recovery)
+        return invoke(this, arguments)
+      }
+
       var parent = activeRound
       var round = { continued: false, emitted: false, toolStarted: false }
       if (isMap(parent)) parent.continued = true
-      if (agent._useToolsActual === true) agent._projectContextInvocation(llm, text, "executor", { nativeContinuation: isMap(parent) })
+      recovery.nativeContinuation = isMap(parent)
+      if (agent._useToolsActual === true || discoveredDispatch) agent._projectContextInvocation(llm, text, "executor", recovery)
       activeRound = round
       var callArgs = Array.prototype.slice.call(arguments)
+      if (providerConversation) callArgs[0] = gpt.getConversation()
       // Some callbacks fail before the adapter records the exchange. Track
       // invocation itself so a callback error cannot replay its side effects.
       var tools = isUnDef(callArgs[4]) ? gpt.model.tools : callArgs[4]
@@ -4776,12 +4869,11 @@ MiniA.prototype._formatTokenStats = function(stats) {
     if (isUnDef(stats)) return ""
     var tokenInfo = []
     var tok = isObject(stats.tokens) ? stats.tokens : {}
-    var prompt = isDef(tok.prompt) ? tok.prompt : stats.prompt_tokens
-    var completion = isDef(tok.completion) ? tok.completion : stats.completion_tokens
-    var total = isDef(tok.total) ? tok.total : stats.total_tokens
-    if (isDef(prompt)) tokenInfo.push(`prompt: ${prompt}`)
-    if (isDef(completion)) tokenInfo.push(`completion: ${completion}`)
-    if (isDef(total)) tokenInfo.push(`total: ${total}`)
+    var usage = this._getReportedUsage(stats)
+    if (isDef(usage.input)) tokenInfo.push(`prompt: ${usage.input}`)
+    if (isDef(usage.output)) tokenInfo.push(`completion: ${usage.output}`)
+    if (isDef(usage.total)) tokenInfo.push(`total: ${usage.total}`)
+    if (isMap(stats.operationTokens)) tok = stats.operationTokens
     if (isDef(tok.cacheCreation) && tok.cacheCreation > 0) tokenInfo.push(`cache_write: ${tok.cacheCreation}`)
     if (isDef(tok.cacheRead) && tok.cacheRead > 0) tokenInfo.push(`cache_read: ${tok.cacheRead}`)
     if (isDef(tok.cached) && tok.cached > 0) tokenInfo.push(`cached: ${tok.cached}`)
@@ -5607,20 +5699,44 @@ MiniA.prototype._isStatusDone = function(status) {
   return s === "done" || s === "complete" || s === "completed" || s === "finished" || s === "success" || s === "resolved"
 }
 
+// Keep absent counters distinct from reported zero and honor provider cache semantics.
+MiniA.prototype._getReportedUsage = function(stats, requireCompleteTotal) {
+  if (!isMap(stats)) return {}
+  var valid = function(value) { return isNumber(value) && isFinite(value) && value >= 0 }
+  var tokens = isMap(stats.tokens) ? stats.tokens : {}
+  var input = valid(tokens.prompt) ? tokens.prompt : valid(stats.prompt_tokens) ? stats.prompt_tokens : __
+  var output = valid(tokens.completion) ? tokens.completion : valid(stats.completion_tokens) ? stats.completion_tokens : __
+  var total = valid(tokens.total) ? tokens.total : valid(stats.total_tokens) ? stats.total_tokens : __
+  var additional = stats.cacheTokensAdditional === true || isUnDef(stats.cacheTokensAdditional) && stats.vendor === "anthropic"
+  if (additional && isDef(input)) {
+    input += (valid(tokens.cacheRead) ? tokens.cacheRead : 0) + (valid(tokens.cacheCreation) ? tokens.cacheCreation : 0)
+  }
+  if (valid(tokens.thoughts) && stats.vendor === "gemini" && isDef(output) &&
+      (!isMap(stats.usage) || isDef(stats.usage.candidatesTokenCount))) output += tokens.thoughts
+  if (isUnDef(total) && (isDef(input) && isDef(output) || !requireCompleteTotal && (isDef(input) || isDef(output)))) {
+    total = (input || 0) + (output || 0)
+  }
+  if (additional && isDef(input) && isDef(output)) total = Math.max(total, input + output)
+  if (isArray(stats.rounds) && stats.rounds.length > 0) {
+    var counts = {}
+    stats.rounds.forEach(function(round) {
+      var usage = this._getReportedUsage(round, requireCompleteTotal)
+      Object.keys(usage).forEach(function(key) {
+        if (isDef(usage[key])) counts[key] = (counts[key] || 0) + usage[key]
+      })
+    }, this)
+    return counts
+  }
+  return { input: input, output: output, total: total }
+}
+
 MiniA.prototype._getTotalTokens = function(stats) {
-    if (!isObject(stats)) return 0
-    var statsTokens = isObject(stats.tokens) ? stats.tokens : {}
-    if (isNumber(statsTokens.total)) return statsTokens.total
-    if (isNumber(stats.total_tokens)) return stats.total_tokens
-    var prompt = isNumber(stats.prompt_tokens) ? stats.prompt_tokens : (isNumber(statsTokens.prompt) ? statsTokens.prompt : 0)
-    var completion = isNumber(stats.completion_tokens) ? stats.completion_tokens : (isNumber(statsTokens.completion) ? statsTokens.completion : 0)
-    var derived = prompt + completion
-    return derived > 0 ? derived : 0
+  return this._getReportedUsage(stats).total || 0
 }
 
 MiniA.prototype._resolveTrackedTokenTotal = function(stats, fallbackTokens) {
-    var actualTokens = this._getTotalTokens(stats)
-    if (actualTokens > 0) return actualTokens
+    var actualTokens = this._getReportedUsage(stats).total
+    if (isDef(actualTokens)) return actualTokens
     return isNumber(fallbackTokens) && fallbackTokens > 0 ? fallbackTokens : 0
 }
 
@@ -5634,12 +5750,17 @@ MiniA.prototype._recordLlmStatsMetrics = function(stats, tier, fallbackTokens) {
         if (tierKey === "val" || tierKey === "validation") normalizedTier = "val"
         if (tierKey === "advisor") normalizedTier = "advisor"
     }
-    var statsTokens = isObject(stats) && isObject(stats.tokens) ? stats.tokens : {}
-    var safeStats = isObject(stats) ? stats : {}
-    var promptTokens = isNumber(safeStats.prompt_tokens) ? safeStats.prompt_tokens : (isNumber(statsTokens.prompt) ? statsTokens.prompt : 0)
-    var completionTokens = isNumber(safeStats.completion_tokens) ? safeStats.completion_tokens : (isNumber(statsTokens.completion) ? statsTokens.completion : 0)
-    var actualTokens = this._getTotalTokens(stats)
+    var reported = this._getReportedUsage(stats)
+    var promptTokens = reported.input || 0
+    var completionTokens = reported.output || 0
+    var actualTokens = reported.total || 0
     var trackedTokens = this._resolveTrackedTokenTotal(stats, fallbackTokens)
+    if (isMap(this._contextDiscoveryLast)) {
+        var last = isMap(stats) && isArray(stats.rounds) && stats.rounds.length > 0 ? stats.rounds[stats.rounds.length - 1] : stats
+        var usage = this._getReportedUsage(last)
+        this._lastReportedUsage = { model: isMap(last) ? last.model : __, input: usage.input, output: usage.output, total: usage.total,
+            estimated_total: isUnDef(reported.total) && trackedTokens > 0 ? trackedTokens : __ }
+    }
 
     if (isObject(global.__mini_a_metrics.llm_actual_tokens)) {
         global.__mini_a_metrics.llm_actual_tokens.getAdd(actualTokens)
@@ -5686,8 +5807,8 @@ MiniA.prototype._recordLlmStatsMetrics = function(stats, tier, fallbackTokens) {
         }
     }
 
-    if (isObject(stats) && isObject(stats.tokens)) {
-        var tokensObj = stats.tokens
+    if (isObject(stats) && (isMap(stats.operationTokens) || isMap(stats.tokens))) {
+        var tokensObj = isMap(stats.operationTokens) ? stats.operationTokens : stats.tokens
         // Per-tier prefix so main/lc/val reports can show their own cache figures. Untiered
         // tiers (e.g. advisor) still land on the aggregate counters below.
         var tierCachePrefix = __
@@ -5716,40 +5837,62 @@ MiniA.prototype._recordLlmStatsMetrics = function(stats, tier, fallbackTokens) {
     return trackedTokens
 }
 
-/**
- * Attach actual token statistics to the most recent conversation message(s).
- * This stores the real token counts from the LLM API response so they can be
- * used later for accurate context analysis instead of estimation.
- */
-MiniA.prototype._attachTokenStatsToConversation = function(stats, llmInstance) {
-    if (!isObject(stats)) return
-    var llm = llmInstance || this.llm
-    if (!isObject(llm) || typeof llm.getGPT !== "function") return
+// Structured OpenAI and Ollama adapters can sum private tool rounds in normalized stats.
+// Keep the single response's counters where the synchronous transport exposes them.
+MiniA.prototype._getContextResponseStats = function(provider, response) {
+  if (!isMap(response)) return
+  if (provider === "ollama") return { prompt_tokens: response.prompt_eval_count, completion_tokens: response.eval_count }
+  if (provider !== "openai" || !isMap(response.usage)) return
+  var usage = response.usage
+  return {
+    prompt_tokens: isDef(usage.input_tokens) ? usage.input_tokens : usage.prompt_tokens,
+    completion_tokens: isDef(usage.output_tokens) ? usage.output_tokens : usage.completion_tokens,
+    total_tokens: usage.total_tokens
+  }
+}
 
-    try {
-        var conversation = llm.getGPT().getConversation()
-        if (!isArray(conversation) || conversation.length === 0) return
-
-        // Get the last message (assistant's response)
-        var lastMessage = conversation[conversation.length - 1]
-        if (isObject(lastMessage)) {
-            // Store token stats as a non-enumerable property so it won't be sent to the LLM
-            // but will still be accessible for analysis
-            Object.defineProperty(lastMessage, '_tokenStats', {
-                value: {
-                    prompt_tokens: isNumber(stats.prompt_tokens) ? stats.prompt_tokens : __,
-                    completion_tokens: isNumber(stats.completion_tokens) ? stats.completion_tokens : __,
-                    total_tokens: isNumber(stats.total_tokens) ? stats.total_tokens : __,
-                    usage: isObject(stats.usage) ? stats.usage : __
-                },
-                writable: false,
-                enumerable: false,  // This prevents it from being sent to the LLM
-                configurable: true
-            })
+// Keep the latest conversation request's usage, independent of aggregate costs and auxiliary calls.
+MiniA.prototype._recordConversationContextUsage = function(stats, llm) {
+  var hasRounds = isMap(stats) && isArray(stats.rounds) && stats.rounds.length > 0
+  var last = hasRounds ? stats.rounds[stats.rounds.length - 1] : stats
+  var usage = this._getReportedUsage(last, true)
+  var budget = llm._miniAContextBudget
+  var inputWeights
+  try {
+    var gpt = llm.getGPT()
+    if (isObject(gpt.model)) {
+      var observed = gpt.model._miniAContextRequest
+      gpt.model._miniAContextRequest = __
+      if (isMap(observed)) {
+        inputWeights = observed.weights
+        if (!hasRounds && isMap(observed.stats)) {
+          var single = this._getReportedUsage(observed.stats, true)
+          if (isDef(single.input) || isDef(single.output) || isDef(single.total)) usage = single
         }
-    } catch(e) {
-        // Silently fail if conversation is not accessible
+      }
     }
+    if (!isMap(inputWeights) && isDef(usage.input)) inputWeights = __miniAConversationInputWeights(gpt.getConversation())
+    // Explicit limits bypass request-budget discovery. An opted-in display can
+    // still look up the model's capacity without changing request policy.
+    var args = this._sessionArgs
+    if (!isMap(budget) && isMap(args) && args.maxcontextdiscovery === true &&
+        (args.maxcontext > 0 || isUnDef(args.maxcontext) && args.maxcontent > 0)) {
+      var hooks = isObject(gpt.model) ? gpt.model._miniAExecutionHooks : __
+      var config = hooks && hooks.modelConfig || (llm === this.lc_llm ? this._oaf_lc_model : this._oaf_model)
+      budget = this._discoverContextBudget(gpt, config, observed && observed.model, 4096, { maxcontextdiscovery: true })
+    }
+  } catch(ignoreMeasurement) {}
+  this._conversationContextUsage = {
+    input: usage.input,
+    inputWeights: inputWeights,
+    output: usage.output,
+    total: usage.total,
+    model: isMap(last) && isString(last.model) ? last.model : budget && budget.model,
+    discoveredWindow: budget && budget.context_window,
+    discoveredMaxInput: budget && budget.max_input,
+    discoveredInput: budget && budget.input_budget,
+    discoverySource: budget && budget.source
+  }
 }
 
 // Cached status icon mapping for plan display
@@ -10230,11 +10373,15 @@ MiniA.prototype._instrumentStartupLlm = function(llm, role, modelConfig) {
   var depth = 0, frame
   // Share the existing native-round boundary with history/context projection.
   if (isFunction(this._guardNativeToolRounds)) this._guardNativeToolRounds(llm, role === "main" || role === "lc" ? "executor" : "validator", {
+    modelConfig: modelConfig,
     enter: function() {
       if (!frame || !parent._execution || parent._executionActive === false) return false
       if (frame.rawDepth > 0) {
-        parent._executionSync(function(e) { e.settle(frame.allocation, frame.estimate + 1024, true) })
+        var previous
+        try { previous = parent._getReportedUsage(llm.getGPT().getLastStats()).total } catch(ignoreRoundStats) {}
+        parent._executionSync(function(e) { e.settle(frame.allocation, isDef(previous) ? previous : frame.estimate + 1024, isUnDef(previous)) })
         frame.allocation = __
+        frame.separateRounds = true
         if (role !== "acceptance") {
           var waiting = parent._subtaskManager && parent._subtaskManager.runningCount > 0 && parent._runtime && parent._runtime.executionWaiting === true
           var progress = parent._executionSync(function(e) { return e.tick(waiting) })
@@ -10287,9 +10434,10 @@ MiniA.prototype._instrumentStartupLlm = function(llm, role, modelConfig) {
           estimate = frame.estimate
           var stats = response && response.stats
           if (isDef(response) && !stats) { try { stats = llm.getGPT().getLastStats() } catch(ignoreLastStats) {} }
-          var actual = parent._getTotalTokens(stats || {})
-          var tracked = actual > 0 ? actual : estimate + parent._estimateTokens(stringify(isMap(response) && isDef(response.response) ? response.response : response || "", __, ""))
-          if (allocation) parent._executionSync(function(e) { e.settle(allocation, tracked, actual <= 0) })
+          if (frame.separateRounds && isMap(stats) && isArray(stats.rounds)) stats = stats.rounds[stats.rounds.length - 1]
+          var actual = parent._getReportedUsage(stats).total
+          var tracked = isDef(actual) ? actual : estimate + parent._estimateTokens(stringify(isMap(response) && isDef(response.response) ? response.response : response || "", __, ""))
+          if (allocation) parent._executionSync(function(e) { e.settle(allocation, tracked, isUnDef(actual)) })
           frame = __
           parent._checkpointRun("model_usage")
         }
@@ -12566,10 +12714,143 @@ MiniA.prototype._getExplicitContextBudget = function(args) {
   return 0
 }
 
-MiniA.prototype._getEffectiveContextBudget = function(args, fallback) {
+// Fetch the public catalog without sending provider configuration or model IDs.
+MiniA.prototype._readModelLimitCatalog = function() {
+  var home = this._getMiniAHomeDir()
+  var path = home.length > 0 ? home + "/model-limits.json" : __
+  var cached = global.__miniA_modelLimitCatalog
+  var time = now()
+  if (!isMap(cached) && isDef(path)) {
+    try { if (io.fileExists(path)) cached = io.readFileJSON(path) } catch(ignoreCache) {}
+  }
+  if (!isMap(cached) || !isMap(cached.models) || !isNumber(cached.fetched)) cached = {}
+  if (time - (cached.fetched || 0) < 86400000 || time - (cached.attempted || 0) < 60000) {
+    global.__miniA_modelLimitCatalog = cached
+    return cached
+  }
+  cached.attempted = time
+  global.__miniA_modelLimitCatalog = cached
+  try {
+    var catalog = $rest({ timeout: 5000, conTimeout: 5000 }).get("https://models.dev/api.json")
+    if (!isMap(catalog) || !isMap(catalog.openai) || !isMap(catalog.openai.models)) return cached
+    // Keep only context metadata in the on-disk cache.
+    var providers = {}
+    ;["openai", "google", "anthropic", "amazon-bedrock", "github-copilot", "openrouter"].forEach(function(provider) {
+      if (!isMap(catalog[provider]) || !isMap(catalog[provider].models)) return
+      var models = {}
+      Object.keys(catalog[provider].models).forEach(function(model) {
+        var limits = catalog[provider].models[model].limit
+        if (isMap(limits)) models[model] = { limit: limits }
+      })
+      providers[provider] = { models: models }
+    })
+    cached = { models: providers, fetched: time, attempted: time }
+    global.__miniA_modelLimitCatalog = cached
+  } catch(ignoreCatalog) { return cached }
+  if (isDef(path)) {
+    var pending = path + "." + genUUID() + ".tmp"
+    try {
+      io.mkdir(home)
+      io.writeFileJSON(pending, cached)
+      io.mv(pending, path)
+    } catch(ignoreWrite) {
+      try { if (io.fileExists(pending)) io.rm(pending) } catch(ignoreCleanup) {}
+    }
+  }
+  return cached
+}
+
+// Resolve limits for the client that will dispatch the request.
+MiniA.prototype._discoverContextBudget = function(gpt, config, overrideId, output, args) {
+  if (args.maxcontextdiscovery !== true || args.maxcontext > 0 ||
+      isUnDef(args.maxcontext) && args.maxcontent > 0 || !isObject(gpt)) return
+  config = isMap(config) ? config : {}
+  var provider = gpt.__type || config.type
+  config = isMap(config.options) ? merge(config, config.options) : config
+  var params = isMap(config.params) ? config.params : {}
+  var model = params.model || overrideId || config.deployment || (isFunction(gpt.getModelName) ? gpt.getModelName() : config.model)
+  if (!isString(provider) || !isString(model) || model.length === 0) return
+  var endpoint = String(config.url || "").replace(/\/+$/, "")
+  var catalogProvider = { gemini: "google", bedrock: "amazon-bedrock", ghcopilot: "github-copilot" }[provider] || provider
+  if (provider === "openai" && /^https:\/\/openrouter\.ai(?:\/|$)/i.test(endpoint)) catalogProvider = "openrouter"
+  else if (isString(config.mode) && /azure|foundry/.test(config.mode)) catalogProvider = __
+  else if (endpoint.length > 0 && !/^https:\/\/(?:api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)(?:\/|$)/i.test(endpoint)) catalogProvider = __
+  if (provider === "ollama") catalogProvider = __
+  var key = stringify([provider, endpoint, config.mode, config.region, config.apiVersion, model, params.num_ctx], __, "")
+  if (!isMap(this._contextDiscoveryCache)) this._contextDiscoveryCache = {}
+  var entry = this._contextDiscoveryCache[key]
+  var lifetime = provider === "ollama" ? 5000 : isMap(entry) && (entry.limits.contextWindow > 0 || entry.limits.maxInputTokens > 0) ? 3600000 : 60000
+  if (!isMap(entry) || now() - entry.at >= lifetime) {
+    var limits
+    try {
+      if (isFunction(gpt.getModelLimits)) limits = gpt.getModelLimits(model)
+      else if (provider !== "ollama" && provider !== "bedrock" && isFunction(gpt.getModelInfo)) {
+        var metadata = gpt.getModelInfo(model)
+        if (isMap(metadata) && !metadata.error) {
+          var copilot = isMap(metadata.capabilities) ? metadata.capabilities.limits : {}
+          copilot = isMap(copilot) ? copilot : {}
+          limits = { contextWindow: copilot.maxContextWindowTokens || metadata.context_length,
+            maxInputTokens: copilot.maxPromptTokens || metadata.inputTokenLimit || metadata.max_input_tokens,
+            maxOutputTokens: metadata.outputTokenLimit || metadata.max_tokens, source: "provider metadata" }
+        }
+      }
+    } catch(ignoreMetadata) {}
+    if (!isMap(limits)) limits = {}
+    if (provider === "ollama" && params.num_ctx > 0 && !(limits.contextWindow > 0)) {
+      limits.contextWindow = params.num_ctx
+      limits.source = "Ollama num_ctx"
+    }
+    if (!(limits.contextWindow > 0 || limits.maxInputTokens > 0) && isString(catalogProvider)) {
+      var catalog = this._readModelLimitCatalog()
+      var listing = isMap(catalog.models) ? catalog.models[catalogProvider] : __
+      var item
+      if (isMap(listing) && isMap(listing.models)) {
+        item = listing.models[model]
+        if (!isMap(item) && isString(limits.catalogModelId)) item = listing.models[limits.catalogModelId]
+      }
+      if (isMap(item) && isMap(item.limit)) limits = {
+        contextWindow: item.limit.context, maxInputTokens: item.limit.input,
+        maxOutputTokens: limits.maxOutputTokens || item.limit.output, source: "Models.dev", fetched: catalog.fetched
+      }
+    }
+    entry = { at: now(), limits: limits }
+    this._contextDiscoveryCache[key] = entry
+  }
+  var limits = entry.limits
+  var positive = function(value) { return isNumber(value) && isFinite(value) && value > 0 ? Math.floor(value) : 0 }
+  var window = positive(limits.contextWindow)
+  var input = positive(limits.maxInputTokens)
+  var maxOutput = positive(limits.maxOutputTokens)
+  var generation = params.generationConfig || params.inferenceConfig || params.textGenerationConfig || {}
+  var reserve = positive(params.max_output_tokens || params.max_completion_tokens || params.max_tokens ||
+    params.num_predict || params.max_gen_len || generation.maxOutputTokens || generation.maxTokens ||
+    generation.max_new_tokens || generation.maxTokenCount || config.max_tokens)
+  if (reserve === 0) reserve = window > 0 ? Math.min(output, Math.max(1, Math.floor(window * 0.15))) : output
+  if (maxOutput > 0) reserve = Math.min(maxOutput, reserve)
+  if (window > 0) {
+    var windowInput = Math.max(0, window - reserve)
+    input = input > 0 ? Math.min(input, windowInput) : windowInput
+  }
+  var guard = this._getExplicitContextBudget(args)
+  if (guard > 0 && input > 0) input = Math.max(0, Math.min(input, guard - reserve))
+  return { provider: provider, model: model, source: limits.source || "unknown",
+    context_window: window || __, max_input: positive(limits.maxInputTokens) || __, max_output: maxOutput || __,
+    output_reserve: reserve, input_budget: window > 0 || input > 0 ? input : __,
+    catalog_age_seconds: isNumber(limits.fetched) ? Math.floor((now() - limits.fetched) / 1000) : __ }
+}
+
+MiniA.prototype._getEffectiveContextBudget = function(args, fallback, llm) {
   var opts = isMap(args) ? args : (isMap(this._sessionArgs) ? this._sessionArgs : {})
   var defaultValue = isNumber(fallback) ? fallback : 0
   if (isNumber(opts.maxcontext) && opts.maxcontext > 0) return Math.floor(opts.maxcontext)
+  if (opts.maxcontextdiscovery === true && isObject(llm) && isFunction(llm.getGPT)) {
+    try {
+      var gpt = llm.getGPT()
+      var hooks = isObject(gpt.model) ? gpt.model._miniAExecutionHooks : __
+      var budget = this._discoverContextBudget(gpt, hooks && hooks.modelConfig, __, 4096, opts)
+      if (isMap(budget) && isNumber(budget.input_budget) && budget.input_budget > 0) return budget.input_budget
+    } catch(ignoreDiscovery) {}
+  }
   if (toBoolean(opts.contextguard) === true) {
     var guardBudget = isNumber(opts.contextguardbudget) && opts.contextguardbudget > 0 ? opts.contextguardbudget : 32000
     return Math.floor(guardBudget)
@@ -19767,6 +20048,7 @@ MiniA.prototype.init = function(args) {
       try { existingConversationPayload = io.readFileJSON(args.conversation) } catch(ignoreExistingConversationPayload) {}
     }
     this._initHistoryVm(args, existingConversationPayload)
+    this._conversationContextUsage = isMap(existingConversationPayload) ? existingConversationPayload.context_usage : __
 
     // Load conversation history if provided
     if (isDef(args.conversation) && io.fileExists(args.conversation)) {
@@ -20758,6 +21040,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       }
     }
 
+    if (isUnDef(args.maxcontext) && isDef(args.maxcontent)) args.maxcontext = args.maxcontent
     if (isUnDef(args.youare) && isDef(args.youAre)) args.youare = args.youAre
     if (isUnDef(args.chatyouare) && isDef(args.chatYouAre)) args.chatyouare = args.chatYouAre
     if (isUnDef(args.usememory) && isDef(args.useMemory)) args.usememory = args.useMemory
@@ -20791,6 +21074,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       { name: "contextvirtualization", type: "boolean", default: false },
       { name: "contextvirtualizationshadow", type: "boolean", default: false },
       { name: "maxcontext", type: "number", default: 0 },
+      { name: "maxcontextdiscovery", type: "boolean", default: false },
       { name: "contextguard", type: "boolean", default: false },
       { name: "contextguardbudget", type: "number", default: 0 },
       { name: "toolresultmaxinline", type: "number", default: __ },
@@ -21054,6 +21338,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       }
     }
 
+    this._sessionArgs = args
+    this._contextDiscoveryLast = __
+    this._lastReportedUsage = __
     this._initDecisionRuntime(args)
     if (this._normalizeModelStrategy(args.modelstrategy) === "auto") this._resolveModelStrategy(args, explicitExternalArgs)
     if (isMap(this._modelStrategyDecision)) {
@@ -21105,7 +21392,6 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     })
     this._routeHistory = {}
     this._configurePlanUpdates(args)
-    this._sessionArgs = args
     this._initPolicyRuntime(args)
     this._nologtrunc = args.nologtrunc === true
     sessionStartTime = isNumber(sessionStartTime) ? sessionStartTime : now()
@@ -21313,7 +21599,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
 
       var inputTokens = this._estimateTokens(ctx)
       // Preflight: avoid one-shot summarization when payload is likely too large.
-      var effectiveBudget = this._getEffectiveContextBudget(args, 0)
+      var effectiveBudget = this._getEffectiveContextBudget(args, 0, summarizeLLM)
       var lcBudget = Number(args.lccontextlimit)
       if (summarizeLLM === this.lc_llm && lcBudget > 0) effectiveBudget = effectiveBudget > 0 ? Math.min(effectiveBudget, lcBudget) : lcBudget
       var chunkThreshold = effectiveBudget > 0 ? Math.max(800, Math.min(12000, Math.floor(effectiveBudget * 0.45))) : 12000
@@ -21384,8 +21670,8 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     // Helper function to check and summarize context during execution
     var checkAndSummarizeContext = () => {
       var contextMaintenanceStart = now()
-      // maxcontext=0 disables proactive context management; rely on provider overflow recovery
-      var effectiveMaxContext = this._getEffectiveContextBudget(args, 0)
+      // Use the active model for legacy history maintenance.
+      var effectiveMaxContext = this._getEffectiveContextBudget(args, 0, this._getActiveConversationLLM())
       if (effectiveMaxContext <= 0) {
         var noContextBudgetMs = now() - contextMaintenanceStart
         if (noContextBudgetMs > 0) global.__mini_a_metrics.step_context_maintenance_ms.getAdd(noContextBudgetMs)
@@ -21653,10 +21939,10 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     // Check context size and summarize if too large
     // Use low-cost LLM for summarization when available
     this._prepareHistoryVmProjection(0)
-    var startupContextBudget = this._getEffectiveContextBudget(args, 0)
     // The History VM applies its budget to the actual executor request and
     // keeps the exact conversation. The legacy startup summary rewrites it.
     var projectsHistory = isObject(this._historyVm) && this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow
+    var startupContextBudget = projectsHistory ? 0 : this._getEffectiveContextBudget(args, 0, this.llm)
     if (startupContextBudget > 0 && !projectsHistory) {
       var _c = this.llm.getGPT().getConversation()
       var currentTokens = this._estimateTokens(stringify(_c, __, ""))
@@ -22720,7 +23006,8 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       })
       if (isObject(this._historyVm) && !this._historyVm.degraded && (this._historyVm.enabled || this._historyVm.shadow)) {
         this._prepareHistoryVmProjection(runtime.currentStepNumber)
-        if (this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow) {
+        if (this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow &&
+            (args.maxcontextdiscovery !== true || args.maxcontext > 0)) {
           this._prepareContextInvocation(this._getActiveConversationLLM(), cachedGoalBlock + cachedHookContextBlock + stateSnapshot, "executor",
             merge(stepRecovery, { progressReserveTokens: Math.min(4096, Math.floor(contextMaxTokens * 0.2)) }, true))
         }
@@ -23169,8 +23456,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       if (this._supervised) { this._supervised.recordUsage(useLowCost ? "lc" : "main", stats); this._supervised.executionTime(useLowCost ? "lc" : "main", now() - llmWaitStart) }
       global.__mini_a_metrics.llm_estimated_tokens.getAdd(estimatedPromptTokens)
 
-      // Attach actual token stats to conversation message for later accurate analysis
-      this._attachTokenStatsToConversation(stats, currentLLM)
+      this._recordConversationContextUsage(stats, currentLLM)
 
       if (useLowCost) {
         // Issue 5: Update per-session cost tracker for LC
@@ -23313,13 +23599,16 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             this.fnI("retry", `Low-cost model produced invalid JSON; retrying low-cost model (attempt ${lcJsonRetryAttempt}/${lcJsonRetries}) with corrective note...`)
             var lcRetryPrompt = this._buildJsonRetryPrompt(prompt)
 
-            var lcRetryResponseWithStats
+            var lcRetryResponseWithStats, lcRetryUsedIsolatedClient
             try {
               lcRetryResponseWithStats = this._withExponentialBackoff(() => this._withRateLimitedCall(() => {
                 if (this._supervised) this._supervised.executionCall("lc")
                 if (toBoolean(args.lcreplytool) === true) {
                   var toolRetry = this._promptLcReplyTool(lcRetryPrompt, args, currentModelConfig)
-                  if (isDef(toolRetry)) return toolRetry
+                  if (isDef(toolRetry)) {
+                    lcRetryUsedIsolatedClient = true
+                    return toolRetry
+                  }
                 }
                 return this._promptJsonRecovery(currentLLM, lcRetryPrompt, args, currentModelConfig, noJsonPromptFlag)
               }, this._decisionToolControls), this._llmRetryOptions("Low-cost JSON-retry model", { llmType: "low-cost", step: step + 1, reason: "json-retry" }, { maxDelay: 6000 }))
@@ -23341,7 +23630,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             var lcRetryTrackedTokens = this._recordLlmStatsMetrics(lcRetryStats, "lc", lcRetryEstimatedPromptTokens)
             if (this._supervised) { this._supervised.recordUsage("lc", lcRetryStats) }
             global.__mini_a_metrics.llm_estimated_tokens.getAdd(lcRetryEstimatedPromptTokens)
-            this._attachTokenStatsToConversation(lcRetryStats, currentLLM)
+            if (lcRetryUsedIsolatedClient !== true) this._recordConversationContextUsage(lcRetryStats, currentLLM)
             if (isMap(this._costTracker)) {
               this._costTracker.lc.calls++
               this._costTracker.lc.totalTokens += lcRetryTrackedTokens
@@ -23479,8 +23768,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
 
           this._recordLlmStatsMetrics(fallbackStats, "main", this._estimateTokens(fallbackPrompt))
 
-          // Attach actual token stats to conversation message for later accurate analysis
-          this._attachTokenStatsToConversation(fallbackStats, this.llm)
+          this._recordConversationContextUsage(fallbackStats, this.llm)
 
           rmsg = fallbackResponseWithStats.response
           if (args.showthinking) {
@@ -24890,6 +25178,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     var finalTokenTotal = this._getTotalTokens(finalStats)
 
     this._recordLlmStatsMetrics(finalStats, "main", this._estimateTokens(finalPrompt))
+    if (finalLLM === this.llm) this._recordConversationContextUsage(finalStats, finalLLM)
     
     if (args.showthinking) {
       // Use raw field if available (promptJSONWithStatsRaw), else fall back to response (rawPromptWithStats)
@@ -25061,8 +25350,7 @@ MiniA.prototype._runChatbotMode = function(options) {
       var stats = isObject(responseWithStats) ? responseWithStats.stats : {}
       var chatbotTokenTotal = this._getTotalTokens(stats)
 
-      // Attach actual token stats to conversation message for later accurate analysis
-      this._attachTokenStatsToConversation(stats, this.llm)
+      this._recordConversationContextUsage(stats, this.llm)
 
       this._recordLlmStatsMetrics(stats, "main", promptTokens)
 
@@ -25572,6 +25860,7 @@ MiniA.prototype._runChatbotMode = function(options) {
       var fallbackTokenTotal = this._getTotalTokens(fallbackStats)
       global.__mini_a_metrics.llm_estimated_tokens.getAdd(this._estimateTokens(fallbackPrompt))
       this._recordLlmStatsMetrics(fallbackStats, "main", this._estimateTokens(fallbackPrompt))
+      this._recordConversationContextUsage(fallbackStats, this.llm)
       var fallbackTokenStatsMsg = this._formatTokenStats(fallbackStats)
       this.fnI("output", `Fallback response received. ${fallbackTokenStatsMsg}`)
       var fallbackAnswer = fallbackResponseWithStats.response

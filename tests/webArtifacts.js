@@ -56,6 +56,7 @@ try {
   check(override.useshell===false && override.model.indexOf('attacker')<0,'Restored settings cannot widen profile or replace provider')
   rejects(function(){MiniAWebArtifacts.guardAdvanced({action:'settings',values:{useshell:true}})},'Advanced settings cannot widen profile')
   rejects(function(){MiniAWebArtifacts.guardAdvanced({action:'command',command:'/shell cat /etc/passwd'})},'Advanced console command denied')
+  MiniAWebArtifacts.guardAdvanced({ action: 'context-window' })
   MiniAWebArtifacts.guardAdvanced({action:'command',command:'create a report'})
   load('mini-a.js')
   rejects(function(){MiniA.prototype._filePath.call({_artifactBinding:{}},'/etc/passwd')},'Core host filesystem denied')

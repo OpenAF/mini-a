@@ -1002,6 +1002,7 @@ function MiniAInteractiveSession(args, adapter) {
     runmaxtokens   : { type: "number", description: "Aggregate auto-mode model token admission cap across the agent tree (0=unlimited)." },
     runmaxtimems   : { type: "number", description: "Aggregate auto-mode elapsed-time admission cap in milliseconds (0=unlimited)." },
     maxtotalsteps  : { type: "number", description: "Hard ceiling on total steps regardless of progress (0=disabled)" },
+    maxcontextdiscovery: { type: "boolean", default: false, description: "Discover model limits for display and use them for request budgeting when maxcontext is unset or zero" },
     maxcontext     : { type: "number", description: "Maximum allowed context tokens" },
     compressgoal   : { type: "boolean", default: false, description: "Automatically compress oversized goal text before execution" },
     compressgoaltokens: { type: "number", default: 250, description: "Estimated token threshold before goal compression is considered" },
@@ -1170,10 +1171,17 @@ function MiniAInteractiveSession(args, adapter) {
     absorbmaxpages : { type: "number", default: 100, description: "Maximum selected absorption pages." },
     absorbmaxtokens: { type: "number", default: 100000, description: "Aggregate absorption model input token estimate limit." },
     ingestsource   : { type: "string", description: "Folder, git repository or page URL to ingest into the wiki." },
-    ingesttype     : { type: "string", description: "Ingest source type: markdown, repo or url (auto-detected when unset)." },
+    ingesttype     : { type: "string", description: "Ingest source type: markdown, repo, url, s3 or s3browse (auto-detected when unset)." },
     ingestlayout: { type: "string", default: "source", description: "New-page layout: flat or source folders." },
     ingestsection  : { type: "string", description: "Wiki section ingested pages are written into." },
     ingestinclude  : { type: "string", description: "Comma-separated path fragments to include when ingesting." },
+    ingestexcluderegex: { type: "string", description: "JSON or SLON array of regular expressions matching source-relative paths." },
+    ingestendpoint: { type: "string", description: "Optional S3 endpoint. Defaults to AWS S3." },
+    ingestregion: { type: "string", description: "Optional S3 source region." },
+    ingestbrowsemount: { type: "string", description: "Browse API mount URI." },
+    ingestbrowseprefix: { type: "string", description: "Directory inside the Browse API mount." },
+    ingestsourcelinks: { type: "string", description: "JSON or SLON map with browser, prefix and raw source citation settings." },
+    ingestformat: { type: "string", description: "Set to asciidoc for a document URL without an AsciiDoc extension." },
     ingestexclude  : { type: "string", description: "Comma-separated path fragments to exclude when ingesting." },
     ingestchunkchars: { type: "number", description: "Maximum characters per distillation chunk during ingest." },
     ingestmaxfilekb: { type: "number", description: "Skip ingest sources larger than this many KB." },
@@ -1250,7 +1258,7 @@ function MiniAInteractiveSession(args, adapter) {
   var argumentHelpGroups = [
     { category: "Session", subcategory: "Goals and prompts", names: "agentcomms agent agentfile chatbotmode chatyouare goal goalprefix knowledge noagentsmd rules state youare".split(" ") },
     { category: "Session", subcategory: "History and attachments", names: "conversation historykeep historykeepcount historykeepperiod historypath historyretention historys3accesskey historys3bucket historys3ignorecertcheck historys3prefix historys3region historys3secret historys3url historys3useversion1 resume useattach usehistory".split(" ") },
-    { category: "Session", subcategory: "Context management", names: "contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxpromptchars".split(" ") },
+    { category: "Session", subcategory: "Context management", names: "contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },
     { category: "Session", subcategory: "Durable runs", names: "runstatus durable resumerun runid runroot".split(" ") },
     { category: "Session", subcategory: "Console and editor", names: "editor homedir libs mode modelman showseparator useeditor".split(" ") },
     { category: "Models and execution", subcategory: "Model selection", names: "model modeldec modellc modellock modelstrategy contractfile contractargs savecontract reusecontract modelval modelvisual secpass".split(" ") },
@@ -1270,7 +1278,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestforce ingestinclude ingestindependent ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
     { category: "Delegation and servers", subcategory: "Worker registry", names: "workerevictionttl workermode workerreg workerreginterval workerregtoken workerregurl workers workerskills workertags workerurl".split(" ") },
@@ -2631,7 +2639,7 @@ function MiniAInteractiveSession(args, adapter) {
       var lastCompletions = ["md"]
       var editCompletions = ["last"]
       var modelCompletions = ["model", "modellc", "modelval", "modeldec", "modelvisual"]
-      var contextCompletions = ["llm", "analyze"]
+      var contextCompletions = ["details", "llm", "analyze", "vm"]
       var wikiReadPathCommands = { list: true, tree: true, browse: true, read: true, write: true, backlinks: true, move: true }
       consoleReader.addCompleter(
         new Packages.openaf.jline.OpenAFConsoleCompleter(function(buf, cursor, candidates) {
@@ -3237,33 +3245,14 @@ function MiniAInteractiveSession(args, adapter) {
     }
   }
 
-  function loadConversationEntries(path) {
-    function _readPayload(convoPath) {
-      if (!isString(convoPath) || convoPath.trim().length === 0) return __
-      try {
-        if (!io.fileExists(convoPath)) return __
-        var parsedPayload = io.readFileJSON(convoPath)
-        if (isObject(parsedPayload)) return parsedPayload
-      } catch (loadError) {
-        print(ansiColor("ITALIC," + errorColor, "!!") + colorifyText(" Unable to read conversation file: " + loadError, errorColor))
-      }
-      return __
-    }
-
-    if (!isString(path) || path.trim().length === 0) return []
-    var payload = _readPayload(path)
-    if (isObject(payload) && isArray(payload.c)) return payload.c
-    return []
-  }
-
-  function loadConversationPayload(path) {
+  function loadConversationPayload(path, quiet) {
     if (!isString(path) || path.trim().length === 0) return __
     try {
       if (!io.fileExists(path)) return __
       var payload = io.readFileJSON(path)
       if (isObject(payload)) return payload
     } catch (loadError) {
-      print(ansiColor("ITALIC," + errorColor, "!!") + colorifyText(" Unable to read conversation file: " + loadError, errorColor))
+      if (quiet !== true) print(ansiColor("ITALIC," + errorColor, "!!") + colorifyText(" Unable to read conversation file: " + loadError, errorColor))
     }
     return __
   }
@@ -3391,12 +3380,136 @@ function MiniAInteractiveSession(args, adapter) {
     }
   }
 
+  // Describe the latest measured request and the scale shared by the terminal and browser.
+  function contextWindow(agentInstance, payload) {
+    var path = getConversationPath()
+    var agentPath = isObject(agentInstance) && isMap(agentInstance._sessionArgs) ? agentInstance._sessionArgs.conversation : __
+    var sameConversation = isObject(agentInstance) && (path === agentPath || path === "" && isUnDef(agentPath) ||
+      isString(agentPath) && canonicalizePath(path) === canonicalizePath(agentPath))
+    var usage = sameConversation ? agentInstance._conversationContextUsage : __
+    if (!isMap(usage)) {
+      if (isUnDef(payload)) payload = loadConversationPayload(path, true)
+      usage = isMap(payload) && isMap(payload.context_usage) ? payload.context_usage : {}
+    }
+
+    var valid = function(value) { return isNumber(value) && isFinite(value) && value >= 0 }
+    // Compare combined limits directly. A prompt-only limit has its own scope.
+    var contextOption = isDef(sessionOptions.maxcontext) ? "maxcontext" : "maxcontent"
+    var configured = sessionOptions[contextOption]
+    if (!(valid(configured) && configured >= 1) && sessionOptions.contextguard === true) {
+      configured = sessionOptions.contextguardbudget
+      contextOption = "contextguardbudget"
+    }
+    var miniALimit = valid(configured) && configured >= 1
+      ? { id: "configured", label: "Mini-A limit", tokens: Math.floor(configured), source: contextOption } : __
+    var discoverySource = isString(usage.discoverySource) ? usage.discoverySource : __
+    var modelWindow = valid(usage.discoveredWindow) && usage.discoveredWindow > 0
+      ? { id: "window", label: "Model window", tokens: usage.discoveredWindow, source: discoverySource } : __
+    var modelInput = valid(usage.discoveredMaxInput) ? usage.discoveredMaxInput : (isUnDef(modelWindow) ? usage.discoveredInput : __)
+    var modelInputLimit = valid(modelInput)
+      ? { id: "input", label: "Model input limit", tokens: modelInput, source: discoverySource } : __
+    var selected = miniALimit || modelWindow || modelInputLimit
+    if (miniALimit && modelWindow && modelWindow.tokens < miniALimit.tokens) selected = modelWindow
+    var limits = [miniALimit, modelWindow, modelInputLimit].filter(isDef)
+    limits.forEach(function(entry) { entry.chart = entry === selected })
+    var limit = selected && selected.tokens
+    var inputOnly = isDef(selected) && selected.id === "input"
+
+    // Keep occupancy tied to reported usage and apportion only the input counter.
+    var input = valid(usage.input) ? usage.input : __
+    var output = valid(usage.output) ? usage.output : __
+    var used = inputOnly ? input : valid(usage.total) ? usage.total : __
+    var remaining = isDef(used) && isDef(limit) ? Math.max(0, limit - used) : __
+    var segments = []
+    var inputEstimated = false
+    var toolBreakdown
+    function add(id, label, tokens) {
+      if (valid(tokens)) segments.push({ id: id, label: label, tokens: tokens })
+    }
+    // Round at cumulative boundaries so all input segments sum to the reported count.
+    function addInput() {
+      if (isUnDef(input)) return
+      var weights = usage.inputWeights
+      if (!isMap(weights)) {
+        if (isUnDef(payload)) payload = loadConversationPayload(path, true)
+        weights = __miniAConversationInputWeights(payload && payload.c)
+      }
+      var roles = [
+        { id: "system", label: "System instructions" },
+        { id: "user", label: "Prompt messages" },
+        { id: "tool", label: "Tool context" },
+        { id: "other", label: "Other input" }
+      ]
+      var counts = roles.map(function(role) { return isMap(weights) && valid(weights[role.id]) ? weights[role.id] : 0 })
+      var total = counts.reduce(function(sum, count) { return sum + count }, 0)
+      if (total === 0) {
+        add("other", "Other input", input)
+        return
+      }
+      inputEstimated = input > 0
+      var allocated = 0, cumulative = 0
+      roles.forEach(function(role, i) {
+        cumulative += counts[i]
+        var next = cumulative === total ? input : Math.min(input, Math.round(input * (cumulative / total)))
+        var tokens = next - allocated
+        add(role.id, role.label, tokens)
+        if (role.id === "tool" && isMap(weights) && valid(weights.toolDefinitions) && valid(weights.toolResults)) {
+          var toolWeight = weights.toolDefinitions + weights.toolResults
+          var definitions = toolWeight > 0 ? Math.min(tokens, Math.round(tokens * (weights.toolDefinitions / toolWeight))) : 0
+          toolBreakdown = { definitions: definitions, results: tokens - definitions }
+        }
+        allocated = next
+      })
+    }
+    if (isDef(used)) {
+      var split = (input || 0) + (output || 0)
+      if (inputOnly) {
+        addInput()
+      } else if (split <= used) {
+        addInput()
+        add("output", "Generated output", output)
+        if (segments.length === 0) add("reported", "Reported usage", used)
+        else if (split < used) add("reported", "Other reported usage", used - split)
+      } else {
+        add("reported", "Reported usage", used)
+      }
+      add("remaining", "Remaining capacity", remaining)
+    } else {
+      addInput()
+      if (!inputOnly) add("output", "Generated output", output)
+    }
+
+    return {
+      model: isString(usage.model) ? usage.model : __,
+      limit: limit,
+      source: selected && selected.source,
+      limits: limits,
+      inputOnly: inputOnly,
+      inputEstimated: inputEstimated,
+      toolBreakdown: toolBreakdown,
+      used: used,
+      over: isDef(remaining) ? Math.max(0, used - limit) : 0,
+      percent: limit > 0 && isDef(used) ? used / limit * 100 : __,
+      scale: isDef(used) ? Math.max(used, limit || 0) : 0,
+      segments: segments
+    }
+  }
+
+  // Read the active provider's conversation when no saved history is available.
+  function conversationClient(agentInstance) {
+    if (!isObject(agentInstance)) return
+    var llm = isFunction(agentInstance._getActiveConversationLLM) ? agentInstance._getActiveConversationLLM() : agentInstance.llm
+    if (isObject(llm) && isFunction(llm.getGPT)) return llm.getGPT()
+  }
+
   function refreshConversationStats(agentInstance) {
     var convoPath = getConversationPath()
-    var entries = loadConversationEntries(convoPath)
-    if ((!isArray(entries) || entries.length === 0) && isObject(agentInstance) && isObject(agentInstance.llm) && typeof agentInstance.llm.getGPT === "function") {
+    var payload = loadConversationPayload(convoPath)
+    var entries = isMap(payload) && isArray(payload.c) ? payload.c : []
+    if (entries.length === 0) {
       try {
-        var liveConversation = agentInstance.llm.getGPT().getConversation()
+        var client = conversationClient(agentInstance)
+        var liveConversation = isObject(client) && isFunction(client.getConversation) ? client.getConversation() : __
         if (isArray(liveConversation)) entries = liveConversation
       } catch(ignoreLiveError) { }
     }
@@ -3406,18 +3519,13 @@ function MiniAInteractiveSession(args, adapter) {
     var analysis = analyzeConversationEntries(entries, estimator)
     analysis.path = convoPath
     analysis.updatedAt = new Date()
+    analysis.window = contextWindow(agentInstance, payload || null)
     lastConversationStats = analysis
     return analysis
   }
 
   function getTokenAnalysisFromLLM(agentInstance, entries) {
     if (!isObject(agentInstance)) {
-      return __
-    }
-
-    // Select LLM: prefer low-cost if available, otherwise use main
-    var analyzeLLM = (isObject(agentInstance.lc_llm)) ? agentInstance.lc_llm : agentInstance.llm
-    if (!isObject(analyzeLLM) || typeof analyzeLLM.prompt !== "function") {
       return __
     }
 
@@ -3451,6 +3559,9 @@ function MiniAInteractiveSession(args, adapter) {
     analysisPrompt += "}"
 
     try {
+      var config = isMap(agentInstance._oaf_lc_model) ? agentInstance._oaf_lc_model : agentInstance._oaf_model
+      var analyzeLLM = isFunction(agentInstance._createBareLlmInstance) ? agentInstance._createBareLlmInstance(config) : __
+      if (!isObject(analyzeLLM) || !isFunction(analyzeLLM.prompt)) return __
       var response
       if (typeof analyzeLLM.promptWithStats === "function") {
         var result = analyzeLLM.promptWithStats(analysisPrompt)
@@ -3518,9 +3629,108 @@ function MiniAInteractiveSession(args, adapter) {
     return Math.max(40, termWidth - 4)
   }
 
-  function printContextSummary(agentInstance, useLLMAnalysis) {
+  // Format context token and message counts for scanning in the terminal.
+  function formatContextCount(count) {
+    return format.toNumberSpacing(count, ",")
+  }
+
+  // Use the available terminal width inside the side line.
+  function printContextWindow(window, showDetails) {
+    var styles = {
+      system: { color: "FG(117)", pattern: "█" },
+      user: { color: "FG(155)", pattern: "▓" },
+      tool: { color: "FG(215)", pattern: "▒" },
+      other: { color: "FG(147)", pattern: "▪" },
+      output: { color: "FG(218)", pattern: "■" },
+      reported: { color: "FG(250)", pattern: "◆" },
+      remaining: { color: "FG(249)", pattern: "░" }
+    }
+    var width = Math.max(8, _getConsoleRenderWidth() - 3)
+    var lines = [colorifyText("Context window", "BOLD," + accentColor)]
+
+    // Identify what the usage and capacity describe.
+    var request = ["Latest model request"]
+    if (isString(window.model)) request.push(__miniANormalizeConsoleEventText(window.model))
+    lines.push(colorifyText(request.join(" · "), hintColor))
+    var knownLimit = isDef(window.limit)
+    var knownUsage = isDef(window.used)
+    var unit = window.inputOnly ? " input tokens" : " tokens"
+    if (knownUsage && knownLimit) {
+      lines.push(colorifyText(formatContextCount(window.used) + " / " + formatContextCount(window.limit) + unit, "BOLD," + numericColor))
+    } else if (knownUsage) {
+      lines.push(colorifyText(formatContextCount(window.used) + unit + " used", "BOLD," + numericColor) + colorifyText(" · Limit unknown", hintColor))
+    } else {
+      lines.push(colorifyText("Model did not report occupancy.", hintColor))
+      if (knownLimit) lines.push(colorifyText("Limit " + formatContextCount(window.limit) + unit, hintColor))
+    }
+    var limitDetails = []
+    if (isDef(window.percent)) limitDetails.push(window.percent.toFixed(1) + "% used")
+    if (window.over > 0) limitDetails.push(formatContextCount(window.over) + " over limit")
+    if (limitDetails.length > 0) lines.push(colorifyText(limitDetails.join(" · "), window.over > 0 ? errorColor : hintColor))
+    window.limits.forEach(function(entry) {
+      var source = isString(entry.source) ? " (" + entry.source + ")" : ""
+      var text = entry.chart ? "Chart limit · " + entry.label : entry.label + " · " + formatContextCount(entry.tokens) + " tokens"
+      lines.push(colorifyText(text + source, hintColor))
+    })
+
+    // State the denominator explicitly when the bar shows composition or capacity.
+    if (window.segments.length > 0) {
+      lines.push("")
+      if (window.scale > 0) {
+        lines.push(renderProportionBar(window.segments.map(function(segment) {
+          var style = styles[segment.id]
+          return { value: segment.tokens, color: style.color, pattern: style.pattern }
+        }), width))
+      }
+
+      var labelWidth = Math.max.apply(null, window.segments.map(function(segment) { return segment.label.length }))
+      var counts = window.segments.map(function(segment) { return formatContextCount(segment.tokens) })
+      var countWidth = Math.max.apply(null, [6].concat(counts.map(function(count) { return count.length })))
+      var shareHeading = knownLimit && window.scale === window.limit ? "% of limit" : "% of use"
+      var countColumn = labelWidth + countWidth + 4
+      var aligned = width >= countColumn
+      var showShare = window.scale > 0 && width >= countColumn + shareHeading.length + 2
+      if (aligned) {
+        var heading = "  " + "Source".padEnd(labelWidth) + "  " + "Tokens".padStart(countWidth)
+        if (showShare) heading += "  " + shareHeading
+        lines.push(colorifyText(heading, hintColor))
+      }
+      window.segments.forEach(function(segment, index) {
+        var style = styles[segment.id]
+        var swatch = colorifyText(style.pattern, style.color) + " "
+        var row = aligned
+          ? swatch + segment.label.padEnd(labelWidth) + "  " + colorifyText(counts[index].padStart(countWidth), numericColor)
+          : swatch + segment.label + " " + colorifyText(counts[index], numericColor)
+        if (showShare) {
+          var share = (segment.tokens / window.scale * 100).toFixed(1) + "%"
+          row += "  " + colorifyText(share.padStart(shareHeading.length), hintColor)
+        }
+        lines.push(row)
+      })
+    }
+    if (window.inputEstimated) lines.push(colorifyText("Input split estimated", hintColor))
+    if (showDetails === true) {
+      lines.push("")
+      lines.push(colorifyText("Tool context details", accentColor))
+      if (isMap(window.toolBreakdown)) {
+        lines.push("  Definitions · ~" + formatContextCount(window.toolBreakdown.definitions) + " tokens")
+        lines.push("  Results · ~" + formatContextCount(window.toolBreakdown.results) + " tokens")
+      } else {
+        lines.push(colorifyText("Definitions and results unavailable for this request.", hintColor))
+      }
+    }
+    print(format.withSideLine(lines.join("\n"), width + 3, "FG(240)", __, sideLineTheme))
+  }
+
+  // Show the request first and expand history details on demand.
+  function printContextSummary(agentInstance, useLLMAnalysis, showDetails) {
     var stats = refreshConversationStats(agentInstance)
-    if (!isObject(stats) || stats.messageCount === 0) {
+    if (adapter && (stats.messageCount === 0 || !useLLMAnalysis)) {
+      browserResult(stats, "context", { details: showDetails === true })
+      return
+    }
+    if (!adapter) printContextWindow(stats.window, showDetails)
+    if (stats.messageCount === 0) {
       print(colorifyText("No active conversation found. Run a goal first to populate context.", hintColor))
       if (isObject(stats) && isString(stats.path) && stats.path.length > 0) {
         print(colorifyText("Conversation path: " + stats.path, hintColor))
@@ -3557,54 +3767,32 @@ function MiniAInteractiveSession(args, adapter) {
       }
     }
 
-    if (adapter) { browserResult(stats, "context", { analysis: llmAnalysis }); return }
-
-    // Define colors and patterns for each section type
-    var sectionStyles = {
-      "System"    : { color: "FG(117)", pattern: "█", label: "System" },
-      "User"      : { color: "FG(147)", pattern: "▓", label: "User" },
-      "Assistant" : { color: "FG(218)", pattern: "▒", label: "Assistant" },
-      "Tool"      : { color: "FG(155)", pattern: "░", label: "Tool" },
-      "Other"     : { color: "FG(249)", pattern: "·", label: "Other" }
+    if (adapter) {
+      browserResult(stats, "context", { analysis: llmAnalysis, details: showDetails === true })
+      return
     }
 
-    print(colorifyText("Conversation context usage", accentColor))
     print()
+    var total = formatContextCount(stats.messageCount) + (stats.messageCount === 1 ? " message" : " messages") +
+      " · ~" + formatContextCount(stats.totalTokens) + " tokens"
+    print(colorifyText("Conversation history", accentColor) + colorifyText(" · " + total, hintColor))
+    if (showDetails !== true && useLLMAnalysis !== true) {
+      print(colorifyText("  /context details for role estimates and file", hintColor))
+      return
+    }
 
-    var barWidth = getBarWidth()
-    var barLine = renderProportionBar(stats.sections.map(function(section) {
-      var style = sectionStyles[section.section] || sectionStyles["Other"]
-      return { value: section.tokens, color: style.color, pattern: style.pattern }
-    }), barWidth)
-
-    print("  " + barLine)
-    print()
-
-    // Print legend with details
+    var method = stats.estimateMethod === "llm" ? "Role estimates from model analysis" : "Estimated tokens by message role"
+    print(colorifyText("  " + method, hintColor))
     stats.sections.forEach(function(section) {
-      if (section.tokens > 0) {
-        var style = sectionStyles[section.section] || sectionStyles["Other"]
-        var share = stats.totalTokens > 0 ? (section.tokens / stats.totalTokens * 100).toFixed(1) : "0.0"
-        var icon = colorifyText(style.pattern + style.pattern, style.color)
-        var label = colorifyText(section.section.padEnd(10), hintColor)
-        var tokens = colorifyText(String(section.tokens).padStart(6), numericColor)
-        var percentage = colorifyText((share + "%").padStart(6), hintColor)
-        var msgs = colorifyText("(" + section.messages + " msg" + (section.messages === 1 ? "" : "s") + ")", "FG(249)")
-
-        print("  " + icon + " " + label + "  " + tokens + " tokens " + percentage + "  " + msgs)
-      }
+      if (section.messages === 0) return
+      var label = colorifyText(section.section.padEnd(10), hintColor)
+      var tokens = colorifyText(formatContextCount(section.tokens).padStart(8), numericColor)
+      var messages = formatContextCount(section.messages) + " message" + (section.messages === 1 ? "" : "s")
+      print("  " + label + "  " + tokens + " tokens · " + messages)
     })
 
-    print()
-    var methodLabel = stats.estimateMethod === "llm" ? "analyzed by LLM" : (stats.estimateMethod === "actual" ? "actual from API" : (stats.estimateMethod === "model" ? "model-based" : "approximate"))
-    var tokenLabel = (stats.estimateMethod === "actual" || stats.estimateMethod === "llm") ? "Total tokens: " : "Estimated tokens: ~"
-    print(colorifyText("  Total messages: ", hintColor) + colorifyText(String(stats.messageCount), numericColor) + colorifyText(" | " + tokenLabel, hintColor) + colorifyText(String(stats.totalTokens), numericColor) + colorifyText(" (" + methodLabel + ")", hintColor))
-    if (stats.requestUsage && stats.requestUsage.length) {
-      var last = stats.requestUsage[stats.requestUsage.length - 1]
-      print(colorifyText("  Latest provider request: ", hintColor) + Object.keys(last).map(key => key + "=" + last[key]).join(" · "))
-    }
     if (isString(stats.path) && stats.path.length > 0) {
-      print(colorifyText("  Conversation file: " + stats.path, hintColor))
+      print(colorifyText("  Conversation file · " + stats.path, hintColor))
     }
   }
 
@@ -3618,6 +3806,13 @@ function MiniAInteractiveSession(args, adapter) {
 
     print(colorifyText("History virtual memory", accentColor))
     print(colorifyText("  Active: ", hintColor) + colorifyText(String(vm.active === true), vm.active === true ? successColor : errorColor) + colorifyText(" | Shadow: " + String(vm.shadow === true) + " | Mode: " + String(vm.mode || "safe"), hintColor))
+    if (isMap(vm.model_budget)) {
+      var budget = vm.model_budget
+      var limit = isNumber(budget.input_budget) ? budget.input_budget + " input tokens" : "unknown"
+      print(colorifyText("  Model budget: " + budget.model + " | " + limit + " | " + budget.source, hintColor))
+      if (isNumber(budget.estimated_request_input)) print(colorifyText("  Estimated request input: " + budget.estimated_request_input, hintColor))
+      if (isMap(vm.last_reported_usage)) print(colorifyText("  Last reported usage: " + stringify(vm.last_reported_usage, __, ""), hintColor))
+    }
     if (isString(vm.storePath) && vm.storePath.length > 0) print(colorifyText("  Store: " + vm.storePath, hintColor))
     if (vm.degraded === true) print(colorifyText("  Degraded: " + String(vm.degradedReason || "unknown backing-store failure"), errorColor))
     print()
@@ -3913,6 +4108,18 @@ function MiniAInteractiveSession(args, adapter) {
     }
   }
 
+  // A changed conversation needs a new model response before occupancy can be measured again.
+  function replaceProviderConversation(entries) {
+    if (!isObject(activeAgent)) return
+    activeAgent._conversationContextUsage = __
+    try {
+      var client = conversationClient(activeAgent)
+      if (!isObject(client)) return
+      if (entries.length === 0 && isFunction(client.clearConversation)) client.clearConversation()
+      else if (isFunction(client.setConversation)) client.setConversation(entries)
+    } catch(ignoreSetConversation) {}
+  }
+
   function clearConversationHistory() {
     var convoPath = getConversationPath()
     if (!isString(convoPath) || convoPath.trim().length === 0) {
@@ -3928,16 +4135,7 @@ function MiniAInteractiveSession(args, adapter) {
       if (io.fileExists(convoPath) && io.fileInfo(convoPath).isFile) io.rm(convoPath)
       deleteConversationSessionMemory(convoPath)
       // Also clear the in-memory conversation from the active agent
-      if (isObject(activeAgent) && isObject(activeAgent.llm) && typeof activeAgent.llm.getGPT === "function") {
-        try {
-          var gpt = activeAgent.llm.getGPT()
-          if (typeof gpt.clearConversation === "function") {
-            gpt.clearConversation()
-          } else if (typeof gpt.setConversation === "function") {
-            gpt.setConversation([])
-          }
-        } catch(ignoreClearError) {}
-      }
+      replaceProviderConversation([])
       lastConversationStats = __
       if (!adapter && toBoolean(sessionOptions.historykeep) === true && isHistoryConversationPath(convoPath)) {
         sessionOptions.conversation = buildHistoryConversationPath()
@@ -4025,9 +4223,7 @@ function MiniAInteractiveSession(args, adapter) {
         activeAgent._historyVm.captureProviderConversation(entries)
         activeAgent._historyVm.rewind(truncateAt)
       }
-      if (isObject(activeAgent) && isObject(activeAgent.llm) && typeof activeAgent.llm.getGPT === "function") {
-        try { activeAgent.llm.getGPT().setConversation(newConversation) } catch (ignoreSetConversation) { }
-      }
+      replaceProviderConversation(newConversation)
       if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath) !== true) {
         io.writeFileJSON(convoPath, { u: new Date(), c: newConversation }, "")
       }
@@ -4136,9 +4332,7 @@ function MiniAInteractiveSession(args, adapter) {
     }
 
     try {
-      if (isObject(activeAgent) && isObject(activeAgent.llm) && typeof activeAgent.llm.getGPT === "function") {
-        try { activeAgent.llm.getGPT().setConversation(newConversation) } catch (ignoreSetConversation) { }
-      }
+      replaceProviderConversation(newConversation)
       if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath) !== true) {
         io.writeFileJSON(convoPath, { u: new Date(), c: newConversation }, "")
       }
@@ -4248,9 +4442,7 @@ function MiniAInteractiveSession(args, adapter) {
           return
         }
 
-        if (isObject(activeAgent) && isObject(activeAgent.llm) && typeof activeAgent.llm.getGPT === "function") {
-          try { activeAgent.llm.getGPT().setConversation(newConversation) } catch (ignoreSetConversation) { }
-        }
+        replaceProviderConversation(newConversation)
         if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath) !== true) {
           io.writeFileJSON(convoPath, { u: new Date(), c: newConversation }, "")
         }
@@ -6908,7 +7100,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/clear", description: "Reset the ongoing conversation and accumulated metrics" },
       { command: "/rewind [n]", description: "Undo the last n exchanges (default: 1); cancels any active subtasks" },
       { command: "/cls", description: "Clear the console screen" },
-      { command: "/context", description: "Visualize conversation/context size" },
+      { command: "/context [details|analyze|vm]", description: "Show request usage, history breakdown or virtual memory" },
       { command: "/compact [n]", description: "Summarize old context, keep last n messages" },
       { command: "/summarize [n]", description: "Compact and display an LLM-generated conversation summary" },
       { command: "/history [n]", description: "Show the last n user goals (one per line)" },
@@ -6962,7 +7154,7 @@ function MiniAInteractiveSession(args, adapter) {
       if (name !== canonical) syntax = syntax.replace("/" + canonical, "/" + name)
       return { name: name, command: "/" + name, syntax: syntax, arguments: syntax.indexOf(" ") < 0 ? "" : syntax.substring(syntax.indexOf(" ") + 1),
         description: descriptions[canonical] || row.description || "", destination: destinations[name],
-        subcommands: ({ decide: ["interactive", "help"], context: ["llm", "analyze", "vm"], model: ["main", "lc", "val", "dec", "visual"], last: ["md"], edit: ["last"], editor: ["last"], stats: ["detailed", "tools", "memory", "wiki", "out="], debug: debugTraceFilters.map(function(f) { return f.key }),
+        subcommands: ({ decide: ["interactive", "help"], context: ["details", "llm", "analyze", "vm"], model: ["main", "lc", "val", "dec", "visual"], last: ["md"], edit: ["last"], editor: ["last"], stats: ["detailed", "tools", "memory", "wiki", "out="], debug: debugTraceFilters.map(function(f) { return f.key }),
           wiki: ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "write", "move", "mv", "delete", "remove", "rm", "init", "reindex", "compact", "mounts", "attach", "detach"],
           graph: ["query", "retrieve", "answer", "neighbors", "path", "cross", "communities", "surprise", "stats", "report", "build", "falkor", "export"],
           skills: ["search", "remote", "recommend", "open", "read", "related", "context"], absorb: ["plan", "show", "apply", "status", "resume", "delete", "cancel"], ingest: ["recovery", "dryrun", "force", "prune", "allowemptyprune", "sourceid=", "independent"],
@@ -8108,12 +8300,14 @@ function MiniAInteractiveSession(args, adapter) {
       }
       if (commandLower.indexOf("context ") === 0) {
         var contextArg = command.substring(8).trim().toLowerCase()
-        if (contextArg === "llm" || contextArg === "analyze") {
-          printContextSummary(activeAgent, true)
+        if (contextArg === "details") {
+          printContextSummary(activeAgent, false, true)
+        } else if (contextArg === "llm" || contextArg === "analyze") {
+          printContextSummary(activeAgent, true, true)
         } else if (contextArg === "vm") {
           printHistoryVmSummary(activeAgent)
         } else {
-          print(colorifyText("Usage: /context [llm|analyze|vm]", errorColor))
+          print(colorifyText("Usage: /context [details|llm|analyze|vm]", errorColor))
         }
         continue
       }
@@ -8527,6 +8721,7 @@ function MiniAInteractiveSession(args, adapter) {
       completions: function() { return { decide: ["interactive", "help"], delegate: getDelegateSubcommandCompletions(), wiki: getWikiSubcommandCompletions(), set: sessionParameterNames, show: sessionParameterNames, toggle: sessionParameterNames.filter(function(k) { return parameterDefinitions[k].type === "boolean" }), unset: sessionParameterNames } },
       agent: function() { return activeAgent },
       metrics: sessionMetrics,
+      contextWindow: function() { return contextWindow(activeAgent) },
       stopDream: function() { if (activeDream) activeDream.requestStop() },
       attach: function(agent) {
         activeAgent = agent

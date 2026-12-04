@@ -222,6 +222,7 @@ MiniAIngest.prototype._planOffice = function(wm, src, stage, context) {
       title: label, description: "Imported from " + title, type: "reference", tags: [], source: src.rel,
       source_ref: context.origin, source_hash: hash, ingest_scope: context.scope, ingest_source_key: partKey
     }
+    if (src.sourceBrowser) meta.source_browser = src.sourceBrowser
     if (id !== "") meta.source_locator = label
     var after = self._signature({ meta: meta, body: body })
     if (prev && prev.officeParent === key && prev.officeDigest === stage.hash && before === after && prev.officeFingerprint === context.fingerprint && !context.force && (id !== "" || JSON.stringify(previousChoice) === JSON.stringify(choice))) return

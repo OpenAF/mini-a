@@ -242,6 +242,10 @@ help:
     desc     : Comma-separated list of additional OJob libraries to load (e.g., "lib1,lib2")
     example  : "lib1,lib2"
     mandatory: false
+  - name     : maxcontextdiscovery
+    desc     : Discover model limits for display and use them for request budgeting when maxcontext is unset or zero
+    mandatory: false
+    options  : ["true", "false"]
   - name     : maxcontext
     desc     : "Maximum context size in tokens (default: 0 = disable proactive summarization; recover automatically on provider context-window errors)"
     example  : "200000"
@@ -1691,6 +1695,7 @@ jobs:
         runmaxtokens   : runmaxtokens
         runmaxtimems   : runmaxtimems
         maxtotalsteps  : maxtotalsteps
+        maxcontextdiscovery: maxcontextdiscovery
         maxcontext     : maxcontext
         maxcontent     : maxcontent
         compressgoal   : compressgoal
@@ -2015,7 +2020,8 @@ jobs:
       runmaxtokens   : toNumber.isNumber.default(0)
       runmaxtimems   : toNumber.isNumber.default(0)
       maxtotalsteps  : toNumber.isNumber.default(0)
-      maxcontext     : toNumber.isNumber.default(0)
+      maxcontextdiscovery: toBoolean.isBoolean.default(false)
+      maxcontext     : toNumber.isNumber.default(__)
       contextguard   : toBoolean.isBoolean.default(false)
       contextguardbudget: toNumber.isNumber.default(0)
       toolresultmaxinline: toNumber.isNumber.default(__)

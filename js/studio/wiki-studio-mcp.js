@@ -354,10 +354,21 @@ WikiStudioServer.prototype.captureMcpSource = function(w, session, body, result)
     WikiStudio.assert(this.mcpCaptures.size < 64 && total <= config.maxBatchBytes, 429, "capture_limit", "Studio's capture storage is full. Stage a result or wait for captures to expire.")
     this.mcpCaptures.set(id, capture)
   } finally { this.mcpCaptureLock.unlock() }
-  return { resultId: id, fields: fields.paths, limited: fields.limited, unsupported: data.unsupported, markdown: markdown, warning: warning }
+  return { resultId: id, fields: fields.paths, limited: fields.limited, unsupported: data.unsupported, markdown: markdown, warning: warning, asciidoc: capture.blocks.length === 1 && isString(capture.blocks[0].text) }
 }
 
-// Seal a single Markdown file through the same source publisher as browser uploads.
+// A plain text capture can be explicitly imported as an AsciiDoc document.
+WikiStudio.mcpAsciiDoc = function(capture, body) {
+  WikiStudio.assert(body.selection === null && capture.blocks.length === 1 && isString(capture.blocks[0].text),
+    400, "invalid_selection", "AsciiDoc import requires one complete text block")
+  var text = capture.blocks[0].text
+  var converted = __miniAIngestAsciiDoc("result.adoc", text, function() {
+    throw new Error("upload the containing folder or ZIP to resolve included files")
+  })
+  return { text: text, markdown: converted.markdown }
+}
+
+// Seal one source document through the same publisher as browser uploads.
 WikiStudioServer.prototype.stageMcpSource = function(w, capture, body, markdown) {
   var id = WikiStudio.name(body.id), uploadId = WikiStudio.id()
   var dir = this.config.home + "/sources/uploads/" + uploadId
@@ -367,10 +378,10 @@ WikiStudioServer.prototype.stageMcpSource = function(w, capture, body, markdown)
   try {
     // These names are reserved for wiki instructions and generated pages.
     var stem = ["agents", "index", "log"].indexOf(id) >= 0 ? "source-" + id : id
-    var path = WikiStudio.safeFile(dir + "/files", stem + ".md", true)
+    var path = WikiStudio.safeFile(dir + "/files", stem + (body.format === "asciidoc" ? ".adoc" : ".md"), false)
     java.nio.file.Files.write(WikiStudio.path(path), bytes)
     return this.sourceAdd(w, { id: id, name: body.name, adhoc: body.adhoc, type: "upload", uploadId: uploadId }, {
-      origin: { connection: capture.connection, tool: capture.tool, selection: body.selection },
+      origin: { connection: capture.connection, tool: capture.tool, selection: body.selection, format: body.format },
       expectedRevision: body.expectedRevision
     })
   } catch (e) {
@@ -394,19 +405,21 @@ WikiStudioServer.prototype.mcpSourceRoute = function(req, w, action, role) {
     WikiStudio.fields(body, ["connection", "tool", "arguments"])
     return this.withMcpSourceTool(body.connection, body, function(result) { return self.captureMcpSource(w, session, body, result) })
   }
-  WikiStudio.fields(body, action === "stage" ? ["resultId", "selection", "id", "name", "adhoc", "expectedRevision"] : ["resultId", "selection"])
+  WikiStudio.fields(body, action === "stage" ? ["resultId", "selection", "id", "name", "adhoc", "expectedRevision", "format"] : ["resultId", "selection", "format"])
   this.mcpCaptureLock.lock()
   try {
     var capture = this.mcpCaptures.get(body.resultId)
     WikiStudio.assert(capture && capture.expires > Date.now() && capture.wiki === w.id && capture.identity === w.identity && capture.session === session,
       410, "capture_expired", "This result is unavailable. Call the tool explicitly to capture a fresh result.")
-    var markdown = WikiStudio.mcpDocument(capture, body.selection)
+    WikiStudio.assert(isUnDef(body.format) || body.format === "asciidoc", 400, "invalid_options", "Unsupported capture format")
+    var asciiDoc = body.format === "asciidoc" ? WikiStudio.mcpAsciiDoc(capture, body) : __
+    var markdown = asciiDoc ? asciiDoc.markdown : WikiStudio.mcpDocument(capture, body.selection)
     if (action === "preview") return { markdown: markdown }
     var source = WikiStudio.wikiLock(this.config.home, w.id, function() {
       var current = self.registry.verify(self.registry.get(w.id))
       WikiStudio.authorize(role, "admin", current)
       WikiStudio.assert(current.identity === capture.identity, 410, "capture_expired", "Wiki root changed. Capture a fresh result.")
-      return self.stageMcpSource(current, capture, body, markdown)
+      return self.stageMcpSource(current, capture, body, asciiDoc ? asciiDoc.text : markdown)
     })
     this.mcpCaptures.delete(body.resultId)
     return source

@@ -151,9 +151,25 @@ WikiStudioOutbound.htmlToMarkdown = function(html) {
     .replace(/<li[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div)[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim()
 }
 // Webpage → { name, markdown, origin }
-WikiStudioOutbound.webpage = function(target) {
+WikiStudioOutbound.webpage = function(target, format, skip) {
   var res = this.ok(this.request(target, { headers: { Accept: "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9" } }), "Page")
   var type = String(res.headers["content-type"] || "text/html").toLowerCase()
+  if (format === "asciidoc" || /\.(adoc|asciidoc|asc)(?:[?#]|$)/i.test(res.finalUrl) || /^(?:text|application)\/(?:x-)?asciidoc\b/.test(type)) {
+    var url = new java.net.URI(res.finalUrl), base = String(url.resolve(".")), name = String(url.getPath()).split("/").pop() || "index.adoc"
+    if (!/\.(adoc|asciidoc|asc)$/i.test(name)) name += ".adoc"
+    __miniAIngestRelative(name)
+    var self = this, raw = this.text(res), includes = Object.create(null)
+    __miniAIngestAsciiDoc(name, raw, function(path) {
+      if (skip && skip(path)) throw new Error("file is excluded")
+      if (!Object.prototype.hasOwnProperty.call(includes, path)) {
+        var item = self.once(self.parse(base + __miniASourceLinkPath(path)), "GET", __, {}, now() + self.timeoutMs)
+        if (item.status === 404) return __
+        includes[path] = self.text(self.ok(item, "AsciiDoc include"))
+      }
+      return includes[path]
+    })
+    return { name: name, markdown: raw, origin: res.finalUrl, includes: includes }
+  }
   WikiStudio.assert(/^(text\/(html|plain|markdown)|application\/xhtml\+xml)/.test(type), 415, "unsupported_content", "Only HTML, text or Markdown pages can be converted")
   var raw = this.text(res), isHtml = /html/.test(type), title = ((isHtml ? raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i) : null) || [])[1]
   title = title ? title.replace(/\s+/g, " ").replace(/<[^>]+>/g, "").trim() : ""
@@ -216,4 +232,52 @@ WikiStudioOutbound.youtube = function(video, lang) {
   var title = String(details.title || id).replace(/\s+/g, " ").trim()
   var md = "# " + title + "\n\nChannel: " + String(details.author || "").replace(/\s+/g, " ") + "\nSource: " + url + "\nCaptions: " + sel.language + " (" + sel.source + ")\nRetrieved: " + WikiStudio.now() + "\n\n## Transcript\n\n" + lines.join("\n") + "\n"
   return { name: "youtube-" + id + ".md", markdown: md, origin: url }
+}
+
+// Permit operator-configured internal source origins alongside public HTTPS.
+WikiStudioOutbound.sourceOriginAllowed = function(value) {
+  var uri = new java.net.URI(value)
+  var origin = String(uri.getScheme()).toLowerCase() + "://" + String(uri.getRawAuthority()).toLowerCase()
+  return String(getEnv("MINIA_STUDIO_SOURCE_ORIGINS") || "").split(",").some(function(entry) {
+    return entry.trim().toLowerCase().replace(/\/+$/, "") === origin
+  })
+}
+
+// Configure a pinned S3 client for user-supplied public hosts.
+WikiStudioOutbound.configureS3 = function(spec, options, client) {
+  if (this.sourceOriginAllowed(spec.endpoint)) {
+    client.getObj().setTimeout(10000, 15000, 15000)
+    return
+  }
+  var p = this.parse(spec.endpoint)
+  WikiStudio.assert(p.scheme === "https", 400, "invalid_url", "Use HTTPS or configure an internal source origin")
+  if (/^s3(?:[.-][a-z0-9.-]+)?\.amazonaws\.com(?:\.cn)?$/i.test(p.host)) {
+    client.getObj().setTimeout(10000, 15000, 15000)
+    return
+  }
+
+  var address = this.resolve(p.host)
+  var dns = new JavaAdapter(Packages.okhttp3.Dns, {
+    lookup: function(host) {
+      if (String(host).toLowerCase() !== p.host.toLowerCase()) throw new java.net.UnknownHostException(String(host))
+      return java.util.Collections.singletonList(address)
+    }
+  })
+  client.httpClient = client.httpClient.newBuilder().dns(dns).proxy(java.net.Proxy.NO_PROXY)
+    .followRedirects(false).followSslRedirects(false)
+    .callTimeout(30000, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+  var builder = Packages.io.minio.MinioClient.builder().endpoint(spec.endpoint).httpClient(client.httpClient)
+  if (spec.region) builder = builder.region(spec.region)
+  if (options.accesskey) builder = builder.credentials(Packages.openaf.AFCmdBase.afc.dIP(options.accesskey), Packages.openaf.AFCmdBase.afc.dIP(options.secret))
+  client.s3 = builder.build()
+}
+
+// Use the bounded outbound transport for public Browse API requests.
+WikiStudioOutbound.browseObject = function(endpoint, url, authorization) {
+  if (this.sourceOriginAllowed(endpoint)) return __miniAIngestHttpOpen(url, authorization)
+  var target = this.parse(url)
+  WikiStudio.assert(target.scheme === "https", 400, "invalid_url", "Use HTTPS or configure an internal source origin")
+  var headers = authorization ? { Authorization: authorization } : {}
+  var response = this.ok(this.once(target, "GET", __, headers, now() + this.timeoutMs), "Browse API")
+  return { stream: new java.io.ByteArrayInputStream(response.bytes) }
 }

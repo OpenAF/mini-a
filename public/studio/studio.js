@@ -336,12 +336,15 @@ var StudioIndicators = {
     this.chip("alert", "warning", function() { return navigate("Maintenance", true, undefined, "Recovery") })
     this.chip("message", "check", function() { StudioIndicators.showLast() })
     this.chip("models", "check", function() { if (StudioIndicators.openModels) StudioIndicators.openModels(StudioIndicators.chips.models.node) })
+    this.chip("tokenUsage", "stats", function() { return showTokenUsage(StudioIndicators.chips.tokenUsage.node) })
     this.chip("theme", "sun", toggleTheme)
     this.set("requests", { hidden: true, title: "No requests in progress" })
     this.set("jobs", { hidden: true, title: "No background jobs running" })
     this.set("alert", { hidden: true, state: "warning", label: "Recovery", title: "This wiki needs recovery before edits or imports can continue. Review recovery" })
     this.set("message", { hidden: true })
     this.set("models", { hidden: true, label: "Models" })
+    this.set("tokenUsage", { title: "Token usage" })
+    this.chips.tokenUsage.node.setAttribute("aria-haspopup", "dialog")
     this.showTheme()
     this.watchHeader()
   },
@@ -1068,6 +1071,101 @@ function showModelAvailability() {
   StudioIndicators.models(needsAttention, open)
 }
 
+// Compare the provider-reported totals on a shared scale across all models.
+function renderTokenUsage(host, models) {
+  host.replaceChildren()
+  if (!models.length) {
+    el("p", "No model token usage reported since Studio started.", host)
+    return
+  }
+  var metrics = { input: "Input", output: "Output", cached: "Cached" }
+  var keys = Object.keys(metrics)
+  var max = models.reduce(function(largest, model) {
+    return Math.max(largest, model.input || 0, model.output || 0, model.cached || 0)
+  }, 1)
+  var format = new Intl.NumberFormat()
+  models.slice().sort(function(a, b) {
+    return a.model.localeCompare(b.model) || a.provider.localeCompare(b.provider)
+  }).forEach(function(model) {
+    var group = el("section", undefined, host)
+    group.className = "token-usage-model"
+    el("h4", model.model, group)
+    el("small", model.provider, group).className = "muted"
+    keys.forEach(function(key) {
+      var value = model[key]
+      var row = el("div", undefined, group)
+      row.className = "token-usage-row"
+      row.dataset.metric = key
+      el("span", metrics[key], row)
+      var bar = el("span", undefined, row)
+      bar.className = "token-usage-bar"
+      bar.setAttribute("aria-hidden", "true")
+      if (value !== null) {
+        var fill = el("span", undefined, bar)
+        fill.style.width = (value / max * 100) + "%"
+      }
+      el("span", value === null ? "Unreported" : format.format(value), row)
+    })
+  })
+}
+
+// Refresh on open and keep the last rendered result available if a request fails.
+async function showTokenUsage(opener) {
+  var dialog = el("dialog", undefined, document.body)
+  dialog.className = "token-usage-dialog"
+  var heading = el("h3", "Token usage", dialog)
+  heading.id = "studio-token-usage-title"
+  dialog.setAttribute("aria-labelledby", heading.id)
+  var period = el("p", undefined, dialog)
+  period.className = "muted"
+  var status = el("p", undefined, dialog)
+  status.setAttribute("role", "status")
+  var chart = el("div", undefined, dialog)
+  var note = el("p", "Counts reflect usage reported by each provider. Cached tokens can also be included in input.", dialog)
+  note.className = "muted"
+  note.hidden = true
+  var actions = el("div", undefined, dialog)
+  actions.className = "row"
+  var refresh = withIcon(el("button", "Refresh", actions), "refresh")
+  var close = el("button", "Close", actions)
+  refresh.type = close.type = "button"
+  var controller = new AbortController()
+  var hasResult = false
+
+  // Keep the dialog responsive when requests are queued or the user closes it.
+  async function loadUsage() {
+    if (refresh.disabled) return
+    refresh.disabled = true
+    status.classList.remove("error")
+    status.textContent = "Loading token usage…"
+    try {
+      var data = await StudioApi.request("token-usage", "GET", undefined, { silent: true, signal: controller.signal })
+      period.textContent = "Since " + new Date(data.startedAt).toLocaleString()
+      renderTokenUsage(chart, data.models)
+      note.hidden = data.models.length === 0
+      hasResult = true
+      status.textContent = ""
+    } catch (error) {
+      if (controller.signal.aborted) return
+      status.classList.add("error")
+      status.textContent = (hasResult ? "Showing the last loaded totals. " : "") + "Could not load token usage. Select Refresh to retry."
+    } finally {
+      refresh.disabled = false
+    }
+  }
+
+  refresh.onclick = loadUsage
+  close.onclick = function() { dialog.close() }
+  dialog.addEventListener("close", function() {
+    controller.abort()
+    dialog.remove()
+    opener.focus()
+  }, { once: true })
+  dialog.showModal()
+  close.focus()
+  await loadUsage()
+}
+
 // Disable a model-dependent choice while keeping the rest of the selector usable.
 function modelOption(control, value, action) {
   const reason = modelReason(action)
@@ -1386,6 +1484,21 @@ function expectedPagePath(folder, rel, layout) {
 }
 const parentOf = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 // Folder-only destination picker. Resolves to a folder path ("" is the wiki root) or null when cancelled.
+// Validate Studio regex arrays before staging or submitting a preview.
+function validateSourceExclusions(value) {
+  if (!Array.isArray(value) || value.length > 64) throw new Error("Enter an array of up to 64 regular expressions.")
+  value.forEach(function(pattern, index) {
+    if (typeof pattern !== "string" || !pattern.length || pattern.length > 256) throw new Error("Enter a string at pattern " + (index + 1) + ".")
+    try { new RegExp(pattern) } catch (ignore) { throw new Error("Invalid regular expression at entry " + (index + 1) + ".") }
+  })
+  return value
+}
+
+// Accept JSON and SLON from the shared editor.
+function readSourceExclusions(field) {
+  return validateSourceExclusions(window.MiniADataEditor.parse(field.value.trim() || "[]").value)
+}
+
 async function pickFolder(title, excluded = [], hint = "", opts = {}) {
   const acceptLabel = opts.accept || "Move here", allowRoot = opts.allowRoot !== false;
   const previous = document.activeElement, dialog = el("dialog", undefined, document.body), form = el("form", undefined, dialog);
@@ -2459,7 +2572,9 @@ async function sourcesView(content) {
   async function prepare(existing){
     selectPane("Add source")
     body.replaceChildren();el("h4",existing?"Update source: "+existing.name:"1. Choose a source",body);
-    var method = field(body, "Source method", ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "MCP tool call"])
+    var method = field(body, "Source method", ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"])
+    if (existing?.type === "s3") method.value = "S3 bucket"
+    if (existing?.type === "s3browse") method.value = "oJob Browse API"
     if (existing?.type === "mcp") method.value = "MCP tool call"
 
     // Ad-hoc imports go straight to preview and import, and are discarded once imported
@@ -2475,13 +2590,15 @@ async function sourcesView(content) {
       var advancedIdentity = advancedOptions(panel)
       const id = field(advancedIdentity, "Stable source ID", null, existing?.id || "")
       id.readOnly = !!existing
+      var exclusions = field(advancedIdentity, "Exclude matching paths", null, JSON.stringify(existing?.excludeRegex || []))
+      window.MiniADataEditor.bind(exclusions, { label: "Exclude matching paths", root: "array", validate: validateSourceExclusions })
       el("p",existing?"This creates a new revision of the existing source.":"Use a descriptive name. The source ID identifies future updates.",panel).className="muted";
       let idEdited=!!existing;id.oninput=()=>{idEdited=true;};name.oninput=()=>{if(!idEdited)id.value=name.value.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-|-$/g,"").slice(0,64);};
       const inputRow=row(panel),status=el("p","",panel);status.setAttribute("role","status");let submit;
       async function stage(payload){
         if(!name.value.trim()||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id.value))throw new Error("Enter a source name and a valid lower-case source ID.");
         if(!existing){const known=await allItems(wikiPath("sources"));if(known.some(source=>source.id===id.value))throw new Error("That source ID already exists. Choose Update source from the library.");}
-        const source=await StudioApi.wiki("sources","POST",{id:id.value,name:name.value.trim(),...payload,...(adhoc?.checked?{adhoc:true}:{})});await review(source);
+        const source=await StudioApi.wiki("sources","POST",{id:id.value,name:name.value.trim(),...payload,excludeRegex:readSourceExclusions(exclusions),...(adhoc?.checked?{adhoc:true}:{})});await review(source);
       }
       if (method.value === "MCP tool call") {
         var mcpPanel = el("div", undefined, panel)
@@ -2490,9 +2607,42 @@ async function sourcesView(content) {
         })
         return
       }
-      if(method.value==="Webpage"){
+      if (method.value === "S3 bucket" || method.value === "oJob Browse API") {
+        var direct = method.value === "S3 bucket"
+        var previousRemote = existing?.remote
+        var saved = previousRemote?.spec?.type === (direct ? "s3" : "s3browse") ? previousRemote : null
+        var bucket = direct ? field(inputRow, "Bucket", null, saved?.spec.bucket || "") : null
+        var prefix = field(inputRow, "Prefix", null, saved?.spec.prefix || "")
+        var endpoint = field(inputRow, direct ? "Endpoint (optional)" : "Browse API URL", null, saved?.spec.endpoint || "")
+        endpoint.type = "url"
+        if (direct) endpoint.placeholder = "AWS S3 default"
+        var mount = direct ? null : field(inputRow, "Browse mount", null, saved?.spec.mount || "/")
+        var credentials = advancedOptions(panel)
+        var region = direct ? field(credentials, "Region (optional)", null, saved?.spec.region || "") : null
+        var accessKey = direct ? field(credentials, "Access key (optional)") : null
+        var secret = field(credentials, direct ? "Secret key (optional)" : "Authorization header (optional)")
+        secret.type = "password"
+        secret.autocomplete = "new-password"
+        var reuse = saved?.savedCredentials ? check(credentials, "Reuse saved credentials") : null
+        if (reuse) reuse.checked = true
+        if (direct) el("p", "Blank keys use the Studio server’s AWS credentials for the AWS endpoint, or anonymous access for a custom S3-compatible endpoint.", credentials).className = "muted"
+        var browser = field(inputRow, direct ? "Reader-facing browser URL (optional)" : "Reader-facing browser URL", null, saved?.links?.browser || "")
+        browser.type = "url"
+        var browserPrefix = field(credentials, "Prefix served by browser", null, saved?.links?.prefix || "")
+        var raw = check(credentials, "Offer raw download links")
+        raw.checked = saved?.links?.raw === true
+        submit = button(inputRow, "Prepare source", function() {
+          return stage({ type: direct ? "s3" : "s3browse", remote: {
+            bucket: bucket?.value.trim(), prefix: prefix.value.trim(), endpoint: endpoint.value.trim(),
+            region: region?.value.trim(), mount: mount?.value.trim(), accesskey: accessKey?.value,
+            secret: direct ? secret.value : undefined, authorization: direct ? undefined : secret.value,
+            browser: browser.value.trim(), browserPrefix: browserPrefix?.value.trim(), raw: raw.checked, reuseCredentials: reuse?.checked === true
+          } })
+        }, "download")
+      } else if(method.value==="Webpage"){
         const url=field(inputRow,"Webpage URL");url.type="url";url.placeholder="https://example.com/article";
-        submit=button(inputRow,"Download webpage",()=>stage({type:"web",url:url.value.trim()}),"download");
+        var format = field(advancedIdentity, "Page format", ["Automatic", "AsciiDoc"])
+        submit=button(inputRow,"Download webpage",()=>stage({type:"web",url:url.value.trim(),format:format.value === "AsciiDoc" ? "asciidoc" : undefined}),"download");
       }else if(method.value==="YouTube captions"){
         const video=field(inputRow,"YouTube URL or video ID"),lang=field(inputRow,"Caption language",null,"en");
 
@@ -2531,7 +2681,7 @@ async function sourcesView(content) {
         file.type = "file"
         file.multiple = true
         if (method.value === "Folder") file.setAttribute("webkitdirectory", "")
-        el("p", "Use Markdown, plain text, Word, Excel, PowerPoint, RTF, PDF, PNG or JPEG. Office, RTF and PDF text extraction uses the Tika oPack on the Studio server.", panel).className = "muted"
+        el("p", "Use Markdown, AsciiDoc, plain text, Word, Excel, PowerPoint, RTF, PDF, PNG or JPEG. Office, RTF and PDF text extraction uses the Tika oPack on the Studio server.", panel).className = "muted"
         var inventory = el("p", "No files selected.", panel)
         file.onchange = function() {
           inventory.textContent = file.files.length + " files · " + bytes([...file.files].reduce((n, f) => n + f.size, 0))
@@ -2572,6 +2722,23 @@ async function sourcesView(content) {
     el("p","Review this source revision before importing. Preview reports engine estimates; application revalidates the current source.",body);
     if (source.adhoc) el("p", "Ad-hoc import: this source is discarded after a successful import and will not appear in the library.", body).className = "muted"
 
+    if (source.remote?.example?.primary) {
+      var citation = el("p", "Citation preview ", body)
+      var originalLink = el("a", "Open original", citation)
+      originalLink.href = source.remote.example.primary
+      originalLink.target = "_blank"
+      originalLink.rel = "noopener noreferrer"
+      if (source.remote.example.raw) {
+        citation.append(" · ")
+        var rawLink = el("a", "Download original", citation)
+        rawLink.href = source.remote.example.raw
+        rawLink.rel = "noopener noreferrer"
+      }
+    }
+    if (source.remote?.excluded?.count) {
+      el("p", source.remote.excluded.count + " paths excluded during staging · " + source.remote.excluded.examples.join(", "), body).className = "muted"
+    }
+
     // Destination wiki folder: visible up front, typed or picked from the wiki tree
     var destination = el("section", undefined, body)
     destination.className = "import-destination"
@@ -2592,6 +2759,8 @@ async function sourcesView(content) {
     expected.className = "expected-pages"
 
     const advanced=el("disclosure",undefined,body);el("disclosure-toggle","Advanced options",advanced);
+    var regexExclusions = field(advanced, "Additional regex exclusions", null, "[]")
+    window.MiniADataEditor.bind(regexExclusions, { label: "Additional regex exclusions", root: "array", validate: validateSourceExclusions })
     const mode=field(advanced,"Processing",["auto","normalize","raw","distill"]),layout=field(advanced,"Layout",["source","flat"]),include=field(advanced,"Include patterns"),exclude=field(advanced,"Exclude patterns");
     el("p","Source layout keeps the source's sub-folders inside the wiki folder; flat puts every page directly in it.",advanced).className="muted";
 
@@ -2755,7 +2924,7 @@ async function sourcesView(content) {
       })
     }
     var options = function() {
-      var selected = { mode: mode.value, layout: layout.value, section: folder(), include: include.value, exclude: exclude.value, semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
+      var selected = { mode: mode.value, layout: layout.value, section: folder(), include: include.value, exclude: exclude.value, excluderegex: readSourceExclusions(regexExclusions), semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
       selected.officeGrouped = officeParts.value !== "off"
       if (Object.keys(officeSelections).length) selected.officeSelections = officeSelections
       if (importReconcile.value !== "saved") selected.reconcile = importReconcile.value

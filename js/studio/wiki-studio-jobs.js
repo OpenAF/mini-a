@@ -75,6 +75,10 @@ WikiStudioServer.prototype.startJobs = function() {
   try { lease = channel.tryLock() } catch(ignore) {}
   WikiStudio.assert(lease !== null && isDef(lease), 423, "server_running", "Another Studio server owns this home")
   this._lease = { file: file, channel: channel, lock: lease }
+  // Meter this run only after obtaining exclusive ownership of Studio state.
+  this.tokenUsage = new WikiStudioUsage(c.home, WikiStudio.id())
+  this.tokenUsage.reset()
+  this.tokenUsage.install()
   if (this.migrateSources) this.migrateSources()
   this.jobs.list().forEach(function(j) { if (WikiStudioJobs.terminal.indexOf(j.status) < 0) self.jobs.update(j.id, { status: "interrupted", phase: "interrupted", warning: "Server restarted. No automatic retry. A worker may still hold the OS lock; inspect engine recovery before a new submission." }) })
   this._running = new java.util.concurrent.atomic.AtomicInteger(0)
@@ -93,7 +97,9 @@ WikiStudioServer.prototype.startJobs = function() {
             var child
             try {
               var args = new java.util.ArrayList(); args.add(String(getOpenAFPath()) + "/ojob"); args.add(c.base + "/mini-a-wiki-studio-worker.yaml"); args.add("studiohome=" + c.home); args.add("jobid=" + j.id)
-              child = new java.lang.ProcessBuilder(args).directory(new java.io.File(c.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD).start()
+              var builder = new java.lang.ProcessBuilder(args).directory(new java.io.File(c.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
+              self.tokenUsage.attach(builder)
+              child = builder.start()
               var code = Number(child.waitFor()), final = WikiStudio.json(self.jobs.dir(j.id) + "/job.json")
               if (!final) return // Terminal history may have been removed after worker finalization.
               if (WikiStudioJobs.terminal.indexOf(final.status) < 0) self.jobs.update(j.id, { status: "recovery-required", phase: "worker-exit", warning: "Worker exited without finalization (exit " + code + "). Inspect engine journals before retry." })

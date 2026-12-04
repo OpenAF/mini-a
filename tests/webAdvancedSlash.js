@@ -95,8 +95,83 @@ try {
   runtime.sync(agent,'Second goal','Second answer')
   check(command('/history 1').result.blocks[0].value.goals[0]==='Second goal','history count')
   check(command('/context vm').result.blocks[0].value.states.hot===2,'VM diagnostics')
+  // The live chart and slash result share the last model round, including cached input.
+  load('mini-a.js')
+  var measured = new MiniA()
+  measured._sessionArgs = { conversation: runtime.options().conversation }
+  var provider = agent.llm.getGPT()
+  provider.model = { _request: function(uri) {
+    if (uri === '/structured') return { prompt_eval_count: 70, eval_count: 5 }
+  } }
+  measured.llm = { getGPT: function() { return provider } }
+  measured._guardNativeToolRounds(measured.llm)
+  provider.model._request('/first', { messages: [{ role: 'user', content: 'first-round context' }] })
+  provider.model._request('/last', { messages: [
+    { role: 'system', content: 'rule' }, { role: 'user', content: 'question' },
+    { role: 'assistant', content: 'earlier answer' }, { role: 'tool', content: 'result' }
+  ], tools: [{ name: 'lookup' }] })
+  measured.llm._miniAContextBudget = { context_window: 500, input_budget: 450, source: 'fixture metadata' }
+  measured._recordConversationContextUsage({ tokens: { total: 9999 }, rounds: [
+    { tokens: { prompt: 900, completion: 50 } },
+    { vendor: 'anthropic', model: 'fixture-model', tokens: { prompt: 65, cacheRead: 30, cacheCreation: 5, completion: 25 } }
+  ] }, measured.llm)
+  function windowUsage() { return advanced.request({ uuid: 'slash', action: 'context-window' }).window }
+  runtime.sync(measured)
+  var occupancy = windowUsage()
+  check(occupancy.used === 125 && occupancy.limit === 500 && occupancy.percent === 25, 'last round and discovered capacity')
+  check(occupancy.inputEstimated && occupancy.segments.map(function(entry) { return entry.label }).join(',') ===
+    'System instructions,Prompt messages,Tool context,Other input,Generated output,Remaining capacity', 'role segments follow the latest request')
+  check(occupancy.segments.slice(0, 4).reduce(function(sum, entry) { return sum + entry.tokens }, 0) === 100 &&
+    occupancy.segments.every(function(entry) { return entry.tokens > 0 }) &&
+    occupancy.segments[4].tokens === 25 && occupancy.segments[5].tokens === 375,
+    'role rounding preserves reported input, output and remaining tokens')
+  check(occupancy.toolBreakdown.definitions > 0 && occupancy.toolBreakdown.results > 0 &&
+    occupancy.toolBreakdown.definitions + occupancy.toolBreakdown.results === occupancy.segments[2].tokens,
+    'tool details split the tool context without changing reported usage')
+  check(measured._writeConversationPayload(measured._sessionArgs.conversation) === true, 'persist measured context')
+  runtime.sync(__)
+  check(windowUsage().used === 125 && windowUsage().segments[0].tokens === occupancy.segments[0].tokens,
+    'restored history retains reported occupancy and role weights')
+  runtime.setOptions({ maxcontext: 80 })
+  check(windowUsage().over === 45 && windowUsage().percent === 156.25, 'configured ceiling and overage')
+  check(windowUsage().limits.length === 2 && windowUsage().limits[0].chart === true &&
+    windowUsage().limits[1].tokens === 500, 'configured chart limit retains the model window')
+  runtime.setOptions({ maxcontext: 1000 })
+  check(windowUsage().limit === 500 && windowUsage().limits[1].chart === true, 'smaller model window scales the chart')
+  runtime.setOptions({ maxcontext: 0 })
+  measured.llm._miniAContextBudget = { input_budget: 250, source: 'fixture input limit' }
+  measured._recordConversationContextUsage({ prompt_tokens: 90 }, measured.llm)
+  runtime.sync(measured)
+  check(windowUsage().inputOnly === true && windowUsage().used === 90 && windowUsage().percent === 36, 'input limit uses the input counter only')
+  runtime.setOptions({ maxcontext: 500 })
+  check(windowUsage().inputOnly === false && windowUsage().limit === 500 &&
+    windowUsage().limits[1].id === 'input' && windowUsage().limits[1].chart === false,
+    'model input-only limits stay separate from a combined chart limit')
+  runtime.setOptions({ maxcontext: 0 })
+  delete measured.llm._miniAContextBudget
+  measured._recordConversationContextUsage({ prompt_tokens: 90 }, measured.llm)
+  check(isUnDef(windowUsage().used) &&
+    windowUsage().segments.reduce(function(sum, entry) { return sum + entry.tokens }, 0) === 90,
+    'partial counts do not claim total occupancy')
+  provider.__type = 'ollama'
+  provider.model._request('/structured', { messages: [{ role: 'user', content: 'final structured round' }] })
+  measured._recordConversationContextUsage({ tokens: { prompt: 900, completion: 55 } }, measured.llm)
+  check(windowUsage().used === 75 && windowUsage().segments.find(function(entry) { return entry.id === 'user' }).tokens === 70,
+    'structured aggregate stats use the latest provider response when exposed')
+  measured._recordConversationContextUsage({ prompt_tokens: 0, completion_tokens: 0 }, measured.llm)
+  check(windowUsage().used === 0 && isUnDef(windowUsage().percent), 'reported zero and unknown capacity')
+  agent._sessionArgs = measured._sessionArgs
+  agent._conversationContextUsage = measured._conversationContextUsage
+  runtime.sync(agent)
+  var context = command('/context').result.blocks[0].value
+  check(context.window.used === windowUsage().used && !context.entries, 'slash shares the chart measurement without message contents')
+  var detailedContext = command('/context details')
+  check(detailedContext.view.name === 'context' && detailedContext.result.blocks[0].meta.details === true &&
+    detailedContext.result.blocks[0].value.sections.length === context.sections.length,
+    'context details uses the shared history breakdown')
   check(command('/rewind 1').result.blocks[0].value.exchanges===1 && cancelledTasks[0]==='child','rewind count and subtask cancellation')
   check(global.__res.slash.length===2 && global.__res.slash[1].message==='First answer','rewind refreshes transcript')
+  check(isUnDef(windowUsage().used), 'rewinding invalidates occupancy until the next model response')
   check(command('/last').result.blocks[0].value.answer==='First answer','rewind refreshes previous answer')
   conversation=[{role:'user',content:'a'},{role:'assistant',content:'b'},{role:'user',content:'c'},{role:'assistant',content:'d'}]
   check(command('/summarize 1').result.blocks.some(function(b){return b.type==='markdown' && b.value.indexOf('# Summary')===0}),'readable generated summary')

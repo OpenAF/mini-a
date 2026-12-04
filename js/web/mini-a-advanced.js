@@ -435,6 +435,7 @@ MiniAAdvanced.prototype.request = function(data) {
   if (data.action === "preset-export") return { values: this.presetOptions(state) }
   if (data.action === "snapshot") return this.snapshot(state, after)
   if (data.action === "subtasks") return { tasks: this.safe(state.runtime.subtasks()) }
+  if (data.action === "context-window") return { window: this.safe(state.runtime.contextWindow()) }
   if (data.action === "results") {
     var before = Number(data.before || 0), limit = Number(data.limit || 20)
     if (!isFinite(before) || before < 0 || before % 1 || !isFinite(limit) || limit < 1 || limit > 100 || limit % 1) throw new Error("Invalid results cursor or limit")

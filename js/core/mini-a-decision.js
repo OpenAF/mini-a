@@ -34,7 +34,7 @@ MiniADecision.prototype._client = function() {
   if (!client || !isFunction(client.getCapabilities) || !isFunction(client.decideWithStats)) {
     throw MiniADecision.error("MINI_A_DECISION_RUNTIME_UNSUPPORTED")
   }
-  if (isFunction(this._options.configureClient)) this._options.configureClient(client)
+  if (isFunction(this._options.configureClient)) this._options.configureClient(client, this._config)
   return client
 }
 
@@ -194,8 +194,8 @@ if (typeof MiniA === "function") {
     if (!this._decisionMetrics) this._decisionMetrics = { calls: 0, failures: 0, fallbacks: 0, empty_selections: 0,
       duration_ms: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, usage_reports: 0, reasons: {} }
     if (!this._decisionMetricsLock) this._decisionMetricsLock = "mini_a_decision_metrics_" + genUUID()
-    this._decision = new MiniADecision({ modeldec: args.modeldec, configureClient: function(client) {
-      self._instrumentStartupLlm(client, "decision")
+    this._decision = new MiniADecision({ modeldec: args.modeldec, configureClient: function(client, config) {
+      self._instrumentStartupLlm(client, "decision", config)
       self._configureDebugChannel(client, args.debugdecch, "__mini_a_de_llm_debug", "Decision LLM")
     }, enabled: isUnDef(args.usedecide) || toBoolean(args.usedecide) === true, observe: function(event) {
       sync(function() {
@@ -203,15 +203,11 @@ if (typeof MiniA === "function") {
         if (event.called) metrics.calls++
         metrics.duration_ms += event.duration_ms
         if (event.error) metrics.failures++
-        var stats = event.stats || {}, tokens = stats.tokens || {}
-        var input = isNumber(tokens.prompt) ? tokens.prompt : stats.prompt_tokens
-        var output = isNumber(tokens.completion) ? tokens.completion : stats.completion_tokens
-        var total = isNumber(tokens.total) ? tokens.total : stats.total_tokens
-        if (isNumber(input)) metrics.input_tokens += input
-        if (isNumber(output)) metrics.output_tokens += output
-        if (isNumber(total)) metrics.total_tokens += total
-        else if (isNumber(input) && isNumber(output)) metrics.total_tokens += input + output
-        if (isNumber(input) || isNumber(output) || isNumber(total)) metrics.usage_reports++
+        var usage = self._getReportedUsage(event.stats)
+        if (isDef(usage.input)) metrics.input_tokens += usage.input
+        if (isDef(usage.output)) metrics.output_tokens += usage.output
+        if (isDef(usage.total)) metrics.total_tokens += usage.total
+        if (isDef(usage.input) || isDef(usage.output) || isDef(usage.total)) metrics.usage_reports++
       }, self._decisionMetricsLock)
     } })
     this._decisionMetrics.model = this._decision._config ? this._decision._config.model : ""
@@ -358,8 +354,8 @@ if (typeof MiniA === "function") {
     if (!allowed) return __
     var started = now(), result, controls = this._decisionToolControls, invoked = false
     try {
-      var bounded = this._decision.bounded(timeout, function(client) {
-        self._instrumentStartupLlm(client, finalizing === true ? "acceptance" : "decision")
+      var bounded = this._decision.bounded(timeout, function(client, config) {
+        self._instrumentStartupLlm(client, finalizing === true ? "acceptance" : "decision", config)
         self._configureDebugChannel(client, args.debugdecch, "__mini_a_de_llm_debug", "Decision LLM")
       })
       if (controls && isFunction(controls.beforeCall)) controls.beforeCall()

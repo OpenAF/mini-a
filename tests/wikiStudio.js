@@ -18,6 +18,61 @@
   var assert = function(actual, expected, note) { ow.test.assert(actual, expected, note) }
   function rejects(fn, code) { var error; try { fn() } catch(e) { error = e.code } assert(error, code, "Expected rejection: " + code) }
   function add(s, temp, access) { return s.registry.add({ id: "alpha", name: "Alpha", root: temp + "/wikis/existing", access: access || "rw" }) }
+  // Count nested provider calls once and reject late reports from a previous server run.
+  exports.testTokenUsage = function() { fixture(function(server) {
+    var home = server.config.home
+    WikiStudio.privateDir(home + "/locks")
+    var usage = new WikiStudioUsage(home, WikiStudio.id())
+    usage.reset()
+    server.tokenUsage = usage
+    ow.loadAI()
+    var previousGpt = ow.ai.gpt
+    var previousUsage = global.__wikiStudioUsage
+    var provider = "studio-test-usage"
+    ow.ai.__gpttypes[provider] = {
+      create: function(options) {
+        var stats
+        var adapter = {
+          getModelName: function() { return options.model },
+          getLastStats: function() { return stats },
+          rawPrompt: function(prompt) {
+            if (prompt === "abort") throw new Error("Request cancelled")
+            if (prompt === "raw usage") return { model: options.model, usage: { prompt_tokens: 4 } }
+            var tokens = prompt === "initial" ? { prompt: 50, completion: 5, cached: 0 } : { prompt: 20, completion: 2, cacheRead: 7, cacheCreation: 9 }
+            stats = { model: options.model, tokens: tokens }
+            return { model: options.model }
+          },
+          prompt: function(prompt) { return adapter.rawPrompt(prompt) }
+        }
+        return adapter
+      }
+    }
+
+    try {
+      usage.install()
+      var first = new ow.ai.gpt(provider, { model: "first" })
+      var second = new ow.ai.gpt(provider, { model: "second" })
+      first.model.prompt("initial")
+      try { first.model.prompt("abort") } catch (expected) {}
+      first.model.prompt("next")
+      second.model.rawPrompt("raw usage")
+      var report = server.dispatch({ role: "admin", method: "GET", path: "/api/v1/token-usage" })
+      assert(report.models, [
+        { provider: provider, model: "first", input: 70, output: 7, cached: 7 },
+        { provider: provider, model: "second", input: 4, output: null, cached: null }
+      ], "Usage excludes nested duplicates, stale stats and cache writes")
+      var restarted = new WikiStudioUsage(home, WikiStudio.id())
+      restarted.reset()
+      restarted.install()
+      first.model.prompt("initial")
+      assert(restarted.snapshot().models, [], "Late calls cannot write to a new run")
+    } finally {
+      delete ow.ai.__gpttypes[provider]
+      ow.ai.gpt = previousGpt
+      global.__wikiStudioUsage = previousUsage
+    }
+  }) }
+
   // Expiry and quota tests use a disposable Studio and a captured result without waiting for a timer.
   exports.testMcpCapture = function() { fixture(function(server, temp) {
     loadLib(__miniAPath("js/core/mini-a-launcher.js"))

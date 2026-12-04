@@ -17,7 +17,7 @@ help:
       ojob mini-a-ingest.yaml ingestsource=./docs wikiroot=/tmp/w1 ingestdryrun=true
   expects:
   - name     : ingestsource
-    desc     : Folder, git repository (path or clone URL) or page URL to ingest
+    desc     : Folder, document, Git repository, S3 URI or Browse API URL to ingest
     example  : "./docs"
     mandatory: true
   - name     : wikiroot
@@ -25,7 +25,7 @@ help:
     example  : "/tmp/wiki"
     mandatory: false
   - name     : ingesttype
-    desc     : Source type (markdown, repo, url) - auto-detected when omitted
+    desc     : Source type (markdown, repo, url, s3, s3browse) - auto-detected when omitted
     mandatory: false
   - name     : ingestsection
     desc     : Wiki section to write into (default - derived from the source name)
@@ -35,6 +35,36 @@ help:
     mandatory: false
   - name     : ingestexclude
     desc     : Comma-separated path fragments to exclude
+    mandatory: false
+  - name     : ingestexcluderegex
+    desc     : "JSON or SLON array of regular expressions matching source-relative paths"
+    mandatory: false
+  - name     : ingestendpoint
+    desc     : "Optional S3-compatible endpoint. Defaults to AWS S3"
+    mandatory: false
+  - name     : ingestregion
+    desc     : "Optional S3 region"
+    mandatory: false
+  - name     : ingestaccesskey
+    desc     : "Optional S3 access key. Also reads MINIA_INGEST_ACCESS_KEY"
+    mandatory: false
+  - name     : ingestsecret
+    desc     : "Optional S3 secret key. Also reads MINIA_INGEST_SECRET"
+    mandatory: false
+  - name     : ingestauthorization
+    desc     : "Optional Browse API Authorization header. Also reads MINIA_INGEST_AUTHORIZATION"
+    mandatory: false
+  - name     : ingestbrowsemount
+    desc     : "HTTP Browse API mount URI. Defaults to /"
+    mandatory: false
+  - name     : ingestbrowseprefix
+    desc     : "Prefix within the HTTP Browse mount"
+    mandatory: false
+  - name     : ingestsourcelinks
+    desc     : "JSON or SLON map containing browser, prefix and raw citation settings"
+    mandatory: false
+  - name     : ingestformat
+    desc     : "Set to asciidoc for a direct document URL without an AsciiDoc extension"
     mandatory: false
   - name     : officeparts
     desc     : "Office extraction policy (auto, always, or off)"

@@ -356,6 +356,38 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 .studio-chip .studio-icon { opacity: 1 }
 .studio-chip .chip-count:empty,
 .studio-chip .chip-label:empty { display: none }
+.token-usage-dialog {
+  box-sizing: border-box;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: 85vh;
+  padding: clamp(12px, 4vw, 24px);
+}
+.token-usage-dialog h3 { margin-top: 0 }
+.token-usage-dialog [role=status]:empty { margin: 0 }
+.token-usage-model {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.token-usage-model h4 { margin: 0 }
+.token-usage-row {
+  display: grid;
+  grid-template-columns: 3.8rem minmax(0, 1fr) clamp(6.25rem, 24%, 11rem);
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.token-usage-row > :last-child { text-align: right }
+.token-usage-bar {
+  height: 6px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--line);
+}
+.token-usage-bar > span { display: block; height: 100%; background: var(--green) }
+.token-usage-row[data-metric=output] .token-usage-bar > span { background: var(--accent) }
+.token-usage-row[data-metric=cached] .token-usage-bar > span { background: var(--muted) }
 .studio-chip[data-state=active] { color: var(--accent); background: var(--accent-bg); border-color: var(--accent-border) }
 .studio-chip[data-state=error] { color: var(--error); border-color: var(--error) }
 .studio-chip[data-state=warning] { color: var(--warning); border-color: var(--warning) }
@@ -398,4 +430,23 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 }
 @media (pointer: coarse) {
   .studio-chip { min-width: 44px; justify-content: center }
+}
+
+/* Use Studio colors in the shared structured data editor. */
+.advanced-data-popup {
+  --advanced-bg: var(--bg);
+  --advanced-text: var(--ink);
+  --advanced-field: var(--field);
+  --advanced-card: var(--panel);
+  --advanced-border: var(--border);
+  --advanced-control-border: var(--border);
+  --advanced-muted: var(--muted);
+  --advanced-check: var(--accent);
+  --advanced-error: var(--error);
+  --advanced-hover: var(--hover);
+  --advanced-hover-border: var(--hover-border);
+  --advanced-value: var(--value);
+}
+.advanced-data-trigger {
+  margin-top: .25rem;
 }

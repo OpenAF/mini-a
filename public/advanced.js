@@ -20,6 +20,7 @@ window.MiniAAdvancedUI = function(bridge) {
   let promptPending = null, promptRefresh = null, promptPopup = null, settingsRefresh = null;
   let promptFeedback = '';
   let subtaskRefresh = null, subtaskTick = 0;
+  var contextRefresh = null
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
   const button = (text, action) => { const n = el('button', text); n.type = 'button'; n.addEventListener('click', () => Promise.resolve().then(action).catch(showError)); return n; };
   const input = (placeholder, value = '') => { const n = el('input'); n.placeholder = placeholder; n.value = value; return n; };
@@ -333,7 +334,8 @@ window.MiniAAdvancedUI = function(bridge) {
   function showError(error) { status.textContent = String(error.message || error); paneStatus.textContent = 'Error'; paneStatus.dataset.state = 'error'; }
   function resetSessionView() {
     refreshCallFlow = null
-    if (activeScreen === 'flow') screen.replaceChildren()
+    contextRefresh = null
+    if (activeScreen === 'flow' || activeScreen === 'context') screen.replaceChildren()
     if (dialog.open) dialog.close();
     if (promptPopup) promptPopup.close();
     if (draftDialog) draftDialog.close();
@@ -454,6 +456,7 @@ window.MiniAAdvancedUI = function(bridge) {
       if (promptRefresh) promptRefresh();
       if (settingsRefresh) settingsRefresh();
       if (enabled && refreshCallFlow) refreshCallFlow(data.flowRevision)
+      if (contextRefresh && data.events.some(e => ['complete', 'history-clear', 'history-replace'].includes(e.type))) contextRefresh()
       if (first || data.events.some(e => ['history-clear','history-replace'].includes(e.type))) bridge.refresh();
       if (resultRefresh && data.events.some(e => ['command-result','complete','result-part','output','error','interaction'].includes(e.type))) resultRefresh();
       if (activeScreen === 'subtasks' && subtaskRefresh && Date.now() - subtaskTick > 3000) { subtaskTick = Date.now(); subtaskRefresh(); }
@@ -1260,13 +1263,122 @@ window.MiniAAdvancedUI = function(bridge) {
     if (raw !== undefined) details.append(button('Copy data', () => navigator.clipboard.writeText(raw)), button('Download data', () => download(raw, 'result.json')));
     return details;
   }
-  function contextResult(value) {
+  // Show request-level tool estimates independently of the conversation history table.
+  function contextToolDetails(usage, expanded) {
+    var details = el('details', undefined, 'advanced-context-tool-details')
+    details.open = expanded === true
+    details.append(el('summary', 'Tool context details'))
+    var breakdown = usage.toolBreakdown
+    if (!breakdown) {
+      details.append(el('p', 'Definitions and results unavailable for this request.', 'advanced-prompt-help'))
+      return details
+    }
+    var list = el('dl', undefined, 'advanced-context-summary')
+    list.append(el('dt', 'Definitions'), el('dd', '~' + breakdown.definitions.toLocaleString() + ' tokens'),
+      el('dt', 'Results'), el('dd', '~' + breakdown.results.toLocaleString() + ' tokens'))
+    details.append(list)
+    return details
+  }
+
+  // Draw the latest reported usage and its estimated input role mix.
+  function contextWindowChart(usage) {
+    var figure = el('figure', undefined, 'advanced-context-window')
+    var caption = el('figcaption', 'Context window')
+    figure.append(caption)
+    var limitKnown = Number.isFinite(usage.limit)
+    var usageKnown = Number.isFinite(usage.used)
+    var details = ['Latest model request']
+    if (usage.model) details.push(usage.model)
+    var limits = Array.isArray(usage.limits) ? usage.limits : []
+    if (limitKnown && limits.length === 0) {
+      var label = usage.inputOnly ? 'Input limit ' : 'Limit '
+      details.push(label + usage.limit.toLocaleString() + ' tokens' + (usage.source ? ' (' + usage.source + ')' : ''))
+    } else if (!limitKnown) {
+      details.push('Limit unavailable')
+    }
+    figure.append(el('p', details.join(' · '), 'advanced-prompt-help'))
+
+    var summary = usageKnown ? usage.used.toLocaleString() + ' tokens used' : 'Model-reported occupancy unavailable.'
+    if (Number.isFinite(usage.percent)) summary += ' (' + usage.percent.toFixed(1) + '%)'
+    if (usage.over > 0) summary += ' · ' + usage.over.toLocaleString() + ' over limit'
+    figure.append(el('strong', summary, usage.over > 0 ? 'advanced-warning' : undefined))
+
+    if (limits.length > 0) {
+      var limitList = el('ul', undefined, 'advanced-context-limits')
+      limits.forEach(function(limit) {
+        var source = limit.source ? ' (' + limit.source + ')' : ''
+        var text = limit.label + ' · ' + limit.tokens.toLocaleString() + ' tokens' + source
+        limitList.append(el('li', text + (limit.chart ? ' · chart limit' : '')))
+      })
+      figure.append(limitList)
+    }
+    var bar = el('div', undefined, 'advanced-context-bar')
+    bar.setAttribute('aria-hidden', 'true')
+    if (usage.scale > 0) figure.append(bar)
+    var legend = el('ul', undefined, 'advanced-context-legend')
+    var styles = ['system', 'user', 'tool', 'other', 'output', 'reported', 'remaining']
+    for (var segment of usage.segments || []) {
+      if (!styles.includes(segment.id) || !Number.isFinite(segment.tokens) || segment.tokens < 0) continue
+      var swatch = el('span', undefined, 'advanced-context-' + segment.id)
+      swatch.setAttribute('aria-hidden', 'true')
+      var item = el('li')
+      item.append(swatch, el('span', segment.label + ' ' + segment.tokens.toLocaleString()))
+      legend.append(item)
+      if (usage.scale > 0 && segment.tokens > 0) {
+        var block = el('span', undefined, 'advanced-context-' + segment.id)
+        block.style.width = 100 * segment.tokens / usage.scale + '%'
+        bar.append(block)
+      }
+    }
+    if (legend.childElementCount > 0) figure.append(legend)
+    if (usage.inputEstimated) figure.append(el('p', 'Input roles are estimated from context contents.', 'advanced-prompt-help'))
+    if (usage.toolBreakdown || (usage.segments || []).some(segment => segment.id === 'tool' && segment.tokens > 0)) {
+      figure.append(contextToolDetails(usage))
+    }
+    return figure
+  }
+
+  // Fetch current usage independently of the selected saved command result.
+  function contextScreen() {
+    var generation = resultGeneration
+    var uuid = bridge.uuid()
+    var request = 0
+    var panel = el('section', undefined, 'advanced-context-live')
+    panel.setAttribute('aria-label', 'Current context window')
+    var status = el('p', 'Loading context window…', 'advanced-prompt-help')
+    status.setAttribute('role', 'status')
+    panel.append(status)
+    screen.append(panel)
+    contextRefresh = async function() {
+      var requested = ++request
+      function current() {
+        return generation === resultGeneration && uuid === bridge.uuid() && requested === request
+      }
+      try {
+        var data = await api({ action: 'context-window' })
+        if (!current()) return
+        panel.replaceChildren(status, contextWindowChart(data.window))
+        status.textContent = ''
+      } catch (error) {
+        if (!current()) return
+        status.textContent = 'Could not load the current context window. Refresh the context summary to retry.'
+      }
+    }
+    contextRefresh()
+  }
+
+  function contextResult(value, meta) {
     const container = el('section');
     if (!Array.isArray(value.sections)) { container.append(structuredOutput(value)); return container; }
     const number = value => typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString() : 'Unavailable';
     const metrics = el('dl', undefined, 'advanced-context-summary');
     for (const [label, count] of [['Messages',value.messageCount],['Tokens',value.totalTokens],['Characters',value.totalChars]]) metrics.append(el('dt',label),el('dd',number(count)));
-    container.append(metrics, el('p', 'Token accounting: ' + ({actual:'provider usage where available, estimates elsewhere',model:'model tokenizer estimates',approx:'approximate estimates',llm:'LLM analysis'}[value.estimateMethod] || 'unspecified') + '. This is context composition, not a model capacity limit.', 'advanced-prompt-help'));
+    if (value.messageCount === 0) {
+      container.append(el('p', 'Run a goal to populate conversation context.'))
+      return container
+    }
+    if (meta.details && value.window) container.append(contextToolDetails(value.window, true))
+    container.append(metrics, el('p', value.estimateMethod === 'llm' ? 'Role estimates from model analysis' : 'Estimated tokens by message role', 'advanced-prompt-help'));
     const table = el('table', undefined, 'advanced-workflow-table'); table.append(el('caption','Context composition'));
     const head = el('tr'); ['Role','Messages','Tokens','Share of tokens'].forEach(label => { const th = el('th',label); th.setAttribute('scope','col'); head.append(th); });
     const thead = el('thead'), body = el('tbody'); thead.append(head); table.append(thead,body);
@@ -1353,7 +1465,7 @@ window.MiniAAdvancedUI = function(bridge) {
     const value = block.value, meta = block.meta || {}, container = el('section',undefined,'advanced-result-block');
     if (block.type === 'markdown') { if (meta.ref) container.append(el('h4',meta.ref)); if (meta.path) container.append(el('h4',meta.path),breadcrumbs(meta.path)); if (meta.page) container.append(structuredMap(meta.page)); container.append(reader(String(value || ''))); }
     else if (block.type === 'answer') { container.append(reader(String(value.answer || ''),meta.raw === true)); if (bridge.renderGeneratedFiles) bridge.renderGeneratedFiles(container, bridge.uuid()); const goal = el('details'); goal.append(el('summary','Previous goal'),el('pre',value.goal || '')); container.append(goal); }
-    else if (block.type === 'context') container.append(contextResult(value));
+    else if (block.type === 'context') container.append(contextResult(value, meta));
     else if (block.type === 'graph') container.append(graphResult(value,meta));
     else if (block.type === 'recoveries') container.append(recoveryResult(value));
     else if (block.type === 'absorb') container.append(absorbResult(value));
@@ -2228,6 +2340,7 @@ window.MiniAAdvancedUI = function(bridge) {
     screen.dataset.focusResult = focusRequest;
     promptRefresh = null;
     settingsRefresh = null;
+    contextRefresh = null
     debugGeneration++;
     resultGeneration++; resultRefresh = subtaskRefresh = null;
     statsGeneration++; destroyStatsCharts();
@@ -2307,6 +2420,7 @@ window.MiniAAdvancedUI = function(bridge) {
     } else if(activeScreen==='history') {
       historyWorkspace();
     } else if(activeScreen==='context') {
+      contextScreen()
       actions([['Refresh context summary','/context'],['Virtual memory','/context vm']]); resultPanel();
       secondarySection('Analysis and maintenance', () => { actions([['Analyze with model','/context analyze']]);commandForm('Compact / summarize',(op,keep)=>`/${op} ${keep}`,[{name:'Operation',options:['compact','summarize']},'Messages to keep']); });
     } else if(activeScreen==='stats') { statisticsScreen(); return; }

@@ -3,6 +3,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-registry.js"))
+loadLib(__miniAPath("js/studio/wiki-studio-usage.js"))
 var WikiStudioServer = function(config) { this.config = config; this.registry = new WikiStudioRegistry(config) }
 WikiStudioServer.prototype.auth = function(headers, method) {
   var c = this.config, host = headers.host || "", origin = headers.origin
@@ -36,9 +37,10 @@ WikiStudioServer.prototype.dispatch = function(req) {
   var read = req.method === "GET", c = this.config
   WikiStudio.assert(p[0] === "api" && p[1] === "v1", 404, "not_found", "Route not found")
   if (read && p.length === 3 && p[2] === "health") return { ok: true, version: 1 }
+  if (read && p.length === 3 && p[2] === "token-usage" && this.tokenUsage) return this.tokenUsage.snapshot()
   if (read && p.length === 3 && p[2] === "session") {
     var models = WikiStudio.modelAvailability()
-    return { role: role, version: 1, models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted-local-checkout-only", url: true, youtube: true }, limits: { pageBytes: c.maxPageBytes } }
+    return { role: role, version: 1, models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted-local-checkout-only", url: true, youtube: true, s3: true, s3browse: true }, limits: { pageBytes: c.maxPageBytes } }
   }
   if (p[2] === "wikis" && p.length === 3) {
     // The list carries each root's health so the dashboard can offer Change root for moved wikis.
@@ -200,6 +202,8 @@ WikiStudioServer.prototype.handle = function(ex) {
         "/studio-mcp.js": ["studio-mcp.js", "text/javascript"],
         "/studio-theme.js": ["studio-theme.js", "text/javascript"],
         "/studio.css": ["studio.css", "text/css"],
+        "/advanced.css": ["../advanced.css", "text/css"],
+        "/data-editor.js": ["../data-editor.js", "text/javascript"],
         "/js/openafsigil.js": ["js/openafsigil.js", "text/javascript", 1],
         "/js/chart.js": ["js/chart.js", "text/javascript", 1],
         "/js/njsmap.js": ["js/njsmap.js", "text/javascript", 1]
@@ -267,7 +271,9 @@ WikiStudioServer.prototype.testWiki = function(w, body, role) {
     var token = WikiStudio.id() + WikiStudio.id(), command = new java.util.ArrayList()
     ;[String(getOpenAFPath()) + "/ojob", self.config.base + "/mini-a-web.yaml", "onport=" + port, "usewiki=true", "wikiroot=" + w.root, "wikiaccess=ro", "wikiretrievalv2=true", "useshell=false", "webadvanced=" + body.advanced, "webtoken=" + token].forEach(function(arg) { command.add(String(arg)) })
     Object.keys(tuning).sort().forEach(function(key) { command.add(key + "=" + tuning[key]) })
-    var child = new java.lang.ProcessBuilder(command).directory(new java.io.File(self.config.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD).start()
+    var builder = new java.lang.ProcessBuilder(command).directory(new java.io.File(self.config.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
+    if (self.tokenUsage) self.tokenUsage.attach(builder)
+    var child = builder.start()
     var url = "http://localhost:" + port + "/#token=" + encodeURIComponent(token), ready = false
     try {
       for (var i = 0; i < 120 && child.isAlive(); i++) {

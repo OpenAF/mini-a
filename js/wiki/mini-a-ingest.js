@@ -12,6 +12,9 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 // cross-page dedup and reorganisation are deliberately left to the wiki dream pass.
 
 loadLib(__miniAPath("js/core/mini-a-common.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ingest-sources.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ingest-asciidoc.js"))
+loadLib(__miniAPath("js/wiki/mini-a-source-links.js"))
 
 var MiniAIngest = function(ingestArgs, logFn) {
   // Live managers contain reader back-references and must never be deep-cloned.
@@ -85,21 +88,35 @@ MiniAIngest.prototype._csv = function(name) {
 
 // ── phase 1: resolve ─────────────────────────────────────────
 
-// _resolveSourceType: markdown | repo | url, inferred from the source when not given.
+// Infer the source type unless the caller selected an adapter.
 MiniAIngest.prototype._resolveSourceType = function(source) {
   var explicit = isString(this._args.ingesttype) ? this._args.ingesttype.trim().toLowerCase() : "auto"
-  if (["markdown", "repo", "url"].indexOf(explicit) >= 0) return explicit
+  if (["markdown", "repo", "url", "s3", "s3browse"].indexOf(explicit) >= 0) return explicit
   var s = String(source || "").trim()
+  if (/^s3:\/\//i.test(s)) return "s3"
   if (/^https?:\/\//i.test(s)) return /\.git$/i.test(s) || /github\.com|gitlab\.com|bitbucket\.org/i.test(s) ? "repo" : "url"
   if (io.fileExists(s + "/.git")) return "repo"
   return "markdown"
 }
 
-// _resolve: returns { ok, type, root, ref, cleanup } — `root` is a local directory for
-// markdown/repo sources, or undefined for url sources.
+// Resolve a local document, collection snapshot or direct URL.
 MiniAIngest.prototype._resolve = function(source) {
   var type = this._resolveSourceType(source)
   var s = String(source || "").trim()
+
+  if (type === "s3" || type === "s3browse") {
+    var options = this._remoteOptions()
+    var spec = __miniAIngestRemoteSpec(s, type, options)
+    var staging = String(new java.io.File(io.createTempDir("mini_a_ingest_remote_")).getCanonicalPath())
+    try {
+      var staged = __miniAIngestStage(spec, options, staging)
+      if (this._fileAccess.enabled) this._fileAccess.roots = this._fileAccess.roots.concat(new MiniAFileAccess([staging]).roots)
+      return { ok: true, type: type, root: staging, cleanup: staging, origin: spec.origin, remote: spec, skipped: staged }
+    } catch(error) {
+      io.rm(staging)
+      throw error
+    }
+  }
 
   if (type === "url") return { ok: true, type: "url", urls: [s] }
 
@@ -122,7 +139,24 @@ MiniAIngest.prototype._resolve = function(source) {
 
   if (!io.fileExists(s)) return { ok: false, error: "source not found: " + s }
   var canonical = String(new java.io.File(s).getCanonicalPath())
-  return { ok: true, type: type, root: canonical, ref: type === "repo" ? this._gitHead(canonical) : __ }
+  return { ok: true, type: type, root: canonical, single: new java.io.File(canonical).isFile(), ref: type === "repo" ? this._gitHead(canonical) : __ }
+}
+
+// Keep source credentials separate from the destination wiki backend.
+MiniAIngest.prototype._remoteOptions = function() {
+  var a = this._args, self = this
+  return {
+    endpoint: a.ingestendpoint, region: a.ingestregion, mount: a.ingestbrowsemount, prefix: a.ingestbrowseprefix,
+    accesskey: a.ingestaccesskey || this._getEnv("MINIA_INGEST_ACCESS_KEY"),
+    secret: a.ingestsecret || this._getEnv("MINIA_INGEST_SECRET"),
+    authorization: a.ingestauthorization || this._getEnv("MINIA_INGEST_AUTHORIZATION"),
+    maxBytes: this._num("ingestmaxstagebytes", 268435456),
+    fileLimit: function(rel) {
+      var max = self._num("ingestmaxfilekb", 512)
+      return 1024 * (__miniAIsOfficeDocument(rel) ? self._num("ingestmaxofficefilekb", max) : max)
+    },
+    skip: function(rel) { return self._shouldSkipPath(rel, true) }
+  }
 }
 
 MiniAIngest.prototype._gitHead = function(dir) {
@@ -176,7 +210,9 @@ MiniAIngest.prototype._oafpFormat = function(rel) {
   } catch(e) { this._log("[ingest] oafp input discovery failed: " + __miniAErrMsg(e)); return __ }
 }
 
-MiniAIngest.prototype._shouldSkipPath = function(rel) {
+MiniAIngest.prototype._shouldSkipPath = function(rel, exclusionsOnly) {
+  if (!this._excludeRegex) this._excludeRegex = __miniAIngestPatterns(this._args.ingestexcluderegex)
+  if (__miniAIngestExcluded(rel, this._excludeRegex.patterns)) return true
   var probe = "/" + String(rel).replace(/\\/g, "/") + "/"
   for (var i = 0; i < _INGEST_DEFAULT_EXCLUDES.length; i++) {
     if (probe.indexOf(_INGEST_DEFAULT_EXCLUDES[i]) >= 0) return true
@@ -185,6 +221,7 @@ MiniAIngest.prototype._shouldSkipPath = function(rel) {
   for (var j = 0; j < excludes.length; j++) {
     if (probe.toLowerCase().indexOf(String(excludes[j]).toLowerCase()) >= 0) return true
   }
+  if (exclusionsOnly) return false
   var includes = this._csv("ingestinclude")
   if (includes.length > 0) {
     for (var k = 0; k < includes.length; k++) {
@@ -201,11 +238,12 @@ MiniAIngest.prototype._discover = function(resolved) {
   var self = this
   // io.listFiles returns canonical paths. Temporary clone roots can still
   // contain aliases such as /var -> /private/var on macOS.
-  var root = String(new java.io.File(String(resolved.root)).getCanonicalPath())
+  var sourceFile = new java.io.File(String(resolved.root)).getCanonicalFile()
+  var root = String(resolved.single ? sourceFile.getParent() : sourceFile.getPath())
   var maxKb = this._num("ingestmaxfilekb", 512)
   var maxOfficeKb = this._num("ingestmaxofficefilekb", maxKb)
   var out = []
-  var skippedLarge = [], present = {}, errors = [], complete = true, visited = {}
+  var skippedLarge = [], present = Object.create(null), errors = [], complete = true, visited = {}
   var inspected = 0
 
   var walk = function(dir) {
@@ -213,7 +251,20 @@ MiniAIngest.prototype._discover = function(resolved) {
     visited[dir] = true
     self._log("[ingest] Scanning " + dir + "...")
     var listing
-    try { dir = self._fileAccess.assert(dir); listing = io.listFiles(dir); if (new java.io.File(dir).list() === null) throw new Error("directory inaccessible") } catch(e) { complete = false; errors.push(String(dir) + ": " + __miniAErrMsg(e)); return }
+    try {
+      if (resolved.single) {
+        self._fileAccess.assert(String(sourceFile.getPath()))
+        listing = { files: [{ canonicalPath: String(sourceFile.getPath()), isDirectory: false, size: Number(sourceFile.length()) }] }
+      } else {
+        dir = self._fileAccess.assert(dir)
+        listing = io.listFiles(dir)
+        if (new java.io.File(dir).list() === null) throw new Error("directory inaccessible")
+      }
+    } catch(error) {
+      complete = false
+      errors.push(String(dir) + ": " + __miniAErrMsg(error))
+      return
+    }
     if (!isMap(listing) || !isArray(listing.files)) { complete = false; errors.push("invalid listing: " + dir); return }
     listing.files.forEach(function(f) {
       inspected++
@@ -222,9 +273,11 @@ MiniAIngest.prototype._discover = function(resolved) {
       if (full.indexOf(root + "/") !== 0) { complete = false; errors.push("path outside source root: " + full); return }
       var rel  = full.substring(root.length).replace(/^\//, "")
       if (rel.length === 0) return
-      present[rel] = { ignored: self._shouldSkipPath(rel), directory: f.isDirectory, size: Number(f.size || 0), reason: self._shouldSkipPath(rel) ? "filtered" : "" }; if (self._shouldSkipPath(rel)) return
+      var ignored = self._shouldSkipPath(rel, f.isDirectory)
+      present[rel] = { ignored: ignored, directory: f.isDirectory, size: Number(f.size || 0), reason: ignored ? "filtered" : "" }
+      if (ignored) return
       if (f.isDirectory) { walk(full); return }
-      if (!/\.(md|markdown|mdx|txt|rst|adoc|html?)$/i.test(rel) && !__miniAIngestNeedsExtraction(rel) && !self._oafpFormat(rel)) {
+      if (!/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc|html?)$/i.test(rel) && !__miniAIngestNeedsExtraction(rel) && !self._oafpFormat(rel)) {
         present[rel].ignored = true
         present[rel].reason = "unsupported extension"
         return
@@ -241,10 +294,16 @@ MiniAIngest.prototype._discover = function(resolved) {
         skippedLarge.push(rel + " (" + detail + ")" + guidance)
         return
       }
-      out.push({ id: rel, path: full, rel: rel, size: Number(f.size || 0) })
+      out.push({ id: rel, path: full, rel: rel, size: Number(f.size || 0), root: resolved.single ? __ : root })
     })
   }
   walk(root)
+  var skipped = resolved.skipped || this._args.ingestskippedsources || {}
+  Object.keys(skipped).forEach(function(rel) {
+    var entry = skipped[rel]
+    present[rel] = entry
+    if (entry.reason === "oversized") skippedLarge.push(rel + " (source file limit)")
+  })
 
   // README and docs/ first — they carry the orientation an agent needs most
   var rank = function(rel) {
@@ -477,7 +536,7 @@ MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body,
     path.split("/").forEach(function(p) { if (p === "..") { if (!parts.length) escaped = true; else parts.pop() } else if (p && p !== ".") parts.push(p) })
     var target = escaped ? null : mapping[parts.join("/")]
     if (!target) {
-      if (/\.(md|markdown|html?|txt|rst|adoc)$/i.test(path)) missing.push({ source: src.rel, link: url })
+      if (/\.(md|markdown|html?|txt|rst|adoc|asciidoc|asc)$/i.test(path)) missing.push({ source: src.rel, link: url })
       return url
     }
     return wm._relativePath(destination, target) + (split[2] || "")
@@ -498,7 +557,7 @@ MiniAIngest.prototype._defaultSection = function(resolved, source) {
   if (isString(this._args.ingestsection) && this._args.ingestsection.trim().length > 0) {
     return this._args.ingestsection.trim().replace(/^\/+|\/+$/g, "")
   }
-  var base = isString(resolved.origin) ? resolved.origin : (isString(resolved.root) ? resolved.root : String(source || ""))
+  var base = resolved.remote ? resolved.remote.prefix || resolved.remote.bucket || resolved.remote.mount : isString(resolved.origin) ? resolved.origin : (isString(resolved.root) ? resolved.root : String(source || ""))
   var name = String(base).replace(/\.git$/i, "").replace(/\/+$/, "").split("/").pop()
   name = String(name).replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-|-$/g, "").toLowerCase()
   return name.length > 0 ? name : "ingested"
@@ -917,6 +976,7 @@ MiniAIngest.prototype._applyJournalPages = function(wm, journal, path, result) {
     var current = self._page(wm, op.path), sig = self._signature(current)
     if (!current && isFunction(wm._backend.sourceStatus) && wm._backend.sourceStatus(op.path).status !== "missing") throw new Error("source-read-unavailable: " + op.path)
     if (op.kind === "write" && sig === op.after && sig !== op.before) { result.progress.pages_applied++; continue }
+    if (op.kind === "delete" && op.remote && self._remotePresence(op.remote)[op.sourceRel]) throw new Error("prune source reappeared: " + op.sourceRel)
     if (op.kind === "delete" && op.sourceRoot && io.fileExists(op.sourceRoot + "/" + op.sourceRel)) throw new Error("prune source reappeared: " + op.sourceRel)
     if (op.kind === "delete" && !current) { result.progress.pages_applied++; continue }
     if (op.kind === "delete" && op.sourceRoot) {
@@ -978,6 +1038,7 @@ MiniAIngest.prototype.run = function() {
     if (String(a.wikiaccess || "").trim().toLowerCase() === "ro" && !dry) { result.reason = "wiki-read-only"; return result }
     // Discover recovery using the original source identity before resolving or
     // cloning it. Stored replacement pages do not require the source to exist.
+    this._excludeRegex = __miniAIngestPatterns(a.ingestexcluderegex)
     var earlyCfg = this._buildWikiConfig(), earlyRecovery
     if (isMap(earlyCfg)) {
       loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
@@ -992,8 +1053,8 @@ MiniAIngest.prototype.run = function() {
         if (!e.record.scope || !isString(e.scope.source)) return false
         var savedSource = new java.io.File(e.scope.source)
         if (!savedSource.isAbsolute()) savedSource = new java.io.File(e.scope.cwd || ".", e.scope.source)
-        var sameSource = /^https?:\/\//i.test(source) ? e.scope.source === source : String(savedSource.getCanonicalPath()) === String(new java.io.File(source).getCanonicalPath())
-        var section = self._defaultSection({ origin: e.scope.origin, root: e.scope.origin }, source)
+        var sameSource = /^(https?|s3):\/\//i.test(source) ? e.scope.source === source : String(savedSource.getCanonicalPath()) === String(new java.io.File(source).getCanonicalPath())
+        var section = self._defaultSection({ origin: e.scope.origin, root: e.scope.origin, remote: e.scope.remote }, source)
         return sameSource && e.scope.section === section && String(e.scope.sourceid || "") === String(a.ingestsourceid || "")
       })
       if (earlyMatches.length > 1) throw new Error("multiple journals match this scope; use an explicit recovery ID")
@@ -1100,12 +1161,17 @@ MiniAIngest.prototype.run = function() {
     var manifest = wm.knowledgeLoadState()
     if (manifest._corrupt) throw new Error("corrupt manifest: ownership cannot be reconstructed safely")
     var statePath = wm._knowledgeStatePath(), baselineToken = io.fileExists(statePath) ? io.readFileString(statePath) : "", baseline = stringify(manifest, __, "")
+    var linkSettings = __miniAIngestData(a.ingestsourcelinks)
+    if (isDef(linkSettings) && !isMap(linkSettings)) throw new Error("Expected source links as a map")
+    var linkSpec = resolved.remote || a.ingestlinkspec
     var origin = String(a.ingestsourceid || resolved.origin || resolved.root || source)
+    if (linkSpec) result.source_mapping_id = String(a.ingestsourceid || sha256(origin))
     var scope = sha1(self._destinationIdentity(wm) + "|" + resolved.type + "|" + origin + "|" + section)
     result.scope = { id: scope, origin: origin, type: resolved.type, section: section }; result.section = section
     var discoveryOptions = { include: this._csv("ingestinclude"), exclude: this._csv("ingestexclude"), maxKb: this._num("ingestmaxfilekb", 512), defaults: _INGEST_DEFAULT_EXCLUDES }
     var maxOfficeKb = this._num("ingestmaxofficefilekb", discoveryOptions.maxKb)
     if (maxOfficeKb !== discoveryOptions.maxKb) discoveryOptions.maxOfficeKb = maxOfficeKb
+    if (self._excludeRegex.values.length) discoveryOptions.excludeRegex = self._excludeRegex.values
     var discoveryConfig = sha1(stringify(discoveryOptions, __, ""))
     var mode = this._ingestMode(), modelValue = a.model || this._getEnv("OAF_MODEL"), modelRaw = isMap(modelValue) ? stringify(modelValue, __, "") : String(modelValue), model = {}
     try { model = modelRaw.charAt(0) === "{" ? af.fromJson(modelRaw) : af.fromSLON(modelRaw) } catch(ignoreModel) {}
@@ -1151,11 +1217,14 @@ MiniAIngest.prototype.run = function() {
       observed[src.id] = { hash: "" }
       var key = sha1(scope + "|" + src.id), oldKey = sha1(resolved.type + "|" + (resolved.origin || resolved.root || "") + "|" + src.id)
       src.sourceKey = key
+      if (isMap(linkSpec)) src.sourceBrowser = __miniASourceLinkRecord(linkSpec, src.rel, linkSettings || {}, String(a.ingestsourceid || sha256(origin)))
       var selection = (a.ingestofficeselections || {})[src.rel] || (manifest.sources[key] || {}).officeSelection
       var office = (isDef(selection) || officeMode !== "off") && __miniAIsOfficeDocument(src.rel)
       var grouped = groupNewOffice && !manifest.sources[key]
       var structured = office && (grouped || isDef(selection) || officeMode === "always" || src.size > 8388608 || manifest.sources[key] && manifest.sources[key].officeParent === key)
-      var sourceText = structured ? __ : self._readSource(src)
+      var sourceText
+      try { sourceText = structured ? __ : self._readSource(src) }
+      catch(error) { result.failed.push({ source: src.id, error: __miniAErrMsg(error) }); return }
       if (structured || office && src._officeTruncated) {
         try {
           loadLib(__miniAPath("js/wiki/mini-a-office-parts.js"))
@@ -1209,8 +1278,8 @@ MiniAIngest.prototype.run = function() {
       var content = sourceText
       if (!isString(content) || !content.trim()) { result.failed.push({ source: src.id, error: "unreadable or empty; last applied page preserved" }); return }
       if (result.eligible_sources) result.eligible_sources.push(src.rel)
-      observed[src.id].hash = sha1(content)
-      var hash = sha1(content), chunks = self._chunkRecords(wm, src, content), pagePath = prev && prev.page || self._wikiPathFor(section, src)
+      observed[src.id].hash = self._sourceHash(src, content)
+      var hash = observed[src.id].hash, chunks = self._chunkRecords(wm, src, content), pagePath = prev && prev.page || self._wikiPathFor(section, src)
       // New mappings never occupy structural indexes or pages belonging to another producer.
       if (!prev && (/(^|\/)(index|AGENTS|log)\.md$/i.test(pagePath) || paths[pagePath] && paths[pagePath] !== key || self._page(wm, pagePath))) pagePath = pagePath.replace(/\.md$/, "-" + key.substring(0, 12) + ".md")
       var page = self._page(wm, pagePath)
@@ -1240,7 +1309,7 @@ MiniAIngest.prototype.run = function() {
       var intact = prev && oldChunks.length === chunks.length && chunks.every(function(c) { return byId[c.id] && byId[c.id].hash === c.hash && manifest.chunks[c.id] && manifest.chunks[c.id].generation === prev.generation && manifest.chunks[c.id].page === pagePath && manifest.chunks[c.id].sourceKey === key && manifest.chunks[c.id].hash === c.hash && sha1(String(manifest.chunks[c.id].text || "")) === c.hash })
       var candidate = { src: src, key: key, hash: hash, content: content, chunks: chunks, path: pagePath, before: self._signature(page), legacyRetiredIds: legacyRetiredIds }
       // Destination edits only conflict when reconciliation would replace the page.
-      if (toBoolean(a.ingestforce) !== true && prev && prev.sourceHash === hash && prev.fingerprint === fingerprint && !prev.legacyRepair && !prev.bindingRepair && page && intact) { unchanged.push(candidate); return }
+      if (toBoolean(a.ingestforce) !== true && prev && prev.sourceHash === hash && prev.fingerprint === fingerprint && stringify(prev.sourceBrowser, __, "") === stringify(src.sourceBrowser, __, "") && !prev.legacyRepair && !prev.bindingRepair && page && intact) { unchanged.push(candidate); return }
       if (prev && page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: src.id, page: pagePath, reason: "page ownership or local edit conflict" }); return }
       result.sources_changed++
       if (prev && (!page || prev.legacyRepair || prev.bindingRepair || !intact)) result.planned_repairs.push(pagePath)
@@ -1269,12 +1338,12 @@ MiniAIngest.prototype.run = function() {
       if (resolved.type !== "url" && (found.present[rel] || io.fileExists(resolved.root + "/" + rel))) { result.unresolved.push({ source: rel, reason: "present outside eligible selection" }); return }
       result.missing_sources.push(rel)
       if (!prune) return
-      var reason = !found.complete ? "incomplete inventory" : prev.discoveryConfig !== discoveryConfig ? "discovery filters or limits changed" : !Object.keys(found.present).length && toBoolean(a.ingestallowemptyprune) !== true ? "empty source requires ingestallowemptyprune=true" : ""
+      var reason = linkSpec && linkSpec.type === "s3browse" ? "browse inventory cannot distinguish hidden objects from deleted objects" : !found.complete ? "incomplete inventory" : prev.discoveryConfig !== discoveryConfig ? "discovery filters or limits changed" : !Object.keys(found.present).length && toBoolean(a.ingestallowemptyprune) !== true ? "empty source requires ingestallowemptyprune=true" : ""
       var page = self._page(wm, prev.page)
       if (Object.keys(manifest.sources).some(function(other) { return other !== k && manifest.sources[other].page === prev.page })) reason = "page has multiple source owners"
       if (!prev.signature || page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: rel, page: prev.page, reason: "prune ownership or local edit conflict" }); reason = "ownership conflict" }
       if (reason) result.prune_blocked.push({ source: rel, reason: reason })
-      else { deletions.push({ key: k, kind: "delete", path: prev.page, before: self._signature(page), sourceRoot: resolved.root, sourceRel: rel }); result.planned_removals.push(prev.page) }
+      else { deletions.push({ key: k, kind: "delete", path: prev.page, before: self._signature(page), sourceRoot: linkSpec ? __ : resolved.root, sourceRel: rel, remote: linkSpec }); result.planned_removals.push(prev.page) }
     })
     // Check resolved source identities after discovery. Structural wiki moves already repair
     // links, so changing a destination path alone must not regenerate distilled content.
@@ -1350,13 +1419,14 @@ MiniAIngest.prototype.run = function() {
       if (p.src._imageDigest && !self._imageBytesMatch(p.src)) { result.failed.push({ source: p.src.rel, error: "image bytes changed during reconciliation; last applied page preserved" }); continue }
       var meta = { title: d.page.title, description: d.page.description || "", type: d.page.type || "reference", tags: d.page.tags || [], source: p.src.rel,
         source_ref: resolved.ref || resolved.origin || "", source_hash: p.hash, ingest_scope: scope, ingest_source_key: p.key, ingested: new Date().toISOString() }
+      if (p.src.sourceBrowser) meta.source_browser = p.src.sourceBrowser
       d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
       var after = self._signature({ meta: meta, body: d.page.body })
       self._invalidate(manifest, p.key, result)
       oldIds = oldIds.concat(p.legacyRetiredIds || [])
       ;(manifest.sources[p.key] && manifest.sources[p.key].chunks || []).forEach(function(c) { oldIds.push(c.id) })
       p.chunks.forEach(function(c) { c.page = p.path; c.sourceKey = p.key; c.generation = generation; manifest.chunks[c.id] = c })
-      manifest.sources[p.key] = { scopeId: scope, sourceKey: p.key, source: p.src.rel, sourceId: p.src.id, sourceHash: p.hash, normalizedHash: sha1(wm.knowledgeNormalize(p.content)),
+      manifest.sources[p.key] = { scopeId: scope, sourceKey: p.key, source: p.src.rel, sourceId: p.src.id, sourceHash: p.hash, sourceBrowser: p.src.sourceBrowser, sourceDependencies: p.src.asciidoc, normalizedHash: sha1(wm.knowledgeNormalize(p.content)),
         fingerprint: fingerprint, sourceLinksHash: p.sourceLinksHash, discoveryConfig: discoveryConfig, page: p.path, chunks: p.chunks, generation: generation, signature: after, active: true }
       operations.push({ kind: "write", path: p.path, before: p.before, after: after, meta: meta, body: d.page.body })
     }
@@ -1376,9 +1446,10 @@ MiniAIngest.prototype.run = function() {
       // not a claim of an atomic filesystem snapshot.
       var again = resolved.type === "url" ? found : self._discover(resolved)
       var same = again.complete && stringify(again.present, __, "") === stringify(found.present, __, "") && again.sources.every(function(s) { var original = found.sources.filter(function(o) { return o.id === s.id })[0]; return original && original.size === s.size })
-      found.sources.forEach(function(s) { if (observed[s.id].verify ? observed[s.id].verify() !== observed[s.id].hash : s._imageDigest ? !self._imageBytesMatch(s) : sha1(String(self._readSource(s) || "")) !== observed[s.id].hash) same = false })
+      found.sources.forEach(function(s) { if (observed[s.id].verify ? observed[s.id].verify() !== observed[s.id].hash : s._imageDigest ? !self._imageBytesMatch(s) : self._sourceHash(s, String(self._readSource(s) || "")) !== observed[s.id].hash) same = false })
+      var live = linkSpec && self._remotePresence(linkSpec)
       deletions.forEach(function(op) {
-        if (!same || io.fileExists(resolved.root + "/" + manifest.sources[op.key].source)) { result.prune_blocked.push({ page: op.path, reason: "source changed during reconciliation" }); return }
+        if (!same || live && live[op.sourceRel] || io.fileExists(resolved.root + "/" + manifest.sources[op.key].source)) { result.prune_blocked.push({ page: op.path, reason: "source changed during reconciliation" }); return }
         self._invalidate(manifest, op.key, result); (manifest.sources[op.key].chunks || []).forEach(function(c) { oldIds.push(c.id) })
         var retiredPage = manifest.sources[op.key].page
         delete manifest.sources[op.key]
@@ -1400,7 +1471,7 @@ MiniAIngest.prototype.run = function() {
       }
       manifest.version = global.__miniAWikiKnowledge.versions.manifest
       manifest.ingestGeneration = generation
-      var journal = { version: 3, destination: self._destinationIdentity(wm), checkpoints: {}, baseState: af.fromJson(baseline), scopeId: scope, scope: { source: source, cwd: String(new java.io.File(".").getCanonicalPath()), section: section, sourceid: String(a.ingestsourceid || ""), origin: origin, type: resolved.type }, allowEmptyPrune: toBoolean(a.ingestallowemptyprune) === true, generation: generation, phase: "prepared", baseFingerprint: self._stateFingerprint(af.fromJson(baseline)), operations: operations, state: manifest, chunksRemoved: removedChunks, derivatives: result.planned_derivatives_invalidated, migrations: result.planned_migrations, repairs: result.planned_repairs.filter(function(p) { return operations.some(function(op) { return op.kind === "write" && op.path === p }) }) }
+      var journal = { version: 3, destination: self._destinationIdentity(wm), checkpoints: {}, baseState: af.fromJson(baseline), scopeId: scope, scope: { source: source, cwd: String(new java.io.File(".").getCanonicalPath()), section: section, sourceid: String(a.ingestsourceid || ""), origin: origin, type: resolved.type, remote: resolved.remote }, allowEmptyPrune: toBoolean(a.ingestallowemptyprune) === true, generation: generation, phase: "prepared", baseFingerprint: self._stateFingerprint(af.fromJson(baseline)), operations: operations, state: manifest, chunksRemoved: removedChunks, derivatives: result.planned_derivatives_invalidated, migrations: result.planned_migrations, repairs: result.planned_repairs.filter(function(p) { return operations.some(function(op) { return op.kind === "write" && op.path === p }) }) }
       self._atomicJson(journalPath, journal); self._applyJournal(wm, journal, journalPath, result)
     }
     var incomplete = result.failed.length || result.conflicts.length || result.deferred.length || result.prune_blocked.length
@@ -1464,7 +1535,12 @@ MiniAIngest.prototype.run = function() {
     try { if (lock) lock.release() } catch(ignoreLock) {}
     try { if (channel) channel.close(); if (file) file.close() } catch(ignoreChannel) {}
     try { if (owns && wm) wm.close() } catch(ignoreClose) {}
-    if (resolved && resolved.cleanup) try { io.rm(resolved.cleanup) } catch(ignoreCleanup) {}
+    if (resolved && resolved.cleanup) {
+      if (resolved.remote && self._fileAccess.enabled) {
+        self._fileAccess.roots = self._fileAccess.roots.filter(function(root) { return String(root.path) !== resolved.root })
+      }
+      try { io.rm(resolved.cleanup) } catch(ignoreCleanup) {}
+    }
   }
 }
 
@@ -1626,9 +1702,62 @@ MiniAIngest.prototype._distillAll = function(llm, pending, siblings, concurrency
   return out
 }
 
+// Recheck remote deletion candidates using the journal's source identity.
+MiniAIngest.prototype._remotePresence = function(spec) {
+  var inventory = Object.create(null)
+  var options = isFunction(this._remoteConnectionOptions) && spec.studioRef ? this._remoteConnectionOptions(spec) : this._remoteOptions()
+  __miniAIngestRemote(spec, options, function(rel) { inventory[rel] = true })
+  if (!Object.keys(inventory).length && toBoolean(this._args.ingestallowemptyprune) !== true) throw new Error("Remote prune inventory is empty")
+  return inventory
+}
+
+// Version the conversion and include transitive inputs in the source hash.
+MiniAIngest.prototype._sourceHash = function(src, content) {
+  return sha1(src.asciidoc ? "asciidoc-v1|" + stringify(src.asciidoc, __, "") + "|" + content : content)
+}
+
+// Resolve includes against the same filtered source as the parent document.
+MiniAIngest.prototype._asciiDoc = function(src, rel, raw, read) {
+  var self = this
+  var converted = __miniAIngestAsciiDoc(rel, raw, read || function(path) {
+    if (self._shouldSkipPath(path, true)) throw new Error("file is excluded")
+    if (!isString(src.root)) throw new Error("select the containing source folder to access related files")
+    var entry = new java.io.File(src.root, path).getCanonicalFile()
+    if (!entry.toPath().startsWith(new java.io.File(src.root).getCanonicalFile().toPath())) throw new Error("file leaves the selected source")
+    var canonicalRelative = String(new java.io.File(src.root).getCanonicalFile().toPath().relativize(entry.toPath())).replace(/\\/g, "/")
+    if (canonicalRelative && self._shouldSkipPath(canonicalRelative, true)) throw new Error("file is excluded")
+    self._fileAccess.assert(String(entry.getPath()))
+    if (!entry.isFile()) return __
+    if (entry.length() > self._num("ingestmaxfilekb", 512) * 1024) throw new Error("file exceeds the source byte limit")
+    return io.readFileString(String(entry.getPath()))
+  })
+  src.asciidoc = converted.dependencies
+  return converted.markdown
+}
+
 MiniAIngest.prototype._readSource = function(src) {
   if (isString(src.path)) this._fileAccess.assert(src.path)
   if (isString(src.url)) this._fileAccess.url(src.url)
+  if (isString(src.url) && (/\.(adoc|asciidoc|asc)(?:[?#]|$)/i.test(src.url) || this._args.ingestformat === "asciidoc")) {
+    var endpoint = new java.net.URI(src.url)
+    var parent = endpoint.resolve(".")
+    var name = String(endpoint.getPath()).split("/").pop() || "index.adoc"
+    if (!/\.(adoc|asciidoc|asc)$/i.test(name)) name += ".adoc"
+    var self = this
+    var fetch = function(target) {
+      self._fileAccess.url(target)
+      var request = __miniAIngestHttpOpen(target)
+      try {
+        var data = new java.io.ByteArrayOutputStream()
+        __miniAIngestCopy(request.stream, data, self._num("ingestmaxfilekb", 512) * 1024, now() + 30000)
+        return String(data.toString("UTF-8"))
+      } finally { try { request.stream.close() } finally { request.close() } }
+    }
+    return this._asciiDoc(src, name, fetch(src.url), function(path) {
+      if (self._shouldSkipPath(path, true)) throw new Error("file is excluded")
+      return fetch(String(parent) + __miniASourceLinkPath(path))
+    })
+  }
   if (isString(src.url)) {
     try {
       loadLib(__miniAPath("js/core/mini-a-utils.js"))
@@ -1678,6 +1807,7 @@ MiniAIngest.prototype._readSource = function(src) {
   }
   var raw
   try { raw = io.readFileString(src.path) } catch(e) { return __ }
+  if (/\.(adoc|asciidoc|asc)$/i.test(rel)) return this._asciiDoc(src, rel, raw)
   if (/\.html?$/i.test(String(src.rel || src.path))) {
     try {
       loadLib(__miniAPath("js/core/mini-a-utils.js"))
@@ -1687,7 +1817,7 @@ MiniAIngest.prototype._readSource = function(src) {
       return raw
     }
   }
-  if (!/\.(md|markdown|mdx|txt|rst|adoc)$/i.test(rel)) {
+  if (!/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc)$/i.test(rel)) {
     var format = this._oafpFormat(rel)
     if (format) return this._readOafpSource(src, raw, format)
   }

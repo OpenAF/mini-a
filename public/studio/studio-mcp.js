@@ -104,6 +104,7 @@ async function renderMcpSource(host, existing, name, id, adhoc, review) {
     if (data.limited) el("p", "Field list limited. The whole result includes all usable content.", panel)
     var whole = check(panel, "Whole result")
     whole.checked = !Array.isArray(restore)
+    var format = data.asciidoc ? field(panel, "Text format", ["Markdown", "AsciiDoc"], saved?.format === "asciidoc" ? "AsciiDoc" : "Markdown") : null
     var controls = el("div", undefined, panel)
     var paths = new Map()
     var selected = new Set((restore || []).map(path => JSON.stringify(path)))
@@ -144,7 +145,7 @@ async function renderMcpSource(host, existing, name, id, adhoc, review) {
       try {
         if (!name.value.trim() || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id.value)) throw Error("Enter a source name and a valid lower-case source ID.")
         var source = await StudioApi.request(base + "stage", "POST", { resultId: data.resultId, selection: selection,
-          id: id.value, name: name.value.trim(), adhoc: adhoc?.checked === true || existing?.adhoc === true, expectedRevision: existing?.revision || null })
+          format: format?.value === "AsciiDoc" ? "asciidoc" : undefined, id: id.value, name: name.value.trim(), adhoc: adhoc?.checked === true || existing?.adhoc === true, expectedRevision: existing?.revision || null })
         if (active(panel)) await review(source)
       } catch (error) {
         if (active(panel)) note.textContent = error.message
@@ -168,13 +169,16 @@ async function renderMcpSource(host, existing, name, id, adhoc, review) {
         note.textContent = "Choose a field or the whole result."
         return
       }
-      if (whole.checked && data.warning) {
+      if (whole.checked && data.warning && format?.value !== "AsciiDoc") {
         note.textContent = data.warning
         return
       }
       try {
         note.textContent = "Preparing document…"
-        var markdown = whole.checked ? data.markdown : (await StudioApi.request(base + "preview", "POST", { resultId: data.resultId, selection: selection })).markdown
+        var asciiDoc = format?.value === "AsciiDoc"
+        var markdown = whole.checked && !asciiDoc ? data.markdown : (await StudioApi.request(base + "preview", "POST", {
+          resultId: data.resultId, selection: selection, format: asciiDoc ? "asciidoc" : undefined
+        })).markdown
         if (current !== version || !active(panel)) return
         renderMarkdown(markdown, preview)
         note.textContent = ""
@@ -184,6 +188,7 @@ async function renderMcpSource(host, existing, name, id, adhoc, review) {
         if (current === version && active(panel)) note.textContent = error.message
       }
     }
+    if (format) format.onchange = refresh
     whole.onchange = refresh
     if (confirm) confirm.onchange = enableUse
     refresh()

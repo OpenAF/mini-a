@@ -2,7 +2,7 @@
 const source = readFixture('public/advanced.js')
 function node(tag, text = '', cls) {
   return {
-    tag, textContent: text, className: cls, children: [], attributes: {}, dataset: {},
+    tag, textContent: text, className: cls, children: [], attributes: {}, dataset: {}, style: {},
     append(...nodes) { this.children.push(...nodes) }, replaceChildren(...nodes) { this.children = nodes },
     setAttribute(k, v) { this.attributes[k] = v }, addEventListener() { },
     focus() { this.focused = true }, scrollIntoView() { this.scrolled = true },
@@ -97,9 +97,35 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const composition = context.renderBlock({ type: 'context', value: { messageCount: 3, totalTokens: 400, totalChars: 900, estimateMethod: 'approx', sections: [{ section: 'User', tokens: 100, messages: 1 }, { section: 'Assistant', tokens: 300, messages: 2 }] } })
   assert.ok(all(composition).some(n => n.textContent === '25.0%'))
   assert.ok(all(composition).some(n => n.textContent === '75.0%'))
-  assert.ok(all(composition).some(n => n.textContent.includes('not a model capacity limit')))
+  assert.ok(all(composition).some(n => n.textContent === 'Estimated tokens by message role'))
   const zero = context.renderBlock({ type: 'context', value: { totalTokens: 0, sections: [{ section: 'User', tokens: 0, messages: 0 }] } })
   assert.ok(all(zero).some(n => n.tag === 'td' && n.textContent === '—'))
+  const usage = { used: 125, limit: 500, percent: 25, scale: 500, inputEstimated: true,
+    limits: [{ label: 'Mini-A limit', tokens: 500, source: 'maxcontext', chart: true }, { label: 'Model window', tokens: 900, chart: false }],
+    toolBreakdown: { definitions: 12, results: 8 },
+    segments: [
+      { id: 'system', label: 'System instructions', tokens: 45 }, { id: 'user', label: 'Prompt messages', tokens: 25 },
+      { id: 'tool', label: 'Tool context', tokens: 20 }, { id: 'other', label: 'Other input', tokens: 10 },
+      { id: 'output', label: 'Generated output', tokens: 25 },
+      { id: 'remaining', label: 'Remaining capacity', tokens: 375 }
+    ]
+  }
+  const chart = context.contextWindowChart(usage)
+  const bar = all(chart).find(n => n.className === 'advanced-context-bar')
+  assert.deepEqual(bar.children.map(n => n.style.width), ['9%', '5%', '4%', '2%', '5%', '75%'])
+  assert.ok(all(chart).some(n => n.textContent === '125 tokens used (25.0%)'))
+  assert.ok(all(chart).some(n => n.textContent === 'Tool context 20'))
+  assert.ok(all(chart).some(n => n.textContent === 'Mini-A limit · 500 tokens (maxcontext) · chart limit'))
+  assert.ok(all(chart).some(n => n.textContent === 'Model window · 900 tokens'))
+  const toolDetails = all(chart).find(n => n.className === 'advanced-context-tool-details')
+  assert.equal(toolDetails.open, false)
+  assert.deepEqual(all(toolDetails).filter(n => n.tag === 'dd').map(n => n.textContent), ['~12 tokens', '~8 tokens'])
+  const requestDetails = context.renderBlock({ type: 'context', value: { sections: [], window: usage }, meta: { details: true } })
+  assert.equal(all(requestDetails).find(n => n.className === 'advanced-context-tool-details').open, true)
+  assert.ok(all(chart).some(n => n.textContent === 'Input roles are estimated from context contents.'))
+  const unavailable = context.contextWindowChart({ limit: 500, scale: 0, segments: [] })
+  assert.ok(!all(unavailable).some(n => n.className === 'advanced-context-bar'))
+  assert.ok(all(unavailable).some(n => n.textContent === 'Model-reported occupancy unavailable.'))
   const dream = context.renderBlock({ type: 'dream', value: { status: 'planned', dryrun: true, verification: { ok: false }, diagnosed_issues: [{}], unresolved_issues: [{}] } })
   assert.ok(all(dream).some(n => n.textContent === 'Recorded status: planned · Dry run'))
   assert.ok(all(dream).some(n => n.tag === 'summary' && n.textContent === 'Unresolved issues: 1'))

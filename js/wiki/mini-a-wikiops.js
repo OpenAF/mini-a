@@ -344,6 +344,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
       }
       var ingest = new MiniAIngest(a, this.log)
       ingest._officeCancelled = self.isCancelled
+      ingest._remoteConnectionOptions = self.ingestRemoteConnectionOptions
       // A V2 manager references its engine and cannot be deep-merged into Dream args.
       // Preview/recovery borrow only the reader; resolve configuration independently.
       ingest._buildWikiConfig = function() { return cfg }

@@ -2,6 +2,16 @@ include:
 - oJobTest.yaml
 
 jobs:
+- name: MiniA History VM Tests::ModelContextDiscovery
+  from: MiniA History VM Tests::Init
+  to: oJob Test
+  exec: args.func = require("tests/historyVM.js").testModelContextDiscovery
+
+- name: MiniA History VM Tests::ProviderUsageAccounting
+  from: MiniA History VM Tests::Init
+  to: oJob Test
+  exec: args.func = require("tests/historyVM.js").testProviderUsageAccounting
+
 - name: MiniA History VM Tests::SemanticRetrieval
   to: oJob Test
   exec: args.func = function() { load("tests/semanticRetrieval.js") }
@@ -279,6 +289,8 @@ jobs:
   exec: args.func = require("tests/historyVM.js").testRecoverBranchWithoutCheckpoint
 
 todo:
+- MiniA History VM Tests::ModelContextDiscovery
+- MiniA History VM Tests::ProviderUsageAccounting
 - MiniA History VM Tests::AssemblyCostMemo
 - MiniA History VM Tests::LowCostExecutorHistoryLifecycle
 - MiniA History VM Tests::AutomaticContextTarget

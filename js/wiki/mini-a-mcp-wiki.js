@@ -815,6 +815,7 @@ function __miniAMcpWikiInit(args, options) {
     // A citation URL embeds the real page path -- exactly what restricted mode's
     // opaque-reference contract exists to hide. Never let wikisourceurl leak it.
     delete cfg.wikisourceurl
+    cfg.suppressSourceLinks = true
   }
   // Registers the Handlebars helper sets (addOpenAFHelpers/addConditionalHelpers) so
   // oJobMCP's tplDesc templification of tool descriptions ({{#if ($wikiHasSourceUrl)}}...)
@@ -825,7 +826,7 @@ function __miniAMcpWikiInit(args, options) {
   // httpdMCP job renders descriptions against its own args snapshot, which does not see
   // mutations this Init job makes to args, nor OAF_MINI_A_WIKI_SOURCE_URL (an env var
   // MiniAWikiManager.configure() itself resolves, invisible to args either way).
-  ow.template.addHelper("$wikiHasSourceUrl", function() { return isObject(global.__wikiManager) && isDef(global.__wikiManager._sourceUrlTpl) })
+  ow.template.addHelper("$wikiHasSourceUrl", function() { return isObject(global.__wikiManager) && !restricted })
   ow.template.addHelper("$wikiSourceField", function() { return isObject(global.__wikiManager) && isString(global.__wikiManager._sourceField) ? global.__wikiManager._sourceField : "sourceUrl" })
 
   // Opt-in mount catalog hint for tool descriptions; never in restricted mode, which hides wiki structure.

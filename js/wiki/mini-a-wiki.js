@@ -5,6 +5,8 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 // License: Apache 2.0
 // Description: Wiki manager for Mini-A. Supports filesystem, S3, Elasticsearch and static HTTP(S) backends.
 
+loadLib(__miniAPath("js/wiki/mini-a-ingest-sources.js"))
+loadLib(__miniAPath("js/wiki/mini-a-source-links.js"))
 loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/wiki/mini-a-wiki-maintenance.js"))
 loadLib(__miniAPath("js/wiki/mini-a-graph-options.js"))
@@ -997,7 +999,7 @@ MiniAWikiManager.prototype._luceneSet = function(path, raw, title) {
       return false
     }
     try {
-      $ch(chName).set({ id: path }, { content: raw, payload: { path: path, title: title } })
+      $ch(chName).set({ id: path }, { content: raw, payload: { path: path, title: title, sourceBrowser: this.parseFrontmatter(raw).meta.source_browser } })
       this._stats.luceneSets++
       if (newIndex) this._writeLexicalManifest()
       return true
@@ -1691,8 +1693,9 @@ MiniAWikiManager.prototype._rebuildLuceneIndex = function(docs, options) {
     this._closeLucene(chName)
     try {
       $ch(chName).create("searchdb", this._luceneOptions())
+      var manager = this
       ;(isArray(docs) ? docs : []).forEach(function(d) {
-        $ch(chName).set({ id: d.path }, { content: d.raw, payload: { path: d.path, title: d.title } })
+        $ch(chName).set({ id: d.path }, { content: d.raw, payload: { path: d.path, title: d.title, sourceBrowser: manager.parseFrontmatter(d.raw).meta.source_browser } })
       })
       try {
         var known = {}
@@ -2461,11 +2464,22 @@ MiniAWikiManager.prototype._resolveSourceManager = function(path) {
 // @mount/ paths to the mount's own manager/template so a mounted page never gets a
 // confidently-wrong local URL. No-op when entry has no string path.
 MiniAWikiManager.prototype._decorateEntry = function(entry, extra) {
+  if (isMap(entry) && this._config.suppressSourceLinks === true) { delete entry._sourceBrowser; return entry }
   if (!isMap(entry) || !isString(entry.path) || entry.path.length === 0) return entry
   var field = this._sourceField
-  if (isDef(entry[field])) return entry
+  if (isDef(entry[field])) { delete entry._sourceBrowser; return entry }
   var res = this._resolveSourceManager(entry.path)
-  if (!res || isUnDef(res.manager._sourceUrlTpl)) return entry
+  if (!res) return entry
+  var browser = isMap(extra) && isDef(extra.sourceBrowser) ? extra.sourceBrowser : isMap(entry.meta) ? entry.meta.source_browser : isMap(entry.frontmatter) ? entry.frontmatter.source_browser : entry._sourceBrowser
+  delete entry._sourceBrowser
+  var links = __miniASourceLinkRender(browser, res.manager._sourceLinks)
+  if (links.primary) {
+    entry[field] = links.primary
+    if (links.original && field !== "originalUrl") entry.originalUrl = links.original
+    if (links.raw && field !== "rawUrl") entry.rawUrl = links.raw
+    return entry
+  }
+  if (isUnDef(res.manager._sourceUrlTpl)) return entry
   var data = merge({}, isMap(extra) ? extra : {})
   if (isUnDef(data.mount) && isString(res.mount)) data.mount = res.mount
   // search/agenticSearch hits carry entry.title; read()'s page object carries
@@ -2477,6 +2491,13 @@ MiniAWikiManager.prototype._decorateEntry = function(entry, extra) {
   var rendered = res.manager.sourceUrl(res.localPath, data)
   if (isDef(rendered)) entry[field] = rendered
   return entry
+}
+
+// Carry the primary and secondary citation links through sliced results.
+MiniAWikiManager.prototype._copySourceLinks = function(target, source) {
+  ;[this._sourceField, "originalUrl", "rawUrl"].forEach(function(field) {
+    if (isDef(source[field])) target[field] = source[field]
+  })
 }
 
 MiniAWikiManager.prototype._decorateEntries = function(list, extra) {
@@ -2531,7 +2552,13 @@ MiniAWikiManager.prototype.configure = function(config) {
   this._sourceField  = isString(cfg.wikisourcefield) && cfg.wikisourcefield.trim().length > 0 ? cfg.wikisourcefield.trim() : "sourceUrl"
   this._sourceInline = toBoolean(cfg.wikisourceinline) === true
   this._sourceUrlTpl = __
-  if (isString(cfg.wikisourceurl) && cfg.wikisourceurl.trim().length > 0) {
+  this._sourceLinks = {}
+  var mappings = cfg.wikisourcelinks || getEnv("OAF_MINI_A_WIKI_SOURCE_LINKS")
+  if (isDef(mappings) && cfg.suppressSourceLinks !== true) {
+    try { this._sourceLinks = __miniAIngestData(mappings) }
+    catch(ignore) { this._logFn("warn", "Invalid wiki source link mappings") }
+  }
+  if (cfg.suppressSourceLinks !== true && isString(cfg.wikisourceurl) && cfg.wikisourceurl.trim().length > 0) {
     try {
       __miniAWikiEnsureTemplateHelpers()
       // Compiled once here, not per-result: ow.template.parse()/getTemplate() both
@@ -4171,7 +4198,7 @@ MiniAWikiManager.prototype.agenticSearch = function(query, options) {
     if (isDef(hit.retrievalMethod)) out.retrievalMethod = hit.retrievalMethod
     if (isDef(hit.mount)) out.mount = hit.mount
     if (isDef(hit.wiki)) out.wiki = hit.wiki
-    if (isDef(hit[self._sourceField])) out[self._sourceField] = hit[self._sourceField] // hits already decorated by search()
+    self._copySourceLinks(out, hit)
     return out
   }.bind(this))
   // summary inherits hit.description verbatim, incl. any wikisourceinline marker
@@ -4196,7 +4223,7 @@ MiniAWikiManager.prototype.presentSearch = function(result) {
   if (sources.some(function(s){return s.status==="unavailable" || s.status==="omitted"})) out.unavailable=sources.filter(function(s){return s.status==="unavailable" || s.status==="omitted"}).slice(0,8).map(function(s){return {wiki:String(s.wiki).substring(0,128),reason:String(s.reason).substring(0,160)}})
   result.results.slice(0,5).forEach(function(hit) {
     var item={ref:hit.ref || self._agenticRef(hit.path),title:String(hit.title||hit.path).substring(0,160),summary:String(hit.summary||hit.description||"").substring(0,256)}
-    if (isDef(hit[self._sourceField])) item[self._sourceField]=hit[self._sourceField]
+    self._copySourceLinks(item, hit)
     item.match=hit.retrievalMethod==="graph"?"related evidence":hit.scoreComponents && hit.scoreComponents.coverage>0?"query match":"candidate"
     out.results.push(item)
     if (stringify(out,__,"").length>3700 || af.toTOON(out).length>3900) out.results.pop()
@@ -4239,7 +4266,7 @@ MiniAWikiManager.prototype.open = function(pathOrRef, options) {
   var out = { ref: this._agenticRef(page.path), path: page.path, title: (page.meta && page.meta.title) || page.path, description: (page.meta && page.meta.description) || "", size: size, frontmatter: page.meta || {}, headings: headings.slice(0, maxHeadings), links: links }
   if (headings.length > maxHeadings) out.headingsTruncated = true
   if (links.length < (page.links || []).length) out.linksTruncated = true
-  if (isDef(page[this._sourceField])) out[this._sourceField] = page[this._sourceField] // page already decorated by read(), incl. mount delegation
+  this._copySourceLinks(out, page)
   this._agenticLog("open", { path: page.path, size: size, headings: headings.length })
   return out
 }
@@ -4321,7 +4348,7 @@ MiniAWikiManager.prototype.agenticRead = function(pathOrRef, options) {
     out.truncated = true
     out.next = exactRange ? { path: out.ref, charStart: opts.charStart, charEnd: opts.charEnd, charOffset: offset + body.length, revision: revision, maxChars: maxChars } : { path: out.ref, startLine: range.lineStart, endLine: range.lineEnd, charOffset: offset + body.length, revision: revision, maxChars: maxChars }
   }
-  if (isDef(page[this._sourceField])) out[this._sourceField] = page[this._sourceField] // page already decorated by read(), incl. mount delegation
+  this._copySourceLinks(out, page)
   this._agenticLog("read", { path: page.path, section: opts.section, chars: body.length, truncated: truncated })
   return out
 }
@@ -4399,7 +4426,7 @@ MiniAWikiManager.prototype.grep = function(pathOrRef, pattern, options) {
       if (charEnd < lines[l].length && charEnd > charOffset && /[\uD800-\uDBFF]/.test(lines[l].charAt(charEnd - 1)) && /[\uDC00-\uDFFF]/.test(lines[l].charAt(charEnd))) charEnd--
       if (charEnd === charOffset && charEnd < lines[l].length) return { error: "output-budget-too-small", matches: [] }
       var match = { path: page.path, ref: this._agenticRef(page.path), line: l + 1, text: lines[l].substring(charOffset, charEnd), revision: revision, matchId: sha1(this._getBackendIdentity() + ":" + page.path + ":" + revision + ":" + l), textCharStart: charOffset, textCharEnd: charEnd, fragment: charOffset > 0 || charEnd < lines[l].length, matchContinuation: charOffset > 0, contextBefore: lines.slice(Math.max(0, l - context), l).map(boundedContext), contextAfter: lines.slice(l + 1, Math.min(lines.length, l + 1 + context)).map(boundedContext), contextTruncated: lines.slice(Math.max(0,l-context),l).concat(lines.slice(l+1,Math.min(lines.length,l+1+context))).some(function(text){return text.length>maxChars}) }
-      if (isDef(page[this._sourceField])) match[this._sourceField] = page[this._sourceField]
+      this._copySourceLinks(match, page)
       matches.push(match)
       if (charEnd < lines[l].length) { nextCursor = { version: 2, binding: binding, pageIndex: i, line: l, charOffset: charEnd, revision: revision }; break }
       if (matches.length >= limit) { if (i + 1 < pages.length || l + 1 < lines.length) nextCursor = { version: 1, binding: binding, pageIndex: i, line: l + 1, revision: revision }; break }
@@ -4408,6 +4435,7 @@ MiniAWikiManager.prototype.grep = function(pathOrRef, pattern, options) {
   }
   var out = { path: path, pattern: pattern, matches: matches, scanned: scanned, eof: !nextCursor }
   if (nextCursor) { nextCursor.visited = visited; out.truncated = true; out.next = { path: pathOrRef, pattern: pattern, limit: limit, contextLines: context, maxChars: maxChars, regex: regex, caseSensitive: sensitive, cursor: nextCursor } }
+  if (out.matches.length > 0 && out.matches[0].path === path) this._copySourceLinks(out, out.matches[0])
   this._decorateEntry(out, { pattern: pattern })
   this._agenticLog("grep", { path: path, matches: matches.length, scanned: scanned })
   return out
@@ -4791,6 +4819,7 @@ MiniAWikiManager.prototype._resultFromLuceneHit = function(hit, compact, pattern
       result.contextAfter  = loc.contextAfter
     }
   }
+  if (this._config.suppressSourceLinks !== true && isMap(hit.payload) && isMap(hit.payload.sourceBrowser)) result._sourceBrowser = hit.payload.sourceBrowser
   // Do not manufacture a score: only expose a finite score supplied by Lucene.
   if (isDef(hit.score) && hit.score != null && isFinite(Number(hit.score))) result.score = Number(hit.score)
   if (isNumber(hit.rankScore) && isFinite(hit.rankScore)) { result.rankScore = hit.rankScore; result.scoreComponents = clone(hit.scoreComponents || {}); result.retrievalMethod = hit.retrievalMethod; if (isNumber(hit.nativeScore)) result.nativeScore = hit.nativeScore }
@@ -5054,7 +5083,7 @@ MiniAWikiManager.prototype.search = function(query, options) {
       if (!hit) return __
       if (compact) { hitsCounter.inc(); return { path: p, raw: raw, parsed: parsed, hit: hit } }
       hitsCounter.getAdd(hit.length)
-      return { path: p, hit: hit }
+      return { path: p, hit: hit, parsed: parsed }
     }, function(perr) { self._logFn("warn", "Parallel wiki scan read failed: " + __miniAErrMsg(perr)) }, false)
 
     // single-threaded merge, preserves original page order — no lock needed here since
@@ -5066,10 +5095,10 @@ MiniAWikiManager.prototype.search = function(query, options) {
         if (!seenPaths[pr.path]) {
           seenPaths[pr.path] = true
           var cm = this._metaFor(pr.path, pr.raw, pr.parsed)
-          results.push({ path: pr.path, title: pr.hit.title, description: isMap(cm) && isString(cm.description) ? cm.description : "" })
+          results.push({ path: pr.path, title: pr.hit.title, description: isMap(cm) && isString(cm.description) ? cm.description : "", _sourceBrowser: pr.parsed.meta.source_browser })
         }
       } else {
-        for (var sj = 0; sj < pr.hit.length && results.length < limit; sj++) results.push(pr.hit[sj])
+        for (var sj = 0; sj < pr.hit.length && results.length < limit; sj++) results.push(merge(pr.hit[sj], { _sourceBrowser: pr.parsed.meta.source_browser }))
       }
     }
     scanState.scanned += scanCounter.get()
@@ -5091,11 +5120,12 @@ MiniAWikiManager.prototype.search = function(query, options) {
           results.push({
             path: pages[i],
             title: hit.title,
-            description: isMap(cachedMeta) && isString(cachedMeta.description) ? cachedMeta.description : ""
+            description: isMap(cachedMeta) && isString(cachedMeta.description) ? cachedMeta.description : "",
+            _sourceBrowser: parsed.meta.source_browser
           })
         }
       } else {
-        for (var si = 0; si < hit.length && results.length < limit; si++) results.push(hit[si])
+        for (var si = 0; si < hit.length && results.length < limit; si++) results.push(merge(hit[si], { _sourceBrowser: parsed.meta.source_browser }))
       }
     }
   }

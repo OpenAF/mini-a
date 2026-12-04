@@ -352,8 +352,9 @@ For conversation management, two history compaction commands mirror the behavior
 
 To view conversation token usage:
 
-- `/context` — Displays a visual breakdown of token usage across different message types (System, User, Assistant, Tool, Other) using internal token estimation or actual API statistics when available.
-- `/context llm` or `/context analyze` — Requires an active agent session. Asks the LLM (preferring the low-cost model if configured) to analyze the conversation and provide accurate token counts by category. This provides more precise token breakdowns than internal estimates, especially useful for understanding actual model token consumption.
+- `/context` — Shows the latest conversation request's model-reported token usage and the remaining space when a configured or discovered limit is available. The terminal and Advanced web **Context** charts share the same labels and counts. System instructions, Prompt messages, Tool context, and Other input are estimates that add up to reported input. Generated output uses reported output. Other input includes earlier assistant turns.
+- `/context details` — Shows estimated tool definitions and results for the latest request when available, plus the conversation's per-role estimates, message counts, and history file. Open **Tool context details** under the web chart to see the same tool split.
+- `/context llm` or `/context analyze` — Asks an isolated model to estimate the breakdown by message role. It prefers the configured low-cost model and requires an active session.
 - `/stats memory` — Displays working-memory statistics for the current console session when `usememory=true`, including resolved/session/global entry totals, activity counters, and per-section counts across `facts`, `evidence`, `openQuestions`, `hypotheses`, `decisions`, `artifacts`, `risks`, and `summaries`.
 - `/stats detailed memory` — Prints the regular detailed metrics tree plus the focused memory tables. Add `out=<file.json>` to save the exported data.
 
@@ -1347,6 +1348,7 @@ A valid empty LLM selection means no task-specific tools are needed; failed or i
 - **`compressgoaltokens`** (number, default: 250): Estimated token threshold above which goal compression is considered when `compressgoal=true`
 - **`compressgoalchars`** (number, default: 1000): Character threshold above which goal compression is considered when `compressgoal=true`
 - **`maxcontent`** (number): Alias for `maxcontext`
+- **`maxcontextdiscovery`** (boolean, default: false): Discover the selected model's context limits for display. Mini-A uses discovery for request budgeting when `maxcontext` is zero or omitted. An explicit positive limit takes precedence for request budgeting.
 - **`rules`** (string): JSON/SLON array of additional numbered rules to append to the system prompt (can be text or file path)
 
 #### Visual Guidance
@@ -3139,6 +3141,18 @@ This supports one active writer per conversation and sequential movement between
 
 ### Context Management
 
+Enable per-model discovery with the existing History VM options to page older history as each request approaches the selected model's budget.
+
+```bash
+mini-a conversation=chat-history.json historyvm=true contextvirtualization=true maxcontextdiscovery=true
+```
+
+Discovery also works without History VM. A positive `maxcontext` or its alias `maxcontent` sets the request budget. With discovery enabled, the Context view also looks up the model's limit. The chart uses the tighter of two known combined limits and shows an input-only model limit separately when the chart covers both input and output. When the discovered limits include a shared context window, Mini-A reserves output space before sizing the input. A smaller explicit `contextguardbudget` still applies when the guard is enabled. The web job uses discovery for an omitted limit when opted in and retains its 200,000-token default otherwise.
+
+Mini-A prefers provider metadata and falls back to a public Models.dev catalog for recognized provider and model IDs. The catalog is fetched without provider credentials or model IDs and cached for 24 hours. An older valid cache can be used while the catalog is unavailable. For Ollama, the running context allocation or an explicit `num_ctx` is used. Unresolved private deployments or unavailable limits use the existing context guard and overflow recovery. The updated OpenAF runtime and provider oPacks expose the most complete metadata.
+
+Use `/context vm` to see the last selected model, budget source, effective input budget, next-request estimate, and last reported usage. Provider usage describes a completed call. The context estimate describes the request Mini-A is about to send, including its selected history. With discovery enabled, an OpenAI Responses continuation also checks the provider's assembled request against the budget. Its opaque response items are preserved as supplied.
+
 ```javascript
 var agent = new MiniA()
 agent.start({
@@ -4866,7 +4880,7 @@ The shared dispatcher covers these command families:
 | `/model [main\|lc\|val\|dec]`, `/models` | Models with the requested slot selected, or all slots; invalid slots report an error |
 | `/last [md]`, `/save [file]` | Answer reader with previous goal, Markdown/raw mode, Copy and browser Download; `/save` still writes on the server (default `response.md`) |
 | `/history [n]`, `/restore`, `/clear`, `/rewind [n]` | History with recent goals and Insert/Edit actions; saved-conversation Open picker; shared clear and rewind operations update the transcript |
-| `/context [llm\|analyze\|vm]`, `/compact [n]`, `/summarize [n]` | Context measurements, virtual-memory details and readable generated summaries |
+| `/context [details\|llm\|analyze\|vm]`, `/compact [n]`, `/summarize [n]` | Context measurements, history details, virtual memory and generated summaries |
 | `/stats [modes] [out=file.json]`, `/debug [filter]` | Statistics and Debug preserve requested modes, export arguments and category filters; export results show server destinations |
 | `/wiki`, `/graph` | Page and section links, breadcrumbs, Markdown/raw page reader, lint severity filtering, mount and maintenance controls, graph data and exports |
 | `/skills`, custom `/commands`, `$skill` | Local discovery and library search/read/related/context results; custom invocations keep shared expansion and goal execution |
@@ -5048,6 +5062,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | --- | --- | --- | --- |
 | `contextvirtualization` | boolean | `false` | Enable experimental hierarchical context retrieval and active provider projection (requires historyvm) |
 | `contextvirtualizationshadow` | boolean | `false` | Measure Phase 2 projection while sending Phase 1 context (requires historyvm and contextvirtualization) |
+| `maxcontextdiscovery` | boolean | `false` | Discover model limits for display and use them for request budgeting when maxcontext is zero or omitted |
 | `historyvm` | boolean | `false` | Enable durable bounded virtual conversation history (requires conversation path) |
 | `historyvmmode` | string | `safe` | Virtual history policy mode |
 | `historyvmshadow` | boolean | `false` | Capture and measure virtual history without changing requests |

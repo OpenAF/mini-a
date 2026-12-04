@@ -456,6 +456,26 @@ body.mini-a-advanced.advanced-pane-focused .chat-container { display:none; }
 .advanced-context-summary {display:grid;grid-template-columns:1fr auto;gap:.4rem 1rem}
 .advanced-context-summary dt {color:var(--advanced-muted)}
 .advanced-context-summary dd {margin:0;font-weight:600}
+.advanced-context-window {margin:0 0 .85rem;padding:.8rem;border:1px solid var(--advanced-border);border-radius:8px;background:var(--advanced-card);overflow-wrap:anywhere}
+.advanced-context-window figcaption {font-weight:600}
+.advanced-context-window p {margin:.3rem 0 .55rem}
+.advanced-context-window .advanced-context-limits {display:grid;gap:.2rem;margin:.5rem 0;padding:0;list-style:none;color:var(--advanced-muted);font-size:13px}
+.advanced-context-tool-details {margin:.6rem 0}
+.advanced-context-tool-details > summary {cursor:pointer;color:var(--advanced-muted);font-size:13px}
+.advanced-context-live > p:empty {display:none}
+.advanced-context-bar {display:flex;overflow:hidden;height:14px;margin:.65rem 0;border:1px solid var(--advanced-control-border);border-radius:5px}
+.advanced-context-bar > span {flex-shrink:0}
+.advanced-context-window .advanced-context-legend {display:flex;flex-wrap:wrap;gap:.35rem 1rem;margin:.5rem 0 0;padding:0;list-style:none;font-size:13px}
+.advanced-context-legend li {display:flex;align-items:center;gap:.4rem}
+.advanced-context-legend li > span:first-child {width:.7rem;height:.7rem;flex:none;border:1px solid var(--advanced-control-border);border-radius:2px}
+.advanced-context-system {background:#3877a6}
+body.markdown-body-dark .advanced-context-system {background:#7ebbf0}
+.advanced-context-user {background:var(--advanced-green)}
+.advanced-context-tool {background:var(--advanced-warn)}
+.advanced-context-other {background:var(--advanced-muted)}
+.advanced-context-output {background:var(--advanced-accent)}
+.advanced-context-reported {background:var(--advanced-scroll)}
+.advanced-context-remaining {background:repeating-linear-gradient(135deg,var(--advanced-field) 0 4px,var(--advanced-border) 4px 6px)}
 .advanced-result-details {margin-top:.8rem}
 .advanced-help-entry>summary {cursor:pointer;list-style-position:inside}
 .advanced-help-description {display:block;margin:.4rem 0;color:var(--advanced-muted);font:13px/1.5 system-ui}

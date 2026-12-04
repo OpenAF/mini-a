@@ -101,6 +101,7 @@ modes:
       usedecide        : true
       contextguard     : false
       contextvirtualization: true
+      maxcontextdiscovery  : true
       useasciiviz      : true
       shellguardask    : high
       mcp              : 
@@ -122,6 +123,7 @@ modes:
       useattach        : true
       historyvm        : true
       contextvirtualization: true
+      maxcontextdiscovery  : true
       contextguard     : false
       orchestration    : auto
       mcpproxy         : true
@@ -168,6 +170,7 @@ modes:
       mcpproxytoon         : true
       historyvm            : true
       contextvirtualization: true
+      maxcontextdiscovery  : true
       usestream            : true
       usedelegation        : true
       autodelegation       : true

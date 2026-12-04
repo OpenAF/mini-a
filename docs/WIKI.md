@@ -710,6 +710,117 @@ ojob mini-a-ingest.yaml ingestsource=./docs wikiroot=/tmp/wiki ingestmode=auto
 mini-a dream=true usewiki=true dreamwikimode=plan
 ```
 
+### S3 and HTTP Browse ingestion
+
+Use a bucket and prefix directly with the S3 oPack, or use the HTTP Browse API
+provided by oJob-common for a generic `S3Browse` mount. The HTTP API serves
+directory listings and original bytes. The browser URL in `ingestsourcelinks`
+is the URL readers use to open the original, including any external proxy path.
+
+```sh
+ojob mini-a-ingest.yaml ingestsource=s3://my-bucket/engineering/manuals/ \
+  ingestsourceid=engineering wikiroot=./wiki ingestmode=normalize \
+  'ingestexcluderegex=["(^|/)drafts/","[.]bak$"]' \
+  'ingestsourcelinks={"browser":"https://docs.example.com/files","prefix":"engineering","raw":true}'
+
+ojob mini-a-ingest.yaml ingesttype=s3browse \
+  ingestsource=https://internal.example.com/api/browse ingestbrowsemount=/files \
+  ingestbrowseprefix=manuals ingestsourceid=engineering-browser wikiroot=./wiki \
+  'ingestsourcelinks={"browser":"https://docs.example.com/files","raw":true}'
+```
+
+With direct S3, optional `ingestendpoint` and `ingestregion` configure the
+source connection. Set `MINIA_INGEST_ACCESS_KEY` and `MINIA_INGEST_SECRET` as
+a pair for explicit credentials. Omit the endpoint to use AWS S3 and omit the
+credentials to use the S3 oPack's AWS provider chain or anonymous access for a
+custom S3-compatible endpoint. Use `MINIA_INGEST_AUTHORIZATION` for an
+authenticated Browse API. S3 access settings for the destination wiki use the
+separate `wiki*` arguments.
+
+Use `ingestexcluderegex` for a JSON or SLON array of regular expressions on
+source-relative paths. For example, the SLON argument
+`"ingestexcluderegex=['(^|/)drafts/' | '[.]bak$']"` matches draft directories
+and backup files. `ingestexclude` continues to accept comma-separated
+substrings. Remote sources evaluate exclusions before fetching object bytes.
+Direct S3 rechecks the live inventory before pruning. Browse API imports retain
+pages whose source is absent from the listing because that API can hide
+objects through route restrictions.
+
+In Wiki Studio, choose **S3 bucket** or **oJob Browse API** under **Add source**.
+Use **Advanced options** to edit the regex array or enter optional connection
+credentials. Preview and import use the same staged revision. To refresh, use
+**Update source** in the source library. Configure `MINIA_STUDIO_SOURCE_SECRET`
+on the server if Studio should retain supplied credentials in its encrypted
+secret store between updates. For a private endpoint or a development HTTP
+server, set `MINIA_STUDIO_SOURCE_ORIGINS` to a comma-separated list of trusted
+origins, including ports where applicable. When enabled in the import form,
+raw links use the S3 browser's `?raw=true` behavior.
+
+### AsciiDoc and relative includes
+
+Install the Asciidoc and mdconvert oPacks to import `.adoc`, `.asciidoc`, or
+`.asc` as Markdown. For an extensionless document URL use
+`ingestformat=asciidoc` or select **AsciiDoc** as the Studio webpage format.
+Relative `include::` directives resolve from the including file within the
+selected collection. A single plain-text MCP result can also be marked as
+AsciiDoc when preparing it in Studio. Excluded files cannot supply includes. The parent
+reprocesses when an included file changes, including nested dependencies.
+A missing required file, excluded include or cycle keeps the previous wiki
+page and reports the include chain. To include siblings in Studio, upload
+the containing folder or a ZIP with their relative paths.
+
+### Original file and artifact citations
+
+Unrestricted wiki MCP search, read, and Retrieval V2 evidence use the original
+source path to build `sourceUrl`. The path is relative to the selected browser
+mount. For direct S3, `ingestsourcelinks.prefix` is the bucket prefix that
+the browser serves. For Browse API ingestion, it is relative to the API's
+configured mount. Enable `raw` only for routes that allow direct downloads.
+The links use the original extension, case and encoded filename. Restricted
+MCP retrieval uses opaque references.
+
+Set `OAF_MINI_A_WIKI_SOURCE_LINKS` to a JSON/SLON map on the serving MCP
+process to override browser settings or attach artifact links without
+reingesting. Use the ingestion result's `source_mapping_id` as the map key.
+For Studio sources the key is `<wiki-id>--<source-id>`. Artifact entries use
+the original path, including the ingestion prefix.
+
+```json
+{
+  "engineering": {
+    "browser": "https://docs.example.com/files",
+    "prefix": "engineering/",
+    "raw": true,
+    "ecr": {
+      "prefix": "engineering/registry-docs/",
+      "browser": "https://docs.example.com/ecr"
+    },
+    "artifacts": {
+      "engineering/manuals/package.adoc": {
+        "type": "codeartifact",
+        "browser": "https://docs.example.com/packages",
+        "domain": "builds",
+        "repository": "releases",
+        "format": "maven",
+        "namespace": "org.example",
+        "package": "example-app",
+        "version": "1.0"
+      }
+    }
+  }
+}
+```
+
+The ECR prefix rule follows the browser's S3 description convention
+`<prefix><repository>.md`. For an exact ECR entry, supply `type: "ecr"`,
+`repository`, and optionally `digest`. CodeArtifact also accepts `asset`
+when `version` is supplied. For a mapped artifact, `sourceUrl` is the
+artifact page and `originalUrl` opens the source document. `rawUrl` is the
+optional download. Existing `wikisourceurl` templates still supply citations
+for pages without an original or artifact URL.
+
+### Dream planning
+
 Dream plans are strictly zero-LLM: they report dirty/affected candidates and estimated calls
 and tokens. Runtime semantic extraction starts with title, headings, tags, links, identifiers,
 and section digests; it asks for selected context only when the extractor requests it. Search

@@ -159,6 +159,10 @@ help:
     example  : "true"
     mandatory: false
     options  : ["true", "false"]
+  - name     : maxcontextdiscovery
+    desc     : Discover model limits for display and use them for request budgeting when maxcontext is unset or zero
+    mandatory: false
+    options  : ["true", "false"]
   - name     : maxcontext
     desc     : "Maximum conversation tokens before Mini-A summarizes context (default: 200000)"
     example  : "200000"
@@ -2020,6 +2024,11 @@ jobs:
     if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
     if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
     loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
+    // Include usage from read-only wiki test servers launched by Wiki Studio.
+    if (isString(getEnv("MINI_A_STUDIO_USAGE_RUN"))) {
+      loadLib(miniALibraryRoot + "/js/studio/wiki-studio-usage.js")
+      WikiStudioUsage.installFromEnvironment()
+    }
     __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
     ;["js/core/mini-a.js", "js/web/mini-a-web-attachments.js", "js/web/mini-a-web-session.js", "js/web/mini-a-web-embed.js", "js/artifacts/mini-a-artifact-policy.js", "js/web/mini-a-web-artifacts.js"].forEach(function(path) {
       loadLib(__miniAPath(path), true)
@@ -2145,7 +2154,8 @@ jobs:
       runmaxtimems    : toNumber().isNumber().default(__)
       maxtotalsteps   : toNumber().isNumber().default(__)
       earlystopthreshold: toNumber().isNumber().default(__)
-      maxcontext      : toNumber().isNumber().default(200000)
+      maxcontextdiscovery: toBoolean().isBoolean().default(false)
+      maxcontext      : toNumber().isNumber().default(__)
       contextguard    : toBoolean().isBoolean().default(false)
       contextguardbudget: toNumber().isNumber().default(0)
       toolresultmaxinline: toNumber().isNumber().default(__)
@@ -2622,6 +2632,8 @@ jobs:
     MiniA.applyLibEnvDefault(args)
     if (typeof MiniAWebArtifacts !== "undefined") MiniAWebArtifacts.init(args)
     else if (toBoolean(args.webartifacts) === true) throw new Error("Artifact broker unavailable")
+    if (isUnDef(args.maxcontext) && isDef(args.maxcontent)) args.maxcontext = Number(args.maxcontent)
+    if (isUnDef(args.maxcontext) && !args.maxcontextdiscovery) args.maxcontext = 200000
     global.maArgs = merge(args, {})
     var needsWorkerRegBootstrap = isNumber(args.workerreg)
     if (needsWorkerRegBootstrap) {
