@@ -52,7 +52,7 @@ name: mini-a
 main: mini-a-con.js
 mainJob: ''
 license: Apache 2.0 license
-version: '20261202'
+version: '20261203'
 dependencies:
   openaf: '>=20250915'
 files:
@@ -357,7 +357,7 @@ filesHash:
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 270c79546d9ae920eb90fd5ba40d43481bcc7df9
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: ddf0c6c590b94e809bffee8a10ea1219e028466f
+  USAGE.md: d7a7b31be343f08ed60233c905a4c5a495b7bd37
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: adf662a69d15a5bf0f33f64df32142c2505be882
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
@@ -385,7 +385,7 @@ filesHash:
   docs/WIKI-QUICKSTART.md: e44a15892c3032da3bec349ff4ea7e63fbd2510f
   docs/WIKI-RETRIEVAL-V2.md: 460b2bcd3b42d43fa68dc5ce2ec105da500cf86c
   docs/WIKI-STUDIO-IMPLEMENTATION.md: 4f15b85733f7dff3b76beadd92f25358a4695a2a
-  docs/WIKI-STUDIO.md: eef91499f2fc97fd8c938ab5d04b7b4adb5ebb7e
+  docs/WIKI-STUDIO.md: 90137374298d1f5e03b0dadce38c68b921cfe516
   docs/WIKI.md: 83fdeea8be8907820b0a2856ca4ba9bae4f338c5
   docs/WORKERS-QUICKSTART.md: 8090219ee3eb7d281bd1029c8f1dfb91ee52159a
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
@@ -452,7 +452,7 @@ filesHash:
   js/core/mini-a-supervised.js: 375cb6212b5fec6b4ff5912209ba9287e731c2d1
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: 77641ad9794b29a3a4b207bdfaa4c4b7b3379131
+  js/core/mini-a.js: 8f7d3ffcff9663ff9f420c2d1acd4150c538c0c4
   js/memory/mini-a-dreams.js: 577ea92da3d1003c6634e06222d3de14700cb660
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a0ec22e5321f43d9b68da5496b51c4390b853144
@@ -484,11 +484,11 @@ filesHash:
   js/studio/wiki-studio-mcp.js: bff71e5acefdb45a83b274e4b791d68f0aef12ff
   js/studio/wiki-studio-operations.js: 1735af0633bbfb7a8d2e5c621d4b07823f2c9c72
   js/studio/wiki-studio-outbound.js: d86a20b91903266438a393b2a5d11f90fe07d191
-  js/studio/wiki-studio-pages.js: 329598c13a4196b358b7205c7f5674fa1ab241db
+  js/studio/wiki-studio-pages.js: 17bc62f19eece235c29b89efb6789762381c935d
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: c506fe9cc15ad82d3d9d20d118267ad0cc935715
   js/web/mini-a-advanced.js: 0526b0936ed6118868a13e6008f3f265c02a09f4
-  js/web/mini-a-call-flow.js: a4f10413c544fbb9ec6ca1435c4068bad50b5176
+  js/web/mini-a-call-flow.js: 8a4827e59f7017df235ba5e96e30cfbe44f238b9
   js/web/mini-a-mcp-context.js: aa0b3fb4b4c9f745954e65ef0be4173d3add3c8c
   js/web/mini-a-mcptest-web.js: 46b74567c1e35d8b061629a1eff861491a94e0c3
   js/web/mini-a-web-artifacts.js: e7fc3c4b64c701440a2c9b9ca7eb52b8c11033f2
@@ -596,8 +596,8 @@ filesHash:
   public/studio/index.html: bf0f68ff919262317e53c18084d488778fc26655
   public/studio/studio-mcp.js: 828da3a0d33ab1b35bb71eb74f85dfff9760a0ea
   public/studio/studio-theme.js: d0bb78aac74e6f11265928d84e195982f0efe688
-  public/studio/studio.css: 3b05fa074201f87cfdd7d3dad877ddaa2cbd3ac6
-  public/studio/studio.js: 8f42c79d6bd4608c3b9f346a77a2601d7859a2b9
+  public/studio/studio.css: e900144d4ef40667e96bd94b0136af95dd66a13a
+  public/studio/studio.js: 3f3fa8b338327e68707fcd1016071df96b9b725b
   public/workspace-views.js: f539826252c19f03f0f2bf25f4b75fbee5971c33
   skills/mini-a-contract-authoring/SKILL.md: 0d98a31839edfbe86463893816dfd258e5261de7
   skills/mini-a-contract-authoring/references/CONTRACT.md: 58d482c7a033e0c03e7b0fe40d037bcd99e663c9
