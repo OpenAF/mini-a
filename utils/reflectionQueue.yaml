@@ -1,0 +1,190 @@
+help:
+  text: |
+    Audit, drain or archive Mini-A background reflection jobs.
+    Audit: ojob utils/reflectionQueue.yaml details=true
+    Drain: ojob utils/reflectionQueue.yaml action=drain memoryuser=true maxjobs=10
+    Preview archive: ojob utils/reflectionQueue.yaml action=prune olderdays=30
+    Archive: repeat the preview command with apply=true.
+    Use the original channel definitions, memoryscope and memorymd for destination matching.
+  expects:
+  - name: action
+    desc: audit (default), drain or prune
+  - name: homedir
+    desc: Mini-A data directory containing reflection-queue (default ~/.openaf-mini-a)
+  - name: details
+    desc: Include per-job metadata in the audit or drain result
+  - name: memoryuser
+    desc: Use the standard global and session channel definitions
+  - name: memoryusersession
+    desc: Use the standard session channel definition
+  - name: memorych
+    desc: Original global memory channel definition or file path
+  - name: memorysessionch
+    desc: Original session memory channel definition or file path
+  - name: memoryscope
+    desc: Original memory scope (session, global or both)
+  - name: memorymd
+    desc: Original global memory record format flag
+  - name: memoryreflectmodel
+    desc: Reflection model definition or stored reference
+  - name: modellc
+    desc: Low-cost fallback model definition or stored reference
+  - name: model
+    desc: Main fallback model definition or stored reference
+  - name: libs
+    desc: Optional provider registration libraries for drain
+  - name: maxjobs
+    desc: Maximum work attempts per drain, including retries (default 10)
+  - name: olderdays
+    desc: Days since the last update of completed or failed jobs (default 30)
+  - name: ids
+    desc: Comma-separated job IDs to select explicitly, including pending jobs
+  - name: apply
+    desc: Archive the selected jobs under reflection-queue/archive instead of previewing
+ojob:
+  logToConsole: false
+  catch: printErr(exception); exit(1)
+todo:
+- Manage reflection queue
+jobs:
+- name: Manage reflection queue
+  exec: |
+    // Load the core from the package that owns this utility.
+    var miniALibraryRoot = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent())
+    if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
+    if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
+    loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
+    loadLib(__miniAPath("js/core/mini-a.js"))
+
+    // Resolve destination settings without initializing channels or creating stores.
+    var action = isDef(args.action) ? String(args.action).trim().toLowerCase() : "audit"
+    if (["audit", "drain", "prune"].indexOf(action) < 0) throw new Error("action must be audit, drain or prune")
+    var home = isDef(args.homedir) ? String(args.homedir).trim() : MiniA.prototype._getMiniAHomeDir()
+    if (home.length === 0) throw new Error("Mini-A home directory is required")
+    var Queue = require(__miniAPath("js/memory/mini-a-reflection-queue.js")).MiniAReflectionQueue
+    var queue = new Queue(home + "/reflection-queue", true)
+    var hasDestination = ["memorych", "memorysessionch", "memoryscope", "memorymd"].some(function(key) {
+      return isDef(args[key])
+    }) || toBoolean(args.memoryuser) === true || toBoolean(args.memoryusersession) === true
+    var destination = __
+    if (hasDestination && action !== "prune") {
+      if ([args.memorych, args.memorysessionch].some(function(definition) { return isDef(definition) && !isString(definition) })) {
+        throw new Error("Memory channel definitions must be strings")
+      }
+      __miniAApplyMemoryUserDefaults(args, false)
+      var scope = isDef(args.memoryscope) ? String(args.memoryscope).trim().toLowerCase() : "both"
+      if (["both", "global", "session"].indexOf(scope) < 0) throw new Error("memoryscope must be both, global or session")
+      args.memoryscope = scope
+      destination = MiniA.prototype._reflectionDestination.call({ _memoryScope: scope, _memoryMd: toBoolean(args.memorymd) === true }, args)
+    }
+
+    // Aggregate live queue metadata and include job IDs only when requested.
+    var summarize = function(entries) {
+      var summary = { total: entries.length, statuses: {}, expiredLeases: 0, destinations: {} }
+      if (isDef(destination)) {
+        summary.destination = destination
+        summary.matched = 0
+      }
+      entries.forEach(function(entry) {
+        summary.statuses[entry.status] = (summary.statuses[entry.status] || 0) + 1
+        if (entry.leaseExpired === true) summary.expiredLeases++
+        if (!isDef(entry.destination)) return
+        if (entry.destination === destination) summary.matched++
+        var group = summary.destinations[entry.destination]
+        if (!group) {
+          group = { total: 0, statuses: {}, oldest: entry.created, newest: entry.created, expiredLeases: 0 }
+          summary.destinations[entry.destination] = group
+        }
+        group.total++
+        group.statuses[entry.status] = (group.statuses[entry.status] || 0) + 1
+        group.oldest = Math.min(group.oldest, entry.created)
+        group.newest = Math.max(group.newest, entry.created)
+        if (entry.leaseExpired === true) group.expiredLeases++
+      })
+      if (toBoolean(args.details) === true) summary.jobs = entries
+      return summary
+    }
+
+    if (action === "audit") {
+      print(stringify({ action: action, queue: queue.root, summary: summarize(queue.inspect()) }, __, "  "))
+      return
+    }
+
+    if (action === "prune") {
+      var days = isDef(args.olderdays) ? Number(args.olderdays) : 30
+      if (!isFinite(days) || days < 0 || !isFinite(days * 86400000)) throw new Error("olderdays must be a non-negative number of days")
+      var ids = []
+      if (isDef(args.ids)) {
+        ids = (isArray(args.ids) ? args.ids : String(args.ids).split(",")).map(function(id) { return String(id).trim().toLowerCase() })
+        if (ids.length === 0 || ids.some(function(id) { return !/^[a-f0-9]{64}$/.test(id) })) throw new Error("ids must contain full reflection job IDs")
+        ids = ids.filter(function(id, index) { return ids.indexOf(id) === index })
+      }
+      var archived = queue.archive({ before: now() - days * 86400000, ids: ids, apply: toBoolean(args.apply) === true })
+      print(stringify(merge({ action: action, queue: queue.root }, archived), __, "  "))
+      if (archived.errors.length > 0) throw new Error("Some reflection jobs could not be archived")
+      return
+    }
+
+    // Drain only jobs matching a supplied, replayable destination.
+    if (isUnDef(destination) || (!args.memorych && !args.memorysessionch)) {
+      throw new Error("Drain requires a memory channel definition, memoryuser=true or memoryusersession=true")
+    }
+    var limit = isDef(args.maxjobs) ? Number(args.maxjobs) : 10
+    if (!isFinite(limit) || Math.floor(limit) !== limit || limit < 1 || limit > queue.maxJobs) throw new Error("maxjobs must be an integer from 1 to " + queue.maxJobs)
+    var cutoff = now() + 1
+    var entries = queue.inspect()
+    var result = { action: action, queue: queue.root, workAttempts: 0, deferred: 0, stop: "no_eligible_jobs" }
+    var eligible = entries.some(function(job) {
+      return job.destination === destination && job.created < cutoff && (job.status === "pending" || job.leaseExpired === true)
+    })
+    if (eligible) {
+      var agent = new MiniA()
+      agent.fnI = function() {}
+      agent._getMiniAHomeDir = function() { return home }
+      args.usememory = true
+      args.memoryreflect = true
+      // Queued snapshots already passed the producing run's tool-count threshold.
+      args.memoryreflectmin = 0
+      args.chatbotmode = false
+      try {
+        // Avoid waiting on a live session while opening the memory stores.
+        var initialized = agent._withMemoryProcessLock(args, false, function() {
+          agent._initWorkingMemory(args, {})
+          return true
+        })
+        if (initialized !== true) {
+          result.stop = "busy"
+        } else {
+          if (!agent._canQueueOneShotReflection(args)) throw new Error("Drain requires reopenable channels for the selected memory scope")
+
+          // Prefer the reflection model, then the low-cost model, then the main model.
+          var bucket
+          try { bucket = $sec("mini-a", "models", __, args.secpass) } catch (ignoreModelBucket) {}
+          var configs = [args.memoryreflectmodel, getEnv("OAF_REFLECT_MODEL"), args.modellc, getEnv("OAF_LC_MODEL"), args.model, getEnv("OAF_MODEL")]
+          for (var i = 0; i < configs.length; i++) {
+            var config = __miniAParseModelConfig(configs[i], bucket)
+            if (isMap(config)) {
+              MiniA.applyLibEnvDefault(args)
+              if (isString(args.libs) && args.libs.trim().length > 0) __miniALoadLibraries(args.libs, agent.fnI, agent.fnI)
+              __miniAEnsureModelProvider(config)
+              agent._oaf_reflect_model = config
+              break
+            }
+          }
+          result.modelConfigured = isMap(agent._oaf_reflect_model)
+          var deferredJobs = {}
+          var createOwner = function(snapshot) { return agent._createReflectionOwner(args, snapshot) }
+          while (result.workAttempts < limit && agent._consumeReflectionJob(args, cutoff, createOwner, deferredJobs) === true) {
+            result.workAttempts++
+          }
+          result.deferred = Object.keys(deferredJobs).length
+          result.stop = result.workAttempts === limit ? "limit" : (agent._reflectionQueueBusy === true ? "busy" : "no_progress")
+          entries = queue.inspect()
+        }
+      } finally {
+        agent._stopAgentResources()
+      }
+    }
+    result.summary = summarize(entries)
+    print(stringify(result, __, "  "))

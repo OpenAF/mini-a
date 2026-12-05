@@ -11970,6 +11970,40 @@ MiniA.prototype._reflectionDestination = function(args) {
     scope: this._memoryScope, markdown: this._memoryMd === true }, __, ""))
 }
 
+// Check whether the channel configuration can reopen the initialized store.
+MiniA.prototype._isReplayableReflectionChannel = function(name, definition) {
+  if (!isString(name) || !isString(definition)) return false
+  try {
+    var config = af.fromJSSLON(__miniANormalizeChannelDef(definition))
+    if (!isMap(config) || !isString(config.type) || ow.ch.channels[name] !== config.type) return false
+    var options = isMap(config.options) ? config.options : {}
+    switch (config.type) {
+      case "file":
+        return options.tmp !== true
+      case "mvs":
+        return options.multifile === true ? isString(options.path) && options.path.trim().length > 0 : isString(options.file) && options.file.trim().length > 0
+      case "remote":
+      case "elasticsearch":
+      case "etcd":
+        return isString(options.url) && /^https?:\/\/\S+$/i.test(options.url)
+      case "db":
+        var db = af.fromJSSLON(options.db)
+        return isMap(db) && isString(db.url) && /^jdbc:.+/.test(db.url) && !/(?:^|:)mem(?:ory)?:|:sqlite:\s*$|[?&;]mode=memory\b/i.test(db.url)
+    }
+  } catch (ignoreChannelConfig) {}
+  return false
+}
+
+// Scope can require both stores. A session without a dedicated channel shares the global channel.
+MiniA.prototype._canQueueOneShotReflection = function(args) {
+  var globalChannel = this._memorychName
+  var sessionChannel = this._memorysessionChEffective
+  if (this._memoryScope !== "session" && !this._isReplayableReflectionChannel(globalChannel, args.memorych)) return false
+  if (this._memoryScope === "global") return true
+  var sessionDefinition = sessionChannel === globalChannel ? args.memorych : args.memorysessionch
+  return this._isReplayableReflectionChannel(sessionChannel, sessionDefinition)
+}
+
 // A daemon worker never extends process lifetime. Durable leases recover any job
 // interrupted by process exit. Scheduling is separate from foreground finalization.
 MiniA.prototype._scheduleReflectionQueue = function(args, before) {
@@ -12137,6 +12171,13 @@ MiniA.prototype._enqueueReflection = function(args) {
   var snapshot = this._reflectionSnapshot(args)
   var count = Object.keys(snapshot.toolsUsed).reduce(function(sum, key) { return sum + snapshot.toolsUsed[key] }, 0)
   if (count < (isNumber(args.memoryreflectmin) ? args.memoryreflectmin : 2)) return
+
+  // A queued one-shot job can only run after exit if its stores can be reopened.
+  if (this._oneShotCli === true && !this._canQueueOneShotReflection(args)) {
+    try { this._trace("memory_reflection_queue", { operation: "skip", reason: "one_shot_memory_not_replayable", scope: this._memoryScope }) } catch(ignoreQueueTrace) {}
+    return
+  }
+
   // Destination definitions are hashed, not persisted: channel options may contain
   // credentials. Only a matching configured invocation may consume these jobs.
   if (this._pendingReflectionJob) this._flushPendingReflection()
@@ -19293,6 +19334,8 @@ MiniA.prototype.init = function(args) {
   // manager would be torn down and reloaded a second time for that run. A genuinely new run
   // (a different args object) still re-initializes as expected.
   if (this._memoryInitializedArgs !== args) {
+    // The one-shot entry point initializes memory before start() applies its defaults.
+    if (this._oneShotCli === true) __miniAApplyMemoryUserDefaults(args)
     var initialState = {}
     if (isDef(args.state)) {
       var providedState = args.state
@@ -19866,58 +19909,13 @@ MiniA.prototype.init = function(args) {
       this.fnI("error", `Failed to initialize OpenAF sBucket with provided password: ${e.message}`)
     }
 
-    var parseModelConfig = function(rawValue, source, isOptional) {
-      if (isUnDef(rawValue)) return __
-      var parsed = rawValue
-      if (isString(parsed)) {
-        parsed = parsed.trim()
-        if (parsed.length === 0) return __
-        try {
-          parsed = af.fromJSSLON(parsed)
-        } catch (e) {
-          // If JSSLON parsing fails, try as a string reference
-          parsed = rawValue.trim()
-        }
-      }
-
-      // If result is still a string after JSSLON parsing, try $sec lookup
-      if (!isMap(parsed) && isString(parsed)) {
-        if (isDef(_sec)) {
-          try {
-            var secObj = _sec.get(parsed, "models")
-            if (isDef(secObj) && isMap(secObj)) {
-              return secObj
-            }
-          } catch(e) {
-            // If $sec lookup fails, continue to error handling below
-          }
-        }
-
-        // If we reach here, it's still a string and not found in $sec
-        if (isOptional) {
-          return __
-        } else {
-          throw new Error(`Invalid ${source} model configuration: '${parsed}' is not a valid model definition or reference.`)
-        }
-      }
-
-      if (!isMap(parsed)) {
-        if (isOptional) {
-          return __
-        } else {
-          throw new Error(`Invalid ${source} model configuration: expected a map/object.`)
-        }
-      }
-      return parsed
-    }
-
     if (isUnDef(this._oaf_model) || isDef(args.model)) {
-      var overrideModel = parseModelConfig(args.model, "model parameter", true)
+      var overrideModel = __miniAParseModelConfig(args.model, _sec)
       if (isDef(overrideModel)) this._oaf_model = overrideModel
     }
 
     if (isUnDef(this._oaf_model)) {
-      var envModel = parseModelConfig(getEnv("OAF_MODEL"), "OAF_MODEL environment variable", true)
+      var envModel = __miniAParseModelConfig(getEnv("OAF_MODEL"), _sec)
       if (isDef(envModel)) this._oaf_model = envModel
     }
 
@@ -19928,8 +19926,8 @@ MiniA.prototype.init = function(args) {
     }
 
     // Reset the optional visual model on each run; image calls fall back to main.
-    this._oaf_visual_model = parseModelConfig(args.modelvisual, "modelvisual parameter", true)
-    if (isUnDef(this._oaf_visual_model)) this._oaf_visual_model = parseModelConfig(getEnv("OAF_VISUAL_MODEL"), "OAF_VISUAL_MODEL environment variable", true)
+    this._oaf_visual_model = __miniAParseModelConfig(args.modelvisual, _sec)
+    if (isUnDef(this._oaf_visual_model)) this._oaf_visual_model = __miniAParseModelConfig(getEnv("OAF_VISUAL_MODEL"), _sec)
 
     // Re-evaluate low-cost model config on every init() call so reused MiniA instances
     // do not keep a stale LC model when the current run doesn't define one.
@@ -19938,12 +19936,12 @@ MiniA.prototype.init = function(args) {
     this._use_lc = false
 
     if (isUnDef(this._oaf_lc_model) || isDef(args.modellc)) {
-      var overrideLcModel = parseModelConfig(args.modellc, "modellc parameter", true)
+      var overrideLcModel = __miniAParseModelConfig(args.modellc, _sec)
       if (isDef(overrideLcModel)) this._oaf_lc_model = overrideLcModel
     }
 
     if (isUnDef(this._oaf_lc_model)) {
-      var envLcModel = parseModelConfig(getEnv("OAF_LC_MODEL"), "OAF_LC_MODEL environment variable", true)
+      var envLcModel = __miniAParseModelConfig(getEnv("OAF_LC_MODEL"), _sec)
       if (isDef(envLcModel)) this._oaf_lc_model = envLcModel
     }
 
@@ -19979,12 +19977,12 @@ MiniA.prototype.init = function(args) {
     this._use_val = false
 
     if (isUnDef(this._oaf_val_model) || isDef(args.modelval)) {
-      var overrideValModel = parseModelConfig(args.modelval, "modelval parameter", true)
+      var overrideValModel = __miniAParseModelConfig(args.modelval, _sec)
       if (isDef(overrideValModel)) this._oaf_val_model = overrideValModel
     }
 
     if (isUnDef(this._oaf_val_model)) {
-      var envValModel = parseModelConfig(getEnv("OAF_VAL_MODEL"), "OAF_VAL_MODEL environment variable", true)
+      var envValModel = __miniAParseModelConfig(getEnv("OAF_VAL_MODEL"), _sec)
       if (isDef(envValModel)) this._oaf_val_model = envValModel
     }
 
@@ -20002,12 +20000,12 @@ MiniA.prototype.init = function(args) {
     this._reflectLlm = __
 
     if (isUnDef(this._oaf_reflect_model) || isDef(args.memoryreflectmodel)) {
-      var overrideReflectModel = parseModelConfig(args.memoryreflectmodel, "memoryreflectmodel parameter", true)
+      var overrideReflectModel = __miniAParseModelConfig(args.memoryreflectmodel, _sec)
       if (isDef(overrideReflectModel)) this._oaf_reflect_model = overrideReflectModel
     }
 
     if (isUnDef(this._oaf_reflect_model)) {
-      var envReflectModel = parseModelConfig(getEnv("OAF_REFLECT_MODEL"), "OAF_REFLECT_MODEL environment variable", true)
+      var envReflectModel = __miniAParseModelConfig(getEnv("OAF_REFLECT_MODEL"), _sec)
       if (isDef(envReflectModel)) this._oaf_reflect_model = envReflectModel
     }
 

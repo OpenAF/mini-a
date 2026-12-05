@@ -651,7 +651,7 @@ function __miniAReadSkillDescriptionFromTemplate(templatePath, fileAccess) {
   }
 }
 
-function __miniAApplyMemoryUserDefaults(cfg) {
+function __miniAApplyMemoryUserDefaults(cfg, createDirectory) {
   if (!isObject(cfg)) return cfg
 
   cfg.memoryuser = toBoolean(cfg.memoryuser) === true
@@ -661,7 +661,7 @@ function __miniAApplyMemoryUserDefaults(cfg) {
   var _memUserHome = isDef(__gHDir) ? __gHDir() : java.lang.System.getProperty("user.home")
   var _memUserDir  = _memUserHome + "/.openaf-mini-a"
   var _memUserMemDir = _memUserDir + "/memory"
-  io.mkdir(_memUserMemDir)
+  if (createDirectory !== false) io.mkdir(_memUserMemDir)
 
   if (cfg.memoryuser === true && isUnDef(cfg.memorych)) {
     cfg.memorych = stringify({ name: "mini_a_global_mem", type: "file", options: { file: _memUserMemDir + "/memory-global.json.gz", lock: _memUserMemDir + "/memory-global.lock", multifile: false, gzip: true, compact: true } }, __, "")
@@ -827,6 +827,22 @@ function __miniALoadLibraries(libsString, logFn, errFn) {
       errFn("Failed to load library " + lib + ": " + __miniAErrMsg(e))
     }
   })
+}
+
+// Resolve an optional inline model definition or a reference in the model bucket.
+function __miniAParseModelConfig(value, bucket) {
+  if (isMap(value)) return value
+  if (!isString(value) || value.trim().length === 0) return __
+  var parsed = value.trim()
+  try { parsed = af.fromJSSLON(parsed) } catch (ignoreModelParse) {}
+  if (isMap(parsed)) return parsed
+  if (isString(parsed) && isDef(bucket)) {
+    try {
+      var config = bucket.get(parsed, "models")
+      if (isMap(config)) return config
+    } catch (ignoreModelLookup) {}
+  }
+  return __
 }
 
 // Reuse registered providers, otherwise load their installed oPack entry point.

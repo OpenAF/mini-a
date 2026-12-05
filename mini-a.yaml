@@ -1655,8 +1655,6 @@ ojob:
   - mini-a
   catch       : printErrnl("[" + job.name + "] "); $err(exception, __, __, job.exec)
   #logToConsole: false   # to change when finished
-  loadLibs    :
-  - mini-a.js
 
 jobs:
 # -------------------------
@@ -2329,12 +2327,15 @@ jobs:
       dreamwikireorg : toBoolean.isBoolean.default(false)
       dreamreport    : isString.default(__)
   exec : | #js
+    // Load the core from the package that owns this job.
+    var miniALibraryRoot = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParent())
+    if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
+    if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
+    loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
+    loadLib(__miniAPath("js/core/mini-a.js"))
+
     if (args.eval === true) {
-      var miniALibraryRoot = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParent())
-      if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
-      if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
-      loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
-      __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
       loadLib(__miniAPath("js/core/mini-a-eval.js"))
       if (!isString(args.evalfile) || args.evalfile.trim().length === 0) throw "evalfile is required when eval=true"
       var _eval = new MiniAEval({ fileallow: args.fileallow })
@@ -2353,6 +2354,7 @@ jobs:
     log(`🎯 goal: ${args.goal}`)
     MiniA.applyLibEnvDefault(args)
     var _ma = new MiniA()
+    _ma._oneShotCli = true
     function warnOnUnknownParameters() {
       if (!isMap(args)) return
       if (!MiniA.shouldWarnUnknownArgs(args)) return
@@ -2451,13 +2453,15 @@ jobs:
         else
           print(_r)
       }
-      // One-shot processes enqueue this run and process at most one older job.
+      // Process at most one older job with a replayable destination.
       // Output is already available; no detached worker is left behind on exit.
       if (args.memoryreflect === true && args.memoryreflectmode !== "sync" && isFunction(_ma._consumeReflectionJob)) {
         try {
-          _ma._consumeReflectionJob(args, _reflectionCutoff, function(snapshot) {
-            return _ma._createReflectionOwner(args, snapshot)
-          })
+          if (_ma._canQueueOneShotReflection(args)) {
+            _ma._consumeReflectionJob(args, _reflectionCutoff, function(snapshot) {
+              return _ma._createReflectionOwner(args, snapshot)
+            })
+          }
         } catch(reflectionDrainError) {
           if (args.debug) logWarn("Deferred reflection remains queued: " + reflectionDrainError)
         }

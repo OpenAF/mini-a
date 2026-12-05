@@ -918,6 +918,63 @@
     a._finalizeRunMemory({ memoryreflect: true, memoryreflectmode: "sync" }, { reflect: true })
     assert(called, 1, "Synchronous compatibility mode remains available")
   }) }
+  // A one-shot run can defer reflection only when its required stores survive exit.
+  exports.testOneShotReflectionRequiresReplayableStores = function() { fixture(function(a) {
+    var root = io.createTempFile("mini-a-one-shot-reflection-", ".home")
+    io.rm(root)
+    var prefix = "reflection-test-" + genUUID()
+    var sessionFile = stringify({ name: prefix + "-session", type: "file", options: { file: root + "/session.json" } }, __, "")
+    var simple = stringify({ name: prefix + "-simple", type: "simple" }, __, "")
+    var mvs = stringify({ name: prefix + "-mvs", type: "mvs" }, __, "")
+    var fileMvs = stringify({ name: prefix + "-file-mvs", type: "mvs", options: { file: root + "/memory.mvs" } }, __, "")
+    var temporary = stringify({ name: prefix + "-tmp", type: "file", options: { file: root + "/temp.json", tmp: true } }, __, "")
+    var globalFile = root + "/global.json"
+    var queueRoot = root + "/reflection-queue"
+    var countJobs = function() {
+      if (!io.fileExists(queueRoot)) return 0
+      return io.listFiles(queueRoot).files.filter(function(f) { return /^[a-f0-9]{64}\.json$/.test(f.filename) }).length
+    }
+    a._getMiniAHomeDir = function() { return root }
+    a._oneShotCli = true
+    var reflected = 0
+    a._reflectRunMemory = function() { reflected++ }
+    var run = function(overrides, queued, label) {
+      var args = merge({ usememory: true, memoryreflect: true }, overrides)
+      a._initWorkingMemory(args, {})
+      a._runtime = { toolsUsed: { read: 2 } }
+      a._lastRunOutcome = { status: "succeeded", answerPreview: "ready" }
+      a._runMemoryOutcomeRecorded = true
+      var before = countJobs()
+      a._finalizeRunMemory(args, { reflect: true })
+      assert(countJobs() - before, queued, label)
+    }
+    try {
+      run({}, 0, "In-process memory")
+      run({ memoryscope: "global", memorych: simple }, 0, "Named simple channel")
+      run({ memoryscope: "global", memorych: mvs }, 0, "MVS without a file")
+      run({ memoryscope: "global", memorych: temporary }, 0, "Temporary file channel")
+      run({ memoryscope: "global", memorych: "(type: missing-test-channel)" }, 0, "Channel initialization failure")
+      var reused = stringify({ name: prefix + "-simple", type: "file", options: { file: globalFile } }, __, "")
+      run({ memoryscope: "global", memorych: reused }, 0, "Existing simple channel takes precedence over the requested file channel")
+      run({ memoryscope: "both", memorych: globalFile, memorysessionch: simple }, 0, "Persistent global with an ephemeral session")
+      run({ memoryscope: "both", memorysessionch: sessionFile }, 0, "Persistent session with an ephemeral global store")
+      assert(reflected, 0, "Skipped background jobs do not invoke reflection synchronously")
+      run({ memoryscope: "session", memorysessionch: sessionFile }, 1, "Only the durable session is required")
+      run({ memoryscope: "global", memorych: fileMvs }, 1, "File-backed MVS can be reopened")
+      run({ memoryscope: "global", memorych: globalFile }, 1, "Native file path shorthand")
+      run({ memoryscope: "both", memorych: globalFile }, 1, "Both scopes share the durable global channel")
+      run({ memoryscope: "both", memorych: globalFile, memorysessionch: sessionFile }, 1, "Both stores are durable")
+      run({ memoryreflectmode: "sync" }, 0, "Explicit synchronous reflection queues nothing")
+      assert(reflected, 1, "Explicit synchronous reflection still runs")
+      a._oneShotCli = false
+      run({}, 1, "A long-lived owner can still queue in-process reflection")
+    } finally {
+      $ch().list().filter(function(name) {
+        return name.indexOf(prefix + "-") === 0 || name === "_mini_a_memory_channel"
+      }).forEach(function(name) { $ch(name).destroy() })
+      io.rm(root)
+    }
+  }) }
   exports.testQueuedReflectionRetriesPreparedResponse = function() { fixture(function(a) {
     var root = io.createTempFile("mini-a-reflection-replay-", ".home")
     io.rm(root); io.mkdir(root)
@@ -958,6 +1015,100 @@
       assert(io.fileExists(q._path(claim.id)), false, "Reclaim terminal jobs first")
       assert(io.listFiles(root).files.filter(function(f) { return /\.json$/.test(f.filename) }).length, 2, "Queue stays bounded")
     } finally { io.rm(root) }
+  }
+  // Exercise maintenance against real queue files and an isolated memory channel.
+  exports.testReflectionQueueMaintenanceJob = function() {
+    var home = io.createTempFile("mini-a-reflection-maintenance-", ".home")
+    io.rm(home)
+    var root = home + "/reflection-queue"
+    var Queue = require("js/memory/mini-a-reflection-queue.js").MiniAReflectionQueue
+    var jobFile = String(new java.io.File("utils/reflectionQueue.yaml").getCanonicalPath())
+    var execute = new Function("args", "print", "getEnv", io.readFileYAML(jobFile).jobs[0].exec)
+    var oldJobFile = ow.loadOJob().__file
+    var oldReflectionLlm = MiniA.prototype._getReflectionLlm
+    var name = "reflection-maintenance-" + genUUID()
+    var memory = home + "/memory.json"
+    var definition = stringify({ type: "file", name: name, options: { file: memory } }, __, "")
+    var config = { homedir: home, memoryscope: "session", memorysessionch: definition }
+    // Capture the job's JSON output without depending on oJob's log formatting.
+    var run = function(params) {
+      var result
+      execute(merge(config, params), function(text) { result = jsonParse(text) }, function() { return __ })
+      return result
+    }
+    try {
+      ow.oJob.__file = jobFile
+      assert(run({}).summary.total, 0, "Default action audits an absent queue")
+      assert(io.fileExists(home), false, "Audit does not create directories")
+      var queue = new Queue(root)
+      var destination = MiniA.prototype._reflectionDestination.call({ _memoryScope: "session" }, config)
+      var stamp = now()
+      var ids = ["1", "2", "3", "4", "5", "6"].map(function(digit) { return digit.repeat(64) })
+      var value = "Keep the original procedure in the session that produced it."
+      ids.forEach(function(id, index) {
+        var job = { version: 1, id: id, destination: index === 3 ? sha256("other") : destination,
+          created: stamp - 1000, attempts: 0, status: "pending",
+          snapshot: { runId: "run-" + index, sessionId: "original-session", scope: "session" } }
+        if (index === 0 || index === 4) {
+          job.status = "running"
+          job.attempts = index === 0 ? 3 : 1
+          job.leaseUntil = index === 0 ? stamp - 1 : stamp + 300000
+          job.owner = "fixture"
+        }
+        if (index === 1 || index === 2) {
+          job.prepared = { accepted: [{ kind: "procedure", value: value, key: "procedure:fixture", tags: [] }], rejected: 0 }
+        }
+        if (index === 5) job.status = "completed"
+        queue._write(job)
+      })
+      var invalid = "7".repeat(64)
+      io.writeFileString(queue._path(invalid) + ".invalid", "invalid fixture")
+      var terminal = new java.io.File(queue._path(ids[5]))
+      assert(terminal.setLastModified(stamp - 40 * 86400000), true, "Set terminal retention timestamp")
+
+      var audit = run({ details: true })
+      assert(audit.summary.statuses, { running: 2, pending: 3, completed: 1, invalid: 1 }, "Audit counts terminal, pending and invalid entries")
+      assert(audit.summary.expiredLeases, 1, "Audit detects the expired lease")
+      assert(audit.summary.matched, 5, "Audit matches the supplied destination")
+      assert(stringify(audit).indexOf(value) < 0, true, "Audit hides reflection candidates")
+
+      var preview = run({ action: "prune" })
+      assert(preview.candidates.map(function(row) { return row.id }), [ids[5]], "Default retention selects only old terminal jobs")
+      assert(io.fileExists(root + "/archive"), false, "Preview creates no archive directory")
+      var drained = run({ action: "drain", maxjobs: 1 })
+      assert(drained.workAttempts, 1, "Drain stops at the work limit")
+      assert(drained.modelConfigured, false, "Prepared replay does not require a model")
+      assert(io.readFileJSON(queue._path(ids[0])).status, "failed", "Exhausted expired lease becomes terminal")
+      assert(io.readFileJSON(queue._path(ids[1])).status, "completed", "Prepared job completes")
+      assert(io.readFileJSON(queue._path(ids[2])).status, "pending", "Other matching work waits for another run")
+      assert(io.readFileJSON(queue._path(ids[3])).attempts, 0, "Unmatched destination is left pending")
+      assert(io.readFileString(memory).indexOf("original-session") >= 0, true, "Reflection is stored in its original session")
+
+      var archive = run({ action: "prune", ids: [ids[2], ids[4], ids[5]], apply: true })
+      assert(archive.archived, [ids[2], ids[5]], "Explicit prune archives pending and terminal jobs")
+      assert(archive.skipped, [ids[4]], "Active lease is protected even when selected")
+      assert(io.fileExists(archive.archive + "/" + ids[2] + ".json"), true, "Archive preserves job files for recovery")
+      assert(io.fileExists(queue._path(ids[2])), false, "Archived jobs release queue capacity")
+
+      // The producer already admitted this snapshot with a lower tool threshold.
+      var lowToolId = queue.enqueue(destination, { runId: "low-tool-run", sessionId: "original-session", scope: "session",
+        goal: "Fixture", toolsUsed: {}, outcome: { status: "succeeded", answerPreview: "Ready" } })
+      var requests = 0
+      MiniA.prototype._getReflectionLlm = function() {
+        return { promptJSONWithStats: function() {
+          requests++
+          return { response: [], stats: {} }
+        } }
+      }
+      run({ action: "drain", maxjobs: 1, memoryreflectmodel: { type: "openai", model: "fixture" } })
+      assert(requests, 1, "The batch processes admitted snapshots regardless of tool count")
+      assert(io.readFileJSON(queue._path(lowToolId)).status, "completed", "Unprepared job completes after reflection")
+    } finally {
+      MiniA.prototype._getReflectionLlm = oldReflectionLlm
+      ow.oJob.__file = oldJobFile
+      if ($ch().list().indexOf(name) >= 0) $ch(name).destroy()
+      io.rm(home)
+    }
   }
   exports.testReflectionOwnerReusesLiveMemory = function() { fixture(function(a) {
     a._agentState = {}

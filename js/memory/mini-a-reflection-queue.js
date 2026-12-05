@@ -1,8 +1,8 @@
 // Durable reflection jobs. Callers supply bounded snapshots, never model configs.
-var MiniAReflectionQueue = function(root) {
+var MiniAReflectionQueue = function(root, readOnly) {
   this.root = String(new java.io.File(root).getCanonicalPath())
   this.maxJobs = 256
-  io.mkdir(this.root)
+  if (readOnly !== true) io.mkdir(this.root)
 }
 MiniAReflectionQueue.prototype._locked = function(fn, wait) {
   var file = new java.io.RandomAccessFile(this.root + "/queue.lock", "rw"), lock
@@ -110,5 +110,81 @@ MiniAReflectionQueue.prototype.finish = function(claim, succeeded) {
     self._write(job)
     return true
   })
+}
+
+// Inspect metadata without exposing snapshots or changing the queue.
+MiniAReflectionQueue.prototype.inspect = function() {
+  if (!io.fileExists(this.root)) return []
+  var timestamp = now()
+  return io.listFiles(this.root).files.filter(function(file) {
+    return file.isFile && /^[a-f0-9]{64}\.json(?:\.invalid)?$/.test(file.filename)
+  }).sort(function(a, b) { return a.filename < b.filename ? -1 : 1 }).map(function(file) {
+    var entry = { id: file.filename.substring(0, 64), status: "invalid" }
+    if (file.filename.endsWith(".invalid")) return entry
+    try {
+      var source = new java.io.File(this.root, file.filename).toPath()
+      if (!java.nio.file.Files.isRegularFile(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return entry
+      var job = io.readFileJSON(String(source))
+      if (!isMap(job) || job.id !== entry.id || !/^[a-f0-9]{64}$/.test(job.destination) ||
+          !isNumber(job.created) || !isFinite(job.created) || !isNumber(job.attempts) || !isFinite(job.attempts)) return entry
+      entry.destination = job.destination
+      entry.created = job.created
+      entry.updated = Number(source.toFile().lastModified())
+      entry.ageMs = Math.max(0, timestamp - job.created)
+      entry.attempts = job.attempts
+      entry.prepared = isMap(job.prepared)
+      if (job.version !== 1) entry.status = "unsupported"
+      else if (["pending", "running", "completed", "failed"].indexOf(job.status) >= 0) entry.status = job.status
+      if (entry.status === "running" && isNumber(job.leaseUntil) && isFinite(job.leaseUntil)) {
+        entry.leaseUntil = job.leaseUntil
+        entry.leaseExpired = job.leaseUntil < timestamp
+      }
+    } catch (ignoreUnreadableJob) {}
+    return entry
+  }.bind(this))
+}
+
+// Archive only rechecked, eligible entries while claims and enqueues are excluded.
+MiniAReflectionQueue.prototype.archive = function(options) {
+  var self = this
+  var result = { preview: options.apply !== true, candidates: [], archived: [], skipped: [], errors: [] }
+  var visit = function() {
+    var ids = options.ids
+    var eligible = {}
+    result.candidates = self.inspect().filter(function(job) {
+      var terminal = job.status === "completed" || job.status === "failed"
+      if (ids.length > 0) {
+        if (ids.indexOf(job.id) < 0 || (!terminal && job.status !== "pending")) return false
+      } else if (!terminal || job.updated >= options.before) {
+        return false
+      }
+      eligible[job.id] = true
+      return true
+    })
+    result.skipped = ids.filter(function(id) { return eligible[id] !== true })
+    if (result.preview || result.candidates.length === 0) return result
+
+    // Keep batches separate so re-enqueued job IDs cannot overwrite backups.
+    var parent = new java.io.File(self.root, "archive").toPath()
+    if (java.nio.file.Files.isSymbolicLink(parent)) throw new Error("Reflection archive directory cannot be a symbolic link")
+    var directory = parent.resolve(genUUID())
+    java.nio.file.Files.createDirectories(directory)
+    result.archive = String(directory)
+    result.candidates.forEach(function(job) {
+      var source = new java.io.File(self._path(job.id)).toPath()
+      try {
+        if (!java.nio.file.Files.isRegularFile(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) throw new Error("Job is no longer a regular file")
+        java.nio.file.Files.move(source, directory.resolve(source.getFileName()), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        result.archived.push(job.id)
+      } catch (moveError) {
+        result.errors.push({ id: job.id, reason: String(moveError) })
+      }
+    })
+    return result
+  }
+  if (result.preview || !io.fileExists(this.root)) return visit()
+  var applied = this._locked(visit, true)
+  if (isUnDef(applied)) throw new Error("Reflection queue is busy; rerun prune")
+  return applied
 }
 if (typeof exports !== "undefined") exports.MiniAReflectionQueue = MiniAReflectionQueue
