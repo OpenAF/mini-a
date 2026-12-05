@@ -970,6 +970,49 @@
     var missing = a._createReflectionOwner({ usememory: true }, snapshot)
     assert(missing._reflectionUnavailable, true, "Unavailable in-memory destination is deferred")
   }) }
+  // Deferred jobs must yield to runnable jobs and remain eligible on a later pass.
+  exports.testReflectionDrainSkipsDeferredJobs = function() { fixture(function(a) {
+    var root = io.createTempFile("mini-a-reflection-drain-", ".home")
+    io.rm(root)
+    a._getMiniAHomeDir = function() { return root }
+    var args = { usememory: true, memoryreflect: true, memoryscope: "session", memorysessionid: "live" }
+    a._initWorkingMemory(args, {})
+    var Queue = require("js/memory/mini-a-reflection-queue.js").MiniAReflectionQueue
+    var queue = new Queue(root + "/reflection-queue")
+    var destination = a._reflectionDestination(args)
+    var runIds = ["one", "two", "three", "four"].sort(function(x, y) {
+      return sha256(destination + ":" + x) < sha256(destination + ":" + y) ? -1 : 1
+    })
+    var visits = []
+    var owners = []
+    var deferredJobs = {}
+    // Use real owners and stores while stubbing the reflection result.
+    var createOwner = function(snapshot) {
+      visits.push(snapshot.runId)
+      var owner = a._createReflectionOwner(args, snapshot)
+      owners.push(owner)
+      owner._reflectRunMemory = function() { return snapshot.runId !== runIds[1] }
+      return owner
+    }
+    try {
+      var ids = runIds.map(function(runId, index) {
+        return queue.enqueue(destination, { runId: runId, sessionId: index === 0 ? "gone" : "live", scope: "session" })
+      })
+      var before = now() + 1
+      assert(a._consumeReflectionJob(args, before, createOwner, deferredJobs), true, "Runnable job is reached after two deferrals")
+      assert(visits, runIds.slice(0, 3), "A call processes only one runnable job")
+      assert(a._consumeReflectionJob(args, before, createOwner, deferredJobs), true, "Next call reaches the remaining runnable job")
+      assert(a._consumeReflectionJob(args, before, createOwner, deferredJobs), false, "Drain stops after considering every job")
+      assert(visits, runIds, "Each job is visited once in this pass")
+      assert(owners.some(function(owner) { return MiniA._activeInstances.indexOf(owner) >= 0 }), false, "Temporary owners are released")
+      var jobs = ids.map(function(id) { return io.readFileJSON(queue._path(id)) })
+      assert(jobs.map(function(job) { return job.status }), ["pending", "pending", "completed", "completed"], "Deferrals stay queued")
+      assert(jobs.map(function(job) { return job.attempts }), [0, 0, 1, 1], "Deferrals preserve retry budgets")
+      a._initWorkingMemory(merge(args, { memorysessionid: "gone" }), {})
+      assert(a._consumeReflectionJob(args, before, createOwner), true, "A new pass can resume a deferred job")
+      assert(io.readFileJSON(queue._path(ids[0])).status, "completed", "Previously unavailable session can be reflected")
+    } finally { io.rm(root) }
+  }) }
   exports.testReflectionQueueClaimsAndRetries = function() {
     var Queue = require("js/memory/mini-a-reflection-queue.js").MiniAReflectionQueue
     var root = io.createTempFile("mini-a-reflection-", ".queue")

@@ -11995,10 +11995,12 @@ MiniA.prototype._scheduleReflectionQueue = function(args, before) {
             if (!current) { global.__miniAReflectionAdmission.set(false); return }
           } finally { scheduleLock.unlock() }
           try {
+            // Reconsider deferred jobs when a new drain is scheduled.
+            var deferredJobs = {}
             while (global.__miniAReflectionShutdown !== true) {
               var consumed = current.agent._consumeReflectionJob(current.args, current.before, function(snapshot) {
                 return current.agent._createReflectionOwner(current.args, snapshot)
-              })
+              }, deferredJobs)
               if (consumed !== true) {
                 if (current.agent._reflectionQueueBusy === true) { java.lang.Thread.sleep(100); continue }
                 break
@@ -12064,7 +12066,7 @@ MiniA.prototype._createReflectionOwner = function(args, snapshot) {
 
 // The consumer must provide an isolated memory owner for the job's original
 // session. Never swap live foreground state while a model request is running.
-MiniA.prototype._consumeReflectionJob = function(args, before, createOwner) {
+MiniA.prototype._consumeReflectionJob = function(args, before, createOwner, deferredJobs) {
   this._reflectionQueueBusy = false
   var lock = global.__miniAMemoryLifecycleLock.writeLock()
   if (!lock.tryLock(0, java.util.concurrent.TimeUnit.MILLISECONDS)) { this._reflectionQueueBusy = true; return false }
@@ -12072,41 +12074,61 @@ MiniA.prototype._consumeReflectionJob = function(args, before, createOwner) {
   try {
     var result = this._withMemoryProcessLock(args, false, function() {
       entered = true
-      return this._consumeReflectionJobUnlocked(args, before, createOwner)
+      return this._consumeReflectionJobUnlocked(args, before, createOwner, deferredJobs)
     }.bind(this))
     this._reflectionQueueBusy = !entered
     return result
   } finally { lock.unlock() }
 }
 
-MiniA.prototype._consumeReflectionJobUnlocked = function(args, before, createOwner) {
+// Consume one runnable job while preserving deferred jobs for a future pass.
+MiniA.prototype._consumeReflectionJobUnlocked = function(args, before, createOwner, deferredJobs) {
   if (args.memoryreflect !== true || this._memoryConfig.enabled !== true || !isFunction(createOwner)) return false
   var Queue = require(__miniAPath("js/memory/mini-a-reflection-queue.js")).MiniAReflectionQueue
   var queue = new Queue(this._getMiniAHomeDir() + "/reflection-queue")
-  var job = queue.claim(this._reflectionDestination(args), before)
-  if (!job) return false
-  try {
-    var owner = createOwner(job.snapshot)
-    if (!owner || owner._sessionMemoryId !== job.snapshot.sessionId || owner._memoryScope !== job.snapshot.scope) throw new Error("Reflection memory owner does not match original scope")
-    if (owner._reflectionUnavailable === true) { queue.defer(job); return false }
-    owner._reflectionJobId = job.id
-    owner._reflectionPersistCandidates = function(validated) {
-      if (queue.prepare(job, validated) !== true) throw new Error("Could not persist reflection candidates under current claim")
+  var destination = this._reflectionDestination(args)
+  if (isUnDef(deferredJobs)) deferredJobs = {}
+
+  while (true) {
+    var job = queue.claim(destination, before, deferredJobs)
+    if (!job) return false
+
+    var owner = __
+    try {
+      owner = createOwner(job.snapshot)
+      if (!owner || owner._sessionMemoryId !== job.snapshot.sessionId || owner._memoryScope !== job.snapshot.scope) throw new Error("Reflection memory owner does not match original scope")
+
+      // Apply candidates only while the original memory destination is available.
+      var applied = false
+      if (owner._reflectionUnavailable !== true) {
+        owner._reflectionJobId = job.id
+        owner._reflectionPersistCandidates = function(validated) {
+          if (queue.prepare(job, validated) !== true) throw new Error("Could not persist reflection candidates under current claim")
+        }
+        applied = job.prepared ? owner._applyReflectionEntries(args, job.prepared, job.snapshot) : owner._reflectRunMemory(args, job.snapshot)
+      }
+      if (applied !== true) {
+        deferredJobs[job.id] = true
+        queue.defer(job)
+        continue
+      }
+
+      // Complete the claim after the reflected memory has been persisted.
+      owner._persistSessionMemory("queued-reflection")
+      owner._persistWorkingMemory("queued-reflection")
+      owner._autoPromoteSessionToGlobal()
+      if (queue.finish(job, true) !== true) throw new Error("Reflection claim expired before completion")
+    } catch (e) {
+      queue.finish(job, false)
+      try { this._trace("memory_reflection_queue", { operation: "retry", job: job.id, reason: String(e) }) } catch(ignoreQueueTrace) {}
+    } finally {
+      // Release temporary owners even when their job is deferred.
+      if (isObject(owner) && isFunction(owner._stopAgentResources)) {
+        try { owner._stopAgentResources() } catch(ignoreOwnerStop) {}
+      }
     }
-    var applied = job.prepared ? owner._applyReflectionEntries(args, job.prepared, job.snapshot) : owner._reflectRunMemory(args, job.snapshot)
-    if (applied !== true) {
-      queue.defer(job)
-      return false
-    }
-    owner._persistSessionMemory("queued-reflection")
-    owner._persistWorkingMemory("queued-reflection")
-    owner._autoPromoteSessionToGlobal()
-    if (queue.finish(job, true) !== true) throw new Error("Reflection claim expired before completion")
-  } catch(e) {
-    queue.finish(job, false)
-    try { this._trace("memory_reflection_queue", { operation: "retry", job: job.id, reason: String(e) }) } catch(ignoreQueueTrace) {}
+    return true
   }
-  return true
 }
 
 MiniA.prototype._enqueueReflection = function(args) {

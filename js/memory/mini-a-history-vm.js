@@ -1940,7 +1940,18 @@ MiniAHistoryVM.prototype.projectRequestContext = function(input, options) {
   this.metrics.effective_context_ratio = result.effectiveContextRatio
   this.metrics.context_budget_utilization = assembly.utilization
   if (opts.projectionOnly !== true && (!result.overflow || opts.allowOverflow === true)) {
-    this._providerView = { branchId: this.branchId, canonical: canonical, disposable: disposable, entries: output.map(function(entry) { return stringify(entry, __, "") }) }
+    var normalizedInstructions = {}
+    if (opts.provider === "openai") {
+      // OpenAI can rewrite system roles on the live message objects. Record the
+      // exact accepted rewrite and keep those objects separate from canonical history.
+      result.conversation = output.map(function(entry, index) {
+        if (!isMap(entry) || entry.role !== "system") return entry
+        normalizedInstructions[index] = stringify(Object.assign({}, entry, { role: "developer" }), __, "")
+        return Object.assign({}, entry)
+      })
+    }
+    this._providerView = { branchId: this.branchId, canonical: canonical, disposable: disposable,
+      normalizedInstructions: normalizedInstructions, entries: output.map(function(entry) { return stringify(entry, __, "") }) }
     this.contextVirtualizationActiveLast = { consumer: result.consumer, inputTokens: inputTokens, outputTokens: outputTokens,
       requestTokens: result.requestTokens, overflow: result.overflow, tokensSaved: result.tokensSaved, references: result.references,
       objectsSelected: result.objectsSelected, objectsConsidered: result.objectsConsidered, addressableTokens: assembly.addressableTokens,
@@ -2306,10 +2317,16 @@ MiniAHistoryVM.prototype._providerObjectForIndex = function(index) {
 MiniAHistoryVM.prototype.materializeConversation = function(conversation, strict) {
   if (!isArray(conversation)) return conversation
   var view = this._providerView
+  // Match by position and exact message, including any known provider rewrite.
+  var matchesEntry = function(entry, index) {
+    var serialized = stringify(entry, __, "")
+    return serialized === view.entries[index] ||
+      isDef(view.normalizedInstructions[index]) && serialized === view.normalizedInstructions[index]
+  }
   if (isMap(view) && view.branchId === this.branchId && conversation.length >= view.entries.length) {
     var matches = true
     for (var vi = 0; vi < view.entries.length; vi++) {
-      if (stringify(conversation[vi], __, "") !== view.entries[vi]) { matches = false; break }
+      if (!matchesEntry(conversation[vi], vi)) { matches = false; break }
     }
     if (matches) return view.canonical.concat(conversation.slice(view.entries.length))
   }
@@ -2326,7 +2343,7 @@ MiniAHistoryVM.prototype.materializeConversation = function(conversation, strict
     var shift = inputStart - viewStart
     var matched = view.entries.length > viewStart && conversation.length >= view.entries.length + shift
     for (var prior = viewStart; matched && prior < view.entries.length; prior++) {
-      matched = stringify(conversation[prior + shift], __, "") === view.entries[prior]
+      matched = matchesEntry(conversation[prior + shift], prior)
     }
     if (matched) return conversation.slice(0, inputStart)
       .concat(view.canonical.slice(viewStart), conversation.slice(view.entries.length + shift))

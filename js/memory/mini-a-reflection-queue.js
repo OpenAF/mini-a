@@ -55,11 +55,13 @@ MiniAReflectionQueue.prototype.enqueue = function(destination, snapshot) {
     return id
   }, true)
 }
-MiniAReflectionQueue.prototype.claim = function(destination, before) {
+// Skip jobs already deferred by this consumer during its current drain.
+MiniAReflectionQueue.prototype.claim = function(destination, before, deferredJobs) {
   var self = this
   return this._locked(function() {
     var files = io.listFiles(self.root).files.filter(function(f) { return f.isFile && /^[a-f0-9]{64}\.json$/.test(f.filename) }).sort(function(a, b) { return a.filename < b.filename ? -1 : 1 })
     for (var i = 0; i < files.length; i++) {
+      if (isDef(deferredJobs) && deferredJobs[files[i].filename.slice(0, -5)] === true) continue
       var job
       try {
         job = io.readFileJSON(files[i].canonicalPath)

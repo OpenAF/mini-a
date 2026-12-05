@@ -182,6 +182,82 @@
     }, { contextVirtualization: true })
   }
 
+  // Exercise the real OpenAI adapter with a resumed history and temporary evidence.
+  exports.testOpenAIInstructionRewrite = function() {
+    load("mini-a.js")
+    ;[false, true].forEach(function(nativeTool) {
+      withVm(function(vm, path) {
+        var agent = new MiniA()
+        agent.fnI = function() {}
+        agent._historyVm = vm
+        agent._sessionArgs = { goal: "Find the source folder" }
+        agent._useToolsActual = nativeTool
+        var llm = $llm({ type: "openai", model: "fixture", key: "offline-placeholder", url: "http://localhost:1", noSystem: true })
+        agent.llm = llm
+        var gpt = llm.getGPT()
+        var history = [
+          { role: "developer", content: "Keep the original policy" },
+          { role: "user", content: "Show the source settings" },
+          { role: "assistant", content: "Here are the source settings" },
+          { role: "system", content: "Current Mini-A instructions" }
+        ]
+        gpt.setConversation(jsonParse(stringify(history)))
+        vm.upsertContextSource("artifact", "listing", "source folder evidence", {})
+
+        var toolResult = { text: "exact native tool result" }
+        var requests = 0, executions = 0
+        if (nativeTool) {
+          llm.withTool("lookup", "Read fixture evidence", { type: "object", properties: {} }, function() {
+            executions++
+            return toolResult
+          })
+        }
+        // Stub the transport while the adapter still normalizes roles and runs its native tool loop.
+        var reply = function(uri, body) {
+          requests++
+          ow.test.assert(body.messages[3].role, "developer", "The provider receives the normalized instruction role")
+          var hasEvidence = body.messages.some(function(entry) { return isString(entry.content) && entry.content.indexOf("BEGIN_UNTRUSTED_CONTEXT") === 0 })
+          ow.test.assert(hasEvidence, requests === 1, "Only the initial provider round receives temporary evidence")
+          if (nativeTool && requests === 1) {
+            return { finish_reason: "tool_calls", delta: { tool_calls: [
+              { index: 0, id: "fixture-call", type: "function", function: { name: "lookup", arguments: "{}" } }
+            ] } }
+          }
+          return { finish_reason: "stop", delta: { role: "assistant", content: "Completed follow-up" } }
+        }
+        gpt.model._request = function(uri, body) {
+          var choice = reply(uri, body)
+          return { choices: [{ finish_reason: choice.finish_reason, message: choice.delta }] }
+        }
+        gpt.model._requestStream = function(uri, body) {
+          var stream = "data: " + stringify({ choices: [reply(uri, body)] }, __, "") + "\n\ndata: [DONE]\n\n"
+          return new java.io.ByteArrayInputStream(new java.lang.String(stream).getBytes("UTF-8"))
+        }
+
+        var prompt = agent._prepareContextInvocation(llm, "Find the source folder", "executor")
+        if (nativeTool) gpt.model.rawPromptStream(prompt)
+        else gpt.model.rawPrompt(prompt)
+        ow.test.assert(requests, nativeTool ? 2 : 1, "Every provider round completes")
+        ow.test.assert(executions, nativeTool ? 1 : 0, "The native tool executes exactly once when requested")
+        agent._writeConversationPayload(path)
+        ow.test.assert(io.fileExists(path), true, "The canonical snapshot is saved after the adapter rewrites the role")
+        var saved = io.readFileJSON(path).c
+        ow.test.assert(saved.slice(0, history.length), history, "History retains exact original roles and content")
+        ow.test.assert(saved[saved.length - 1].content, "Completed follow-up", "The answer is saved")
+        ow.test.assert(saved.some(function(entry) { return isString(entry.content) && entry.content.indexOf("BEGIN_UNTRUSTED_CONTEXT") === 0 }), false, "Temporary evidence stays outside the saved history")
+        if (nativeTool) {
+          ow.test.assert(saved.filter(function(entry) { return entry.role === "tool" && entry.content === stringify(toolResult, __, "") }).length, 1, "The native tool reply is retained")
+        } else {
+          var changed = jsonParse(stringify(gpt.getConversation()))
+          changed[3].content = "Different instructions"
+          var failure
+          try { vm.materializeConversation(changed, true) } catch(e) { failure = e.message }
+          ow.test.assert(failure, "Cannot reconstruct canonical history from the provider view", "Changing instruction content still invalidates the projected view")
+        }
+      }, { contextVirtualization: true })
+    })
+  }
+
   exports.testRetrievalEvidenceRepresentations = function() {
     withVm(function(vm) {
       load("mini-a.js")

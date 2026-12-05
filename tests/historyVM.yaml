@@ -35,6 +35,11 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/historyVM.js").testDisposableEvidenceAcrossProviderChanges
 
+- name: MiniA History VM Tests::OpenAIInstructionRewrite
+  from: MiniA History VM Tests::Init
+  to: oJob Test
+  exec: args.func = require("tests/historyVM.js").testOpenAIInstructionRewrite
+
 - name: MiniA History VM Tests::RetrievalEvidenceRepresentations
   from: MiniA History VM Tests::Init
   to: oJob Test
@@ -295,6 +300,7 @@ todo:
 - MiniA History VM Tests::LowCostExecutorHistoryLifecycle
 - MiniA History VM Tests::AutomaticContextTarget
 - MiniA History VM Tests::DisposableEvidenceAcrossProviderChanges
+- MiniA History VM Tests::OpenAIInstructionRewrite
 - MiniA History VM Tests::RetrievalEvidenceRepresentations
 - MiniA History VM Tests::ConcurrentAppends
 - MiniA History VM Tests::GoalAndEvidencePaging
