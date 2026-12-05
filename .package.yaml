@@ -52,7 +52,7 @@ name: mini-a
 main: mini-a-con.js
 mainJob: ''
 license: Apache 2.0 license
-version: '20261204'
+version: '20261205'
 dependencies:
   openaf: '>=20250915'
 files:
@@ -361,7 +361,7 @@ filesHash:
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 270c79546d9ae920eb90fd5ba40d43481bcc7df9
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: 1fdf45441057f8a8a3350a9381fd93392938987d
+  USAGE.md: b64cc11e862b679e2d2d1ef8f9577f852dcf4b68
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: adf662a69d15a5bf0f33f64df32142c2505be882
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
@@ -456,12 +456,12 @@ filesHash:
   js/core/mini-a-supervised.js: 375cb6212b5fec6b4ff5912209ba9287e731c2d1
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: 4b64acc8b1ba22b59351f367b6e3c1eadadb3dc7
+  js/core/mini-a.js: 66e5453dff3da4ab531f39677abb85b71a0590ec
   js/memory/mini-a-dreams.js: 577ea92da3d1003c6634e06222d3de14700cb660
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
-  js/memory/mini-a-history-vm.js: a0ec22e5321f43d9b68da5496b51c4390b853144
+  js/memory/mini-a-history-vm.js: a9b39aea8d288cae75f8c2045debb5fce6361980
   js/memory/mini-a-memory.js: 0d35042c9ac24a6f277bbaa4422374a168fd8116
-  js/memory/mini-a-reflection-queue.js: 207c26239123305b482eb051b05f537dc420d437
+  js/memory/mini-a-reflection-queue.js: 527068aba65930087ec629c61d426fff1cdc6e39
   js/mini-a-paths.js: 6c5e5d6f2680d19df511e6260cf1a7b1a2e949a5
   js/session/mini-a-con.js: 4da47ef436bd75196c0d9039de691cbbe70f05f3
   js/session/mini-a-mcp-client.js: dd20be2b5f9394598e699c3219a88e38a23e87dd
