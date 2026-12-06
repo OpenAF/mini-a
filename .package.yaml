@@ -52,7 +52,7 @@ name: mini-a
 main: mini-a-con.js
 mainJob: ''
 license: Apache 2.0 license
-version: '20261205'
+version: '20261206'
 dependencies:
   openaf: '>=20250915'
 files:
@@ -89,6 +89,7 @@ files:
 - docs/SUPERVISED.md
 - docs/VIRTUAL-SKILLS.md
 - docs/WEB-EMBED.md
+- docs/WEB-HANDOFF.md
 - docs/WHATS-NEW.md
 - docs/WIKI-CONTAINERS.md
 - docs/WIKI-GRAPH-V2.md
@@ -206,6 +207,7 @@ files:
 - js/web/mini-a-web-artifacts.js
 - js/web/mini-a-web-attachments.js
 - js/web/mini-a-web-embed.js
+- js/web/mini-a-web-handoff.js
 - js/web/mini-a-web-session.js
 - js/wiki/mini-a-absorb.js
 - js/wiki/mini-a-graph-connectivity.js
@@ -355,14 +357,14 @@ filesHash:
   .odoc.db: c34866edd2a38fc05b81884dbdd56e083959f65a
   AGENT-CHEATSHEET.md: 38a09d995d38b824a4c68397162040b15c425996
   AGENTS.md: bc454a12eea0cf263f323e0e900151ed2647d0cb
-  CHEATSHEET.md: 4126bd6715e0457ecbfabd8e4733b9a57606bf9f
+  CHEATSHEET.md: df89332b71c4b68085b745f7e8458c284f76fe14
   CODE_OF_CONDUCT.md: 727a666bab2c5aaf18086b12026a14e3cf77615b
   CONTRIBUTING.md: 3035603d2d9349184cb3acd58ad881f3363949fd
   LICENSE: 7df059597099bb7dcf25d2a9aedfaf4465f72d8d
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 270c79546d9ae920eb90fd5ba40d43481bcc7df9
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: 61b2ba6b11c2215a72698436807551c7ba67fb34
+  USAGE.md: f444f0776a8b43398428f28b6df7b43e2163fe04
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: adf662a69d15a5bf0f33f64df32142c2505be882
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
@@ -382,7 +384,8 @@ filesHash:
   docs/SKILLS-YAML-FORMAT.md: 7457c1d133dea0e6ba860826339b2e8f7a23db94
   docs/SUPERVISED.md: 30d6a276f66d4319d3c66f7ad066a2df54c088a8
   docs/VIRTUAL-SKILLS.md: 5128f87b7e32edb5d65477a4e086189c01dee02e
-  docs/WEB-EMBED.md: 333a2e4c60c3b27855d29a67b42ebed421e30ff4
+  docs/WEB-EMBED.md: 941b86b7fbf69cb641c807486054af652bc89f75
+  docs/WEB-HANDOFF.md: a6174a3635ea0016270a7a0ffcbfd641665c755b
   docs/WHATS-NEW.md: 6e21b008dd72cfead25f6676782e4b39d5b0509b
   docs/WIKI-CONTAINERS.md: fd4e4f0adc6360f44d40c4a457a8ac721633810b
   docs/WIKI-GRAPH-V2.md: faf246722c79c6c562c703e751cc3e57d8cca5de
@@ -444,7 +447,7 @@ filesHash:
   js/core/mini-a-decision.js: 711eb29d935ffdc23b79f2a377eb3ee1be27cd78
   js/core/mini-a-eval.js: 1bc03d9f34a132cedd97a54fe152a6e60eac4759
   js/core/mini-a-fork-policy.js: 5da8a44ba71493fe0dfacfe1baf6fcd1973c53cd
-  js/core/mini-a-launcher.js: 92e8303f9b2264bac48bdb679be3485446f6016a
+  js/core/mini-a-launcher.js: 54e6843d36d5306d4d620e4b189966eb9af04fd4
   js/core/mini-a-mcp-features.js: 5f734c1dfd30d2da1327910157c23cbd404772aa
   js/core/mini-a-mcp-helpers.js: a8131b4f3647cc5feb29466994f5a0c433718bc8
   js/core/mini-a-orchestration.js: 77b8f4006fc14d78724b5cf696d899f290bd0bc3
@@ -453,7 +456,7 @@ filesHash:
   js/core/mini-a-response.js: 4088ac49a50ed06c2fefb5976fa8d259056ff449
   js/core/mini-a-router.js: 381d0f2d34864fdca03d5d4f528fa0f827bbed48
   js/core/mini-a-sandbox.js: d2cb513e2bcde93fe9b9ba235e6fd5d7fb3743f5
-  js/core/mini-a-subtask.js: 0a173abd8e1ac2430cff2d3442dcd3fe152e45f0
+  js/core/mini-a-subtask.js: c17a81410861294e90030758164228a379db42a5
   js/core/mini-a-supervised.js: 375cb6212b5fec6b4ff5912209ba9287e731c2d1
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
@@ -469,7 +472,7 @@ filesHash:
   js/session/mini-a-mcptest.js: 6d5da25b99b1814ae989f9cf139c32126d56437f
   js/session/mini-a-memoryman.js: b897ad32e55fdc844cbe7f014729ec2ec62d67d9
   js/session/mini-a-modelman.js: 940c03c9d13d5fc0476117b2eb9cf822cf518bc6
-  js/session/mini-a-session.js: aeb32dcb4cfb38238d0a12cd9dc8860f085582d7
+  js/session/mini-a-session.js: f7e1c5b93a784fe6a79e95ca133032bfb7ac5289
   js/session/mini-a-wikiman.js: 207f9ae2252dc807553d9d10fbed69275ede2ee5
   js/skills/mini-a-mcp-skills.js: 36b3790c0303922ae5742bacbf887295300ff285
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
@@ -500,6 +503,7 @@ filesHash:
   js/web/mini-a-web-artifacts.js: b2b6da6a43f065ee8d821daaa2a1ad77fb9bb539
   js/web/mini-a-web-attachments.js: 620520932fe1054d0ac17ce1ad613bb9851f57ae
   js/web/mini-a-web-embed.js: f65398c2ff830977b39b69368fdac50a3c924e55
+  js/web/mini-a-web-handoff.js: 185c6e3abe9f0cec61b64eaccf361ba910eb9b2e
   js/web/mini-a-web-session.js: b594b811d5c077402e6bfb2a6b748416a7b157fa
   js/wiki/mini-a-absorb.js: 6e5ec9a54eb3485c8787e693c7c8baba30cd9834
   js/wiki/mini-a-graph-connectivity.js: adde993af481c24d2b45c930ed62a138344e52f9
@@ -571,7 +575,7 @@ filesHash:
   mini-a-modelman.js: 048b7bbed05207e058db130693e800c64ebaa486
   mini-a-modes.yaml: 56d9a1c5aeb7baa0b711ad9010f363eba665d1f3
   mini-a-web.sh: 31c3f5a5b5cf0b6795f2079ed5821091c48b4184
-  mini-a-web.yaml: 694bd7a45074e4b69e1e2c67cbe04c04be052591
+  mini-a-web.yaml: 5c5e9fee78d24a3756952600b12cb83b84847828
   mini-a-wiki-studio-worker.yaml: 1f41834531b6599c2956ef579634a870faca5610
   mini-a-wiki-studio.yaml: 92151386393c2e1b22b17d7dd5f76c751c7b024a
   mini-a-wikiman.js: 91add17fe98d8120835e3d1698790f97cd733923
@@ -590,7 +594,7 @@ filesHash:
   public/embed-context.js: 5a0be6f139672eabbbd12f28efe2e749dfa43c44
   public/embed.js: 7e81a9dcab2e516a9939bce26cae967505de31fa
   public/favicon.ico: 7d62af53ff8c43ba32d022107153e6877567ba75
-  public/index.md: 1791e140535c27dc5539523e7a7a6315ce46fbe1
+  public/index.md: dd89d041b70d42a36352f41ab1c4a6041e066d13
   public/mcp-arguments.js: f362a2b14d53ced215513f8f7b4cdacd7fd3767a
   public/mcptest/context.js: c5f83420da365b402323b12992c0aeaae5c48e4c
   public/mcptest/index.html: d1b86391e1b7a0d05fd790c0e2114f552ea6f430
