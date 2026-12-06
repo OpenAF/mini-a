@@ -3,10 +3,8 @@
 // Description: Shared helpers for utils/wikiHydrate.yaml and utils/wikiDream.yaml.
 //   Both jobs need only a wiki root (plus a source folder for hydration); everything else
 //   comes from a mode preset (default poweruser), environment defaults or explicit args.
-//   Libraries are loaded from the repository/opack that contains this file, so running
-//   `ojob /path/to/mini-a/utils/wikiDream.yaml ...` from any directory uses that copy.
-
-var __wikiJobsRoot = String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent())
+//   The jobs resolve their Mini-A package before loading this helper. Reuse that
+//   package because precompiled libraries can inherit another script's __loadedfrom.
 
 var WIKI_JOBS_DEFAULT_LEXICAL = "(language: english, ngrams: true, shingles: true, queryExpansion: true, pseudoRelevanceFeedback: true)"
 // Dream modes that can change pages and therefore get a pre-run backup.
@@ -27,7 +25,7 @@ var wikiJobsStr = function(value) {
 
 // Use the same canonical library keys as the modules loaded by these jobs.
 var wikiJobsLoadLibs = function(names) {
-  names.forEach(function(name) { loadLib(__wikiJobsRoot + "/" + name) })
+  names.forEach(function(name) { loadLib(__miniAPath(name)) })
 }
 
 // Timestamped output through OpenAF's log functions. Ingest/dream progress arrives as strings;
@@ -84,7 +82,7 @@ var wikiJobsPrepare = function(args, opts) {
   var modeName = isDef(args.mode) ? wikiJobsStr(args.mode) : defaultMode
   if (modeName.length > 0 && modeName.toLowerCase() !== "none") {
     if (typeof __miniAResolveModePreset === "undefined") wikiJobsLoadLibs(["js/core/mini-a-common.js"])
-    var preset = __miniAResolveModePreset(modeName, { basePath: __wikiJobsRoot, homeDir: opts.homeDir })
+    var preset = __miniAResolveModePreset(modeName, { basePath: __miniAPath("."), homeDir: opts.homeDir })
     preset.warnings.forEach(function(w) { logFn("⚠️  " + w) })
     Object.keys(preset.params).forEach(function(k) {
       var v = preset.params[k]
@@ -226,7 +224,7 @@ var wikiJobsRunIngest = function(ingestArgs, logFn) {
 
 var wikiJobsRunDream = function(dreamArgs, logFn) {
   global.__mini_a_dreams_lib_mode = true
-  wikiJobsLoadLibs(["js/core/mini-a-common.js", "mini-a-dreams.js"])
+  wikiJobsLoadLibs(["js/core/mini-a-common.js", "js/memory/mini-a-dreams.js"])
   var res = new MiniADreams(dreamArgs, logFn).run()
   return isMap(res) ? res : { ok: false, error: "dream returned no result" }
 }

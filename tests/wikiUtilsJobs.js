@@ -1,8 +1,11 @@
 (function() {
+  var repo = String(new java.io.File(".").getCanonicalPath())
+  // Match the wiki jobs' package bootstrap before using the shared helper.
+  loadLib(repo + "/js/mini-a-paths.js")
+  __miniAPackageRoot = __miniAResolvePackageRoot(repo)
   load("js/core/mini-a-common.js")
   load("utils/wikiJobsLib.js")
 
-  var repo = String(new java.io.File(".").getCanonicalPath())
   var quiet = function() {}
 
   var mkTmp = function(prefix) {

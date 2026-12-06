@@ -26,6 +26,26 @@ with tempfile.TemporaryDirectory(prefix='mini-a-module-paths-', dir='/private/tm
         shutil.copy2(base / name, package / name)
     (package / 'public').mkdir()
     shutil.copy2(base / 'public/embed-context.js', package / 'public/embed-context.js')
+    (package / 'utils').mkdir()
+    shutil.copy2(base / 'utils/wikiJobsLib.js', package / 'utils/wikiJobsLib.js')
+    shutil.copy2(base / 'mini-a-modes.yaml', package / 'mini-a-modes.yaml')
+    # A compiled helper can inherit the last OpenAF library's source path.
+    run(f'''
+var expected = {json.dumps(str(package))}
+loadLib(expected + "/js/mini-a-paths.js")
+__miniAPackageRoot = __miniAResolvePackageRoot(expected)
+__flags.OAF_PRECOMPILE_LEVEL = 2
+__loadedfrom = getOpenAFJar() + "::js/owrap.oJob.js"
+if (!loadCompiled(expected + "/utils/wikiJobsLib.js")) throw new Error("Could not load the compiled wiki helper")
+var prepared = wikiJobsPrepare({{ wikiroot: {json.dumps(str(caller))} }}, {{ homeDir: {json.dumps(str(root))}, log: function() {{}} }})
+if (prepared.args.mode !== "poweruser") throw new Error("Wiki helper did not load the bundled preset")
+if (!__loadedLibs[(expected + "/js/core/mini-a-common.js").toLowerCase()]) throw new Error("Wiki helper loaded from another package")
+// The dream module also loads the core in this same package.
+global.__mini_a_dreams_lib_mode = true
+wikiJobsLoadLibs(["js/memory/mini-a-dreams.js"])
+if (__miniABundleRoot !== expected) throw new Error("Wiki dream core loaded from another package")
+print("MODULE_PATHS_OK")
+''', caller)
     # Exercise the full web bootstrap, including compiled-library loading, against
     # a checkout and copied installation from a caller outside either package.
     for runtime in [base, package]:

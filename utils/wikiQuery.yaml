@@ -58,5 +58,5 @@ jobs:
     var queryArgs = merge({}, prepared.args)
     if (isDef(queryArgs.goal) && !isString(queryArgs.goal)) queryArgs.goal = String(queryArgs.goal)
     wikiJobsLoadLibs(["js/core/mini-a-common.js"])
-    loadLib(__wikiJobsRoot + "/js/session/mini-a-session.js", true)
+    loadLib(__miniAPath("js/session/mini-a-session.js"), true)
     MiniAInteractiveSession(queryArgs)

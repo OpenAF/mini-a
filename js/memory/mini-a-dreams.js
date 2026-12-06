@@ -17,7 +17,7 @@ loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/memory/mini-a-memory.js"))
 loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
 loadLib(__miniAPath("js/wiki/mini-a-wiki-knowledge.js"))
-loadLib(__miniAPath("mini-a.js"))
+loadLib(__miniAPath("js/core/mini-a.js"))
 
 if (isDef(args.libs) && String(args.libs).trim().length > 0) {
   __miniALoadLibraries(String(args.libs), log, logErr)
