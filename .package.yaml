@@ -461,7 +461,7 @@ filesHash:
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
   js/core/mini-a.js: 743e2a900ddb9e0d683b2bab70305dcbabb40ba6
-  js/memory/mini-a-dreams.js: 577ea92da3d1003c6634e06222d3de14700cb660
+  js/memory/mini-a-dreams.js: 905714aece27b54145dada27df36b413ff375c47
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a9b39aea8d288cae75f8c2045debb5fce6361980
   js/memory/mini-a-memory.js: 0d35042c9ac24a6f277bbaa4422374a168fd8116
@@ -645,6 +645,6 @@ filesHash:
   utils/wikiDream.yaml: 1e40aef42ef47fe5fd16b28e9d3cfe0e7e144550
   utils/wikiGraph.yaml: 71bc4bed7b76550b1f2fcff3a5c915a81e4470e3
   utils/wikiHydrate.yaml: c8e600a07c744dc7cce24b565964a5f7a7081377
-  utils/wikiJobsLib.js: 008b46652d5e8f7b35367bd7f5462effd23f7fad
+  utils/wikiJobsLib.js: ae3e828af02fcae8562704cdb9eb36d99893b19c
   utils/wikiOps.yaml: 5aea90e8312815463ad8f9c049227335d1dcf8b3
-  utils/wikiQuery.yaml: 9874da33b0da719086855066cddc151816b27c14
+  utils/wikiQuery.yaml: 1ea83cb38075f45a3225e5a6c15707fd91e17a84
