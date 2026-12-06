@@ -2012,6 +2012,18 @@
         window.addEventListener('pagehide', () => { if (embedBridge) embedBridge.dispose(); });
     }
 
+    // Signed cross-site handoff (POST /handoff) leaves a one-time draft in this tab's sessionStorage.
+    // Only pre-fill a fresh, idle conversation; never submit it automatically.
+    function applyHandoffDraft() {
+        let draft = null;
+        try { draft = sessionStorage.getItem('mini_a_handoff_draft'); sessionStorage.removeItem('mini_a_handoff_draft'); } catch (e) { return; }
+        if (embeddedMode || typeof draft !== 'string' || !draft.trim()) return;
+        if (new URLSearchParams(window.location.search).get('uuid') || promptInput.value || isProcessing) return;
+        promptInput.value = draft;
+        autoResizeTextarea();
+        promptInput.focus();
+    }
+
     // Optional shared-token auth (webtoken=... server arg). Off by default: getWebToken()
     // returns null unless a ?token=... was seen, in which case all requests carry it.
     function getWebToken() {
@@ -6587,6 +6599,8 @@
         renderAttachments();
         bindAttachmentModalHandlers();
         autoResizeTextarea();
+
+        applyHandoffDraft();
 
         // Add event listeners
         promptInput.addEventListener('input', autoResizeTextarea);

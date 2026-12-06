@@ -4630,6 +4630,15 @@ same-origin initial draft or submitted goal. Context is required by default;
 `webembedcontextrequired=false` permits prompt-only integration. Both Simple and
 Advanced views are supported. See [configuration, protocol and parent example](docs/WEB-EMBED.md).
 
+## Signed goal handoff from another site
+
+Use `webhandoffsecret` with an exact `webhandofforigins` allowlist to let a trusted
+page, such as oJob-common's `oJobSearch` "Continue in chat" button, open mini-a in a
+new tab with a goal pre-filled. The goal is never submitted automatically. The
+page form-POSTs an HMAC-signed, time-limited, single-use `{prompt, ts, nonce, sig}`
+to `/handoff`, and the goal never appears in a URL.
+See [WEB-HANDOFF.md](docs/WEB-HANDOFF.md).
+
 ## Advanced web console
 
 Start the existing web server with Advanced mode enabled:
@@ -5279,6 +5288,9 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `webembedfields` | string/object | `{}` | Allowed context field definitions (`type`, optional `required`). |
 | `webembedcontextrequired` | boolean | `true` | Require nonempty context for embedded goals. |
 | `webembedprompt` | boolean | `false` | Permit one same-origin initial plain-goal draft or submission. |
+| `webhandoffsecret` | string | unset | Shared HMAC secret (16+ characters) that enables signed cross-site goal drafts at `POST /handoff`. |
+| `webhandofforigins` | string/array | unset | Exact origins allowed to POST `/handoff`; required with `webhandoffsecret`. |
+| `webhandoffttl` | number | `300` | Maximum signed handoff age in seconds (30-3600). |
 
 ### Output and diagnostics — Display and visualizations
 

@@ -1623,6 +1623,9 @@ mini-a goal="run command" nosetmcpwd=true
 | `webembedfields` | string/object | `{}` | Allowed context fields with a type and optional required flag |
 | `webembedcontextrequired` | boolean | `true` | Require context before embedded goals; false permits prompt-only embedding |
 | `webembedprompt` | boolean | `false` | Allow one same-origin initial draft or submitted goal |
+| `webhandoffsecret` | string | - | Enable [signed goal drafts](docs/WEB-HANDOFF.md) from another site at `POST /handoff` |
+| `webhandofforigins` | string/array | - | Exact origins allowed to POST `/handoff`; required with `webhandoffsecret` |
+| `webhandoffttl` | number | `300` | Maximum signed handoff age in seconds |
 | `maxpromptchars` | number | `120000` | Maximum accepted prompt size in characters for web mode |
 | `ssequeuetimeout` | number | `120` | Web SSE queue timeout in seconds |
 | `logpromptheaders` | string | - | Comma-separated HTTP request header names to log alongside incoming web prompts |

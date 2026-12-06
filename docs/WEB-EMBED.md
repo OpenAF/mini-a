@@ -50,6 +50,8 @@ your application origin and adjust the iframe URL. It supports updating/clearing
 context and an initial editable draft or automatic submission.
 
 Use `?embed=1` in the iframe URL. Never put context or goal text in URL parameters.
+To pre-fill a goal from a page on *another* origin in a new tab (no iframe), use the
+[signed handoff](WEB-HANDOFF.md) instead.
 Use HTTPS outside local development. If using an iframe `sandbox` attribute,
 allow scripts and preserve the real origin; opaque/null origins cannot connect.
 

@@ -52,6 +52,11 @@
       "webembedfields",
       "webembedcontextrequired",
       "webembedprompt"
+    ],
+    "Web signed goal handoff startup options": [
+      "webhandoffsecret",
+      "webhandofforigins",
+      "webhandoffttl"
     ]
   },
   "webHelpExclusions": {
