@@ -342,6 +342,7 @@ files:
 - skills/mini-a-wiki-retrieval/references/retrieval.md
 - utils/graphStats.yaml
 - utils/indexStats.yaml
+- utils/reflectionQueue.yaml
 - utils/wikiCompact.yaml
 - utils/wikiDream.yaml
 - utils/wikiGraph.yaml
@@ -361,7 +362,7 @@ filesHash:
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 270c79546d9ae920eb90fd5ba40d43481bcc7df9
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: b64cc11e862b679e2d2d1ef8f9577f852dcf4b68
+  USAGE.md: 61b2ba6b11c2215a72698436807551c7ba67fb34
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: adf662a69d15a5bf0f33f64df32142c2505be882
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
@@ -439,7 +440,7 @@ filesHash:
   js/artifacts/mini-a-artifact-policy.js: b9254c2f4769d054bee59f1073261bedb7484db2
   js/artifacts/mini-a-artifact-worker.js: a97f74429d1e0258158756ea81b69fc403ab31fa
   js/core/mini-a-capabilities.js: 7627dbcf9cceb6cbc52178078ae54dec0cdd9665
-  js/core/mini-a-common.js: 6020c412a7b65b4c22a20acb6dee7cb156592855
+  js/core/mini-a-common.js: c259af36bb90b582342275208bb22311cdb62403
   js/core/mini-a-decision.js: 711eb29d935ffdc23b79f2a377eb3ee1be27cd78
   js/core/mini-a-eval.js: 1bc03d9f34a132cedd97a54fe152a6e60eac4759
   js/core/mini-a-fork-policy.js: 5da8a44ba71493fe0dfacfe1baf6fcd1973c53cd
@@ -456,12 +457,12 @@ filesHash:
   js/core/mini-a-supervised.js: 375cb6212b5fec6b4ff5912209ba9287e731c2d1
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: 66e5453dff3da4ab531f39677abb85b71a0590ec
+  js/core/mini-a.js: 743e2a900ddb9e0d683b2bab70305dcbabb40ba6
   js/memory/mini-a-dreams.js: 577ea92da3d1003c6634e06222d3de14700cb660
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a9b39aea8d288cae75f8c2045debb5fce6361980
   js/memory/mini-a-memory.js: 0d35042c9ac24a6f277bbaa4422374a168fd8116
-  js/memory/mini-a-reflection-queue.js: 527068aba65930087ec629c61d426fff1cdc6e39
+  js/memory/mini-a-reflection-queue.js: 47d6a787fa770dc835d08d57979a199b2905eaf5
   js/mini-a-paths.js: 6c5e5d6f2680d19df511e6260cf1a7b1a2e949a5
   js/session/mini-a-con.js: 4da47ef436bd75196c0d9039de691cbbe70f05f3
   js/session/mini-a-mcp-client.js: dd20be2b5f9394598e699c3219a88e38a23e87dd
@@ -577,7 +578,7 @@ filesHash:
   mini-a-worker.yaml: 9008de0066ad99d0addae2221b547cb6e8638348
   mini-a.js: 8553dc16398d24eeb2c6942075b7abb5c1ffc4a3
   mini-a.sh: 0b8991af4014610f24260d0db202a2cd9f6e9f33
-  mini-a.yaml: 1ed41cdf5bc8b555b7c369355c9b2ac3cf8c6b83
+  mini-a.yaml: d497869a3b3f56da7aba07b64cde903a7b0b2882
   public/advanced.css: febb8931064e448f35047070a67697710f7a432f
   public/advanced.js: 93ec26dd0eab3e14c81864d5c848e78656027493
   public/apple-touch-icon.png: 5e22ed6b303b377787779423b97c22f7b20b56ed
@@ -635,6 +636,7 @@ filesHash:
   skills/mini-a-wiki-retrieval/references/retrieval.md: 0986348c8e8705182edba2f1e3663e025145c674
   utils/graphStats.yaml: 2aa4f5c29889857033d4eb634bce68b8e62e3635
   utils/indexStats.yaml: 7fc4b114655146b3b3f94813949867485917bacd
+  utils/reflectionQueue.yaml: 92f772a2cd1b5ec883ba978735e34c79822e6cde
   utils/wikiCompact.yaml: bec7795ef9992245afbe11510857d23a5a08fbe4
   utils/wikiDream.yaml: 1e40aef42ef47fe5fd16b28e9d3cfe0e7e144550
   utils/wikiGraph.yaml: 71bc4bed7b76550b1f2fcff3a5c915a81e4470e3
