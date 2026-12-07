@@ -401,7 +401,7 @@ filesHash:
   docs/WIKI-RETRIEVAL-CANDIDATES.md: ea7bf83e6294fb7da43194fc916514278e92e038
   docs/WIKI-RETRIEVAL-V2.md: 460b2bcd3b42d43fa68dc5ce2ec105da500cf86c
   docs/WIKI-STUDIO-IMPLEMENTATION.md: 4f15b85733f7dff3b76beadd92f25358a4695a2a
-  docs/WIKI-STUDIO.md: 90137374298d1f5e03b0dadce38c68b921cfe516
+  docs/WIKI-STUDIO.md: 6f77be6e8809d772c6ab9f5ff2b07512bc01ed4e
   docs/WIKI.md: d8f9aba61ad9f1929ced19905af3f64076445d90
   docs/WORKERS-QUICKSTART.md: 8090219ee3eb7d281bd1029c8f1dfb91ee52159a
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
@@ -493,7 +493,7 @@ filesHash:
   js/studio/wiki-studio-bootstrap.js: 087d3ab4cae7987fe41f15bbd85117d7a0ecddd1
   js/studio/wiki-studio-collections.js: 4412742f57b69ed1b919cfe9e470cbf5775bad5b
   js/studio/wiki-studio-common.js: a1e36e887e1b0b9b459be19a3a872ab4c3bd4c1b
-  js/studio/wiki-studio-config.js: c4fc0a20e5296fc6cd18c2a8567f822c5e800a60
+  js/studio/wiki-studio-config.js: eac055fb7c8c4b93476dcd7caaabb7063a5b0a7f
   js/studio/wiki-studio-graph.js: b1945859c760bd6bb080785f986ebfdbfe0a715b
   js/studio/wiki-studio-ingestion.js: beb0e6a8897131ef6aed7e0d4afb470b1107b22e
   js/studio/wiki-studio-jobs.js: 124b50c2c0b49a650ceeb86b815da319b5cde60c
@@ -589,7 +589,7 @@ filesHash:
   mini-a-web.sh: 31c3f5a5b5cf0b6795f2079ed5821091c48b4184
   mini-a-web.yaml: 5c5e9fee78d24a3756952600b12cb83b84847828
   mini-a-wiki-studio-worker.yaml: 1f41834531b6599c2956ef579634a870faca5610
-  mini-a-wiki-studio.yaml: 92151386393c2e1b22b17d7dd5f76c751c7b024a
+  mini-a-wiki-studio.yaml: 5d3906dbc0de75a7a03635f619a8a2e43d71ca1d
   mini-a-wikiman.js: 91add17fe98d8120835e3d1698790f97cd733923
   mini-a-worker.yaml: 9008de0066ad99d0addae2221b547cb6e8638348
   mini-a.js: 8553dc16398d24eeb2c6942075b7abb5c1ffc4a3
