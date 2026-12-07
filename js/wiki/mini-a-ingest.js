@@ -435,8 +435,9 @@ MiniAIngest.prototype._normalizedPage = function(wm, source, content, mode, oldL
 
 // Use a bounded prose excerpt, not a flattened slice of the whole Markdown page.
 MiniAIngest.prototype._firstProseDescription = function(body) {
-  var fence = "", paragraph = []
+  var fence = "", paragraph = [], table = false, listIndent = -1, listBlank = false
   var lines = String(body).split(/\r?\n/)
+  var separator = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/
   for (var i = 0; i < lines.length; i++) {
     var line = lines[i], marker = line.match(/^\s*(```+|~~~+)/)
     if (marker) {
@@ -446,7 +447,29 @@ MiniAIngest.prototype._firstProseDescription = function(body) {
       continue
     }
     if (fence) continue
-    if (/^\s*(?:$|#|>|[-+*]\s|\d+[.)]\s|\||<|!\[|\[[^\]]+\]:)|^(?: {4}|\t)/.test(line) ||
+    if (table) {
+      if (line.indexOf("|") >= 0 && line.trim()) continue
+      table = false
+    }
+    if (line.indexOf("|") >= 0 && i + 1 < lines.length && separator.test(lines[i + 1])) {
+      if (paragraph.length) break
+      table = true
+      i++
+      continue
+    }
+    var list = line.match(/^(\s*)(?:[-+*]|\d+[.)])\s+/)
+    if (list) {
+      if (paragraph.length) break
+      listIndent = list[1].length
+      listBlank = false
+      continue
+    }
+    if (listIndent >= 0) {
+      if (!line.trim()) { listBlank = true; continue }
+      if (!listBlank || line.match(/^\s*/)[0].length > listIndent) continue
+      listIndent = -1
+    }
+    if (/^\s*(?:$|#|>|\||<|!\[|\[[^\]]+\]:)|^(?: {4}|\t)/.test(line) ||
         /^\s*(?:={2,}|-{2,}|\*{3,}|_{3,})\s*$/.test(line)) {
       if (paragraph.length) break
       continue
@@ -455,9 +478,10 @@ MiniAIngest.prototype._firstProseDescription = function(body) {
     paragraph.push(line.trim())
   }
   var prose = paragraph.join(" ").replace(/!?\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim()
-  var sentence = prose.match(/^.*?[.!?](?=\s|$)/)
+  var sentence = prose.match(/^.*?(?:[.!?](?=\s|$)|[。！？؟])/)
   var excerpt = sentence ? sentence[0] : prose
-  if (excerpt.toLowerCase() === excerpt.toUpperCase()) return ""
+  // Use Unicode letter categories, including scripts with no upper/lower case.
+  if (!Array.from(excerpt).some(function(c) { return java.lang.Character.isLetter(c.codePointAt(0)) })) return ""
   if (excerpt.length <= 160) return excerpt
   var boundary = excerpt.lastIndexOf(" ", 159)
   return boundary > 0 ? excerpt.substring(0, boundary) + "…" : ""
@@ -1396,7 +1420,15 @@ MiniAIngest.prototype.run = function() {
           indexConflicts.push({ source: src.rel, page: pagePath, reason: "index is managed by another source; use a different section" })
           return
         }
-        if (isString(rawIndex) && !(prev && prev.page === pagePath && self._signature(page) === prev.signature)) {
+        var ownsIndex = prev && prev.page === pagePath
+        var editedIndex = ownsIndex && isString(rawIndex) && self._signature(page) !== prev.signature
+        // New sibling files do not propose a replacement for unchanged editorial content.
+        if (editedIndex && prev.sourceHash === hash && toBoolean(a.ingestforce) !== true) {
+          sourcePaths[src.rel] = pagePath
+          result.skipped_unchanged++
+          return
+        }
+        if (isString(rawIndex) && !(ownsIndex && !editedIndex)) {
           var token = sha256(JSON.stringify([scope, key, pagePath, hash, indexBefore]))
           if (approvals.indexOf(token) < 0) {
             var replacement = { source: src.rel, page: pagePath, replacement_id: token, reason: "existing index requires explicit replacement", previously_imported: !!(page && page.meta.ingest_source_index === true) }
@@ -1575,10 +1607,17 @@ MiniAIngest.prototype.run = function() {
       oldIds = oldIds.concat(p.legacyRetiredIds || [])
       ;(manifest.sources[p.key] && manifest.sources[p.key].chunks || []).forEach(function(c) { oldIds.push(c.id) })
       p.chunks.forEach(function(c) { c.page = p.path; c.sourceKey = p.key; c.generation = generation; manifest.chunks[c.id] = c })
+      var priorIndexPage = p.sourceIndex && manifest.sources[p.key] && manifest.sources[p.key].page
       manifest.sources[p.key] = { scopeId: scope, sourceKey: p.key, source: p.src.rel, sourceId: p.src.id, sourceHash: p.hash, sourceBrowser: p.src.sourceBrowser, sourceDependencies: p.src.asciidoc, normalizedHash: sha1(wm.knowledgeNormalize(p.content)),
         fingerprint: fingerprint, sourceLinksHash: p.sourceLinksHash, discoveryConfig: discoveryConfig, page: p.path, chunks: p.chunks, generation: generation, signature: after, active: true }
       var operation = { kind: "write", path: p.path, before: p.before, after: after, meta: meta, body: d.page.body }
-      if (p.sourceIndex) operation.indexBefore = p.indexBefore
+      if (p.sourceIndex) {
+        operation.indexBefore = p.indexBefore
+        if (priorIndexPage && priorIndexPage !== p.path) {
+          if (!isArray(result.retained_index_copies)) result.retained_index_copies = []
+          result.retained_index_copies.push({ previous: priorIndexPage, page: p.path })
+        }
+      }
       operations.push(operation)
     }
     officePlans = officePlans.filter(function(plan) {

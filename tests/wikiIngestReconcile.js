@@ -48,6 +48,20 @@
     var dream = new MiniADreams({ usewiki: true, wikiaccess: "rw", wikiroot: f.wiki, dreammode: "wiki", dreamwikimode: "indexes" }, function() {})
     assert(dream.dreamWiki().ok, true, "Dream index refresh succeeds")
     assert(f.body("docs/manual/index.md"), original, "ingestion and Dream preserve the index")
+    var edited = original + "\nLocally curated navigation.\n"
+    io.writeFileString(f.wiki + "/docs/manual/index.md", edited)
+    f.write("manual/neighbor.md", "# Neighbor\n\nA new source page.")
+    var sibling = f.run()
+    assert(sibling.ok, true, "unrelated source changes still ingest")
+    assert(sibling.index_replacements.length, 0, "unchanged source index does not prompt")
+    assert(sibling.written.indexOf("docs/manual/neighbor.md") >= 0, true, "neighbor was written")
+    assert(f.body("docs/manual/index.md"), edited, "local edits stay byte-identical")
+    f.write("manual/index.md", "# Revised upstream index\n\nNew editorial text.")
+    var preview = f.run({ ingestdryrun: true })
+    assert(preview.index_replacements.length, 1, "an actual upstream edit requests replacement")
+    assert(f.run().reason, "index-replacement-required", "unapproved replacement still blocks")
+    assert(f.body("docs/manual/index.md"), edited, "blocked replacement preserves edits")
+    assert(f.run({ ingestreplaceindex: preview.index_replacements[0].replacement_id }).ok, true, "approved replacement succeeds")
   }) }
 
   exports.testSourceIndexReplacePreview = function() { fixture(function(f) {
@@ -77,6 +91,10 @@
     f.write("authored.md", "---\ndescription: Authored description.\n---\n# Title\n\nSomething else.")
     f.write("prose.md", "# Title\n\n## Heading\n\n- Item\n\n~~~js\nignored()\n~~~\n\nFirst prose sentence. Second prose sentence.")
     f.write("outline.md", "# Title\n\n## Heading\n\n- Item")
+    f.write("chinese.md", "# 标题\n\n这是第一句。这是第二句。")
+    f.write("arabic.md", "# عنوان\n\nهذه الجملة الأولى. هذه الجملة الثانية.")
+    f.write("table.md", "# Title\n\nName | Value\n--- | ---\nA | B\n\nReal prose follows.")
+    f.write("list.md", "# Title\n\n- Item\n  continuation is still a list.\nA lazy continuation is also part of it.\n\nReal prose follows.")
     var result = f.run()
     assert(result.ok, true, "deterministic text import succeeds")
     var wm = new MiniAWikiManager({ backend: "fs", root: f.wiki, access: "ro" }, function() {})
@@ -84,6 +102,10 @@
       assert(wm.read("docs/authored.md").meta.description, "Authored description.", "existing description is retained")
       assert(wm.read("docs/prose.md").meta.description, "First prose sentence.", "extract short prose only")
       assert(wm.read("docs/outline.md").meta.description || "", "", "outline has no prose")
+      assert(wm.read("docs/chinese.md").meta.description, "这是第一句。", "keep uncased Chinese prose")
+      assert(wm.read("docs/arabic.md").meta.description, "هذه الجملة الأولى.", "keep uncased Arabic prose")
+      assert(wm.read("docs/table.md").meta.description, "Real prose follows.", "skip tables without a leading pipe")
+      assert(wm.read("docs/list.md").meta.description, "Real prose follows.", "skip multiline list items")
     } finally { wm.close() }
   }) }
   // JSON object property order is not part of persisted ownership identity.

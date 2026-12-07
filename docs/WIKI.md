@@ -959,7 +959,10 @@ For the standalone job, use `ingestreplaceindex=<preview-id>`; separate multiple
 IDs with commas. Approval is specific to the source, target path, and both
 revisions. Preview again after a change. `ingestforce` alone never overwrites an
 index conflict. Indexes owned by another import require a different section or
-manual resolution. The result reports the backup ID; the previous Markdown is
+manual resolution. A local edit does not block unrelated imports while the
+source index is unchanged. If an older import used a suffixed filename, the
+prior copy is reported as retained; it is not deleted or rewritten.
+The result reports the backup ID; the previous Markdown is
 stored in the `content` field of
 `<wiki index root>/.mini-a-wiki-ingest/index-backups/<id>.json`. To restore it,
 use the wiki editor to replace that exact page with the saved Markdown. Removing a
