@@ -841,10 +841,35 @@ function __miniAMcpWikiInit(args, options) {
   var restriction = restricted ? new MiniAMcpWikiRestriction(args, cfg) : { enabled: false }
   var logPrefix = isString(options.logPrefix) ? options.logPrefix : "mcp-wiki"
   var auditEnabled = __miniAMcpWikiAuditEnabled(args)
+
+  // Report a missing local root before the wiki manager can create it.
+  var localRoot = cfg.backend === "fs" && cfg.__catalog !== true ? cfg.root || "." : __
+  var missingRoot = isDef(localRoot) && !io.fileExists(localRoot)
+  var rootHint = " Set wikiroot to the wiki path as seen by the server (inside the container when using Docker)."
+  if (missingRoot) {
+    printErrnl("[" + logPrefix + "] Wiki path does not exist: " + localRoot + "." + rootHint)
+  }
+
   global.__wikiManager = __miniAWikiCreatePrimary(cfg,
     __miniAMcpWikiBuildLoggerFn(auditEnabled, logPrefix),
     __miniAMcpWikiBuildAuditFn(auditEnabled, logPrefix))
   global.__wikiTool = __miniAMcpWikiCreateTool(cfg, global.__wikiManager)
+
+  // Empty wikis are valid, but an empty directory may be the wrong mount.
+  if (isDef(localRoot) && !missingRoot) {
+    if (global.__wikiTool._initialized !== true) {
+      printErrnl("[" + logPrefix + "] Could not open wiki path: " + localRoot + ". Check that it is readable and is a wiki directory or a supported ZIP/OKT archive." + rootHint)
+    } else {
+      try {
+        if (global.__wikiManager._safeListPages("").length === 0) {
+          printErrnl("[" + logPrefix + "] No wiki Markdown pages found at: " + localRoot + "." + rootHint)
+        }
+      } catch(e) {
+        printErrnl("[" + logPrefix + "] Could not list wiki pages at: " + localRoot + ". " + __miniAErrMsg(e) + rootHint)
+      }
+    }
+  }
+
   args.label = __miniAMcpWikiDefaultLabel(args, cfg)
 
   global.__miniAMcpWiki = {
