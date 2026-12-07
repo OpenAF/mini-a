@@ -14,7 +14,8 @@ global._mini_a_web_dispose = function(id) { delete global.__conversations[id] }
 var advanced
 try {
   io.mkdir(root + '/wiki'); io.writeFileString(root + '/wiki/page.md', '# Web test\n\nA page to repair.\n')
-  advanced = new MiniAAdvanced({ homedir: root, webadvancedpath: root + '/sessions', usehistory: false, usewiki: true, wikiaccess: 'rw', wikiroot: root + '/wiki', dreamwikillm: false })
+  var math = { id: 'math', type: 'ojob', options: { job: __miniAPath('mcps/mcp-math.yaml') } }
+  advanced = new MiniAAdvanced({ mcp: math, homedir: root, webadvancedpath: root + '/sessions', usehistory: false, usewiki: true, wikiaccess: 'rw', wikiroot: root + '/wiki', dreamwikillm: false })
   advanced.schedule = function(fn) { jobs.push(fn); return { catch: function() {} } }
   var state = advanced.get('dream'), count = 0, phases = [], stop = false, emit = advanced.emit
   advanced.emit = function(s, type, value) {
@@ -52,6 +53,8 @@ try {
   var preview = command('/ingest "' + root + '/source" reference layout=source dryrun', false)
   check(JSON.stringify(preview).indexOf('reference/guide/setup.md') >= 0, 'shared ingestion command forwards source layout')
   check(!io.fileExists(root + '/wiki/reference/guide/setup.md'), 'shared ingestion preview writes no pages')
+  var mcpPreview = command('/ingest math type=mcp tool=calculate args=\"{\\\"operation\\\": \\\"add\\\", \\\"values\\\": [10, 5]}\" dryrun', false)
+  check(JSON.stringify(mcpPreview).indexOf('planned_call') >= 0, 'shared ingestion command keeps quoted JSON arguments')
   var topic = command('/dream reorg topics')
   check(topic.reason === 'approval-required' && topic.organization === 'topics', 'shared topic command retains approval gate')
   command('/set dreamwikiapproval never', false)

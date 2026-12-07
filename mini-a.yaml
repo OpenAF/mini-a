@@ -1261,6 +1261,24 @@ help:
     desc     : Allow pruning a completely observed empty source (default false)
     mandatory: false
     options  : ["true", "false"]
+  - name     : ingestsource
+    desc     : Source path, URL, video ID or configured MCP connection ID
+    mandatory: false
+  - name     : ingesttype
+    desc     : Wiki ingestion source type (auto, markdown, repo, url, s3, s3browse, youtube, mcp)
+    mandatory: false
+  - name     : ingestlang
+    desc     : YouTube caption language (default en)
+    mandatory: false
+  - name     : ingesttool
+    desc     : Tool name on the configured MCP connection
+    mandatory: false
+  - name     : ingestargs
+    desc     : JSON or SLON object of MCP tool arguments
+    mandatory: false
+  - name     : ingestselection
+    desc     : JSON or SLON array of MCP result field paths
+    mandatory: false
   - name     : ingestsourceid
     desc     : Stable logical ingestion origin identity
     mandatory: false

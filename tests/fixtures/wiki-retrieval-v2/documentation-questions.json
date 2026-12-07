@@ -1,0 +1,280 @@
+{
+  "revision": "169b952be9e7969238a9f789fff7eb457c386b46",
+  "questions": [
+    {
+      "id": "q01",
+      "split": "tuning",
+      "category": "exact",
+      "query": "What is the default value of webhandoffttl?",
+      "support": [
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "| `webhandoffttl` | `300`",
+          "claim": "300 seconds"
+        }
+      ]
+    },
+    {
+      "id": "q02",
+      "split": "tuning",
+      "category": "paraphrase",
+      "query": "How can a reader reject the linguistic setup chosen when a collection was published?",
+      "support": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "Use `readPolicy: strict`",
+          "claim": "Use readPolicy: strict"
+        }
+      ]
+    },
+    {
+      "id": "q03",
+      "split": "tuning",
+      "category": "cross-page",
+      "query": "How do I launch the browser wiki interface, and how do I discover the names of secondary wikis?",
+      "support": [
+        {
+          "path": "WIKI-QUICKSTART.md",
+          "anchor": "mini-a wikiquery=true wikiroot=./mywiki onport=8888",
+          "claim": "Run mini-a with wikiquery, wikiroot and onport"
+        },
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "wiki op=mounts",
+          "claim": "Run wiki op=mounts"
+        }
+      ]
+    },
+    {
+      "id": "q04",
+      "split": "tuning",
+      "category": "overview",
+      "query": "Which operations inspect, rebuild, and continue a paused wiki graph upgrade?",
+      "support": [
+        {
+          "path": "WIKI-GRAPH-V2.md",
+          "anchor": "Continue an unfinished staged upgrade",
+          "claim": "Preview via graph.upgrade, apply graph.upgrade, continue via graph.resume"
+        }
+      ]
+    },
+    {
+      "id": "q05",
+      "split": "tuning",
+      "category": "code",
+      "query": "Give the two commands from the wiki quickstart for hydrating ./mywiki from ./docs.",
+      "support": [
+        {
+          "path": "WIKI-QUICKSTART.md",
+          "anchor": "ojob utils/wikiHydrate.yaml wikiroot=./mywiki source=./docs",
+          "claim": "mini-a wikihydrate=true wikiroot=./mywiki source=./docs and ojob utils/wikiHydrate.yaml wikiroot=./mywiki source=./docs"
+        }
+      ]
+    },
+    {
+      "id": "q06",
+      "split": "tuning",
+      "category": "version",
+      "query": "Can a read-only reader migrate an obsolete pre-schema-3 serving generation?",
+      "support": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "Parser version 6 and the schema-3 routed catalogue",
+          "claim": "No, writable reindex is needed"
+        }
+      ]
+    },
+    {
+      "id": "q07",
+      "split": "tuning",
+      "category": "unanswerable",
+      "query": "Which Mini-A CLI flag enables verified quotations from local audio waveforms?",
+      "support": []
+    },
+    {
+      "id": "q08",
+      "split": "held-out",
+      "category": "exact",
+      "query": "What is the default wiki graph adjacency visit ceiling for maxGraphEdges?",
+      "support": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "`maxGraphEdges` defaults to 256",
+          "claim": "256 visits"
+        }
+      ]
+    },
+    {
+      "id": "q09",
+      "split": "held-out",
+      "category": "exact",
+      "query": "Which two properties separately authenticate task dispatch and dynamic registration?",
+      "support": [
+        {
+          "path": "WORKERS-QUICKSTART.md",
+          "anchor": "`apitoken` and `workerregtoken` are separate secrets",
+          "claim": "apitoken for dispatch, workerregtoken for registration"
+        }
+      ]
+    },
+    {
+      "id": "q10",
+      "split": "held-out",
+      "category": "paraphrase",
+      "query": "Can I pause an expensive reconstruction and keep consulting the earlier map while work is unfinished?",
+      "support": [
+        {
+          "path": "WIKI-GRAPH-V2.md",
+          "anchor": "the old graph continues",
+          "claim": "Yes, the previous graph stays usable until verified publication; partial upgrades can resume"
+        }
+      ]
+    },
+    {
+      "id": "q11",
+      "split": "held-out",
+      "category": "paraphrase",
+      "query": "How do I attach the note I’m looking at to a fresh conversation in another tab without immediately running it?",
+      "support": [
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "pre-filled but not submitted",
+          "claim": "Use signed POST /handoff to prefill a goal draft in a new tab; then submit manually"
+        }
+      ]
+    },
+    {
+      "id": "q12",
+      "split": "held-out",
+      "category": "cross-page",
+      "query": "After editing a source document, which quickstart action refreshes it, and can graph expand against an old revision as factual evidence?",
+      "support": [
+        {
+          "path": "WIKI-QUICKSTART.md",
+          "anchor": "Source changed: re-run hydrate",
+          "claim": "Re-run hydrate"
+        },
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "Graph support must match the pinned source revision",
+          "claim": "No, graph support must match current/pinned source evidence"
+        }
+      ]
+    },
+    {
+      "id": "q13",
+      "split": "held-out",
+      "category": "cross-page",
+      "query": "Can I use a staged wiki graph upgrade without the original imported source, and does repeating hydration process unchanged sources?",
+      "support": [
+        {
+          "path": "WIKI-GRAPH-V2.md",
+          "anchor": "No original ingest source",
+          "claim": "No original ingest source required for upgrade"
+        },
+        {
+          "path": "WIKI-QUICKSTART.md",
+          "anchor": "unchanged sources are skipped",
+          "claim": "Repeating hydration skips unchanged sources"
+        }
+      ]
+    },
+    {
+      "id": "q14",
+      "split": "held-out",
+      "category": "overview",
+      "query": "What does Wiki Dream do, and how do I preview it before reorganizing?",
+      "support": [
+        {
+          "path": "WIKI-QUICKSTART.md",
+          "anchor": "A dream reorganizes the wiki",
+          "claim": "Merges duplicates, fixes links, adds indexes and refreshes graph; dreamwikimode=plan previews"
+        }
+      ]
+    },
+    {
+      "id": "q15",
+      "split": "held-out",
+      "category": "overview",
+      "query": "How does lexical reconciliation discover relationships, and what does it use to ground them?",
+      "support": [
+        {
+          "path": "WIKI-GRAPH-V2.md",
+          "anchor": "Candidates come from the entire eligible primary wiki",
+          "claim": "Uses resolved links, metadata postings, grounded normalized concepts and optional V2 index"
+        },
+        {
+          "path": "WIKI-GRAPH-V2.md",
+          "anchor": "Grounding reuses independent",
+          "claim": "Grounds via independent MENTIONS memberships/shared concepts, no similarity-only factual link"
+        }
+      ]
+    },
+    {
+      "id": "q16",
+      "split": "held-out",
+      "category": "code",
+      "query": "Give the graph rollback command for a read-only preview, including its runId and preview params.",
+      "support": [
+        {
+          "path": "WIKI-GRAPH-V2.md",
+          "anchor": "operation=graph.rollback",
+          "claim": "ojob utils/wikiOps.yaml operation=graph.rollback wikiroot=/path/wiki usewikigraph=true wikiaccess=rw confirm=true params JSON with runId and preview:true"
+        }
+      ]
+    },
+    {
+      "id": "q17",
+      "split": "held-out",
+      "category": "code",
+      "query": "Give the short CLI example launching a worker on port 8080 with specialties math and calculation.",
+      "support": [
+        {
+          "path": "WORKERS-QUICKSTART.md",
+          "anchor": "mini-a workermode=true onport=8080 apitoken=secret",
+          "claim": "mini-a workermode=true onport=8080 apitoken=secret workername=calc-worker workerdesc=Arithmetic and unit conversion workerspecialties=math,calculation"
+        }
+      ]
+    },
+    {
+      "id": "q18",
+      "split": "held-out",
+      "category": "version",
+      "query": "What happens to v4 artifacts after the parser v5 repeated Constructor heading fix, and how do you recover?",
+      "support": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "Repeated headings named `Constructor` previously collided",
+          "claim": "v5 refuses v4 artifacts; writable reindex builds v5"
+        }
+      ]
+    },
+    {
+      "id": "q19",
+      "split": "held-out",
+      "category": "version",
+      "query": "Can a V2 search with applicability version 2.8 use an undeclared version or infer a nearest semantic version?",
+      "support": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "anchor": "missing applicability is unknown and excluded",
+          "claim": "No; declared exact string/array matching, unknown excluded, no implicit semantic version comparison"
+        }
+      ]
+    },
+    {
+      "id": "q20",
+      "split": "held-out",
+      "category": "unanswerable",
+      "query": "What is the default Chrome extension ID for Mini-A browser-only wiki sync?",
+      "support": []
+    },
+    {
+      "id": "q21",
+      "split": "held-out",
+      "category": "unanswerable",
+      "query": "Which Mini-A Wiki Dream setting sends completed graph upgrades to a GitHub Checks API endpoint?",
+      "support": []
+    }
+  ]
+}

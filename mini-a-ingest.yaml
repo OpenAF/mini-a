@@ -2,7 +2,7 @@
 help:
   text   : |
     Ingest knowledge into a Mini-A wiki from a documentation folder, a git repository
-    (local checkout or clone URL) or a web page. Local sources may include text,
+    (local checkout or clone URL), a web page, YouTube captions or an MCP tool result. Local sources may include text,
     Office documents, PDFs and PNG/JPEG images. Documents use Tika; images require
     a vision-capable modelvisual/OAF_VISUAL_MODEL (falling back to OAF_MODEL). Other passive structured formats advertised by
     the installed oafp are converted to Markdown before wiki ingestion.
@@ -17,7 +17,7 @@ help:
       ojob mini-a-ingest.yaml ingestsource=./docs wikiroot=/tmp/w1 ingestdryrun=true
   expects:
   - name     : ingestsource
-    desc     : Folder, document, Git repository, S3 URI or Browse API URL to ingest
+    desc     : Folder, document, repository, URL, video ID or MCP connection ID to ingest
     example  : "./docs"
     mandatory: true
   - name     : wikiroot
@@ -25,7 +25,22 @@ help:
     example  : "/tmp/wiki"
     mandatory: false
   - name     : ingesttype
-    desc     : Source type (markdown, repo, url, s3, s3browse) - auto-detected when omitted
+    desc     : Source type (markdown, repo, url, s3, s3browse, youtube, mcp) - auto-detected when omitted
+    mandatory: false
+  - name     : ingestlang
+    desc     : YouTube caption language (default en)
+    mandatory: false
+  - name     : ingesttool
+    desc     : Tool name on the configured MCP connection
+    mandatory: false
+  - name     : ingestargs
+    desc     : JSON or SLON object of MCP tool arguments
+    mandatory: false
+  - name     : ingestselection
+    desc     : JSON or SLON array of MCP result field paths
+    mandatory: false
+  - name     : mcp
+    desc     : Configured MCP connections with IDs, in JSON or SLON
     mandatory: false
   - name     : ingestsection
     desc     : Wiki section to write into (default - derived from the source name)

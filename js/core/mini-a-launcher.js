@@ -11,7 +11,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "ingestallowemptyprune", "ingestchunkchars", "ingestconcurrency", "ingestdryrun", "ingestexclude", "ingestforce", "ingestinclude",
     "ingestindependent", "ingestlayout", "ingestledger", "ingestmaxfilekb", "ingestmode", "ingestprune", "ingestsection",
     "ingestexcluderegex", "ingestendpoint", "ingestregion", "ingestbrowsemount", "ingestbrowseprefix", "ingestsourcelinks", "ingestformat",
-    "ingestsource", "ingestsourceid", "ingesttype", "lccontextlimit", "maxauditrecords", "maxtotalsteps", "runmaxtokens", "runmaxtimems", "mcpproxyallow",
+    "ingestsource", "ingestsourceid", "ingesttype", "ingestlang", "ingesttool", "ingestargs", "ingestselection", "lccontextlimit", "maxauditrecords", "maxtotalsteps", "runmaxtokens", "runmaxtimems", "mcpproxyallow",
     "mcpproxydeny", "mcpproxynative", "nologtrunc", "skillcontextchars", "skillmanifestchars", "skillmaxautoload", "specfile",
     "taskfile", "trackchanges", "useeditor", "warnunknownargs", "wikidreambudget", "wikigraphautosave", "wikigraphsavedebouncems",
     "wikiingestbudget", "wikiingestmaxcalls", "wikillmbudget", "wikimaxprompttokens", "wikimetacache", "wikitelemetry",

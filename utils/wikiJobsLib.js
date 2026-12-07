@@ -132,9 +132,10 @@ var wikiJobsPrepare = function(args, opts) {
 var wikiJobsIngestArgs = function(prepared, args) {
   var source = wikiJobsStr(args.source)
   if (source.length === 0) source = wikiJobsStr(args.ingestsource)
-  if (source.length === 0) throw "source (the folder to ingest) is mandatory"
+  if (source.length === 0) throw "An ingestion source is mandatory"
   var remote = /^[a-z][a-z0-9+.-]*:\/\//i.test(source) || /^[^@\s]+@[^:\s]+:/.test(source)
-  if (!remote) {
+  var type = String(prepared.args.ingesttype || "").trim().toLowerCase()
+  if (!remote && ["mcp", "youtube"].indexOf(type) < 0) {
     var f = new java.io.File(source)
     if (!f.isDirectory()) throw "Source directory not found: " + source
     source = wikiJobsCanonical(source)

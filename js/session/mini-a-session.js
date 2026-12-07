@@ -1173,8 +1173,12 @@ function MiniAInteractiveSession(args, adapter) {
     absorboutput   : { type: "string", description: "External absorption plan directory (required for read-only planning)." },
     absorbmaxpages : { type: "number", default: 100, description: "Maximum selected absorption pages." },
     absorbmaxtokens: { type: "number", default: 100000, description: "Aggregate absorption model input token estimate limit." },
-    ingestsource   : { type: "string", description: "Folder, git repository or page URL to ingest into the wiki." },
-    ingesttype     : { type: "string", description: "Ingest source type: markdown, repo, url, s3 or s3browse (auto-detected when unset)." },
+    ingestsource   : { type: "string", description: "Path, URL, video ID or configured MCP connection ID to ingest into the wiki." },
+    ingestlang     : { type: "string", description: "YouTube caption language (default en)." },
+    ingesttool     : { type: "string", description: "Tool on the configured MCP connection." },
+    ingestargs     : { type: "string", description: "MCP tool arguments as JSON or SLON." },
+    ingestselection: { type: "string", description: "MCP result field paths as JSON or SLON." },
+    ingesttype     : { type: "string", description: "Ingest source type: markdown, repo, url, s3, s3browse, youtube or mcp (auto-detected when unset)." },
     ingestlayout: { type: "string", default: "source", description: "New-page layout: flat or source folders." },
     ingestsection  : { type: "string", description: "Wiki section ingested pages are written into." },
     ingestinclude  : { type: "string", description: "Comma-separated path fragments to include when ingesting." },
@@ -1281,7 +1285,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
     { category: "Delegation and servers", subcategory: "Worker registry", names: "workerevictionttl workermode workerreg workerreginterval workerregtoken workerregurl workers workerskills workertags workerurl".split(" ") },
@@ -7896,11 +7900,13 @@ function MiniAInteractiveSession(args, adapter) {
       if (lower === "allowemptyprune") { flags.allowemptyprune = true; return }
       if (lower.indexOf("layout=") === 0) { flags.layout = p.substring(7); return }
       if (lower.indexOf("sourceid=") === 0) { flags.sourceid = p.substring(9); return }
+      var option = p.match(/^(type|lang|tool|args|selection)=(.*)$/i)
+      if (option) { flags[option[1].toLowerCase()] = option[2]; return }
       operands.push(p)
     })
 
     if (operands.length > 2) {
-      print(colorifyText("Usage: /ingest <folder|repo-url|page-url> [section] [dryrun] [force] [prune] [allowemptyprune] [sourceid=<id>] [layout=flat|source] [independent]", errorColor))
+      print(colorifyText("Usage: /ingest <source> [section] [type=...] [lang=...] [tool=...] [args=...] [selection=...] [dryrun] [force] [prune] [allowemptyprune] [sourceid=<id>] [layout=flat|source] [independent]", errorColor))
       print(colorifyText('  Ingests a docs folder, git repo or web page into the active wiki. Quote paths with spaces: /ingest "/path/My Docs" "Team Docs"', hintColor))
       return
     }
@@ -7935,6 +7941,9 @@ function MiniAInteractiveSession(args, adapter) {
     if (flags.allowemptyprune) ingestArgs.ingestallowemptyprune = "true"
     if (flags.layout) ingestArgs.ingestlayout = flags.layout
     if (flags.sourceid) ingestArgs.ingestsourceid = flags.sourceid
+    ;["type", "lang", "tool", "args", "selection"].forEach(function(option) {
+      if (isDef(flags[option])) ingestArgs["ingest" + option] = flags[option]
+    })
 
     try {
       if (recoveryCommand || operands.length === 0) {

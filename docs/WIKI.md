@@ -710,6 +710,40 @@ ojob mini-a-ingest.yaml ingestsource=./docs wikiroot=/tmp/wiki ingestmode=auto
 mini-a dream=true usewiki=true dreamwikimode=plan
 ```
 
+### YouTube captions and MCP tool results
+
+A supported YouTube video URL imports existing captions. Set `ingestlang` to choose
+the caption language (English by default). Use `ingesttype=youtube` with a bare
+video ID, or `ingesttype=url` to read the webpage. Repeated imports of the same
+video and language update one wiki page.
+
+```bash
+ojob mini-a-ingest.yaml ingestsource='<youtube-video-url>' ingestlang=pt wikiroot=/tmp/wiki
+ojob mini-a-ingest.yaml wikiroot=/tmp/wiki ingesttype=mcp ingestsource=math \
+  'mcp=(id:math,type:ojob,options:(job:mcps/mcp-math.yaml))' \
+  ingesttool=calculate 'ingestargs={"operation":"add","values":[10,5]}' ingestmode=normalize
+```
+
+For MCP, `ingestsource` selects a configured connection ID and `ingesttool` selects
+an advertised tool. Supply arguments as a JSON or SLON object. The whole result is
+imported by default. To keep specific fields, provide an array of Studio field
+paths such as `ingestselection='[[0,"rows","title"]]'`. The first path component
+selects a content block. A path through an array selects fields from every item.
+
+MCP dry-run validates the connection, tool and arguments without invoking the
+tool. The result size, available fields and page changes are known only after a
+call. Each explicit import can affect the connected system. After a timeout,
+check that system before calling again. Equivalent arguments and selection use
+the same page. Set `ingestsourceid` to keep one page while changing the arguments.
+
+The console, TUI and web sessions use the same command with launch-configured
+connections. For example, enter
+`/ingest math type=mcp tool=calculate args='{"operation":"add","values":[10,5]}' dryrun`
+or `/ingest "<youtube-video-url>" lang=pt`.
+For `wikiOps` operation `ingest.run`, pass `source`, `type`, `lang`, `tool`,
+`args` and `selection` in the operation parameters. `wikiHydrate` takes
+`source` plus the same prefixed job options shown above.
+
 ### S3 and HTTP Browse ingestion
 
 Use a bucket and prefix directly with the S3 oPack, or use the HTTP Browse API

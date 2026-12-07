@@ -13,7 +13,7 @@ var MiniAWikiOps = function(args, logFn) {
 MiniAWikiOps.settings = function(args) {
   var out = {}
   Object.keys(args).forEach(function(k) {
-    if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modeldec", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor"].indexOf(k) >= 0) out[k] = args[k]
+    if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modeldec", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor", "mcp", "plugins", "pluginsroot", "pluginsroots", "homedir", "agentDir"].indexOf(k) >= 0) out[k] = args[k]
   })
   delete out.wikiman
   delete out.wikimanager
@@ -139,7 +139,7 @@ MiniAWikiOps.catalog = (function() {
   ;["plan", "apply", "repair", "reindex", "graph", "indexes", "reorg"].forEach(function(op) {
     add("dream." + op, "Dream", op, op !== "plan", op === "reorg" ? [["instructions", "Additional reorg guidance (optional)", ""], ["organize", "Organization: none or topics", "none"]] : [], {}, op === "reorg" ? "Live agent changes; no automatic rollback. A rerun may produce different edits." : "")
   })
-  add("ingest.run", "Ingestion & absorption", "Ingest sources (preview by default)", true, [["source", "Folder, repository URL or page URL"], ["section", "Destination section", ""], ["layout", "New-page layout: flat or source", "source"]], { dryrun: true })
+  add("ingest.run", "Ingestion & absorption", "Ingest sources (preview by default)", true, [["source", "Folder, URL, video ID or MCP connection ID"], ["section", "Destination section", ""], ["layout", "New-page layout: flat or source", "source"]], { dryrun: true })
   add("ingest.recovery", "Ingestion & absorption", "List ingestion recovery", false)
   add("ingest.resume", "Ingestion & absorption", "Resume ingestion", true, [["id", "Recovery ID"]])
   add("ingest.discard", "Ingestion & absorption", "Discard ingestion recovery", true, [["id", "Recovery ID"]], {}, "Archives recovery; already-written pages are retained. This is not rollback.")
@@ -187,7 +187,7 @@ MiniAWikiOps.prototype.spec = function(id, params) {
     }
   })
   ;["contentfile", "output"].forEach(function(k) { if (isString(p[k]) && p[k]) p[k] = MiniAWikiOps.absolute(p[k]) })
-  if (id === "ingest.run" && isString(p.source) && !/^[a-z]+:\/\/|^[^@]+@[^:]+:/i.test(p.source)) p.source = MiniAWikiOps.absolute(p.source)
+  if (id === "ingest.run" && ["mcp", "youtube"].indexOf(String(p.type || "").trim().toLowerCase()) < 0 && isString(p.source) && !/^[a-z]+:\/\/|^[^@]+@[^:]+:/i.test(p.source)) p.source = MiniAWikiOps.absolute(p.source)
   if (id === "absorb.plan" && isString(p.spec) && io.fileExists(p.spec)) p.spec = MiniAWikiOps.absolute(p.spec)
   if (id === "absorb.plan" && isMap(p.spec) && isArray(p.spec.sources)) p.spec.sources.forEach(function(source) { if (source.root) source.root = MiniAWikiOps.absolute(source.root) })
   return { operation: id, params: p }
@@ -237,6 +237,7 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
 MiniAWikiOps.prototype.command = function(spec, gates) {
   var values = merge(clone(this.args), { operation: spec.operation, params: spec.params }), required = [], self = this
   delete values.editor
+  if (spec.operation !== "ingest.run") delete values.mcp
   if (MiniAWikiOps.mutates(spec)) values.confirm = gates && toBoolean(gates.confirm) === true
   if (spec.operation === "dream.reorg") {
     values.backupconfirmed = gates && toBoolean(gates.backupconfirmed) === true
@@ -246,7 +247,7 @@ MiniAWikiOps.prototype.command = function(spec, gates) {
     var v = values[k]
     if (isUnDef(v)) return
     var raw = isObject(v) ? JSON.stringify(v) : String(v)
-    if (MiniAWikiOps.sensitive(k, v)) {
+    if (MiniAWikiOps.sensitive(k, v) || spec.operation === "ingest.run" && (k === "params" && isDef(v.args) || k === "ingestargs" || k === "mcp")) {
       var env = "MINIA_WIKIOPS_" + k.toUpperCase()
       required.push(env + " must contain the original " + k + " value (JSON for objects)")
       parts.push(k + '=\"${' + env + ':?Set ' + env + '}\"')

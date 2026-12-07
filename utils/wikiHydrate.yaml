@@ -1,7 +1,7 @@
 # Author: Nuno Aguiar
 help:
   text: |
-    Hydrate a local Mini-A wiki from a source folder, then compact its serving index.
+    Hydrate a local Mini-A wiki from an ingestion source, then compact its serving index.
     Stop other readers and writers of the wiki first: compaction rebuilds the
     serving index offline and reclaims unreachable artifacts.
 
@@ -20,7 +20,7 @@ help:
     desc: Local wiki directory (created when missing)
     mandatory: true
   - name: source
-    desc: Folder to ingest (a git repository or page URL also works)
+    desc: Folder, repository, URL, video ID or configured MCP connection ID
     mandatory: true
   - name: mode
     desc: "Mode preset for model and settings (default poweruser; none to skip)"

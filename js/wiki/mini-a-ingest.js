@@ -15,6 +15,7 @@ loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ingest-sources.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ingest-asciidoc.js"))
 loadLib(__miniAPath("js/wiki/mini-a-source-links.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ingest-documents.js"))
 
 var MiniAIngest = function(ingestArgs, logFn) {
   // Live managers contain reader back-references and must never be deep-cloned.
@@ -91,8 +92,9 @@ MiniAIngest.prototype._csv = function(name) {
 // Infer the source type unless the caller selected an adapter.
 MiniAIngest.prototype._resolveSourceType = function(source) {
   var explicit = isString(this._args.ingesttype) ? this._args.ingesttype.trim().toLowerCase() : "auto"
-  if (["markdown", "repo", "url", "s3", "s3browse"].indexOf(explicit) >= 0) return explicit
+  if (["markdown", "repo", "url", "s3", "s3browse", "youtube", "mcp"].indexOf(explicit) >= 0) return explicit
   var s = String(source || "").trim()
+  if (__miniAIngestYoutubeUrl(s)) return "youtube"
   if (/^s3:\/\//i.test(s)) return "s3"
   if (/^https?:\/\//i.test(s)) return /\.git$/i.test(s) || /github\.com|gitlab\.com|bitbucket\.org/i.test(s) ? "repo" : "url"
   if (io.fileExists(s + "/.git")) return "repo"
@@ -103,6 +105,8 @@ MiniAIngest.prototype._resolveSourceType = function(source) {
 MiniAIngest.prototype._resolve = function(source) {
   var type = this._resolveSourceType(source)
   var s = String(source || "").trim()
+
+  if (type === "youtube" || type === "mcp") return __miniAIngestDocument(s, type, this._args)
 
   if (type === "s3" || type === "s3browse") {
     var options = this._remoteOptions()
@@ -238,6 +242,13 @@ MiniAIngest.prototype._discover = function(resolved) {
   var self = this
   // io.listFiles returns canonical paths. Temporary clone roots can still
   // contain aliases such as /var -> /private/var on macOS.
+  if (isFunction(resolved.read)) {
+    var name = resolved.name
+    var filtered = this._shouldSkipPath(name, false)
+    var present = {}
+    present[name] = { ignored: filtered, directory: false, reason: filtered ? "filtered" : "" }
+    return { sources: filtered ? [] : [{ id: name, rel: name, title: resolved.title, read: resolved.read }], present: present, complete: true, errors: [] }
+  }
   var sourceFile = new java.io.File(String(resolved.root)).getCanonicalFile()
   var root = String(resolved.single ? sourceFile.getParent() : sourceFile.getPath())
   var maxKb = this._num("ingestmaxfilekb", 512)
@@ -411,7 +422,7 @@ MiniAIngest.prototype._ingestMode = function() {
 
 MiniAIngest.prototype._normalizedPage = function(wm, source, content, mode) {
   var raw = mode === "raw" ? String(content) : (isFunction(wm.knowledgeNormalize) ? wm.knowledgeNormalize(content) : String(content))
-  var title = String(source.rel || source.id || "source").replace(/\.[^.]+$/, "").replace(/[-_]/g, " ")
+  var title = source.title || String(source.rel || source.id || "source").replace(/\.[^.]+$/, "").replace(/[-_]/g, " ")
   var m = raw.match(/^#\s+(.+)$/m); if (m) title = m[1].trim()
   var desc = raw.replace(/^---[\s\S]*?---\s*/m, "").replace(/^#.*$/m, "").replace(/```[\s\S]*?```/g, "").replace(/\s+/g, " ").trim().substring(0, 280)
   if (!/^#\s+/m.test(raw)) raw = "# " + title + "\n\n" + raw
@@ -524,7 +535,7 @@ MiniAIngest.prototype._wikiPathFor = function(section, source, layout) {
 
 // Resolve source-relative page links against this ingestion's actual destinations.
 MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body, mapping, result) {
-  if (src.url) return body
+  if (src.url || isFunction(src.read)) return body
   var missing = result.unresolved_links || (result.unresolved_links = [])
   var resolve = function(url) {
     if (/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url)) return url
@@ -557,6 +568,7 @@ MiniAIngest.prototype._defaultSection = function(resolved, source) {
   if (isString(this._args.ingestsection) && this._args.ingestsection.trim().length > 0) {
     return this._args.ingestsection.trim().replace(/^\/+|\/+$/g, "")
   }
+  if (resolved.type === "youtube" || resolved.type === "mcp") return resolved.type
   var base = resolved.remote ? resolved.remote.prefix || resolved.remote.bucket || resolved.remote.mount : isString(resolved.origin) ? resolved.origin : (isString(resolved.root) ? resolved.root : String(source || ""))
   var name = String(base).replace(/\.git$/i, "").replace(/\/+$/, "").split("/").pop()
   name = String(name).replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-|-$/g, "").toLowerCase()
@@ -1039,6 +1051,8 @@ MiniAIngest.prototype.run = function() {
     // Discover recovery using the original source identity before resolving or
     // cloning it. Stored replacement pages do not require the source to exist.
     this._excludeRegex = __miniAIngestPatterns(a.ingestexcluderegex)
+    var sourceType = this._resolveSourceType(source)
+    var generated = sourceType === "youtube" || sourceType === "mcp"
     var earlyCfg = this._buildWikiConfig(), earlyRecovery
     if (isMap(earlyCfg)) {
       loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
@@ -1049,7 +1063,8 @@ MiniAIngest.prototype.run = function() {
       }
       var earlyEntries = self._recoveryEntries(descriptor)
       if (earlyEntries.some(function(e) { return e.invalid })) { result.recoveries = earlyEntries.map(function(e) { return self._recoverySummary(e) }); throw new Error("ingest-journal-corrupt: unknown recovery scope") }
-      var earlyMatches = earlyEntries.filter(function(e) {
+      var earlyMatches = generated ? [] : earlyEntries.filter(function(e) {
+        if (["mcp", "youtube"].indexOf(e.scope.type) >= 0) return false
         if (!e.record.scope || !isString(e.scope.source)) return false
         var savedSource = new java.io.File(e.scope.source)
         if (!savedSource.isAbsolute()) savedSource = new java.io.File(e.scope.cwd || ".", e.scope.source)
@@ -1071,6 +1086,7 @@ MiniAIngest.prototype.run = function() {
     if (!resolved.ok) { result.reason = "resolve-failed"; result.error = resolved.error; return result }
     this._log("[ingest] Discovering sources under " + (resolved.root || source) + "...")
     if (resolved.type === "url" && prune) { result.reason = "URL prune is unsupported: a URL is not a complete site inventory"; return result }
+    if (generated && prune) { result.reason = "Prune requires a collection source"; return result }
     result.type = resolved.type
     var found = resolved.type === "url" ? { sources: resolved.urls.map(function(u) { return { id: u, rel: u, url: u } }), present: {}, complete: true, errors: [] } : this._discover(resolved)
     result.discovery = { complete: found.complete === true, errors: found.errors || [], present: found.present || {} }
@@ -1130,6 +1146,12 @@ MiniAIngest.prototype.run = function() {
       self._rebaseRecovery(wm, recovery, journalPath)
       this._applyJournal(wm, recovery, journalPath, result)
       result.recovered = true; result.recovery_pending = false
+      if (generated) {
+        result.ok = true
+        result.status = "recovered"
+        result.recovery_only = true
+        return result
+      }
     }
     result.recoveries = other.map(function(e) { return self._recoverySummary(e) })
     result.recovery_pending = other.length > 0
@@ -1161,6 +1183,12 @@ MiniAIngest.prototype.run = function() {
     var manifest = wm.knowledgeLoadState()
     if (manifest._corrupt) throw new Error("corrupt manifest: ownership cannot be reconstructed safely")
     var statePath = wm._knowledgeStatePath(), baselineToken = io.fileExists(statePath) ? io.readFileString(statePath) : "", baseline = stringify(manifest, __, "")
+    if (dry && isFunction(resolved.preview)) {
+      if (found.sources.length) result.planned_call = resolved.preview()
+      result.ok = true
+      result.status = "planned"
+      return result
+    }
     var linkSettings = __miniAIngestData(a.ingestsourcelinks)
     if (isDef(linkSettings) && !isMap(linkSettings)) throw new Error("Expected source links as a map")
     var linkSpec = resolved.remote || a.ingestlinkspec
@@ -1736,6 +1764,14 @@ MiniAIngest.prototype._asciiDoc = function(src, rel, raw, read) {
 }
 
 MiniAIngest.prototype._readSource = function(src) {
+  if (isFunction(src.read)) {
+    var limit = this._num("ingestmaxfilekb", 512) * 1024
+    if (!isFinite(limit) || limit <= 0) throw new Error("Generated sources require a positive ingestmaxfilekb")
+    var markdown = src.read(limit)
+    if (!isString(markdown) || !markdown.trim()) throw new Error("Source returned empty Markdown")
+    if (MiniAIngestAdapter.bytes(markdown).length > limit) throw new Error("Markdown exceeds ingestmaxfilekb")
+    return markdown
+  }
   if (isString(src.path)) this._fileAccess.assert(src.path)
   if (isString(src.url)) this._fileAccess.url(src.url)
   if (isString(src.url) && (/\.(adoc|asciidoc|asc)(?:[?#]|$)/i.test(src.url) || this._args.ingestformat === "asciidoc")) {
