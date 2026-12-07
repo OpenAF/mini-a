@@ -526,7 +526,7 @@ filesHash:
   js/wiki/mini-a-ingest-outbound.js: 910e783df7e9dde0744fa22eb43581b85a6f8eff
   js/wiki/mini-a-ingest-sources.js: cb038612f975f468c55fc785fdd6f4225cdaec65
   js/wiki/mini-a-ingest.js: 02139a5938e6e5c29b6ffe2f9b4cd47fc750d25c
-  js/wiki/mini-a-mcp-wiki.js: 8c0bf6face47380e1b895890bbf87cfc880ff6e3
+  js/wiki/mini-a-mcp-wiki.js: ddb8ded48de783325244129dff92dc52a872a1a3
   js/wiki/mini-a-office-parts.js: 775a9f35eb18ab22b70872561a1fa6ace372334c
   js/wiki/mini-a-source-links.js: ab0c326df3daf38746587aef24acfe9894f6f77c
   js/wiki/mini-a-wiki-embeddings.js: 258805ed2e05b125c6d48081869036f09fc75070
