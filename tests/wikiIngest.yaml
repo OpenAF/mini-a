@@ -2,6 +2,18 @@ include:
 - oJobTest.yaml
 
 jobs:
+- name: MiniA Wiki Ingest Tests::SourceIndexLandingPage
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestReconcile.js").testSourceIndexLandingPage
+
+- name: MiniA Wiki Ingest Tests::SourceIndexReplacePreview
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestReconcile.js").testSourceIndexReplacePreview
+
+- name: MiniA Wiki Ingest Tests::NonModelDescriptions
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestReconcile.js").testNonModelDescriptions
+
 - name: MiniA Wiki Ingest Tests::OfficePartRecovery
   to: oJob Test
   exec: args.func = require("tests/wikiIngestReconcile.js").testOfficePartRecovery
@@ -435,6 +447,9 @@ jobs:
   exec: args.func = require("tests/wikiIngestReconcile.js").testPreparedRecoveryWithIncompleteOrigin
 
 todo:
+- MiniA Wiki Ingest Tests::SourceIndexLandingPage
+- MiniA Wiki Ingest Tests::SourceIndexReplacePreview
+- MiniA Wiki Ingest Tests::NonModelDescriptions
 - MiniA Wiki Ingest Tests::OfficePartRecovery
 - MiniA Wiki Ingest Tests::OfficeParserErrorCodes
 - MiniA Wiki Ingest Tests::ImageBudgetDryRunAndCache

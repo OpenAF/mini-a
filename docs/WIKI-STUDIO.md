@@ -254,6 +254,12 @@ pages for skipped files and keeps a partially imported ad-hoc source available
 for retry. If every selected file is skipped, Apply is unavailable. Configure
 `OAF_VISUAL_MODEL` or a vision-capable `OAF_MODEL` to describe images.
 
+If an imported `index.md` would replace a destination index, preview lists the
+source and its destination. Select **Replace existing index** for each listed
+conflict before choosing **Import into wiki**. A change to either revision
+requires another preview. The previous index is saved in the ingestion backup;
+the regular force option does not approve any replacement.
+
 Upload Markdown (`.md`, `.markdown`), plain text (`.txt`), Word (`.doc`, `.docx`),
 Excel (`.xls`, `.xlsx`), PowerPoint (`.ppt`, `.pptx`), RTF, PDF, PNG or JPEG as
 individual files, from a folder, or in one ZIP. Office, RTF and PDF text extraction

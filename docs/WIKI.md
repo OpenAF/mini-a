@@ -932,6 +932,39 @@ Resolve a conflict by reviewing and restoring the last ingestion-managed version
 or preserve the edited page separately and remove the managed destination using wiki
 tools before retrying. Never discard the manifest to bypass ownership protection.
 
+For non-model text imports (`raw`, `normalize`, and the deterministic branch of
+`auto`), retain the source's front-matter `description` when present. Otherwise
+use a short excerpt of the first prose sentence, up to 160 characters; headings,
+lists, tables and code do not become summaries. The generated index's **Summary**
+column reads that description. The page body and model-generated descriptions
+are unaffected.
+
+A source `index.md` is the folder's landing page when using source layout.
+The root source index is also supported in flat layout; a nested index flattened
+into an ordinary page is not a landing page. Preserve authored navigation and
+front matter, fill missing wiki metadata, and remap links to ingested destinations.
+Mini-A generates catalogs only where no imported index exists. Dream does not
+regenerate or automatically repair imported landing pages.
+
+If an existing destination index would be replaced, preview reports
+`index_replacements`. In an interactive console, `/ingest` can ask to approve
+each replacement. For an explicit command, preview and pass the reported IDs:
+
+```text
+/ingest "./docs" "Docs" dryrun
+/ingest "./docs" "Docs" replaceindex=<preview-id>
+```
+
+For the standalone job, use `ingestreplaceindex=<preview-id>`; separate multiple
+IDs with commas. Approval is specific to the source, target path, and both
+revisions. Preview again after a change. `ingestforce` alone never overwrites an
+index conflict. Indexes owned by another import require a different section or
+manual resolution. The result reports the backup ID; the previous Markdown is
+stored in the `content` field of
+`<wiki index root>/.mini-a-wiki-ingest/index-backups/<id>.json`. To restore it,
+use the wiki editor to replace that exact page with the saved Markdown. Removing a
+source index does not prune the landing page automatically.
+
 Ingestion tracks resolved source links as well as source content. Adding a missing
 link target refreshes unchanged referring pages under the normal transformation
 budgets and ownership checks. Unrelated new sources do not trigger those refreshes.
@@ -940,7 +973,7 @@ this can require model calls for distilled pages. Manual edits remain conflicts.
 
 Moved pages with a unique unchanged ingestion binding are located and rebound;
 rewritten content or multiple bindings remain conflicts. New naming collisions use
-deterministic suffixes; ingestion cannot occupy generated `index.md` pages.
+deterministic suffixes; a source index may occupy its exact landing path only under the ownership rules above.
 
 The versioned manifest is the applied-state authority. The old ledger is read only
 for conservative migration; it is not updated as a separate authority. Present legacy

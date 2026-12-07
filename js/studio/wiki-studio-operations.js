@@ -212,7 +212,8 @@ var wikiStudioRunWorker = function(config, id) {
       var cancelled = outcomes.some(function(r) { return r.status === "cancelled" || r.cancelled === true })
       var failed = outcomes.some(function(r) { return r.ok === false || r.status === "failed" })
       var partial = outcomes.some(function(r) { return r.partial === true || ["partial", "blocked"].indexOf(r.status) >= 0 || r.sync_complete === false && !params.dryrun })
-      var status = cancelled ? "cancelled" : failed ? (/^wiki\.(folder|selection)/.test(operation) && result.recovery_pending === false ? "failed" : "recovery-required") : partial ? "partial" : "completed"
+      var indexApprovalBlocked = operation === "ingest.run" && ["index-replacement-required", "stale-index-preview"].indexOf(result.reason) >= 0
+      var status = cancelled ? "cancelled" : failed ? (indexApprovalBlocked || /^wiki\.(folder|selection)/.test(operation) && result.recovery_pending === false ? "failed" : "recovery-required") : partial ? "partial" : "completed"
       var serialized = JSON.stringify(result)
       if (serialized.length > 1048576) {
         var summary = {warning:"Engine result exceeded retention limit; inspect local engine artifacts", truncated:true, terminalStatus:status}

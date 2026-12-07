@@ -7123,7 +7123,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/graph [op] [args]", description: "Interact with wiki graph; ops: build, report, query, retrieve, answer (retrieval alias; no synthesis), neighbors, path, communities, surprise, export, stats, falkor, cross (requires usewikigraph=true)" },
       { command: "/dream [memory|wiki] [mode]", description: "Consolidate memory/wiki in dream mode; modes: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, dryrun" },
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
-      { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: dryrun, force, independent. No source: recovery choices." }
+      { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
     helpCommands.push(
       { command: "/delegate <goal>", description: "Delegate using forkpolicy; modifiers: fork, clean, auto; -- preserves literal goals (requires usedelegation=true)" },
@@ -7900,13 +7900,13 @@ function MiniAInteractiveSession(args, adapter) {
       if (lower === "allowemptyprune") { flags.allowemptyprune = true; return }
       if (lower.indexOf("layout=") === 0) { flags.layout = p.substring(7); return }
       if (lower.indexOf("sourceid=") === 0) { flags.sourceid = p.substring(9); return }
-      var option = p.match(/^(type|lang|tool|args|selection)=(.*)$/i)
+      var option = p.match(/^(type|lang|tool|args|selection|replaceindex)=(.*)$/i)
       if (option) { flags[option[1].toLowerCase()] = option[2]; return }
       operands.push(p)
     })
 
     if (operands.length > 2) {
-      print(colorifyText("Usage: /ingest <source> [section] [type=...] [lang=...] [tool=...] [args=...] [selection=...] [dryrun] [force] [prune] [allowemptyprune] [sourceid=<id>] [layout=flat|source] [independent]", errorColor))
+      print(colorifyText("Usage: /ingest <source> [section] [type=...] [lang=...] [tool=...] [args=...] [selection=...] [dryrun] [force] [replaceindex=<preview-id,...>] [prune] [allowemptyprune] [sourceid=<id>] [layout=flat|source] [independent]", errorColor))
       print(colorifyText('  Ingests a docs folder, git repo or web page into the active wiki. Quote paths with spaces: /ingest "/path/My Docs" "Team Docs"', hintColor))
       return
     }
@@ -7941,7 +7941,7 @@ function MiniAInteractiveSession(args, adapter) {
     if (flags.allowemptyprune) ingestArgs.ingestallowemptyprune = "true"
     if (flags.layout) ingestArgs.ingestlayout = flags.layout
     if (flags.sourceid) ingestArgs.ingestsourceid = flags.sourceid
-    ;["type", "lang", "tool", "args", "selection"].forEach(function(option) {
+    ;["type", "lang", "tool", "args", "selection", "replaceindex"].forEach(function(option) {
       if (isDef(flags[option])) ingestArgs["ingest" + option] = flags[option]
     })
 
@@ -7951,7 +7951,22 @@ function MiniAInteractiveSession(args, adapter) {
         return
       }
       var runner = new MiniAIngest(ingestArgs, function(msg) { print(colorifyText(msg, hintColor)) })
-      var res    = runner.run()
+      var res = runner.run()
+      if (!adapter && !flags.replaceindex && !toBoolean(ingestArgs.ingestdryrun) && res.reason === "index-replacement-required" &&
+          isArray(res.index_replacements) && res.index_replacements.length &&
+          res.conflicts.length === res.index_replacements.length) {
+        var approvedIndexes = []
+        for (var i = 0; i < res.index_replacements.length; i++) {
+          var replacement = res.index_replacements[i]
+          var confirm = con.readLinePrompt(colorifyText("Replace " + replacement.page + " with " + replacement.source + "? [y/N]: ", promptColor))
+          if (!isString(confirm) || !/^(?:y|yes)$/i.test(confirm.trim())) break
+          approvedIndexes.push(replacement.replacement_id)
+        }
+        if (approvedIndexes.length === res.index_replacements.length) {
+          ingestArgs.ingestreplaceindex = approvedIndexes
+          res = new MiniAIngest(ingestArgs, function(msg) { print(colorifyText(msg, hintColor)) }).run()
+        }
+      }
       if (isMap(res) && res.ok === false) {
         print(colorifyText("Ingest " + String(res.status || "failed") + ": " + (isString(res.reason) ? res.reason : "see reported conflicts/failures") +
                            (isString(res.error) ? " — " + res.error : ""), errorColor))

@@ -2792,7 +2792,7 @@ async function sourcesView(content) {
     if (!advanced.isConnected || currentWiki?.id !== wikiId) return
     var officeParts = field(tuning.box, "Office extraction", ["auto", "always", "off"], "auto")
     var force = check(tuning.box, "Force reprocessing")
-    const actions=row(body),result=el("div",undefined,body),approval=row(body);let approved=null,expectedModelSkips,working=false;
+    const actions=row(body),result=el("div",undefined,body),approval=row(body);let approved=null,expectedModelSkips,working=false,indexChoices=[];
     var officeSelections = {}
     var officeReceipts = {}
     var picker = el("section", undefined, body)
@@ -2933,7 +2933,7 @@ async function sourcesView(content) {
     }
     const signature=()=>JSON.stringify(options());
     const preview=button(actions,"Preview changes",async()=>{
-      working=true;approved=null;preview.disabled=true;apply.disabled=true;const requested=signature();result.replaceChildren();el("p","Preparing preview…",result);
+      working=true;approved=null;indexChoices=[];preview.disabled=true;apply.disabled=true;const requested=signature();result.replaceChildren();el("p","Preparing preview…",result);
       try {const job=await queue("ingestions",{sourceId:source.id,revision:source.revision,preview:true,options:options(),confirmation:{acknowledgePrune:prune.checked}});const finished=await job.finished;
         result.replaceChildren();el("h4", source.name, result);outcome(result,finished.result);
         const skipped = finished.result?.skipped_model || []
@@ -2944,7 +2944,17 @@ async function sourcesView(content) {
         if (finished.status === "completed" && !finished.result?.truncated && requested === signature() && !finished.result?.office_documents?.some(doc => doc.selectionStale) && !noEligible) {
           officeReceipts = Object.fromEntries((finished.result?.office_documents || []).map(doc => [doc.source, doc.receipt]))
           approved = requested
-          apply.disabled = !!writeReason()
+          indexChoices = (finished.result?.index_replacements || []).map(function(entry) {
+            var line = el("label", undefined, result)
+            var choice = el("input", undefined, line)
+            choice.type = "checkbox"
+            line.append(" Replace existing index: " + entry.page + " with " + entry.source)
+            choice.addEventListener("change", function() {
+              apply.disabled = !!writeReason() || indexChoices.some(item => !item.choice.checked)
+            })
+            return { choice, id: entry.replacement_id }
+          })
+          apply.disabled = !!writeReason() || indexChoices.length > 0
           apply.textContent = skipped.length || oversized.length ? "Import eligible files" : "4. Import into wiki"
           el("p", "Preview ready. Review the result, then import.", result)
         } else {
@@ -2989,7 +2999,7 @@ async function sourcesView(content) {
     }
     const apply = button(approval, "4. Import into wiki", async function() {
       if (working) return
-      if (!approved || approved !== signature()) throw new Error("Run a fresh preview first")
+      if (!approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) throw new Error("Review and approve the preview first")
       working = true
       preview.disabled = true
       apply.disabled = true
@@ -3002,10 +3012,10 @@ async function sourcesView(content) {
         }
         if (prune.checked && !(await askConfirmation("Remove source-owned pages missing from this revision? Engine conflict checks still protect manual edits."))) return
         if (!apply.isConnected || currentWiki?.id !== wikiId) return
-        if (!approved || approved !== signature()) throw new Error("Options changed. Run a fresh preview first.")
+        if (!approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) throw new Error("Options changed. Run a fresh preview first.")
         const job = await queue("ingestions", {
           sourceId: source.id, revision: source.revision, preview: false, options: { ...options(), officeReceipts },
-          expectedModelSkips, confirmation: { acknowledgePrune: prune.checked }
+          expectedModelSkips, indexReplacements: indexChoices.map(item => item.id), confirmation: { acknowledgePrune: prune.checked }
         })
         approved = null
         const finished = await job.finished
@@ -3013,6 +3023,9 @@ async function sourcesView(content) {
         result.replaceChildren()
         el("h4", human(finished.status), result)
         outcome(result, finished.result)
+        if (["stale-index-preview", "index-replacement-required"].includes(finished.result?.reason)) {
+          el("p", "An index changed. Run Preview changes again before importing.", result)
+        }
         for (const path of (finished.result?.written || []).slice(0, 8)) {
           button(result, "Open " + path, () => navigate("Pages", true, path), "pages")
         }
@@ -3024,7 +3037,7 @@ async function sourcesView(content) {
         working = false
         if (apply.isConnected && currentWiki?.id === wikiId) {
           preview.disabled = !!writeReason()
-          apply.disabled = !approved || approved !== signature() || !!writeReason()
+          apply.disabled = !approved || approved !== signature() || !!writeReason() || indexChoices.some(item => !item.choice.checked)
         }
       }
     })

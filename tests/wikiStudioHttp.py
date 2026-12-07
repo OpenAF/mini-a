@@ -130,6 +130,31 @@ try:
         else:
             assert "old.md" in draft["content"]
     shutil.rmtree(collections)
+    # Studio preview issues a revision-bound per-index approval and preserves the old bytes.
+    index_dir = root / "a" / "imported-index"
+    index_dir.mkdir()
+    index_path = index_dir / "index.md"
+    index_path.write_text("# Old index\n")
+    index_upload = str(uuid.uuid4())
+    request("uploads", "POST", headers={"X-Upload-ID": index_upload, "X-Upload-Path": "index.md"},
+            raw=b"# Source index\n\nKeep this navigation.\n")
+    request("wikis/a/sources", "POST", {"id": "index-fixture", "name": "Index fixture", "type": "upload", "uploadId": index_upload})
+    index_run = {"sourceId": "index-fixture", "revision": index_upload, "preview": True,
+                 "options": {"section": "imported-index"}}
+    candidate = job("wikis/a/ingestions", index_run)["result"]["index_replacements"][0]
+    assert candidate["page"] == "imported-index/index.md"
+    assert index_path.read_text() == "# Old index\n"
+    index_path.write_text("# Edited after preview\n")
+    blocked = job("wikis/a/ingestions",
+                  dict(index_run, preview=False, indexReplacements=[candidate["replacement_id"]]),
+                  expected="failed")
+    assert blocked["result"]["reason"] == "stale-index-preview", blocked
+    assert index_path.read_text() == "# Edited after preview\n"
+    candidate = job("wikis/a/ingestions", index_run)["result"]["index_replacements"][0]
+    accepted = job("wikis/a/ingestions",
+                   dict(index_run, preview=False, indexReplacements=[candidate["replacement_id"]]))["result"]
+    assert accepted["index_backups"][0]["page"] == "imported-index/index.md"
+    assert "Keep this navigation." in index_path.read_text()
     # The default Office quota reaches Preview and Apply without model credentials.
     settings_path = "wikis/a/settings/ingestion"
     settings = request(settings_path)

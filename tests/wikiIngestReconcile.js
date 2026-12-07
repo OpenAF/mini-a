@@ -5,6 +5,7 @@
   load('js/wiki/mini-a-wiki.js')
   load('js/wiki/mini-a-wiki-knowledge.js')
   load('js/wiki/mini-a-ingest.js')
+  load('js/memory/mini-a-dreams.js')
   var assert = function(actual, expected, message) { ow.test.assert(actual, expected, message) }
   var fixture = function(fn) {
     var src = String(io.createTempDir('reconcile_src_')), wiki = String(io.createTempDir('reconcile_wiki_'))
@@ -28,6 +29,63 @@
     f.initial = function() { f.write('a.md', '# A\n\n## One\n\nFIRST\n\n## Two\n\nSECOND\n\n## Three\n\nTHIRD'); f.write('b.md', '# B\n\nB remains'); return f.run() }
     try { fn(f) } finally { io.rm(src); io.rm(wiki) }
   }
+  exports.testSourceIndexLandingPage = function() { fixture(function(f) {
+    io.mkdir(f.src + "/manual")
+    io.mkdir(f.src + "/ordinary")
+    f.write("index.md", "# Welcome\n\nRead the [manual](manual/index.md).\n")
+    f.write("manual/index.md", "---\ntitle: Guide\ntags: [manual]\ncustom: keep\n---\n# Manual\n\n[Page](My%20Page.md)\n")
+    f.write("manual/My Page.md", "# Page\n\nFull documentation.")
+    f.write("ordinary/page.md", "# Ordinary\n\nGenerate this catalog.")
+    var result = f.run()
+    assert(result.ok, true, "source indexes import: " + stringify(result))
+    assert(f.body("docs/index.md").indexOf("[manual](manual/index.md)") >= 0, true, "root adopts source body")
+    assert(f.body("docs/manual/index.md").indexOf("[Page](my-page.md)") >= 0, true, "links move to actual destinations")
+    assert(f.body("docs/manual/index.md").indexOf("custom: keep") >= 0, true, "authored metadata kept")
+    assert(f.body("docs/ordinary/index.md").indexOf("| Page | Updated | Summary |") >= 0, true, "missing source index generated")
+    var original = f.body("docs/manual/index.md")
+    f.write("manual/extra.md", "# Extra\n\nDo not add this to the authored index.")
+    assert(f.run().ok, true, "re-ingestion succeeds")
+    var dream = new MiniADreams({ usewiki: true, wikiaccess: "rw", wikiroot: f.wiki, dreammode: "wiki", dreamwikimode: "indexes" }, function() {})
+    assert(dream.dreamWiki().ok, true, "Dream index refresh succeeds")
+    assert(f.body("docs/manual/index.md"), original, "ingestion and Dream preserve the index")
+  }) }
+
+  exports.testSourceIndexReplacePreview = function() { fixture(function(f) {
+    f.write("page.md", "# Page\n\nInitial page.")
+    assert(f.run().ok, true, "initial import generates a catalog")
+    var catalog = f.body("docs/index.md")
+    f.write("index.md", "# Author index\n\nAuthor text.")
+    var preview = f.run({ ingestdryrun: true })
+    assert(preview.ok, true, "an approvable conflict is a usable preview")
+    assert(preview.index_replacements.length, 1, "preview identifies one collision")
+    var replacement = preview.index_replacements[0].replacement_id
+    assert(f.run({ ingestforce: true }).reason, "index-replacement-required", "ordinary force cannot replace")
+    assert(f.body("docs/index.md"), catalog, "declining keeps the catalog")
+    var changed = catalog + "\nManual edit.\n"
+    io.writeFileString(f.wiki + "/docs/index.md", changed)
+    assert(f.run({ ingestreplaceindex: replacement }).reason, "stale-index-preview", "old approval cannot replace an edited index")
+    assert(f.body("docs/index.md"), changed, "stale approval keeps the edit")
+    preview = f.run({ ingestdryrun: true })
+    var applied = f.run({ ingestreplaceindex: preview.index_replacements[0].replacement_id })
+    assert(applied.ok, true, "explicit approval replaces the one index: " + stringify(applied))
+    assert(f.body("docs/index.md").indexOf("Author text.") >= 0, true, "source becomes landing page")
+    var backup = af.fromJson(f.body(".mini-a-wiki-ingest/index-backups/" + applied.index_backups[0].id + ".json"))
+    assert(backup.content, changed, "backup preserves exact prior index")
+  }) }
+
+  exports.testNonModelDescriptions = function() { fixture(function(f) {
+    f.write("authored.md", "---\ndescription: Authored description.\n---\n# Title\n\nSomething else.")
+    f.write("prose.md", "# Title\n\n## Heading\n\n- Item\n\n~~~js\nignored()\n~~~\n\nFirst prose sentence. Second prose sentence.")
+    f.write("outline.md", "# Title\n\n## Heading\n\n- Item")
+    var result = f.run()
+    assert(result.ok, true, "deterministic text import succeeds")
+    var wm = new MiniAWikiManager({ backend: "fs", root: f.wiki, access: "ro" }, function() {})
+    try {
+      assert(wm.read("docs/authored.md").meta.description, "Authored description.", "existing description is retained")
+      assert(wm.read("docs/prose.md").meta.description, "First prose sentence.", "extract short prose only")
+      assert(wm.read("docs/outline.md").meta.description || "", "", "outline has no prose")
+    } finally { wm.close() }
+  }) }
   // JSON object property order is not part of persisted ownership identity.
   var reverseJsonKeys = function(value) {
     if (isArray(value)) return value.map(reverseJsonKeys)
@@ -391,9 +449,9 @@
   exports.testOriginNamespacesAndNaming = function() { fixture(function(f) {
     f.write('api.md', '# API\n\nFirst'); f.write('index.md', '# Reserved\n\nSafe'); f.write('a b.md', '# Space\n\nSafe'); f.write('a-b.md', '# Dash\n\nSafe'); f.write('世界.md', '# Unicode\n\nSafe')
     var r = f.run(); assert(r.ok, true, stringify(r)); assert(r.written.length, 5, 'unique mappings')
-    assert(r.written.indexOf('docs/index.md'), -1, 'reserved index avoided')
-    var ids = Object.keys(f.state().chunks); r = f.run({ ingestsourceid: 'second-origin' }); assert(r.ok, true, stringify(r)); assert(r.written.length, 5, 'other origin receives new mappings')
-    assert(Object.keys(f.state().chunks).length, ids.length * 2, 'equal relative paths across origins cannot collide')
+    assert(r.written.indexOf('docs/index.md') >= 0, true, 'source index owns its destination')
+    var initial = f.state(); var ids = Object.keys(initial.chunks); var indexChunks = Object.keys(initial.sources).map(function(k) { return initial.sources[k] }).filter(function(entry) { return entry.source === 'index.md' })[0].chunks.length; r = f.run({ ingestsourceid: 'second-origin' }); assert(r.reason, 'index-replacement-required', 'other origin cannot replace an owned index'); io.rm(f.src + '/index.md'); r = f.run({ ingestsourceid: 'second-origin' }); assert(r.ok, true, stringify(r)); assert(r.written.length, 4, 'other origin receives new non-index mappings')
+    assert(Object.keys(f.state().chunks).length, ids.length * 2 - indexChunks, 'equal relative paths across origins cannot collide')
   }) }
   exports.testDreamRepairOwnership = function() { fixture(function(f) {
     loadLib(__miniAPath('js/memory/mini-a-dreams.js'))
@@ -438,6 +496,9 @@
   }) }
   exports.testLegacyMigration = function() { fixture(function(f) {
     f.initial(); io.mkdir(f.src + '/nested'); f.write('nested/setup.md', '# Setup\n\nLegacy nested source'); f.run({ ingestlayout: 'flat' }); var s = f.state(), old = {}, root = String(new java.io.File(f.src).getCanonicalPath())
+    // A v1 ledger predates the prose rule: reproduce its old flattened description.
+    var oldPage = f.body('docs/a.md').replace(/^description: FIRST$/m, 'description: "## One FIRST ## Two SECOND ## Three THIRD"')
+    io.writeFileString(f.wiki + '/docs/a.md', oldPage)
     Object.keys(s.sources).forEach(function(k) { var v = s.sources[k], key = sha1('markdown|' + root + '|' + v.source); old[key] = { source: v.source, sourceHash: v.sourceHash, page: v.page, chunks: v.chunks.slice(0, 1) } })
     s.version = 1; s.sources = old; f.save(s)
     var r = f.run({ ingestlayout: 'source' }); assert(r.ok, true, stringify(r)); assert(r.migrated.length, 3, 'validated records reassociated'); assert(io.fileExists(f.wiki + '/.mini-a-wiki-ingest/pre-migration.json'), true, 'migration backup')
@@ -765,7 +826,7 @@
     assert(r.unresolved_links.length, 1, 'unresolved local page reported')
     assert(io.fileExists(f.wiki + '/docs/guide/index.md'), true, 'nested index generated')
     var state = f.state(), indexSource = Object.keys(state.sources).map(function(k) { return state.sources[k] }).filter(function(x) { return x.source === 'api/index.md' })[0]
-    assert(indexSource.page !== 'docs/api/index.md', true, 'source index cannot occupy generated index')
+    assert(indexSource.page, 'docs/api/index.md', 'source index is the landing page')
     assert(io.fileExists(f.wiki + '/docs/api-auth.md'), true, 'flat-looking leaf stays distinct')
     f.write('new.md', '# New\n\nNew page'); r = f.run({ ingestlayout: 'flat' })
     assert(r.ok, true, stringify(r)); assert(io.fileExists(f.wiki + '/docs/guide/setup.md'), true, 'changing layout keeps existing binding')

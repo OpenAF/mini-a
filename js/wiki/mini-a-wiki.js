@@ -2950,7 +2950,8 @@ MiniAWikiManager.prototype.regenerateIndexes = function(options) {
   var self = this
   var out = { ok: true, regenerated: [], skipped: [] }
 
-  var pages = this._safeListPages("").filter(function(p) {
+  var allPages = this._safeListPages("")
+  var pages = allPages.filter(function(p) {
     var bn = p.split("/").pop()
     return bn !== "index.md" && bn !== "AGENTS.md" && bn !== "log.md"
   })
@@ -2964,6 +2965,15 @@ MiniAWikiManager.prototype.regenerateIndexes = function(options) {
   })
   // every directory that holds pages gets an index, plus the root
   var dirs = Object.keys(byDir)
+  var authoredIndexes = {}
+  allPages.forEach(function(p) {
+    if (!/(^|\/)index\.md$/.test(p)) return
+    var raw = self._backend.read(p)
+    if (!isString(raw) || self.parseFrontmatter(raw).meta.ingest_source_index !== true) return
+    authoredIndexes[p] = true
+    var dir = self._pageDir(p)
+    if (dirs.indexOf(dir) < 0) dirs.push(dir)
+  })
   if (dirs.indexOf("") < 0) dirs.push("")
 
   // A directory that holds only nested subdirectories (no direct page of its own, e.g. "a/"
@@ -3003,6 +3013,10 @@ MiniAWikiManager.prototype.regenerateIndexes = function(options) {
   }).forEach(function(dir) {
     var indexPath = dir + "index.md"
     if (requestedPaths.length > 0 && requestedPaths.indexOf(indexPath) < 0) return
+    if (authoredIndexes[indexPath]) {
+      out.skipped.push(indexPath)
+      return
+    }
     var isRoot    = indexPath === "index.md"
 
     // direct child pages of this directory
@@ -5682,6 +5696,9 @@ MiniAWikiManager.prototype.lint = function(memoryManager, options) {
       })
       return
     }
+
+    // A source-owned landing page need not list every child like a generated catalog.
+    if (indexData.meta.ingest_source_index === true) return
 
     var linked = {}
     indexData.linkEntries.forEach(function(entry) {

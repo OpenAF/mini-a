@@ -204,3 +204,31 @@ for (const [line, expected, offset] of [
 }
 assert.match(source, /printAbsorb\(commandLower === "absorb"/)
 print('Absorption dispatch and nested completion checks passed')
+
+// A normal force does not approve the index. Only an explicit response or preview ID does.
+const replacementId = "a".repeat(64)
+const replacement = { source: "index.md", page: "Docs/index.md", replacement_id: replacementId }
+let replacementCalls = [], replacementPrompts = []
+ctx.MiniAIngest = function(args) {
+  this.run = () => {
+    replacementCalls.push({ force: args.ingestforce, approval: args.ingestreplaceindex })
+    return args.ingestreplaceindex ? { ok: true } :
+      { ok: false, reason: "index-replacement-required", conflicts: [replacement], index_replacements: [replacement] }
+  }
+}
+ctx.con = { readLinePrompt: prompt => { replacementPrompts.push(prompt); return answers.shift() } }
+answers = ["no"]
+ctx.printIngest('"/tmp/My Docs" Docs force')
+assert.deepEqual(replacementCalls, [{ force: "true", approval: undefined }])
+assert.equal(replacementPrompts.length, 1)
+assert.match(replacementPrompts[0], /Docs\/index\.md/)
+answers = ["yes"]
+replacementCalls = []
+ctx.printIngest('"/tmp/My Docs" Docs')
+assert.equal(replacementCalls.length, 2)
+assert.deepEqual(Array.from(replacementCalls[1].approval), [replacementId])
+replacementCalls = []
+replacementPrompts = []
+ctx.printIngest('"/tmp/My Docs" Docs replaceindex=' + replacementId)
+assert.deepEqual(replacementCalls, [{ force: undefined, approval: replacementId }])
+assert.deepEqual(replacementPrompts, [])
