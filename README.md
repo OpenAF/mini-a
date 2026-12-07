@@ -434,7 +434,8 @@ The tester includes automatic cleanup with shutdown handlers to properly close M
 - **Built-in Performance Optimizations** - Automatic context management, dynamic escalation, and parallel action support deliver 40-60% token reduction and 50-70% cost savings (see [docs/OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md))
 - **Real-Time Streaming** - Display LLM tokens as they arrive with markdown-aware buffering for smooth rendering (`usestream=true`)
 - **MCP Integration** - Seamless integration with Model Context Protocol servers (STDIO & HTTP)
-  - **Decision Model** - `OAF_DECIDE_MODEL` enables semantic selection in dynamic/capability modes and ambiguous complexity assessment; `usedecide=false` opts out. A generic decision MCP is also available. See [Decisions](docs/DECISIONS.md).
+  - **Decision Model** - `OAF_DECIDE_MODEL` enables semantic selection in dynamic/capability modes and ambiguous complexity assessment; `usedecide=false` opts out. A generic decision MCP is also available. See [Decisions](docs/DECISIONS.md#where-mini-a-uses-the-decision-api) for every place Mini-A uses it.
+  - **Embedding Model** - `OAF_EMBED_MODEL` adds hybrid ranking to history search, skill discovery and wiki graph reconciliation, when those features are enabled. See [Embedding model uses](docs/EMBEDDINGS.md).
   - **Dynamic Tool Selection** - Intelligent filtering of MCP tools using stemming, synonyms, n-grams, and fuzzy matching (`mcpdynamic=true`)
   - **Tool Caching** - Smart caching for deterministic and read-only tools to avoid redundant operations
   - **Circuit Breakers** - Automatic connection health management with cooldown periods

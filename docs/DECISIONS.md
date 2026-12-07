@@ -26,6 +26,89 @@ A decision failure uses the existing Mini-A path. It does not retry the decision
 
 Decision requests use a fresh bare client, sharing neither tools nor conversational history. `getCapabilities()` describes adapter support without making a provider request; unknown availability still permits an attempt. Native probabilities are provider information, not calibrated correctness. Structured decisions have null probability fields. Internal selection uses ordinal answers and does not require probabilities.
 
+## Where Mini-A uses the decision API
+
+Every decision call goes through `MiniADecision` (`js/core/mini-a-decision.js`), which wraps OpenAF's `$llm(config).decideWithStats(state, questions, options)`. The model comes from `modeldec` or `OAF_DECIDE_MODEL`. Each call evaluates named `boolean`, `choice` or `score` questions against one shared `state`. The tables below list every caller. The "Enabled when" column states the opt-in needed beyond a configured decision model. Unless a row says otherwise, `usedecide=false` disables the site and any failure falls back to the existing non-decision path.
+
+Internal callers use one of four helpers:
+
+- `_selectByDecision`: ordinal relevance ranking of up to 64 candidates.
+- `_decisionGate`: a cached verdict gate that never throws.
+- `_orchestrationDecision`: the gate used by automatic orchestration. It is bounded, cached and limited by the execution budget.
+- `MiniADecision.prototype.bounded(ms)`: caps the real transport timeout.
+
+### Agent run: selection and ranking
+
+| Use | Code | Questions | Enabled when | Effect |
+|-----|------|-----------|--------------|--------|
+| Dynamic MCP tool selection | `_selectByDecision` from `js/core/mini-a-tool-selection.js` | One `score` per tool: irrelevant / potentially useful / directly relevant | `mcpdynamic=true` | Picks the tools to register. Falls back to the LC/main selector on an empty answer, an error, more than 64 candidates or more than 48 KiB |
+| Capability selection | `_selectByDecision` from `_selectCapabilities` (`js/core/mini-a-capabilities.js`) | Same ordinal score per registry entry | `capabilityselection=true` | Ranks registry entries within `capabilitylimit`. Policy filtering still applies, and ranking never activates workers or skills |
+| Child-agent tool handoff | `_selectByDecision` from `_selectChildMcpHandoffTools` (`js/core/mini-a.js`) | Same ordinal score per available tool, up to 4 | Delegation with tool handoff | Replaces only the lexical keyword fallback. Explicit tools, tool names mentioned in the goal and skill matches still win first |
+| Relevant-memory injection | `_selectByDecision` from `_buildRelevantMemoryBlock` | Same ordinal score per lexically matched memory, up to 64 | explicit `usedecide=true` | Reorders entries by relevance and drops irrelevant ones |
+| Automatic skill activation | `_selectSkillCandidates` (`js/skills/mini-a-skill-runtime.js`) | One `boolean` per candidate: directly relevant? | explicit `usedecide=true`. This also turns on `skillsautosearch` by default | First tier of the decide → LC → main selector, up to `skillmaxautoload`. At most 32 candidates and 48 KiB |
+
+### Agent run: complexity and strategy
+
+| Use | Code | Questions | Enabled when | Effect |
+|-----|------|-----------|--------------|--------|
+| Ambiguous goal complexity | `_assessComplexityByDecision` | `choice` `complexity`: simple / medium / complex | The heuristic level is `medium`, and `llmcomplexity` is not `false`. `usedecide=true` is not required | Replaces the heuristic level at the escalation-threshold check. Uses a 5 s bound and one call per goal and model, cached and shared by the run loop and planning |
+| Planning strategy | `_preparePlanning` (reuses the complexity answer) | none (uses the cached answer) | `useplanning=true` | The level selects planning `off`, `simple` or `tree` |
+| `modelstrategy=auto` intent | `_assessComplexityByDecision(..., includeIntent)`. When that answer has no intent, a separate `_orchestrationDecision("strategy_intent")` call | `boolean` `execution` and `deliverable` alongside `complexity` | Batch context, an ambiguous goal, explicit `usedecide=true`, and a verification-style goal or an `outfile` | Feeds `MiniAOrchestrator.resolveModelStrategy` |
+
+### Agent run: verdict gates
+
+These gates may only skip an expensive call. See [Verdict gates](#verdict-gates) for the full contract.
+
+| Use | Code | Enabled when |
+|-----|------|--------------|
+| Plan critique (`plan_critique`) | `_critiquePlanWithLLM` | explicit `usedecide=true` |
+| Research validation (`research_validation`) | `_validateResearchOutcome` | explicit `usedecide=true`, and `valtools` is not `true` |
+| LC escalation deferral (`lc_escalation`) | `_decideLcDeferral` | explicit `usedecide=true` |
+| Advisor consult value (`advisor_worth`) | `_decideAdvisorWorth` | explicit `usedecide=true`. Not used for risk or error-recovery signals |
+| Memory reflection filter (`memory_reflection`) | `_decideFilterReflections` | explicit `usedecide=true` |
+| Supervised criterion verdict (`supervised_criterion`) | `MiniASupervised.prototype.decide` (`js/core/mini-a-supervised.js`) | explicit `usedecide=true`. At most 8 decision calls per supervised run. Records `met`, `unmet` or `insufficient_evidence` for each semantic check. A missing or `insufficient_evidence` answer requests the generative review |
+
+### Automatic orchestration (`_orchestrationDecision`)
+
+These run only during an active automatic-orchestration execution with explicit `usedecide=true`. See [Reliable automatic orchestration](../USAGE.md#reliable-automatic-orchestration).
+
+| Operation | Code | Question | Effect |
+|-----------|------|----------|--------|
+| `execution_acceptance` | `js/core/mini-a.js` (task acceptance) | For each semantic criterion, a `choice` met / insufficient plus a `choice` naming the supporting evidence | When every criterion is met with cited evidence, the decision replaces the generative read-only acceptance review |
+| `parent_takeover` | `js/core/mini-a.js` | `boolean` `useful`: can the parent finish this read-only deliverable from the available findings? | `false` skips the parent takeover |
+| `execution_recovery` | `js/core/mini-a.js` (stall recovery) | `choice` `approach`: narrow / change / escalate / blocker | Adds an advisory `[OBS RECOVERY ADVICE]` line |
+| `task_decomposition` | `js/core/mini-a.js` | `boolean` `useful`: is splitting into delegated tasks worth the coordination overhead? | Without a `true` answer, no decomposition is proposed |
+| `summary_delegation` | `js/core/mini-a.js` (auto-delegation of large tool output) | `boolean` `useful`: would a summary agent help enough to justify its overhead? | `false` skips the summary sub-agent |
+| `deliverable_repair` | `js/core/mini-a-subtask.js` | `boolean` `repair`: can a targeted repair with the existing permissions address the findings? | `false` skips the repair. The task contract is never relaxed |
+| `queue_priority` | `js/core/mini-a-subtask.js` | One `score` (Low / Medium / High) per ready task that shares a priority with others, for 2 to 8 tasks | Breaks ties among tasks that are already permitted to start |
+
+### Safety and delegation
+
+| Use | Code | Question | Enabled when | Effect |
+|-----|------|----------|--------------|--------|
+| Shell execution guard | `_assessShellCommand` with `MiniAShellGuard` | `choice` `risk`: low / medium / high / critical / unknown | `shellguard=auto` (the default) with a configured model, or `shellguard=decide` | Allows the command, asks for approval or denies it, according to `shellguardask` and `shellguarddeny`. The guard only tightens permissions. See [Shell execution guard](#shell-execution-guard) |
+| Fork inheritance | `_decideForkPolicy`, called from `js/core/mini-a-fork-policy.js` | `choice` `inheritance`: one of the feasible scopes, or `abstain` | `forkpolicy=auto` with ambiguous inheritance, and `forkdecide` is not `false`. `usedecide=true` is not required | Picks the inheritance scope. See [Automatic fork inheritance](#automatic-fork-inheritance) |
+
+### Wiki, dreams and Studio
+
+| Use | Code | Question | Enabled when | Effect |
+|-----|------|----------|--------------|--------|
+| Dream wiki link repair | `MiniADreams.prototype._autoDecideLink` (`js/memory/mini-a-dreams.js`) | `choice` `repair`: one of up to 64 existing link targets or headings, or `defer` | Wiki dream auto-repair, with `dreamwikillm` and `usedecide` not `false` | Picks a concrete link target. Writes still go through the maintenance journal, and `defer` or a failure falls back to model repair proposals |
+| Graph cross-page concept classification | `MiniAGraphBuild.modelAdapters(...).decision` (`js/wiki/mini-a-graph-options.js`), used by graph enrichment in `js/wiki/mini-a-graph.js` and by dream graph builds (`_graphDecisionExtractor`) | One `boolean` per candidate page: does it share the technical concept in this section? | Semantic graph extraction with `modelHelp=auto`, and `usedecide` not `false` | Narrows the cross-page candidates, up to 8, before LC/main extraction. Never generates paths. Bounded by the remaining build time, or 5 s |
+| Studio folder-compare match review | `js/studio/wiki-studio-collections.js` (`compare` action with `review`) | `choice` `match`: which added page is a revision of this removed page, or `none` | The **Suggest matches with the decision model** option, with `OAF_DECIDE_MODEL` set on the Studio server | Suggests before/after matches in the comparison report. At most 100 removed and 32 added pages, and 30 s per call |
+
+### Direct and tooling surfaces
+
+| Use | Code | Enabled when | Notes |
+|-----|------|--------------|-------|
+| `/decide` in the console and the Advanced web Decisions screen | `js/session/mini-a-session.js` | `usedecide` is unset or `true` | Fresh client per call, using the session's rate limiter and statistics. See [Direct console and Advanced web requests](#direct-console-and-advanced-web-requests) |
+| Model-callable `decide` utility | `_createDecisionToolRunner`, which backs `MiniUtilsTool` `decide` | explicit `useutils=true usedecide=true` | At most 32 calls per run. See [Decision utility](#decision-utility) |
+| Generic decision MCP | `mcps/mcp-decide.yaml` (`MiniADecision.request`) | `OAF_DECIDE_MODEL` set on the server | Tools `decide` and `get-capabilities`. See [Generic MCP](#generic-mcp) |
+| Evaluation judge | `MiniAEval.prototype._runDecideJudge` (`js/core/mini-a-eval.js`) | `llm_judge: { backend: decide }` in an eval scenario. The judge's own `args.modeldec` and `usedecide` are honoured | One `boolean` per answer expectation, at most 32. The scenario passes only if every check is `true` |
+| Graph build option estimates and model status | `js/studio/wiki-studio-common.js`, `js/core/mini-a-eval.js` | none | Reports the decision model's presence and fingerprint only. No decision call is made |
+
+Uses of the separate embedding model (`OAF_EMBED_MODEL`) are listed in [Embedding model uses](EMBEDDINGS.md).
+
 ## Verdict gates
 
 With an explicit `usedecide=true` and a configured decision model, the selected internal verdicts in the table below consult the decision model first. These gates can skip an expensive call; they do not replace output that other code consumes. Whenever the decision is unavailable, fails, returns an invalid answer, exceeds the 48 KiB / 32-question budget, or does not give a confident "all clear", the original code path runs unchanged. Each fallback is counted in the decision metrics (`fallbacks`, `reasons`) and traced as `decision_fallback`. Uncached gate requests use the run's `rpm`/`tpm` limiter; cached answers consume no additional requests or tokens. Failed dispatched requests count toward `rpm`. A configuration or runtime-support error disables further gate attempts for the rest of the run.

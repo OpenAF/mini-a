@@ -5540,6 +5540,8 @@ indexed before 2,000-character original-content chunks, with 200-character overl
 Cold searches have partial semantic coverage; subsequent searches progressively
 index the remaining eligible content. Skill discovery embeds names, descriptions
 and discovery metadata, then uses the existing model selection and permission checks.
+See [Embedding model uses](docs/EMBEDDINGS.md) for every place Mini-A calls the
+embedding model, including wiki graph reconciliation.
 
 History search tools accept `mode=exact` to retain their prior search behavior.
 Empty queries retain browsing behavior without provider calls. History results
