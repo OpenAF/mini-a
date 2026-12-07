@@ -394,6 +394,22 @@
       assert(WikiStudio.json(s.config.home + "/config.json").maxBackupInternalBytes, 2147483648, "Snapshot quota persisted for workers")
       rejects(function() { wikiStudioConfig(merge(launch, { studiomaxbackupinternalbytes: 1.5 })) }, "invalid_config")
 
+      // Exercise source allowlists with JSON, SLON and arrays passed by callers.
+      var source = { id: "docs", path: t + "/wikis" }
+      var sources = [source, { id: "other", path: t + "/wikis/existing" }]
+      var slon = '[(id: "docs", path: "' + sources[0].path + '") | (id: "other", path: "' + sources[1].path + '")]'
+      ;[JSON.stringify(sources), slon, sources].forEach(function(value) {
+        var config = wikiStudioConfig(merge(launch, { studiosourcedirs: value }))
+        assert(config.directories.map(function(d) { return { id: d.id, path: d.path } }), sources, "Equivalent source allowlists")
+      })
+      var hidden = t + "/.hidden-source"
+      WikiStudio.privateDir(hidden)
+      ;[t + "/missing", s.config.home, hidden, "/private/tmp"].forEach(function(path) {
+        rejects(function() { wikiStudioConfig(merge(launch, { studiosourcedirs: [{ id: "docs", path: path }] })) }, "invalid_config")
+      })
+      rejects(function() { wikiStudioConfig(merge(launch, { studiosourcedirs: JSON.stringify(source) })) }, "invalid_config")
+      rejects(function() { wikiStudioConfig(merge(launch, { studiosourcedirs: [source, source] })) }, "invalid_config")
+
       if (java.nio.file.Files.isSymbolicLink(WikiStudio.path("/data"))) {
         rejects(function() { configure("/data") }, "unsafe_path")
       } else if (new java.io.File("/data").isDirectory()) {

@@ -21,7 +21,7 @@ help:
     example  : '["/data/wikis"]'
     mandatory: false
   - name     : studiosourcedirs
-    desc     : 'JSON array of allowlisted local source directories for directory/Git checkout intake, each with id and path (default: []; maximum 50). Use existing dedicated visible directories outside Studio home.'
+    desc     : 'JSON or SLON array of allowlisted local source directories for directory/Git checkout intake, each with id and path (default: []; maximum 50). Use existing dedicated visible directories outside Studio home.'
     example  : '[{"id":"docs","path":"/data/sources/docs"}]'
     mandatory: false
   - name     : studiomaxsourcebytes

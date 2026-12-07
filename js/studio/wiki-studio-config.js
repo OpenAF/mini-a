@@ -32,13 +32,44 @@ var wikiStudioConfig = function(args, base) {
     return r
   })
   var listener = wikiStudioListener(args, "Wiki Studio", "STUDIO_TOKEN")
-  var directories=[]
-  if(args.studiosourcedirs) {
-    try{directories=JSON.parse(String(args.studiosourcedirs))}catch(e){throw new Error("studiosourcedirs must be a JSON array")}
-    WikiStudio.assert(isArray(directories)&&directories.length<=50,400,"invalid_config","Invalid source-directory allowlist")
-    var seen={}
-    directories=directories.map(function(d){WikiStudio.fields(d,["id","path"]);WikiStudio.name(d.id);WikiStudio.assert(!seen[d.id],400,"invalid_config","Duplicate directory ID");seen[d.id]=true;WikiStudio.noLinks(d.path);var path=WikiStudio.canonical(d.path);WikiStudio.assert(new java.io.File(path).isDirectory()&&!WikiStudio.inside(path,home)&&path.split("/").length>3&&!/(?:^|\/)\.[^/]+/.test(path),400,"invalid_config","Choose a dedicated visible source directory");return{id:d.id,path:path,identity:WikiStudio.identity(path)}})
+  // Accept parsed arrays and prefer JSON before falling back to SLON.
+  var directories = args.studiosourcedirs
+  if (isUnDef(directories) || directories === "") directories = []
+  var arrayMessage = "studiosourcedirs must be a JSON or SLON array"
+  if (isString(directories)) {
+    try {
+      directories = JSON.parse(directories)
+    } catch (e) {
+      try {
+        directories = af.fromJSSLON(directories)
+      } catch (e) {
+        WikiStudio.assert(false, 400, "invalid_config", arrayMessage)
+      }
+    }
   }
+  WikiStudio.assert(isArray(directories), 400, "invalid_config", arrayMessage)
+  WikiStudio.assert(directories.length <= 50, 400, "invalid_config", "studiosourcedirs accepts at most 50 directories")
+
+  // Validate each source before exposing its ID for directory intake.
+  var seen = Object.create(null)
+  directories = directories.map(function(d) {
+    WikiStudio.fields(d, ["id", "path"])
+    WikiStudio.name(d.id)
+    WikiStudio.assert(!seen[d.id], 400, "invalid_config", "Duplicate directory ID: " + d.id)
+    seen[d.id] = true
+    WikiStudio.assert(isString(d.path) && d.path.trim().length > 0, 400, "invalid_config", "Source directory " + d.id + " requires a directory path")
+    WikiStudio.noLinks(d.path)
+    var path = WikiStudio.canonical(d.path)
+    var label = "Source directory " + d.id + " (" + path + ")"
+
+    // A folder directly below the conventional /data mount is a dedicated source.
+    var dedicated = path.split("/").length > 3 || (path !== "/data" && WikiStudio.inside(path, "/data"))
+    WikiStudio.assert(new java.io.File(path).isDirectory(), 400, "invalid_config", label + " must be an existing directory")
+    WikiStudio.assert(!WikiStudio.inside(path, home), 400, "invalid_config", label + " cannot be inside Studio home")
+    WikiStudio.assert(!/(?:^|\/)\.[^/]+/.test(path), 400, "invalid_config", label + " cannot have hidden path components")
+    WikiStudio.assert(dedicated, 400, "invalid_config", label + " must be a subdirectory of /data or have at least three path components")
+    return { id: d.id, path: path, identity: WikiStudio.identity(path) }
+  })
   // Keep quota arithmetic within the exact JavaScript integer range.
   var maxBatchBytes = Number(isDef(args.studiomaxbatchbytes) ? args.studiomaxbatchbytes : 268435456)
   WikiStudio.assert(maxBatchBytes >= 1 && maxBatchBytes <= 9007199254740991 && Math.floor(maxBatchBytes) === maxBatchBytes,
@@ -61,7 +92,7 @@ var wikiStudioConfig = function(args, base) {
     400, "invalid_config", "studiomaxbackupinternalbytes must be a positive safe integer")
   // Only the listener owns MCP transports. Worker configuration is persisted separately.
   c.mcpOptions = { mode: args.mode, mcp: args.mcp, plugins: args.plugins, pluginsroot: args.pluginsroot, pluginsroots: args.pluginsroots, homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir }
-  c.directories=directories
+  c.directories = directories
   ;["sources", "jobs", "backups", "graph-cache", "locks", "audit"].forEach(function(d) { WikiStudio.privateDir(home + "/" + d) })
   WikiStudio.atomic(home + "/config.json", { version: 1, host: c.host, port: c.port, roots: roots, maxPageBytes: c.maxPageBytes, maxSourceBytes: c.maxSourceBytes, maxOfficeSourceBytes: c.maxOfficeSourceBytes, maxBatchBytes: c.maxBatchBytes, maxStageBytes: c.maxStageBytes, maxBackupInternalBytes: c.maxBackupInternalBytes, workers: c.workers })
   return c

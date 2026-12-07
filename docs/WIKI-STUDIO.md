@@ -323,6 +323,16 @@ For operator-allowlisted local folders or existing Git checkouts, add:
 studiosourcedirs='[{"id":"docs","path":"/data/source-checkout"}]'
 ```
 
+The equivalent SLON form is:
+
+```text
+studiosourcedirs='[(id: "docs", path: "/data/source-checkout")]'
+```
+
+Each path must be an existing directory on the Studio server or inside its
+container. Use a subdirectory of `/data` or a path with at least three components.
+Paths inside Studio home, hidden path components and symlinks are rejected.
+
 Sources then offers that named directory. The browser supplies only its ID, never
 an arbitrary source path. Intake snapshots visible files in the same source formats
 and skips hidden state, instructions and unsupported formats. It does not execute Git
