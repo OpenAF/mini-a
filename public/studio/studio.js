@@ -1214,6 +1214,19 @@ function outcome(parent, result) {
     if (result.skipped_unchanged) el("p", result.skipped_unchanged + " unchanged source files skipped.", parent)
     if (removals?.length) technical(removals, parent, "Pages to remove (" + removals.length + ")")
   }
+  if (result.index_link_warnings?.length) {
+    var links = el("section", undefined, parent)
+    el("h4", "Preserved index links to review", links)
+    el("p", "These links will stay exactly as written. Check them against the destination layout.", links)
+    var warnings = el("ul", undefined, links)
+    result.index_link_warnings.slice(0, 100).forEach(function(item) {
+      el("li", item.page + ": " + item.link + (item.destination ? " → " + item.destination : " · " + item.reason), warnings)
+    })
+    if (result.index_link_warnings.length > 100) el("p", "See Technical details for more links.", links)
+  }
+  if (result.retained_managed_indexes?.length) {
+    el("p", "Previously imported landing pages were left unchanged: " + result.retained_managed_indexes.slice(0, 10).join(", "), parent)
+  }
   if (result.office_documents?.length) {
     var office = el("section", undefined, parent)
     el("h4", "Office documents split into parts", office)
@@ -2760,6 +2773,10 @@ async function sourcesView(content) {
         section.dispatchEvent(new Event("input", { bubbles: true }))
       }
     }, "folder")
+    var indexPolicy = field(destination, "Folder indexes", ["preserve", "manage"], "preserve")
+    indexPolicy.options[0].textContent = "Preserve source indexes (default)"
+    indexPolicy.options[1].textContent = "Let Mini-A manage indexes"
+    el("p", "Preserve keeps the supplied Markdown and links as written. Manage lets Mini-A build navigation; incoming indexes are ordinary pages.", destination).className = "muted"
     var destinationNote = el("p", "", destination)
     destinationNote.className = "muted"
     var expected = el("ul", undefined, destination)
@@ -2782,7 +2799,10 @@ async function sourcesView(content) {
       destinationNote.textContent = (folder().length > 0 ? "" : "Empty uses the source ID. ")
         + "Pages are created under " + target + "/. Pages imported before from this source keep their current location; Preview changes shows the final paths."
       expected.replaceChildren()
-      shown.forEach(p => el("li", expectedPagePath(target, p, layout.value), expected))
+      shown.forEach(function(p) {
+        var path = expectedPagePath(target, p, indexPolicy.value === "preserve" && /(^|\/)index\.md$/i.test(p) ? "source" : layout.value)
+        el("li", path, expected)
+      })
       if (files.length > shown.length) el("li", "… and " + (files.length - shown.length) + " more", expected)
     }
     showDestination()
@@ -2931,7 +2951,7 @@ async function sourcesView(content) {
       })
     }
     var options = function() {
-      var selected = { mode: mode.value, layout: layout.value, section: folder(), include: include.value, exclude: exclude.value, excluderegex: readSourceExclusions(regexExclusions), semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
+      var selected = { mode: mode.value, layout: layout.value, indexpolicy: indexPolicy.value, section: folder(), include: include.value, exclude: exclude.value, excluderegex: readSourceExclusions(regexExclusions), semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
       selected.officeGrouped = officeParts.value !== "off"
       if (Object.keys(officeSelections).length) selected.officeSelections = officeSelections
       if (importReconcile.value !== "saved") selected.reconcile = importReconcile.value
@@ -3062,6 +3082,7 @@ async function sourcesView(content) {
     advanced.addEventListener("input", changed)
     advanced.addEventListener("change", changed)
     destination.addEventListener("input", changed)
+    indexPolicy.addEventListener("change", changed)
     technical(source,body,"Source revision details");
   }
   await library();

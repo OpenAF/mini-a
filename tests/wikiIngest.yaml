@@ -6,6 +6,14 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wikiIngestReconcile.js").testSourceIndexLandingPage
 
+- name: MiniA Wiki Ingest Tests::ManagedIndexPolicy
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestReconcile.js").testManagedIndexPolicy
+
+- name: MiniA Wiki Ingest Tests::PreservedIndexNeverRepairsOrDistillsLinks
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestReconcile.js").testPreservedIndexNeverRepairsOrDistillsLinks
+
 - name: MiniA Wiki Ingest Tests::SourceIndexReplacePreview
   to: oJob Test
   exec: args.func = require("tests/wikiIngestReconcile.js").testSourceIndexReplacePreview
@@ -447,6 +455,8 @@ jobs:
   exec: args.func = require("tests/wikiIngestReconcile.js").testPreparedRecoveryWithIncompleteOrigin
 
 todo:
+- MiniA Wiki Ingest Tests::ManagedIndexPolicy
+- MiniA Wiki Ingest Tests::PreservedIndexNeverRepairsOrDistillsLinks
 - MiniA Wiki Ingest Tests::SourceIndexLandingPage
 - MiniA Wiki Ingest Tests::SourceIndexReplacePreview
 - MiniA Wiki Ingest Tests::NonModelDescriptions

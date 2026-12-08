@@ -172,6 +172,16 @@ recoveryCalls = []
 ctx.printIngest('"/tmp/New Docs" "New Section" dryrun')
 assert.deepEqual(recoveryCalls, [['run', '/tmp/New Docs', 'New Section', false]], 'dry-run does not prompt for mutation')
 print('Blocked ingestion recovery flow passed')
+// The console option must reach the same engine flag exposed through Studio.
+ctx.MiniAIngest = function(args) {
+  this.run = () => { recoveryCalls.push([args.ingestindexpolicy, args.ingestdryrun]); return { ok: true } }
+}
+recoveryCalls = []
+ctx.printIngest('"/tmp/New Docs" "New Section" indexpolicy=manage dryrun')
+ctx.printIngest('"/tmp/New Docs" indexpolicy=preserve')
+assert.deepEqual(recoveryCalls, [['manage', 'true'], ['preserve', undefined]])
+print('Index policy option dispatch passed')
+
 // Absorption dispatch preserves quoted specification paths and exact plan IDs.
 ctx.af = { toYAML: JSON.stringify }
 ctx.MiniAAbsorb = function(args) {

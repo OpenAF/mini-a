@@ -838,6 +838,13 @@
     s.streamUpload({role:"admin",headers:{"x-upload-id":id,"x-upload-path":"lesson.md"}},new java.io.ByteArrayInputStream(WikiStudio.bytes("# Lesson\n\nUseful facts about the library.\n")))
     s.sourceAdd(w,{id:"lessons",name:"Lessons",type:"upload",uploadId:id})
     function run(preview,key){var spec=s.sourceOperation(w,"ingestions",{sourceId:"lessons",revision:id,preview:preview,options:{mode:"raw",semantic:false}});var j=s.jobs.submit(w,spec.operation,spec.params,key,"admin");s.jobs.update(j.id,{status:"acquiring-lock"});wikiStudioRunWorker(s.config,j.id);return s.jobs.get(j.id)}
+    var indexSpec = s.sourceOperation(w, "ingestions", { sourceId: "lessons", revision: id, preview: true, options: { indexpolicy: "manage" } })
+    assert(indexSpec.params.indexpolicy, "manage", "Studio accepts the manage policy")
+    rejects(function() {
+      s.sourceOperation(w, "ingestions", { sourceId: "lessons", revision: id, preview: true, options: { indexpolicy: "invalid" } })
+    }, "invalid_options")
+    indexSpec = s.sourceOperation(w, "ingestions", { sourceId: "lessons", revision: id, preview: true, options: {} })
+    assert(indexSpec.params.indexpolicy, "preserve", "Studio defaults to preserve")
     var preview=run(true,"preview-key-123");assert(preview.status,"completed","Ingest dry run")
     assert(Object.keys(WikiStudio.scan(w.root,false)).length,0,"Preview leaves pages unchanged")
     var applied=run(false,"apply-key-123");assert(applied.status,"completed","Real raw ingestion: "+JSON.stringify(applied))
@@ -870,6 +877,26 @@
     assert(s.sourceGet(w,"once"),null,"Ad-hoc source discarded after import")
     assert(io.fileExists(s.config.home+"/sources/uploads/"+once),false,"Ad-hoc staged files discarded")
     assert(!!s.sourceGet(w,"lessons"),true,"Library sources are kept after import")
+    // Exercise both options through the worker on the same immutable source revision.
+    var navId = WikiStudio.id()
+    s.streamUpload({ role: "admin", headers: { "x-upload-id": navId, "x-upload-path": "index.md" } },
+      new java.io.ByteArrayInputStream(WikiStudio.bytes("# Authored navigation\n\n[Missing](unknown.md)\n")))
+    var navigation = s.sourceAdd(w, { id: "navigation", name: "Navigation", type: "upload", uploadId: navId })
+    var runIndex = function(policy, previewOnly, key) {
+      var spec = s.sourceOperation(w, "ingestions", { sourceId: navigation.id, revision: navigation.revision, preview: previewOnly,
+        options: { mode: "raw", section: policy, indexpolicy: policy } })
+      var job = s.jobs.submit(w, spec.operation, spec.params, key, "admin")
+      s.jobs.update(job.id, { status: "acquiring-lock" })
+      wikiStudioRunWorker(s.config, job.id)
+      assert(s.jobs.get(job.id).status, "completed", "Studio index policy job")
+      return WikiStudio.json(s.jobs.dir(job.id) + "/result.json")
+    }
+    assert(runIndex("preserve", true, "index-policy-preview").index_link_warnings[0].link, "unknown.md", "Preview displays untouched link")
+    runIndex("preserve", false, "index-policy-preserve")
+    runIndex("manage", false, "index-policy-manage")
+    assert(io.readFileString(w.root + "/preserve/index.md").endsWith("# Authored navigation\n\n[Missing](unknown.md)\n"), true, "Studio keeps authored body")
+    assert(io.readFileString(w.root + "/manage/index.md").indexOf("| Page | Updated | Summary |") >= 0, true, "Studio generates managed index")
+
   }) }
   exports.testBackups = function() { fixture(function(s,t) {
     var w=add(s,t);WikiStudio.privateDir(s.config.home+"/jobs")

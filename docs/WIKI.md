@@ -939,12 +939,20 @@ lists, tables and code do not become summaries. The generated index's **Summary*
 column reads that description. The page body and model-generated descriptions
 are unaffected.
 
-A source `index.md` is the folder's landing page when using source layout.
-The root source index is also supported in flat layout; a nested index flattened
-into an ordinary page is not a landing page. Preserve authored navigation and
-front matter, fill missing wiki metadata, and remap links to ingested destinations.
-Mini-A generates catalogs only where no imported index exists. Dream does not
-regenerate or automatically repair imported landing pages.
+Choose **Folder indexes** in Wiki Studio or pass `indexpolicy=preserve|manage`
+to `/ingest` (`ingestindexpolicy` for the standalone job). This choice is
+independent of how ordinary pages are processed.
+
+- **Preserve source indexes** (default): a supplied `index.md` is its folder's
+  landing page. Keep the Markdown body and links verbatim and fill in missing
+  wiki metadata. Mini-A generates catalogs for folders without a source index.
+  Preserved indexes retain their folder paths even if ordinary pages are
+  flattened. Preview reports relative links that may no longer work; it does not
+  rewrite them. Re-ingestion and Dream do not rework these links or regenerate
+  the authored index.
+- **Let Mini-A manage indexes**: Mini-A builds and refreshes the navigation.
+  Incoming `index.md` files are ordinary pages, not landing pages. Changing
+  this setting does not remove or convert a previously imported landing page.
 
 If an existing destination index would be replaced, preview reports
 `index_replacements`. In an interactive console, `/ingest` can ask to approve
@@ -968,7 +976,7 @@ stored in the `content` field of
 use the wiki editor to replace that exact page with the saved Markdown. Removing a
 source index does not prune the landing page automatically.
 
-Ingestion tracks resolved source links as well as source content. Adding a missing
+For ordinary pages, ingestion tracks resolved source links as well as source content. Adding a missing
 link target refreshes unchanged referring pages under the normal transformation
 budgets and ownership checks. Unrelated new sources do not trigger those refreshes.
 Older manifest records with resolved local links refresh once to establish tracking;
