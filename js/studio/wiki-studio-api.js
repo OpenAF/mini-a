@@ -40,7 +40,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
   if (read && p.length === 3 && p[2] === "token-usage" && this.tokenUsage) return this.tokenUsage.snapshot()
   if (read && p.length === 3 && p[2] === "session") {
     var models = WikiStudio.modelAvailability()
-    return { role: role, version: 1, models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted-local-checkout-only", url: true, youtube: true, s3: true, s3browse: true }, limits: { pageBytes: c.maxPageBytes } }
+    return { role: role, version: 1, browseUri: c.browseUri || "/browse", models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted-local-checkout-only", url: true, youtube: true, s3: true, s3browse: true }, limits: { pageBytes: c.maxPageBytes } }
   }
   if (p[2] === "wikis" && p.length === 3) {
     // The list carries each root's health so the dashboard can offer Change root for moved wikis.
@@ -197,6 +197,7 @@ WikiStudioServer.prototype.handle = function(ex) {
       var assets = c.assets || {
         "/": ["index.html", "text/html"],
         "/studio.js": ["studio.js", "text/javascript"],
+        "/studio-browse.js": ["studio-browse.js", "text/javascript"],
         "/mcp-arguments.js": ["../mcp-arguments.js", "text/javascript"],
         "/workspace-views.js": ["../workspace-views.js", "text/javascript"],
         "/studio-mcp.js": ["studio-mcp.js", "text/javascript"],
@@ -208,7 +209,10 @@ WikiStudioServer.prototype.handle = function(ex) {
         "/js/chart.js": ["js/chart.js", "text/javascript", 1],
         "/js/njsmap.js": ["js/njsmap.js", "text/javascript", 1]
       }
-      var asset = assets[path]
+      // Serve a static reader shell. Wiki data still goes through authenticated API routes.
+      var browseUri = c.browseUri || "/browse"
+      var asset = path === browseUri || path === browseUri + "/" ? ["browse.html", "text/html"] :
+        Object.prototype.hasOwnProperty.call(assets, path) ? assets[path] : null
       WikiStudio.assert(asset, 404, "not_found", "Asset not found")
       mime = asset[1] + "; charset=utf-8"; result = asset[2] === 2 ? io.readFileString(asset[0]) : asset[2] ? io.readFileString(getOpenAFJar() + "::" + asset[0]) : io.readFileString(c.base + "/public/studio/" + asset[0])
     } else {

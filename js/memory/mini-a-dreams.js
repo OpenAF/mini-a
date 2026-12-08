@@ -1702,6 +1702,19 @@ MiniADreams.prototype._repairWikiLint = function(wm, lintResult, options) {
     if (isMap(extra)) Object.keys(extra).forEach(function(k) { out[k] = extra[k] })
     return out
   }
+  // Editorial landing pages are not managed catalogues or automatic repair targets.
+  var sourceIndexPages = {}
+  issues = issues.filter(function(issue) {
+    var path = issue.page
+    if (!isString(path) || !/(^|\/)index\.md$/.test(path)) return true
+    if (!Object.prototype.hasOwnProperty.call(sourceIndexPages, path)) {
+      var page = wm.read(path)
+      sourceIndexPages[path] = !!(page && page.meta && page.meta.ingest_source_index === true)
+    }
+    if (!sourceIndexPages[path]) return true
+    result.skipped.push(copyIssue(issue, { reason: "source-owned-index" }))
+    return false
+  })
   issues.forEach(function(issue) {
     // description is never synthesized (would just be an invented, low-quality guess) — report
     // it as an honest, explicit skip distinct from "issue type never attempted" so callers can

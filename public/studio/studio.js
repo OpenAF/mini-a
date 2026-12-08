@@ -1214,6 +1214,19 @@ function outcome(parent, result) {
     if (result.skipped_unchanged) el("p", result.skipped_unchanged + " unchanged source files skipped.", parent)
     if (removals?.length) technical(removals, parent, "Pages to remove (" + removals.length + ")")
   }
+  if (result.index_link_warnings?.length) {
+    var links = el("section", undefined, parent)
+    el("h4", "Preserved index links to review", links)
+    el("p", "These links will stay exactly as written. Check them against the destination layout.", links)
+    var warnings = el("ul", undefined, links)
+    result.index_link_warnings.slice(0, 100).forEach(function(item) {
+      el("li", item.page + ": " + item.link + (item.destination ? " → " + item.destination : " · " + item.reason), warnings)
+    })
+    if (result.index_link_warnings.length > 100) el("p", "See Technical details for more links.", links)
+  }
+  if (result.retained_managed_indexes?.length) {
+    el("p", "Previously imported landing pages were left unchanged: " + result.retained_managed_indexes.slice(0, 10).join(", "), parent)
+  }
   if (result.office_documents?.length) {
     var office = el("section", undefined, parent)
     el("h4", "Office documents split into parts", office)
@@ -1597,6 +1610,13 @@ async function pagesView(content, requestedPath, pane) {
   }
   syncModes()
   button(toolbar, "Graph", () => navigate("Graph"), "graph")
+  // Open the configured reader on this origin and hand off the existing in-memory login.
+  button(toolbar, "Browse wiki", function() {
+    var url = new URL(studioSession?.browseUri || "/browse", location.origin)
+    url.searchParams.set("wiki", currentWiki.id)
+    url.hash = "token=" + encodeURIComponent(StudioApi.token)
+    window.open(url.href, "_blank", "noopener")
+  }, "open")
   const split=el("div",undefined,content);split.className="split";
   const aside=el("aside",undefined,split);aside.setAttribute("aria-label","Page explorer");
   const bar=el("div",undefined,aside);bar.className="selection-bar";bar.hidden=true;bar.setAttribute("role","toolbar");bar.setAttribute("aria-label","Selection actions");const rootDrop=el("div","Drop here to move to the wiki root",aside);rootDrop.className="root-drop";rootDrop.hidden=true;const tree=el("div",undefined,aside);tree.setAttribute("aria-multiselectable","true");tree.className="page-tree";tree.setAttribute("role","tree");tree.setAttribute("aria-label","Folders and pages");tree.id="page-list";
@@ -2753,6 +2773,10 @@ async function sourcesView(content) {
         section.dispatchEvent(new Event("input", { bubbles: true }))
       }
     }, "folder")
+    var indexPolicy = field(destination, "Folder indexes", ["preserve", "manage"], "preserve")
+    indexPolicy.options[0].textContent = "Preserve source indexes (default)"
+    indexPolicy.options[1].textContent = "Let Mini-A manage indexes"
+    el("p", "Preserve keeps the supplied Markdown and links as written. Manage lets Mini-A build navigation; incoming indexes are ordinary pages.", destination).className = "muted"
     var destinationNote = el("p", "", destination)
     destinationNote.className = "muted"
     var expected = el("ul", undefined, destination)
@@ -2775,7 +2799,10 @@ async function sourcesView(content) {
       destinationNote.textContent = (folder().length > 0 ? "" : "Empty uses the source ID. ")
         + "Pages are created under " + target + "/. Pages imported before from this source keep their current location; Preview changes shows the final paths."
       expected.replaceChildren()
-      shown.forEach(p => el("li", expectedPagePath(target, p, layout.value), expected))
+      shown.forEach(function(p) {
+        var path = expectedPagePath(target, p, indexPolicy.value === "preserve" && /(^|\/)index\.md$/i.test(p) ? "source" : layout.value)
+        el("li", path, expected)
+      })
       if (files.length > shown.length) el("li", "… and " + (files.length - shown.length) + " more", expected)
     }
     showDestination()
@@ -2792,7 +2819,7 @@ async function sourcesView(content) {
     if (!advanced.isConnected || currentWiki?.id !== wikiId) return
     var officeParts = field(tuning.box, "Office extraction", ["auto", "always", "off"], "auto")
     var force = check(tuning.box, "Force reprocessing")
-    const actions=row(body),result=el("div",undefined,body),approval=row(body);let approved=null,expectedModelSkips,working=false;
+    const actions=row(body),result=el("div",undefined,body),approval=row(body);let approved=null,expectedModelSkips,working=false,indexChoices=[];
     var officeSelections = {}
     var officeReceipts = {}
     var picker = el("section", undefined, body)
@@ -2924,7 +2951,7 @@ async function sourcesView(content) {
       })
     }
     var options = function() {
-      var selected = { mode: mode.value, layout: layout.value, section: folder(), include: include.value, exclude: exclude.value, excluderegex: readSourceExclusions(regexExclusions), semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
+      var selected = { mode: mode.value, layout: layout.value, indexpolicy: indexPolicy.value, section: folder(), include: include.value, exclude: exclude.value, excluderegex: readSourceExclusions(regexExclusions), semantic: semantic.checked, prune: prune.checked, officeparts: officeParts.value, tuning: tuning.values(), force: force.checked }
       selected.officeGrouped = officeParts.value !== "off"
       if (Object.keys(officeSelections).length) selected.officeSelections = officeSelections
       if (importReconcile.value !== "saved") selected.reconcile = importReconcile.value
@@ -2933,7 +2960,7 @@ async function sourcesView(content) {
     }
     const signature=()=>JSON.stringify(options());
     const preview=button(actions,"Preview changes",async()=>{
-      working=true;approved=null;preview.disabled=true;apply.disabled=true;const requested=signature();result.replaceChildren();el("p","Preparing preview…",result);
+      working=true;approved=null;indexChoices=[];preview.disabled=true;apply.disabled=true;const requested=signature();result.replaceChildren();el("p","Preparing preview…",result);
       try {const job=await queue("ingestions",{sourceId:source.id,revision:source.revision,preview:true,options:options(),confirmation:{acknowledgePrune:prune.checked}});const finished=await job.finished;
         result.replaceChildren();el("h4", source.name, result);outcome(result,finished.result);
         const skipped = finished.result?.skipped_model || []
@@ -2944,7 +2971,17 @@ async function sourcesView(content) {
         if (finished.status === "completed" && !finished.result?.truncated && requested === signature() && !finished.result?.office_documents?.some(doc => doc.selectionStale) && !noEligible) {
           officeReceipts = Object.fromEntries((finished.result?.office_documents || []).map(doc => [doc.source, doc.receipt]))
           approved = requested
-          apply.disabled = !!writeReason()
+          indexChoices = (finished.result?.index_replacements || []).map(function(entry) {
+            var line = el("label", undefined, result)
+            var choice = el("input", undefined, line)
+            choice.type = "checkbox"
+            line.append(" Replace existing index: " + entry.page + " with " + entry.source)
+            choice.addEventListener("change", function() {
+              apply.disabled = !!writeReason() || indexChoices.some(item => !item.choice.checked)
+            })
+            return { choice, id: entry.replacement_id }
+          })
+          apply.disabled = !!writeReason() || indexChoices.length > 0
           apply.textContent = skipped.length || oversized.length ? "Import eligible files" : "4. Import into wiki"
           el("p", "Preview ready. Review the result, then import.", result)
         } else {
@@ -2989,7 +3026,7 @@ async function sourcesView(content) {
     }
     const apply = button(approval, "4. Import into wiki", async function() {
       if (working) return
-      if (!approved || approved !== signature()) throw new Error("Run a fresh preview first")
+      if (!approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) throw new Error("Review and approve the preview first")
       working = true
       preview.disabled = true
       apply.disabled = true
@@ -3002,10 +3039,10 @@ async function sourcesView(content) {
         }
         if (prune.checked && !(await askConfirmation("Remove source-owned pages missing from this revision? Engine conflict checks still protect manual edits."))) return
         if (!apply.isConnected || currentWiki?.id !== wikiId) return
-        if (!approved || approved !== signature()) throw new Error("Options changed. Run a fresh preview first.")
+        if (!approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) throw new Error("Options changed. Run a fresh preview first.")
         const job = await queue("ingestions", {
           sourceId: source.id, revision: source.revision, preview: false, options: { ...options(), officeReceipts },
-          expectedModelSkips, confirmation: { acknowledgePrune: prune.checked }
+          expectedModelSkips, indexReplacements: indexChoices.map(item => item.id), confirmation: { acknowledgePrune: prune.checked }
         })
         approved = null
         const finished = await job.finished
@@ -3013,6 +3050,9 @@ async function sourcesView(content) {
         result.replaceChildren()
         el("h4", human(finished.status), result)
         outcome(result, finished.result)
+        if (["stale-index-preview", "index-replacement-required"].includes(finished.result?.reason)) {
+          el("p", "An index changed. Run Preview changes again before importing.", result)
+        }
         for (const path of (finished.result?.written || []).slice(0, 8)) {
           button(result, "Open " + path, () => navigate("Pages", true, path), "pages")
         }
@@ -3024,7 +3064,7 @@ async function sourcesView(content) {
         working = false
         if (apply.isConnected && currentWiki?.id === wikiId) {
           preview.disabled = !!writeReason()
-          apply.disabled = !approved || approved !== signature() || !!writeReason()
+          apply.disabled = !approved || approved !== signature() || !!writeReason() || indexChoices.some(item => !item.choice.checked)
         }
       }
     })
@@ -3042,6 +3082,7 @@ async function sourcesView(content) {
     advanced.addEventListener("input", changed)
     advanced.addEventListener("change", changed)
     destination.addEventListener("input", changed)
+    indexPolicy.addEventListener("change", changed)
     technical(source,body,"Source revision details");
   }
   await library();

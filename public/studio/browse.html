@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browse wikis · Wiki Studio</title>
+  <script src="/studio-theme.js"></script>
+  <link rel="stylesheet" href="/advanced.css">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/workspace-views.js" defer></script>
+  <script src="/studio-browse.js" defer></script>
+</head>
+<body>
+  <main class="studio-browser">
+    <h1 id="browse-heading" tabindex="-1">Browse wikis</h1>
+    <form id="browse-login">
+      <label>Wiki Studio access token <input id="browse-token" type="password" autocomplete="off" required></label>
+      <button type="submit">Unlock browser</button>
+    </form>
+    <p id="browse-status" role="status"></p>
+    <div id="browse-content" hidden></div>
+  </main>
+</body>
+</html>

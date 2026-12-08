@@ -179,6 +179,14 @@ configured in this release.
 
 ## Pages and graph
 
+In **Pages**, select **Browse wiki** to open a separate read-only tab on the
+same Studio server. It lists subfolders and Markdown pages, with breadcrumbs
+and parent-folder navigation. The default URI is `/browse`. Set
+`studiobrowseuri=/wiki/read` when starting Studio to use a different local URI.
+The base URI lists registered wikis. Add `?wiki=<id>` to open a specific wiki.
+A tab launched from Studio uses the existing login. Opening a browse link
+directly or reloading it prompts for the Studio access token.
+
 Pages offers a bounded collapsible folder tree, paginated path list, search, raw editor, safe preview, frontmatter,
 outgoing links and backlinks. The textarea is deliberately dependency-free; this
 release does not bundle CodeMirror. HTML is rendered as text, images/media are
@@ -253,6 +261,12 @@ images that require a vision model. **Import eligible files** preserves existing
 pages for skipped files and keeps a partially imported ad-hoc source available
 for retry. If every selected file is skipped, Apply is unavailable. Configure
 `OAF_VISUAL_MODEL` or a vision-capable `OAF_MODEL` to describe images.
+
+If an imported `index.md` would replace a destination index, preview lists the
+source and its destination. Select **Replace existing index** for each listed
+conflict before choosing **Import into wiki**. A change to either revision
+requires another preview. The previous index is saved in the ingestion backup;
+the regular force option does not approve any replacement.
 
 Upload Markdown (`.md`, `.markdown`), plain text (`.txt`), Word (`.doc`, `.docx`),
 Excel (`.xls`, `.xlsx`), PowerPoint (`.ppt`, `.pptx`), RTF, PDF, PNG or JPEG as

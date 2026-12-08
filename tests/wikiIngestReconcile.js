@@ -5,6 +5,7 @@
   load('js/wiki/mini-a-wiki.js')
   load('js/wiki/mini-a-wiki-knowledge.js')
   load('js/wiki/mini-a-ingest.js')
+  load('js/memory/mini-a-dreams.js')
   var assert = function(actual, expected, message) { ow.test.assert(actual, expected, message) }
   var fixture = function(fn) {
     var src = String(io.createTempDir('reconcile_src_')), wiki = String(io.createTempDir('reconcile_wiki_'))
@@ -28,6 +29,136 @@
     f.initial = function() { f.write('a.md', '# A\n\n## One\n\nFIRST\n\n## Two\n\nSECOND\n\n## Three\n\nTHIRD'); f.write('b.md', '# B\n\nB remains'); return f.run() }
     try { fn(f) } finally { io.rm(src); io.rm(wiki) }
   }
+  exports.testSourceIndexLandingPage = function() { fixture(function(f) {
+    io.mkdir(f.src + "/manual")
+    io.mkdir(f.src + "/ordinary")
+    f.write("index.md", "# Welcome\n\nRead the [manual](manual/index.md).\n")
+    f.write("manual/index.md", "---\ntitle: Guide\ntags: [manual]\ncustom: keep\n---\n# Manual\n\n[Page](My%20Page.md)\n")
+    f.write("manual/My Page.md", "# Page\n\nFull documentation.")
+    f.write("ordinary/page.md", "# Ordinary\n\nGenerate this catalog.")
+    var result = f.run()
+    assert(result.ok, true, "source indexes import: " + stringify(result))
+    assert(f.body("docs/index.md").indexOf("[manual](manual/index.md)") >= 0, true, "root adopts source body")
+    assert(f.body("docs/manual/index.md").indexOf("[Page](My%20Page.md)") >= 0, true, "authored links stay verbatim")
+    assert(result.index_link_warnings.some(function(w) {
+      return w.link === "My%20Page.md" && w.destination === "my-page.md"
+    }), true, "warn when a preserved link would need remapping")
+    assert(f.body("docs/manual/index.md").indexOf("custom: keep") >= 0, true, "authored metadata kept")
+    assert(f.body("docs/ordinary/index.md").indexOf("| Page | Updated | Summary |") >= 0, true, "missing source index generated")
+    var original = f.body("docs/manual/index.md")
+    f.write("manual/extra.md", "# Extra\n\nDo not add this to the authored index.")
+    assert(f.run().ok, true, "re-ingestion succeeds")
+    var dream = new MiniADreams({ usewiki: true, wikiaccess: "rw", wikiroot: f.wiki, dreammode: "wiki", dreamwikimode: "indexes" }, function() {})
+    assert(dream.dreamWiki().ok, true, "Dream index refresh succeeds")
+    assert(f.body("docs/manual/index.md"), original, "ingestion and Dream preserve the index")
+    var edited = original + "\nLocally curated navigation.\n"
+    io.writeFileString(f.wiki + "/docs/manual/index.md", edited)
+    f.write("manual/neighbor.md", "# Neighbor\n\nA new source page.")
+    var sibling = f.run()
+    assert(sibling.ok, true, "unrelated source changes still ingest")
+    assert(sibling.index_replacements.length, 0, "unchanged source index does not prompt")
+    assert(sibling.written.indexOf("docs/manual/neighbor.md") >= 0, true, "neighbor was written")
+    assert(f.body("docs/manual/index.md"), edited, "local edits stay byte-identical")
+    f.write("manual/index.md", "# Revised upstream index\n\nNew editorial text.")
+    var preview = f.run({ ingestdryrun: true })
+    assert(preview.index_replacements.length, 1, "an actual upstream edit requests replacement")
+    assert(f.run().reason, "index-replacement-required", "unapproved replacement still blocks")
+    assert(f.body("docs/manual/index.md"), edited, "blocked replacement preserves edits")
+    assert(f.run({ ingestreplaceindex: preview.index_replacements[0].replacement_id }).ok, true, "approved replacement succeeds")
+  }) }
+
+  exports.testManagedIndexPolicy = function() { fixture(function(f) {
+    f.write("index.md", "# Authored contents\n\nKeep this as ordinary content.")
+    f.write("page.md", "# Page\n\nShow this in the generated navigation.")
+    var result = f.run({ ingestindexpolicy: "manage" })
+    assert(result.ok, true, stringify(result))
+    assert(result.index_policy, "manage", "explicit manage selected")
+    assert(f.body("docs/index.md").indexOf("| Page | Updated | Summary |") >= 0, true, "generated landing page")
+    var ordinary = result.written.filter(function(p) { return /^docs\/index-[a-f0-9]+\.md$/.test(p) })[0]
+    assert(isString(ordinary), true, "source index imported as an ordinary page")
+    assert(f.body(ordinary).indexOf("Keep this as ordinary content.") >= 0, true, "text stays available")
+    var preserve = f.run({ ingestdryrun: true })
+    assert(preserve.index_replacements.length, 1, "switching to preserve does not replace the catalog without approval")
+    var token = preserve.index_replacements[0].replacement_id
+    assert(f.run({ ingestindexpolicy: "manage", ingestreplaceindex: token }).reason, "stale-index-preview", "cannot reuse preserve approval in manage mode")
+    assert(f.run({ ingestreplaceindex: token }).ok, true, "approved switch to preserve")
+    var protectedIndex = f.body("docs/index.md")
+    f.write("index.md", "# New upstream navigation")
+    f.write("other.md", "# Other\n\nA new sibling.")
+    var changed = f.run({ ingestindexpolicy: "manage" })
+    assert(changed.ok, true, stringify(changed))
+    assert(changed.retained_managed_indexes[0], "docs/index.md", "manage reports existing protected index")
+    assert(f.body("docs/index.md"), protectedIndex, "manage does not convert an existing authored landing page")
+    assert(f.run({ ingestindexpolicy: "unexpected" }).ok, false, "invalid index policy rejected")
+  }) }
+
+  exports.testPreservedIndexNeverRepairsOrDistillsLinks = function() { fixture(function(f) {
+    var body = "# Author index\r\n\r\n[Missing](My%20Page.md)  \r\n"
+    f.write("index.md", "---\r\ntitle: Keep my title\r\ncustom: keep\r\n---\r\n" + body)
+    var args = { ingestmode: "distill", wikimaxprompttokens: 1 }
+    var preview = f.run(merge(args, { ingestdryrun: true }))
+    assert(preview.index_link_warnings[0].link, "My%20Page.md", "preview flags missing target")
+    assert(preview.llm_candidates, 0, "initial index never enters model queue")
+    var first = f.run(args)
+    assert(first.ok, true, stringify(first))
+    var imported = f.body("docs/index.md")
+    assert(imported.slice(-body.length), body, "preserve CRLF, link spelling and trailing spaces")
+    assert(imported.indexOf("title: Keep my title") >= 0 && imported.indexOf("custom: keep") >= 0, true, "authored metadata survives")
+    f.write("My Page.md", "# New target\n\nAn ordinary page can still need the model.")
+    var later = f.run(merge(args, { ingestdryrun: true }))
+    assert(later.llm_candidates, 1, "only the ordinary page is sent for estimation")
+    assert(later.planned_writes.indexOf("docs/index.md"), -1, "link-only change does not schedule an index write")
+    assert(later.index_link_warnings[0].destination, "my-page.md", "warn about the renamed link target")
+    assert(f.body("docs/index.md"), imported, "preview never touches the index")
+    var applied = f.run({ ingestmode: "normalize" })
+    assert(applied.ok, true, stringify(applied))
+    assert(f.body("docs/index.md"), imported, "later ingestion and mode change do not rewrite the authored index")
+  }) }
+
+  exports.testSourceIndexReplacePreview = function() { fixture(function(f) {
+    f.write("page.md", "# Page\n\nInitial page.")
+    assert(f.run().ok, true, "initial import generates a catalog")
+    var catalog = f.body("docs/index.md")
+    f.write("index.md", "# Author index\n\nAuthor text.")
+    var preview = f.run({ ingestdryrun: true })
+    assert(preview.ok, true, "an approvable conflict is a usable preview")
+    assert(preview.index_replacements.length, 1, "preview identifies one collision")
+    var replacement = preview.index_replacements[0].replacement_id
+    assert(f.run({ ingestforce: true }).reason, "index-replacement-required", "ordinary force cannot replace")
+    assert(f.body("docs/index.md"), catalog, "declining keeps the catalog")
+    var changed = catalog + "\nManual edit.\n"
+    io.writeFileString(f.wiki + "/docs/index.md", changed)
+    assert(f.run({ ingestreplaceindex: replacement }).reason, "stale-index-preview", "old approval cannot replace an edited index")
+    assert(f.body("docs/index.md"), changed, "stale approval keeps the edit")
+    preview = f.run({ ingestdryrun: true })
+    var applied = f.run({ ingestreplaceindex: preview.index_replacements[0].replacement_id })
+    assert(applied.ok, true, "explicit approval replaces the one index: " + stringify(applied))
+    assert(f.body("docs/index.md").indexOf("Author text.") >= 0, true, "source becomes landing page")
+    var backup = af.fromJson(f.body(".mini-a-wiki-ingest/index-backups/" + applied.index_backups[0].id + ".json"))
+    assert(backup.content, changed, "backup preserves exact prior index")
+  }) }
+
+  exports.testNonModelDescriptions = function() { fixture(function(f) {
+    f.write("authored.md", "---\ndescription: Authored description.\n---\n# Title\n\nSomething else.")
+    f.write("prose.md", "# Title\n\n## Heading\n\n- Item\n\n~~~js\nignored()\n~~~\n\nFirst prose sentence. Second prose sentence.")
+    f.write("outline.md", "# Title\n\n## Heading\n\n- Item")
+    f.write("chinese.md", "# 标题\n\n这是第一句。这是第二句。")
+    f.write("arabic.md", "# عنوان\n\nهذه الجملة الأولى. هذه الجملة الثانية.")
+    f.write("table.md", "# Title\n\nName | Value\n--- | ---\nA | B\n\nReal prose follows.")
+    f.write("list.md", "# Title\n\n- Item\n  continuation is still a list.\nA lazy continuation is also part of it.\n\nReal prose follows.")
+    var result = f.run()
+    assert(result.ok, true, "deterministic text import succeeds")
+    var wm = new MiniAWikiManager({ backend: "fs", root: f.wiki, access: "ro" }, function() {})
+    try {
+      assert(wm.read("docs/authored.md").meta.description, "Authored description.", "existing description is retained")
+      assert(wm.read("docs/prose.md").meta.description, "First prose sentence.", "extract short prose only")
+      assert(wm.read("docs/outline.md").meta.description || "", "", "outline has no prose")
+      assert(wm.read("docs/chinese.md").meta.description, "这是第一句。", "keep uncased Chinese prose")
+      assert(wm.read("docs/arabic.md").meta.description, "هذه الجملة الأولى.", "keep uncased Arabic prose")
+      assert(wm.read("docs/table.md").meta.description, "Real prose follows.", "skip tables without a leading pipe")
+      assert(wm.read("docs/list.md").meta.description, "Real prose follows.", "skip multiline list items")
+    } finally { wm.close() }
+  }) }
   // JSON object property order is not part of persisted ownership identity.
   var reverseJsonKeys = function(value) {
     if (isArray(value)) return value.map(reverseJsonKeys)
@@ -391,9 +522,9 @@
   exports.testOriginNamespacesAndNaming = function() { fixture(function(f) {
     f.write('api.md', '# API\n\nFirst'); f.write('index.md', '# Reserved\n\nSafe'); f.write('a b.md', '# Space\n\nSafe'); f.write('a-b.md', '# Dash\n\nSafe'); f.write('世界.md', '# Unicode\n\nSafe')
     var r = f.run(); assert(r.ok, true, stringify(r)); assert(r.written.length, 5, 'unique mappings')
-    assert(r.written.indexOf('docs/index.md'), -1, 'reserved index avoided')
-    var ids = Object.keys(f.state().chunks); r = f.run({ ingestsourceid: 'second-origin' }); assert(r.ok, true, stringify(r)); assert(r.written.length, 5, 'other origin receives new mappings')
-    assert(Object.keys(f.state().chunks).length, ids.length * 2, 'equal relative paths across origins cannot collide')
+    assert(r.written.indexOf('docs/index.md') >= 0, true, 'source index owns its destination')
+    var initial = f.state(); var ids = Object.keys(initial.chunks); var indexChunks = Object.keys(initial.sources).map(function(k) { return initial.sources[k] }).filter(function(entry) { return entry.source === 'index.md' })[0].chunks.length; r = f.run({ ingestsourceid: 'second-origin' }); assert(r.reason, 'index-replacement-required', 'other origin cannot replace an owned index'); io.rm(f.src + '/index.md'); r = f.run({ ingestsourceid: 'second-origin' }); assert(r.ok, true, stringify(r)); assert(r.written.length, 4, 'other origin receives new non-index mappings')
+    assert(Object.keys(f.state().chunks).length, ids.length * 2 - indexChunks, 'equal relative paths across origins cannot collide')
   }) }
   exports.testDreamRepairOwnership = function() { fixture(function(f) {
     loadLib(__miniAPath('js/memory/mini-a-dreams.js'))
@@ -438,6 +569,9 @@
   }) }
   exports.testLegacyMigration = function() { fixture(function(f) {
     f.initial(); io.mkdir(f.src + '/nested'); f.write('nested/setup.md', '# Setup\n\nLegacy nested source'); f.run({ ingestlayout: 'flat' }); var s = f.state(), old = {}, root = String(new java.io.File(f.src).getCanonicalPath())
+    // A v1 ledger predates the prose rule: reproduce its old flattened description.
+    var oldPage = f.body('docs/a.md').replace(/^description: FIRST$/m, 'description: "## One FIRST ## Two SECOND ## Three THIRD"')
+    io.writeFileString(f.wiki + '/docs/a.md', oldPage)
     Object.keys(s.sources).forEach(function(k) { var v = s.sources[k], key = sha1('markdown|' + root + '|' + v.source); old[key] = { source: v.source, sourceHash: v.sourceHash, page: v.page, chunks: v.chunks.slice(0, 1) } })
     s.version = 1; s.sources = old; f.save(s)
     var r = f.run({ ingestlayout: 'source' }); assert(r.ok, true, stringify(r)); assert(r.migrated.length, 3, 'validated records reassociated'); assert(io.fileExists(f.wiki + '/.mini-a-wiki-ingest/pre-migration.json'), true, 'migration backup')
@@ -765,7 +899,7 @@
     assert(r.unresolved_links.length, 1, 'unresolved local page reported')
     assert(io.fileExists(f.wiki + '/docs/guide/index.md'), true, 'nested index generated')
     var state = f.state(), indexSource = Object.keys(state.sources).map(function(k) { return state.sources[k] }).filter(function(x) { return x.source === 'api/index.md' })[0]
-    assert(indexSource.page !== 'docs/api/index.md', true, 'source index cannot occupy generated index')
+    assert(indexSource.page, 'docs/api/index.md', 'source index is the landing page')
     assert(io.fileExists(f.wiki + '/docs/api-auth.md'), true, 'flat-looking leaf stays distinct')
     f.write('new.md', '# New\n\nNew page'); r = f.run({ ingestlayout: 'flat' })
     assert(r.ok, true, stringify(r)); assert(io.fileExists(f.wiki + '/docs/guide/setup.md'), true, 'changing layout keeps existing binding')

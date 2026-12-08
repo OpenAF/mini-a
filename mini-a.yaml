@@ -1286,6 +1286,10 @@ help:
     desc     : "New-page layout: source (default) mirrors source folders, flat joins them with hyphens; existing mappings stay in place"
     mandatory: false
     options  : ["flat", "source"]
+  - name     : ingestindexpolicy
+    desc     : "Folder indexes: preserve (default) or manage"
+    options  : ["preserve", "manage"]
+    mandatory: false
   - name     : ingestmode
     desc     : "Ingestion mode: auto (default; deterministic normalization first), normalize, distill (legacy model distillation), or raw."
     example  : "auto"
@@ -1960,6 +1964,7 @@ jobs:
         toolargrepair   : toolargrepair
         usewiki        : usewiki
         ingestlayout   : ingestlayout
+        ingestindexpolicy: ingestindexpolicy
         wikiaccess     : wikiaccess
         wikibackend    : wikibackend
         wikiroot       : wikiroot
@@ -2289,6 +2294,7 @@ jobs:
       toolargrepair   : toBoolean.isBoolean.default(true)
       usewiki        : toBoolean.isBoolean.default(false)
       ingestlayout   : isString.default("source")
+      ingestindexpolicy: isString.default("preserve")
       wikiaccess     : isString.default(__)
       wikibackend    : isString.default(__)
       wikiroot       : isString.default(__)

@@ -56,6 +56,10 @@ help:
     desc     : "Exact browser origin when the published hostname, scheme or port differs from the listener."
     example  : "http://localhost:9000"
     mandatory: false
+  - name     : studiobrowseuri
+    desc     : "Same-origin URI for the read-only Wiki Studio browser (default: /browse)"
+    example  : "/wiki/read"
+    mandatory: false
   - name     : openbrowser
     desc     : "Open the Studio browser automatically with the access token in the URL fragment (default: true)"
     example  : "false"

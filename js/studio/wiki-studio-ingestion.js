@@ -41,20 +41,27 @@ WikiStudioServer.prototype.sourceOperation = function(w, route, body) {
       if(body.action!=="recovery")WikiStudio.assert(isString(body.recoveryId)&&/^[a-zA-Z0-9_-]{1,160}$/.test(body.recoveryId),400,"invalid_recovery","Select a recovery ID")
       return {operation:"ingest."+body.action,params:body.action==="recovery"?{}:{id:body.recoveryId}}
     }
-    WikiStudio.fields(body,["sourceId","revision","preview","options","confirmation","expectedModelSkips"])
+    WikiStudio.fields(body,["sourceId","revision","preview","options","confirmation","expectedModelSkips","indexReplacements"])
     var source=this.sourceGet(w,body.sourceId); WikiStudio.assert(source,404,"source_not_found","Source not found")
     WikiStudio.assert(body.revision===source.revision,409,"stale_source","Select the current immutable source revision")
     var modelSkips = body.expectedModelSkips
+    var indexReplacements = body.indexReplacements
+    WikiStudio.assert(isUnDef(indexReplacements) || body.preview === false && isArray(indexReplacements) &&
+      indexReplacements.length <= 2000 && indexReplacements.every(function(value) {
+        return isString(value) && /^[a-f0-9]{64}$/.test(value)
+      }), 400, "invalid_preview", "Preview again before replacing indexes")
     WikiStudio.assert(isUnDef(modelSkips) || isArray(modelSkips) && modelSkips.length <= 2000 && modelSkips.every(function(path) {
       return isString(path) && Object.prototype.hasOwnProperty.call(source.files || {}, path)
     }), 400, "invalid_preview", "Preview again before importing")
     var models = WikiStudio.modelAvailability().actions
-    var o=body.options||{}; WikiStudio.fields(o,["mode","layout","section","include","exclude","excluderegex","prune","semantic","maxfiles","maxfilesize","tuning","force","officeparts","officeSelections","officeReceipts","officeView","officeGrouped"].concat(Object.keys(MiniAGraphBuild.reconcileDefaults)))
+    var o=body.options||{}; WikiStudio.fields(o,["mode","layout","indexpolicy","section","include","exclude","excluderegex","prune","semantic","maxfiles","maxfilesize","tuning","force","officeparts","officeSelections","officeReceipts","officeView","officeGrouped"].concat(Object.keys(MiniAGraphBuild.reconcileDefaults)))
     WikiStudio.assert(!isDef(body.preview)||isBoolean(body.preview),400,"invalid_options","Preview must be boolean")
     WikiStudio.assert(!isDef(o.mode)||["auto","normalize","raw","distill"].indexOf(o.mode)>=0,400,"invalid_options","Unsupported ingestion mode")
     WikiStudio.assert(isUnDef(o.officeparts) || ["auto", "always", "off"].indexOf(o.officeparts) >= 0,
       400, "invalid_options", "Unsupported Office extraction policy")
     WikiStudio.assert(!isDef(o.layout)||["source","flat"].indexOf(o.layout)>=0,400,"invalid_options","Unsupported ingestion layout")
+    WikiStudio.assert(isUnDef(o.indexpolicy) || ["preserve", "manage"].indexOf(o.indexpolicy) >= 0,
+      400, "invalid_options", "Unsupported index policy")
     // Use the logical source identity instead of the private staging directory name.
     var section=o.section||source.id
     WikiStudio.pagePath(section,false)
@@ -103,7 +110,7 @@ WikiStudioServer.prototype.sourceOperation = function(w, route, body) {
     if (officeRequiresParts) officeFileBytes = fileBytes
     WikiStudio.assert(isUnDef(o.force) || isBoolean(o.force), 400, "invalid_options", "Force must be boolean")
     if(o.prune===true) WikiStudio.assert(body.confirmation&&body.confirmation.acknowledgePrune===true,400,"confirmation_required","Explicit prune confirmation required; empty-source authorization is not available")
-    return {operation:"ingest.run",params:{graphOverrides:graphOverrides,sourceId:source.id,sourceName:source.name,revision:source.revision,excluderegex:filters,remoteSpec:source.remote && source.remote.spec,sourceLinks:source.remote && source.remote.links,skippedSources:source.remote && source.remote.skipped,staging:source.staging,inventoryChecksum:source.inventoryChecksum,dryrun:body.preview!==false,mode:o.mode || (models.distill ? "auto" : "normalize"),expectedModelSkips:modelSkips,layout:o.layout||"source",section:section,include:o.include||"",exclude:o.exclude||"",prune:o.prune===true,semantic:o.semantic===true,tuning:tuning,force:o.force===true,officeGrouped:o.officeGrouped,officeView:o.officeView,officeReceipts:o.officeReceipts,officeSelections:o.officeSelections,officeparts:officeParts,maxfiles:tuning.maxfiles,maxfilesize:fileBytes,maxofficefilesize:officeFileBytes,officeRequiresParts:officeRequiresParts}}
+    return {operation:"ingest.run",params:{graphOverrides:graphOverrides,sourceId:source.id,sourceName:source.name,revision:source.revision,excluderegex:filters,remoteSpec:source.remote && source.remote.spec,sourceLinks:source.remote && source.remote.links,skippedSources:source.remote && source.remote.skipped,staging:source.staging,inventoryChecksum:source.inventoryChecksum,dryrun:body.preview!==false,mode:o.mode || (models.distill ? "auto" : "normalize"),expectedModelSkips:modelSkips,indexReplacements:indexReplacements,indexpolicy:o.indexpolicy || "preserve",layout:o.layout||"source",section:section,include:o.include||"",exclude:o.exclude||"",prune:o.prune===true,semantic:o.semantic===true,tuning:tuning,force:o.force===true,officeGrouped:o.officeGrouped,officeView:o.officeView,officeReceipts:o.officeReceipts,officeSelections:o.officeSelections,officeparts:officeParts,maxfiles:tuning.maxfiles,maxfilesize:fileBytes,maxofficefilesize:officeFileBytes,officeRequiresParts:officeRequiresParts}}
   }
   if(route==="absorptions") {
     WikiStudio.fields(body,["action","sourceWikiIds","paths","tags","topic","exclude","planId","confirmation","tuning"])
@@ -155,7 +162,7 @@ WikiStudio.executeSource = function(config,w,job,logFn,backup,isCancelled) {
     var effective = server.manager(w, false, function(wm) { return wm.graphBuildSettings(p.graphOverrides || {}).effective }, { skipBootstrap: true })
     var graph = WikiStudio.availableGraphOptions(effective)
     ;["reconcile", "reconcileLlm", "modelHelp"].forEach(function(key) { a["wikigraph" + key.toLowerCase()] = graph[key] })
-    params={studiosource:true,visionavailable:WikiStudio.modelAvailability().actions.vision,expectedmodelskips:p.expectedModelSkips,source:p.staging,sourceid:w.id+"--"+p.sourceId,mode:p.mode,layout:p.layout,section:p.section,dryrun:p.dryrun,include:p.include,exclude:p.exclude,prune:p.prune,maxfilekb:p.maxfilesize/1024,chunkchars:p.tuning?p.tuning.chunkchars:24000,concurrency:p.tuning?p.tuning.concurrency:4,force:p.force===true,officegrouped:p.officeGrouped,officeview:p.officeView,officereceipts:p.officeReceipts,officeselections:p.officeSelections,officeparts:p.officeparts || "auto",maxstagebytes:config.maxStageBytes || 268435456,excluderegex:p.excluderegex,linkspec:p.remoteSpec,sourcelinks:p.sourceLinks,skippedsources:p.skippedSources}
+    params={studiosource:true,visionavailable:WikiStudio.modelAvailability().actions.vision,expectedmodelskips:p.expectedModelSkips,replaceindex:p.indexReplacements,indexpolicy:p.indexpolicy,source:p.staging,sourceid:w.id+"--"+p.sourceId,mode:p.mode,layout:p.layout,section:p.section,dryrun:p.dryrun,include:p.include,exclude:p.exclude,prune:p.prune,maxfilekb:p.maxfilesize/1024,chunkchars:p.tuning?p.tuning.chunkchars:24000,concurrency:p.tuning?p.tuning.concurrency:4,force:p.force===true,officegrouped:p.officeGrouped,officeview:p.officeView,officereceipts:p.officeReceipts,officeselections:p.officeSelections,officeparts:p.officeparts || "auto",maxstagebytes:config.maxStageBytes || 268435456,excluderegex:p.excluderegex,linkspec:p.remoteSpec,sourcelinks:p.sourceLinks,skippedsources:p.skippedSources}
     if (isNumber(p.maxofficefilesize)) params.maxofficefilekb = p.maxofficefilesize / 1024
     if (p.officeRequiresParts === true) params.officerequiresparts = true
   } else if(/^ingest\.(recovery|resume|discard)$/.test(op))params=p.id?{id:p.id}:{}

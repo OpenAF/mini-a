@@ -100,6 +100,13 @@ try:
             assert response.status == 200
             assert response.read() == (base / "public/studio" / relative).read_bytes()
             checks += 1
+    assert request("session")["browseUri"] == "/browse"
+    for route, relative in [("/browse?wiki=a", "browse.html"), ("/studio-browse.js", "studio-browse.js")]:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}" + route, timeout=30) as response:
+            assert response.read() == (base / "public/studio" / relative).read_bytes()
+            checks += 1
+    request("wikis/a/children", auth=False, status=401)
+    request("wikis/a/page?path=index.md", auth=False, status=401)
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/js/chart.js", timeout=30) as response:
         assert response.status == 200 and b"Chart" in response.read()
         checks += 1
@@ -130,6 +137,31 @@ try:
         else:
             assert "old.md" in draft["content"]
     shutil.rmtree(collections)
+    # Studio preview issues a revision-bound per-index approval and preserves the old bytes.
+    index_dir = root / "a" / "imported-index"
+    index_dir.mkdir()
+    index_path = index_dir / "index.md"
+    index_path.write_text("# Old index\n")
+    index_upload = str(uuid.uuid4())
+    request("uploads", "POST", headers={"X-Upload-ID": index_upload, "X-Upload-Path": "index.md"},
+            raw=b"# Source index\n\nKeep this navigation.\n")
+    request("wikis/a/sources", "POST", {"id": "index-fixture", "name": "Index fixture", "type": "upload", "uploadId": index_upload})
+    index_run = {"sourceId": "index-fixture", "revision": index_upload, "preview": True,
+                 "options": {"section": "imported-index"}}
+    candidate = job("wikis/a/ingestions", index_run)["result"]["index_replacements"][0]
+    assert candidate["page"] == "imported-index/index.md"
+    assert index_path.read_text() == "# Old index\n"
+    index_path.write_text("# Edited after preview\n")
+    blocked = job("wikis/a/ingestions",
+                  dict(index_run, preview=False, indexReplacements=[candidate["replacement_id"]]),
+                  expected="failed")
+    assert blocked["result"]["reason"] == "stale-index-preview", blocked
+    assert index_path.read_text() == "# Edited after preview\n"
+    candidate = job("wikis/a/ingestions", index_run)["result"]["index_replacements"][0]
+    accepted = job("wikis/a/ingestions",
+                   dict(index_run, preview=False, indexReplacements=[candidate["replacement_id"]]))["result"]
+    assert accepted["index_backups"][0]["page"] == "imported-index/index.md"
+    assert "Keep this navigation." in index_path.read_text()
     # The default Office quota reaches Preview and Apply without model credentials.
     settings_path = "wikis/a/settings/ingestion"
     settings = request(settings_path)
@@ -421,7 +453,7 @@ try:
     second_root = temp / "team wikis"
     second_root.mkdir()
     slon_roots = f'["{root}" | "{second_root}"]'
-    proc = subprocess.Popen([shutil.which("ojob") or "ojob", str(base / "mini-a-wiki-studio.yaml"), f"onport={port}", f"studiohome={temp / 'state'}", "studioallowroots=" + slon_roots, "studiomaxstagebytes=32", "openbrowser=false"], cwd=temp, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    proc = subprocess.Popen([shutil.which("ojob") or "ojob", str(base / "mini-a-wiki-studio.yaml"), f"onport={port}", f"studiohome={temp / 'state'}", "studioallowroots=" + slon_roots, "studiomaxstagebytes=32", "studiobrowseuri=/wiki/read/", "openbrowser=false"], cwd=temp, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     deadline = time.monotonic() + 40
     while True:
         try:
@@ -437,6 +469,11 @@ try:
     request("jobs", "DELETE", {"wikiId": "a", "ids": seeded, "confirmation": "delete-history"}, status=409)
     assert before_restart == {p.relative_to(root / "a"): p.read_bytes() for p in (root / "a").rglob("*") if p.is_file()}, "Restart replayed a mutating job"
     session = request("session")
+    assert session["browseUri"] == "/wiki/read"
+    for route in ["/wiki/read", "/wiki/read/"]:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}" + route, timeout=30) as response:
+            assert response.read() == (base / "public/studio/browse.html").read_bytes()
+            checks += 1
     assert not session["canTestWiki"] and not any(session["models"]["actions"].values())
     assert all(role["status"] == "missing" for role in session["models"]["roles"].values())
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")

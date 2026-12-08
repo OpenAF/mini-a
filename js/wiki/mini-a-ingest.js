@@ -420,13 +420,88 @@ MiniAIngest.prototype._ingestMode = function() {
   return ["auto", "normalize", "distill", "raw"].indexOf(mode) >= 0 ? mode : "auto"
 }
 
-MiniAIngest.prototype._normalizedPage = function(wm, source, content, mode) {
+MiniAIngest.prototype._normalizedPage = function(wm, source, content, mode, oldLedger) {
   var raw = mode === "raw" ? String(content) : (isFunction(wm.knowledgeNormalize) ? wm.knowledgeNormalize(content) : String(content))
   var title = source.title || String(source.rel || source.id || "source").replace(/\.[^.]+$/, "").replace(/[-_]/g, " ")
   var m = raw.match(/^#\s+(.+)$/m); if (m) title = m[1].trim()
-  var desc = raw.replace(/^---[\s\S]*?---\s*/m, "").replace(/^#.*$/m, "").replace(/```[\s\S]*?```/g, "").replace(/\s+/g, " ").trim().substring(0, 280)
+  var authored = wm.parseFrontmatter(String(content))
+  var desc = authored.meta.description
+  // Legacy ledgers were signed using the original excerpt, not today's prose rule.
+  if (oldLedger) desc = raw.replace(/^---[\s\S]*?---\s*/m, "").replace(/^#.*$/m, "").replace(/```[\s\S]*?```/g, "").replace(/\s+/g, " ").trim().substring(0, 280)
+  else if (!isString(desc) || !desc.trim()) desc = this._firstProseDescription(wm.parseFrontmatter(raw).body)
   if (!/^#\s+/m.test(raw)) raw = "# " + title + "\n\n" + raw
   return { title: title, description: desc, tags: [], type: "reference", body: raw }
+}
+
+// Use a bounded prose excerpt, not a flattened slice of the whole Markdown page.
+MiniAIngest.prototype._firstProseDescription = function(body) {
+  var fence = "", paragraph = [], table = false, listIndent = -1, listBlank = false
+  var lines = String(body).split(/\r?\n/)
+  var separator = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i], marker = line.match(/^\s*(```+|~~~+)/)
+    if (marker) {
+      if (!fence) fence = marker[1]
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = ""
+      if (paragraph.length) break
+      continue
+    }
+    if (fence) continue
+    if (table) {
+      if (line.indexOf("|") >= 0 && line.trim()) continue
+      table = false
+    }
+    if (line.indexOf("|") >= 0 && i + 1 < lines.length && separator.test(lines[i + 1])) {
+      if (paragraph.length) break
+      table = true
+      i++
+      continue
+    }
+    var list = line.match(/^(\s*)(?:[-+*]|\d+[.)])\s+/)
+    if (list) {
+      if (paragraph.length) break
+      listIndent = list[1].length
+      listBlank = false
+      continue
+    }
+    if (listIndent >= 0) {
+      if (!line.trim()) { listBlank = true; continue }
+      if (!listBlank || line.match(/^\s*/)[0].length > listIndent) continue
+      listIndent = -1
+    }
+    if (/^\s*(?:$|#|>|\||<|!\[|\[[^\]]+\]:)|^(?: {4}|\t)/.test(line) ||
+        /^\s*(?:={2,}|-{2,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      if (paragraph.length) break
+      continue
+    }
+    if (i + 1 < lines.length && /^\s*(?:={2,}|-{2,})\s*$/.test(lines[i + 1])) { i++; continue }
+    paragraph.push(line.trim())
+  }
+  var prose = paragraph.join(" ").replace(/!?\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim()
+  var sentence = prose.match(/^.*?(?:[.!?](?=\s|$)|[。！？؟])/)
+  var excerpt = sentence ? sentence[0] : prose
+  // Use Unicode letter categories, including scripts with no upper/lower case.
+  if (!Array.from(excerpt).some(function(c) { return java.lang.Character.isLetter(c.codePointAt(0)) })) return ""
+  if (excerpt.length <= 160) return excerpt
+  var boundary = excerpt.lastIndexOf(" ", 159)
+  return boundary > 0 ? excerpt.substring(0, boundary) + "…" : ""
+}
+
+// A landing page is editorial content even when ordinary pages are distilled.
+MiniAIngest.prototype._sourceIndexPage = function(wm, source, content) {
+  var authored = wm.parseFrontmatter(content)
+  var meta = authored.meta, heading = wm._markdownHeadings(authored.body).filter(function(h) { return h.level === 1 })[0]
+  if (!isString(meta.title) || !meta.title.trim()) meta.title = heading && heading.text || source.rel.split("/").slice(-2, -1)[0] || "Index"
+  if (!isString(meta.description) || !meta.description.trim()) meta.description = this._firstProseDescription(authored.body)
+  if (!isString(meta.type) || !meta.type.trim()) meta.type = "index"
+  if (!isArray(meta.tags)) meta.tags = []
+  return { meta: meta, body: this._sourceIndexBody(content) }
+}
+
+// Parse metadata normally, but retain body line endings and whitespace.
+MiniAIngest.prototype._sourceIndexBody = function(content) {
+  var header = /^---\r?\n(?:[\s\S]*?\r?\n)?---(?:\r?\n|$)/.exec(content)
+  return header ? content.substring(header[0].length) : content
 }
 
 // ── phase 5: distill ─────────────────────────────────────────
@@ -534,8 +609,8 @@ MiniAIngest.prototype._wikiPathFor = function(section, source, layout) {
 }
 
 // Resolve source-relative page links against this ingestion's actual destinations.
-MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body, mapping, result) {
-  if (src.url || isFunction(src.read)) return body
+MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body, mapping, result, preservedFolders) {
+  if (src.url || isFunction(src.read) && !preservedFolders) return body
   var missing = result.unresolved_links || (result.unresolved_links = [])
   var resolve = function(url) {
     if (/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url)) return url
@@ -545,7 +620,29 @@ MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body,
     try { path = decodeURIComponent(split[1]) } catch(ignore) { return url }
     var parts = String(src.rel).split("/"), escaped = false; parts.pop()
     path.split("/").forEach(function(p) { if (p === "..") { if (!parts.length) escaped = true; else parts.pop() } else if (p && p !== ".") parts.push(p) })
-    var target = escaped ? null : mapping[parts.join("/")]
+    var relativeSource = parts.join("/").replace(/\/$/, "")
+    var folderTarget = preservedFolders && preservedFolders[relativeSource]
+    var target = escaped ? null : mapping[relativeSource] || folderTarget || mapping[relativeSource + "/index.md"]
+    if (preservedFolders) {
+      // Check the literal link from the destination without changing it.
+      var actual = destination.split("/")
+      actual.pop()
+      var leavesWiki = false
+      path.split("/").forEach(function(part) {
+        if (part === "..") {
+          if (actual.length) actual.pop()
+          else leavesWiki = true
+        } else if (part && part !== ".") actual.push(part)
+      })
+      var literal = actual.join("/")
+      if (!leavesWiki && target && (literal === target || folderTarget && literal + "/index.md" === target)) return url
+      if (target || /\/$|\.(md|markdown|html?|txt|rst|adoc|asciidoc|asc)$/i.test(path)) {
+        missing.push({ source: src.rel, page: destination, link: url,
+          reason: target ? "link differs from its imported destination" : "target not found in this import",
+          destination: target ? wm._relativePath(destination, target) + (split[2] || "") : undefined })
+      }
+      return url
+    }
     if (!target) {
       if (/\.(md|markdown|html?|txt|rst|adoc|asciidoc|asc)$/i.test(path)) missing.push({ source: src.rel, link: url })
       return url
@@ -582,7 +679,7 @@ MiniAIngest.prototype._signature = function(page) {
   if (!isMap(page)) return ""
   var meta = page.meta || {}, stable = {}
   Object.keys(meta).sort().forEach(function(k) { if (["created", "updated", "timestamp", "ingested"].indexOf(k) < 0) stable[k] = meta[k] })
-  return sha1(stringify(stable, __, "") + "\n" + String(page.body || "").trim())
+  return sha1(stringify(stable, __, "") + "\n" + String(page.body || "").replace(/\r\n/g, "\n").trim())
 }
 MiniAIngest.prototype._destinationIdentity = function(wm) {
   if (wm._backendType === "fs") return "fs|" + String(new java.io.File(wm._backend.root).getCanonicalPath())
@@ -798,6 +895,17 @@ MiniAIngest.prototype._collectChunks = function(state, oldIds, scope) {
 }
 // A prepared journal contains full replacement pages and their expected preconditions.
 // Replaying a write already applied is safe only when its resulting signature matches.
+MiniAIngest.prototype._safeJournalPage = function(op, journal) {
+  if (!op || ["write", "delete"].indexOf(op.kind) < 0 || !isString(op.path) ||
+      op.path !== __miniAWikiNormalizePath(op.path, { requireMarkdown: true }) || /(^|\/)(\.|@)/.test(op.path)) return false
+  if (/(^|\/)(AGENTS|log)\.md$/i.test(op.path)) return false
+  if (!/(^|\/)index\.md$/i.test(op.path)) return true
+  var record = isMap(op.meta) && journal.state.sources[op.meta.ingest_source_key]
+  return op.kind === "write" && op.meta && op.meta.ingest_source_index === true &&
+    /^([a-f0-9]{64})?$/.test(String(op.indexBefore)) && record && record.page === op.path &&
+    record.scopeId === journal.scopeId && /(^|\/)index\.md$/i.test(record.source)
+}
+
 MiniAIngest.prototype._applyJournal = function(wm, journal, path, result) {
   var previous = wm._servingBatchChanges, previousExport = wm._deferServingExport
   var deferGraph = wm._graph && wm.graphBuildSettings({}).effective.reconcile !== "off"
@@ -807,7 +915,7 @@ MiniAIngest.prototype._applyJournal = function(wm, journal, path, result) {
   try {
     var self = this
     journal.operations.forEach(function(op) {
-      if (!op || ["write", "delete"].indexOf(op.kind) < 0 || !isString(op.path) || op.path !== __miniAWikiNormalizePath(op.path, { requireMarkdown: true }) || /(^|\/)(\.|@)/.test(op.path) || /(^|\/)(AGENTS|log|index)\.md$/i.test(op.path)) throw new Error("unsafe journal operation")
+      if (!self._safeJournalPage(op, journal)) throw new Error("unsafe journal operation")
       var body = op.bodyRef ? wm._officePayload(op.bodyRef) : op.body
       if (op.kind === "write" && (!isMap(op.meta) || !isString(body) || self._signature({ meta: op.meta, body: body }) !== op.after)) throw new Error("ingest-journal-corrupt: invalid replacement payload: " + op.path)
     })
@@ -984,7 +1092,7 @@ MiniAIngest.prototype._applyJournalPages = function(wm, journal, path, result) {
   for (var i = 0; i < journal.operations.length; i++) {
     if (i > 0 && i % 25 === 0) self._log("[ingest] Applied " + i + "/" + journal.operations.length + " page operation(s).")
     var op = journal.operations[i]
-    if (["write", "delete"].indexOf(op.kind) < 0 || !isString(op.path) || op.path !== __miniAWikiNormalizePath(op.path, { requireMarkdown: true }) || /(^|\/)(\.|@)/.test(op.path) || /(^|\/)(AGENTS|log|index)\.md$/i.test(op.path)) throw new Error("unsafe journal operation")
+    if (!self._safeJournalPage(op, journal)) throw new Error("unsafe journal operation")
     var current = self._page(wm, op.path), sig = self._signature(current)
     if (!current && isFunction(wm._backend.sourceStatus) && wm._backend.sourceStatus(op.path).status !== "missing") throw new Error("source-read-unavailable: " + op.path)
     if (op.kind === "write" && sig === op.after && sig !== op.before) { result.progress.pages_applied++; continue }
@@ -996,6 +1104,17 @@ MiniAIngest.prototype._applyJournalPages = function(wm, journal, path, result) {
       if (!observed.complete || !Object.keys(observed.present).length && journal.allowEmptyPrune !== true) throw new Error("prune recovery inventory is incomplete or newly empty")
     }
     if (sig !== op.before) throw new Error("journal ownership conflict: " + op.path)
+    if (isDef(op.indexBefore)) {
+      var indexRaw = wm._backend.read(op.path)
+      if ((isString(indexRaw) ? sha256(indexRaw) : "") !== op.indexBefore) throw new Error("ingest-conflict: index changed before write: " + op.path)
+      if (isString(indexRaw)) {
+        var backupId = journal.generation + "-" + sha256(op.path)
+        var backupPath = wm._getIndexRoot() + "/.mini-a-wiki-ingest/index-backups/" + backupId + ".json"
+        if (!io.fileExists(backupPath)) self._atomicJson(backupPath, { path: op.path, content: indexRaw, sha256: op.indexBefore })
+        if (!isArray(result.index_backups)) result.index_backups = []
+        result.index_backups.push({ page: op.path, id: backupId })
+      }
+    }
     var applied = op.kind === "write" ? wm.write(op.path, op.meta, op.bodyRef ? wm._officePayload(op.bodyRef) : op.body) : wm.delete(op.path)
     if (!isMap(applied) || applied.ok !== true) throw new Error(op.kind + " failed: " + op.path + " " + (applied && applied.error || ""))
     if (op.kind === "write") {
@@ -1045,6 +1164,11 @@ MiniAIngest.prototype.run = function() {
   try {
     if (["flat", "source"].indexOf(String(a.ingestlayout || "source").toLowerCase()) < 0) throw new Error("invalid ingestlayout")
     if (isDef(a.ingestmode) && ["auto", "normalize", "distill", "raw"].indexOf(String(a.ingestmode).trim().toLowerCase()) < 0) throw new Error("invalid ingestmode")
+    var indexPolicy = isDef(a.ingestindexpolicy) ? String(a.ingestindexpolicy).trim().toLowerCase() : "preserve"
+    if (["preserve", "manage"].indexOf(indexPolicy) < 0) throw new Error("invalid ingestindexpolicy: expected preserve or manage")
+    result.index_policy = indexPolicy
+    result.index_link_warnings = []
+    result.retained_managed_indexes = []
     if (!source) { result.reason = "no-source"; return result }
     if (toBoolean(a.usewiki) !== true) { result.reason = "usewiki-not-set"; return result }
     if (String(a.wikiaccess || "").trim().toLowerCase() === "ro" && !dry) { result.reason = "wiki-read-only"; return result }
@@ -1233,6 +1357,11 @@ MiniAIngest.prototype.run = function() {
       if (p) paths[p] = k
       if (p && record.scopeId === scope && (!record.officeParent || record.officeParent === k)) sourcePaths[record.source] = p
     })
+    var approvals = isArray(a.ingestreplaceindex) ? a.ingestreplaceindex : self._csv("ingestreplaceindex")
+    if (approvals.some(function(token) { return !isString(token) || !/^[a-f0-9]{64}$/.test(token) })) throw new Error("Invalid index replacement token. Preview again.")
+    var usedApprovals = {}, indexConflicts = []
+    result.index_replacements = []
+    var preservedIndexes = [], preservedFolders = Object.create(null)
     var officeCancelled = false
     found.sources.forEach(function(src, sourceIndex) {
       if (officeCancelled) return
@@ -1289,7 +1418,7 @@ MiniAIngest.prototype.run = function() {
         if ((oldPath === self._wikiPathFor(section, src) || oldPath === self._wikiPathFor(section, src, "flat")) && oldPage && oldPage.meta.source === src.rel && oldPage.meta.source_hash === (old.sourceHash || old.sha1)) {
           var knownSignature = old.signature || ""
           if (!knownSignature && isString(sourceText) && sha1(sourceText) === (old.sourceHash || old.sha1)) {
-            var normalized = self._normalizedPage(wm, src, sourceText, "normalize"), rawPage = self._normalizedPage(wm, src, sourceText, "raw")
+            var normalized = self._normalizedPage(wm, src, sourceText, "normalize", true), rawPage = self._normalizedPage(wm, src, sourceText, "raw", true)
             var expected = String(oldPage.body || "").trim() === normalized.body.trim() ? normalized : String(oldPage.body || "").trim() === rawPage.body.trim() ? rawPage : __
             var knownMeta = ["title", "description", "type", "tags", "source", "source_ref", "source_hash", "ingested", "created", "updated", "timestamp", "ingest_scope", "ingest_source_key"]
             if (expected && oldPage.meta.title === expected.title && oldPage.meta.description === expected.description && oldPage.meta.type === expected.type && stringify(oldPage.meta.tags || []) === stringify(expected.tags) && Object.keys(oldPage.meta).every(function(k) { return knownMeta.indexOf(k) >= 0 })) knownSignature = self._signature(oldPage)
@@ -1307,11 +1436,56 @@ MiniAIngest.prototype.run = function() {
       if (!isString(content) || !content.trim()) { result.failed.push({ source: src.id, error: "unreadable or empty; last applied page preserved" }); return }
       if (result.eligible_sources) result.eligible_sources.push(src.rel)
       observed[src.id].hash = self._sourceHash(src, content)
-      var hash = observed[src.id].hash, chunks = self._chunkRecords(wm, src, content), pagePath = prev && prev.page || self._wikiPathFor(section, src)
-      // New mappings never occupy structural indexes or pages belonging to another producer.
-      if (!prev && (/(^|\/)(index|AGENTS|log)\.md$/i.test(pagePath) || paths[pagePath] && paths[pagePath] !== key || self._page(wm, pagePath))) pagePath = pagePath.replace(/\.md$/, "-" + key.substring(0, 12) + ".md")
+      var hash = observed[src.id].hash, chunks = self._chunkRecords(wm, src, content)
+      var pathFromSource = self._wikiPathFor(section, src)
+      var remainsIndex = prev && /(^|\/)index\.md$/.test(prev.page)
+      var sourceIndexFile = !src.url && /(^|\/)index\.md$/i.test(src.rel)
+      var authoredIndex = sourceIndexFile && indexPolicy === "preserve"
+      var sourceFingerprint = authoredIndex ? sha1("preserve-index-verbatim-v1") : fingerprint
+      // Changing policy is not permission to demote or rewrite a previously imported landing page.
+      if (sourceIndexFile && !authoredIndex && remainsIndex) {
+        sourcePaths[src.rel] = prev.page
+        result.retained_managed_indexes.push(prev.page)
+        result.skipped_unchanged++
+        return
+      }
+      var pagePath = authoredIndex && !remainsIndex ? self._wikiPathFor(section, src, "source") : prev && prev.page || pathFromSource
+      if (!authoredIndex && !prev && (/(^|\/)(index|AGENTS|log)\.md$/i.test(pagePath) || paths[pagePath] && paths[pagePath] !== key || self._page(wm, pagePath))) {
+        pagePath = pagePath.replace(/\.md$/, "-" + key.substring(0, 12) + ".md")
+      }
       var page = self._page(wm, pagePath)
-      if (prev && !page && isFunction(wm._backend.list)) {
+      var indexBefore
+      if (authoredIndex) {
+        var rawIndex = wm._backend.read(pagePath)
+        indexBefore = isString(rawIndex) ? sha256(rawIndex) : ""
+        if (paths[pagePath] && paths[pagePath] !== key) {
+          indexConflicts.push({ source: src.rel, page: pagePath, reason: "index is managed by another source; use a different section" })
+          return
+        }
+        preservedIndexes.push({ src: src, path: pagePath, content: content })
+        preservedFolders[src.rel.split("/").slice(0, -1).join("/")] = pagePath
+        sourcePaths[src.rel] = pagePath
+        var ownsIndex = prev && prev.page === pagePath
+        var editedIndex = ownsIndex && isString(rawIndex) && (self._signature(page) !== prev.signature ||
+          isString(prev.indexBodyHash) && sha256(self._sourceIndexBody(rawIndex)) !== prev.indexBodyHash)
+        // New sibling files do not propose a replacement for unchanged editorial content.
+        if (editedIndex && prev.sourceHash === hash && toBoolean(a.ingestforce) !== true) {
+          sourcePaths[src.rel] = pagePath
+          result.skipped_unchanged++
+          return
+        }
+        if (isString(rawIndex) && !(ownsIndex && !editedIndex)) {
+          var token = sha256(JSON.stringify([scope, key, pagePath, hash, indexBefore, indexPolicy, sourceFingerprint]))
+          if (approvals.indexOf(token) < 0) {
+            var replacement = { source: src.rel, page: pagePath, replacement_id: token, reason: "existing index requires explicit replacement", previously_imported: !!(page && page.meta.ingest_source_index === true) }
+            result.index_replacements.push(replacement)
+            indexConflicts.push(replacement)
+            return
+          }
+          usedApprovals[token] = true
+        }
+      }
+      if (!authoredIndex && prev && !page && isFunction(wm._backend.list)) {
         var bindings = wm._backend.list("").filter(function(p) {
           if (!/\.md$/.test(p)) return false
           var candidate = self._page(wm, p)
@@ -1320,7 +1494,7 @@ MiniAIngest.prototype.run = function() {
         if (bindings.length === 1) { pagePath = bindings[0]; page = self._page(wm, pagePath); prev.bindingRepair = true }
         else if (bindings.length > 1) { result.conflicts.push({ source: src.id, reason: "multiple moved page bindings" }); return }
       }
-      if ((paths[pagePath] && paths[pagePath] !== key) || (!prev && page)) {
+      if ((paths[pagePath] && paths[pagePath] !== key) || (!authoredIndex && !prev && page)) {
         result.conflicts.push({ source: src.id, page: pagePath, reason: "page ownership or local edit conflict" }); return
       }
       paths[pagePath] = key
@@ -1335,17 +1509,32 @@ MiniAIngest.prototype.run = function() {
       chunks.forEach(function(c) { if (byId[c.id] && byId[c.id].hash === c.hash) result.chunks_reused++; else if (byId[c.id]) result.chunks_changed++; else result.chunks_added++ })
       oldChunks.forEach(function(c) { if (!chunks.some(function(n) { return c.id === n.id })) result.planned_chunks_removed++ })
       var intact = prev && oldChunks.length === chunks.length && chunks.every(function(c) { return byId[c.id] && byId[c.id].hash === c.hash && manifest.chunks[c.id] && manifest.chunks[c.id].generation === prev.generation && manifest.chunks[c.id].page === pagePath && manifest.chunks[c.id].sourceKey === key && manifest.chunks[c.id].hash === c.hash && sha1(String(manifest.chunks[c.id].text || "")) === c.hash })
-      var candidate = { src: src, key: key, hash: hash, content: content, chunks: chunks, path: pagePath, before: self._signature(page), legacyRetiredIds: legacyRetiredIds }
+      var candidate = { src: src, key: key, hash: hash, content: content, chunks: chunks, path: pagePath, before: self._signature(page), legacyRetiredIds: legacyRetiredIds, sourceIndex: authoredIndex, indexBefore: indexBefore, fingerprint: sourceFingerprint }
       // Destination edits only conflict when reconciliation would replace the page.
-      if (toBoolean(a.ingestforce) !== true && prev && prev.sourceHash === hash && prev.fingerprint === fingerprint && stringify(prev.sourceBrowser, __, "") === stringify(src.sourceBrowser, __, "") && !prev.legacyRepair && !prev.bindingRepair && page && intact) { unchanged.push(candidate); return }
-      if (prev && page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: src.id, page: pagePath, reason: "page ownership or local edit conflict" }); return }
+      if (toBoolean(a.ingestforce) !== true && prev && prev.page === pagePath && (!authoredIndex || self._signature(page) === prev.signature) && prev.sourceHash === hash && prev.fingerprint === sourceFingerprint && stringify(prev.sourceBrowser, __, "") === stringify(src.sourceBrowser, __, "") && !prev.legacyRepair && !prev.bindingRepair && page && intact) { unchanged.push(candidate); return }
+      if (!authoredIndex && prev && page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: src.id, page: pagePath, reason: "page ownership or local edit conflict" }); return }
       result.sources_changed++
       if (prev && (!page || prev.legacyRepair || prev.bindingRepair || !intact)) result.planned_repairs.push(pagePath)
-      var needs = mode === "distill" || mode === "auto" && chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs })
+      var needs = !authoredIndex && (mode === "distill" || mode === "auto" && chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs }))
       candidate.needs = needs
       pending.push(candidate)
       result.planned_writes.push(pagePath)
     })
+    preservedIndexes.forEach(function(p) {
+      var warnings = { unresolved_links: [] }
+      self._rewriteSourceLinks(wm, p.src, p.path, self._sourceIndexBody(p.content), sourcePaths, warnings, preservedFolders)
+      result.index_link_warnings = result.index_link_warnings.concat(warnings.unresolved_links)
+    })
+    if (approvals.some(function(token) { return !usedApprovals[token] })) {
+      result.reason = "stale-index-preview"
+      result.status = "blocked"
+      result.conflicts = result.conflicts.concat(indexConflicts)
+      return result
+    }
+    if (indexConflicts.length) {
+      result.conflicts = result.conflicts.concat(indexConflicts)
+      if (!dry) { result.reason = "index-replacement-required"; result.status = "blocked"; return result }
+    }
     if (officeCancelled || isFunction(self._officeCancelled) && self._officeCancelled()) {
       result.status = "cancelled"
       return result
@@ -1369,6 +1558,10 @@ MiniAIngest.prototype.run = function() {
       var reason = linkSpec && linkSpec.type === "s3browse" ? "browse inventory cannot distinguish hidden objects from deleted objects" : !found.complete ? "incomplete inventory" : prev.discoveryConfig !== discoveryConfig ? "discovery filters or limits changed" : !Object.keys(found.present).length && toBoolean(a.ingestallowemptyprune) !== true ? "empty source requires ingestallowemptyprune=true" : ""
       var page = self._page(wm, prev.page)
       if (Object.keys(manifest.sources).some(function(other) { return other !== k && manifest.sources[other].page === prev.page })) reason = "page has multiple source owners"
+      if (/(^|\/)index\.md$/i.test(prev.page)) {
+        result.prune_blocked.push({ page: prev.page, reason: "source indexes require manual removal" })
+        return
+      }
       if (!prev.signature || page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: rel, page: prev.page, reason: "prune ownership or local edit conflict" }); reason = "ownership conflict" }
       if (reason) result.prune_blocked.push({ source: rel, reason: reason })
       else { deletions.push({ key: k, kind: "delete", path: prev.page, before: self._signature(page), sourceRoot: linkSpec ? __ : resolved.root, sourceRel: rel, remote: linkSpec }); result.planned_removals.push(prev.page) }
@@ -1378,13 +1571,16 @@ MiniAIngest.prototype.run = function() {
     var linkTargets = {}
     Object.keys(sourcePaths).forEach(function(rel) { linkTargets[rel] = "source:" + rel })
     var linkIdentityWriter = { _relativePath: function(from, target) { return target } }
-    var linksHash = function(p) { return sha1(self._rewriteSourceLinks(linkIdentityWriter, p.src, p.path, p.content, linkTargets, {})) }
+    // Authored indexes keep the same content and never enter link-only model reconciliation.
+    var linksHash = function(p) {
+      return p.sourceIndex ? p.hash : sha1(self._rewriteSourceLinks(linkIdentityWriter, p.src, p.path, p.content, linkTargets, {}))
+    }
     pending.forEach(function(p) { p.sourceLinksHash = linksHash(p) })
     unchanged.forEach(function(p) {
       p.sourceLinksHash = linksHash(p)
       // Old records with no resolved local links already match their original source hash.
       var previousLinksHash = manifest.sources[p.key].sourceLinksHash || p.hash
-      if (previousLinksHash === p.sourceLinksHash) { result.skipped_unchanged++; return }
+      if (p.sourceIndex || previousLinksHash === p.sourceLinksHash) { result.skipped_unchanged++; return }
       if (self._signature(self._page(wm, p.path)) !== manifest.sources[p.key].signature) { result.conflicts.push({ source: p.src.id, page: p.path, reason: "page ownership or local edit conflict" }); return }
       p.needs = mode === "distill" || mode === "auto" && p.chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs })
       pending.push(p); result.sources_changed++; result.planned_writes.push(p.path)
@@ -1411,7 +1607,7 @@ MiniAIngest.prototype.run = function() {
       result.conflicts = result.conflicts.concat(overlap.map(function(p) { return { page: p, recovery: reserved[p], reason: "page reserved by pending recovery" } }))
       return result
     }
-    if (dry) { result.status = "planned"; result.ok = result.failed.length === 0 && result.conflicts.length === 0 && result.deferred.length === 0 && result.prune_blocked.length === 0; return result }
+    if (dry) { result.status = "planned"; result.ok = result.failed.length === 0 && result.conflicts.every(function(c) { return isString(c.replacement_id) }) && result.deferred.length === 0 && result.prune_blocked.length === 0; return result }
     var operations = [], generation = java.util.UUID.randomUUID().toString()
     var llmWork = pending.filter(function(p) { return p.needs && !p.deferred }), llmResults = {}
     if (llmWork.length) {
@@ -1436,7 +1632,8 @@ MiniAIngest.prototype.run = function() {
     for (var i = 0; i < pending.length; i++) {
       var p = pending[i]; if (p.deferred) continue
       var d
-      if (p.needs) {
+      if (p.sourceIndex) d = { ok: true, page: self._sourceIndexPage(wm, p.src, p.content) }
+      else if (p.needs) {
         d = llmResults[p.key] || { ok: false, error: "no LLM configured or distillation result missing" }
       } else d = { ok: true, page: self._normalizedPage(wm, p.src, p.content, mode) }
       if (!d.ok) {
@@ -1447,16 +1644,36 @@ MiniAIngest.prototype.run = function() {
       if (p.src._imageDigest && !self._imageBytesMatch(p.src)) { result.failed.push({ source: p.src.rel, error: "image bytes changed during reconciliation; last applied page preserved" }); continue }
       var meta = { title: d.page.title, description: d.page.description || "", type: d.page.type || "reference", tags: d.page.tags || [], source: p.src.rel,
         source_ref: resolved.ref || resolved.origin || "", source_hash: p.hash, ingest_scope: scope, ingest_source_key: p.key, ingested: new Date().toISOString() }
+      if (p.sourceIndex) {
+        Object.keys(d.page.meta).forEach(function(field) {
+          if (!isDef(meta[field]) && !/^(?:ingest_|source(?:_|$))/.test(field)) meta[field] = d.page.meta[field]
+        })
+        meta.title = d.page.meta.title
+        meta.description = d.page.meta.description
+        meta.type = d.page.meta.type
+        meta.tags = d.page.meta.tags
+        meta.ingest_source_index = true
+      }
       if (p.src.sourceBrowser) meta.source_browser = p.src.sourceBrowser
-      d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
+      if (!p.sourceIndex) d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
       var after = self._signature({ meta: meta, body: d.page.body })
       self._invalidate(manifest, p.key, result)
       oldIds = oldIds.concat(p.legacyRetiredIds || [])
       ;(manifest.sources[p.key] && manifest.sources[p.key].chunks || []).forEach(function(c) { oldIds.push(c.id) })
       p.chunks.forEach(function(c) { c.page = p.path; c.sourceKey = p.key; c.generation = generation; manifest.chunks[c.id] = c })
+      var priorIndexPage = p.sourceIndex && manifest.sources[p.key] && manifest.sources[p.key].page
       manifest.sources[p.key] = { scopeId: scope, sourceKey: p.key, source: p.src.rel, sourceId: p.src.id, sourceHash: p.hash, sourceBrowser: p.src.sourceBrowser, sourceDependencies: p.src.asciidoc, normalizedHash: sha1(wm.knowledgeNormalize(p.content)),
-        fingerprint: fingerprint, sourceLinksHash: p.sourceLinksHash, discoveryConfig: discoveryConfig, page: p.path, chunks: p.chunks, generation: generation, signature: after, active: true }
-      operations.push({ kind: "write", path: p.path, before: p.before, after: after, meta: meta, body: d.page.body })
+        fingerprint: p.fingerprint, sourceLinksHash: p.sourceLinksHash, discoveryConfig: discoveryConfig, page: p.path, chunks: p.chunks, generation: generation, signature: after, active: true }
+      var operation = { kind: "write", path: p.path, before: p.before, after: after, meta: meta, body: d.page.body }
+      if (p.sourceIndex) {
+        manifest.sources[p.key].indexBodyHash = sha256(d.page.body)
+        operation.indexBefore = p.indexBefore
+        if (priorIndexPage && priorIndexPage !== p.path) {
+          if (!isArray(result.retained_index_copies)) result.retained_index_copies = []
+          result.retained_index_copies.push({ previous: priorIndexPage, page: p.path })
+        }
+      }
+      operations.push(operation)
     }
     officePlans = officePlans.filter(function(plan) {
       if (plan.verify() === plan.hash) return true
