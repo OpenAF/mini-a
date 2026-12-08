@@ -39,7 +39,10 @@
     var result = f.run()
     assert(result.ok, true, "source indexes import: " + stringify(result))
     assert(f.body("docs/index.md").indexOf("[manual](manual/index.md)") >= 0, true, "root adopts source body")
-    assert(f.body("docs/manual/index.md").indexOf("[Page](my-page.md)") >= 0, true, "links move to actual destinations")
+    assert(f.body("docs/manual/index.md").indexOf("[Page](My%20Page.md)") >= 0, true, "authored links stay verbatim")
+    assert(result.index_link_warnings.some(function(w) {
+      return w.link === "My%20Page.md" && w.destination === "my-page.md"
+    }), true, "warn when a preserved link would need remapping")
     assert(f.body("docs/manual/index.md").indexOf("custom: keep") >= 0, true, "authored metadata kept")
     assert(f.body("docs/ordinary/index.md").indexOf("| Page | Updated | Summary |") >= 0, true, "missing source index generated")
     var original = f.body("docs/manual/index.md")
@@ -62,6 +65,54 @@
     assert(f.run().reason, "index-replacement-required", "unapproved replacement still blocks")
     assert(f.body("docs/manual/index.md"), edited, "blocked replacement preserves edits")
     assert(f.run({ ingestreplaceindex: preview.index_replacements[0].replacement_id }).ok, true, "approved replacement succeeds")
+  }) }
+
+  exports.testManagedIndexPolicy = function() { fixture(function(f) {
+    f.write("index.md", "# Authored contents\n\nKeep this as ordinary content.")
+    f.write("page.md", "# Page\n\nShow this in the generated navigation.")
+    var result = f.run({ ingestindexpolicy: "manage" })
+    assert(result.ok, true, stringify(result))
+    assert(result.index_policy, "manage", "explicit manage selected")
+    assert(f.body("docs/index.md").indexOf("| Page | Updated | Summary |") >= 0, true, "generated landing page")
+    var ordinary = result.written.filter(function(p) { return /^docs\/index-[a-f0-9]+\.md$/.test(p) })[0]
+    assert(isString(ordinary), true, "source index imported as an ordinary page")
+    assert(f.body(ordinary).indexOf("Keep this as ordinary content.") >= 0, true, "text stays available")
+    var preserve = f.run({ ingestdryrun: true })
+    assert(preserve.index_replacements.length, 1, "switching to preserve does not replace the catalog without approval")
+    var token = preserve.index_replacements[0].replacement_id
+    assert(f.run({ ingestindexpolicy: "manage", ingestreplaceindex: token }).reason, "stale-index-preview", "cannot reuse preserve approval in manage mode")
+    assert(f.run({ ingestreplaceindex: token }).ok, true, "approved switch to preserve")
+    var protectedIndex = f.body("docs/index.md")
+    f.write("index.md", "# New upstream navigation")
+    f.write("other.md", "# Other\n\nA new sibling.")
+    var changed = f.run({ ingestindexpolicy: "manage" })
+    assert(changed.ok, true, stringify(changed))
+    assert(changed.retained_managed_indexes[0], "docs/index.md", "manage reports existing protected index")
+    assert(f.body("docs/index.md"), protectedIndex, "manage does not convert an existing authored landing page")
+    assert(f.run({ ingestindexpolicy: "unexpected" }).ok, false, "invalid index policy rejected")
+  }) }
+
+  exports.testPreservedIndexNeverRepairsOrDistillsLinks = function() { fixture(function(f) {
+    var body = "# Author index\r\n\r\n[Missing](My%20Page.md)  \r\n"
+    f.write("index.md", "---\r\ntitle: Keep my title\r\ncustom: keep\r\n---\r\n" + body)
+    var args = { ingestmode: "distill", wikimaxprompttokens: 1 }
+    var preview = f.run(merge(args, { ingestdryrun: true }))
+    assert(preview.index_link_warnings[0].link, "My%20Page.md", "preview flags missing target")
+    assert(preview.llm_candidates, 0, "initial index never enters model queue")
+    var first = f.run(args)
+    assert(first.ok, true, stringify(first))
+    var imported = f.body("docs/index.md")
+    assert(imported.slice(-body.length), body, "preserve CRLF, link spelling and trailing spaces")
+    assert(imported.indexOf("title: Keep my title") >= 0 && imported.indexOf("custom: keep") >= 0, true, "authored metadata survives")
+    f.write("My Page.md", "# New target\n\nAn ordinary page can still need the model.")
+    var later = f.run(merge(args, { ingestdryrun: true }))
+    assert(later.llm_candidates, 1, "only the ordinary page is sent for estimation")
+    assert(later.planned_writes.indexOf("docs/index.md"), -1, "link-only change does not schedule an index write")
+    assert(later.index_link_warnings[0].destination, "my-page.md", "warn about the renamed link target")
+    assert(f.body("docs/index.md"), imported, "preview never touches the index")
+    var applied = f.run({ ingestmode: "normalize" })
+    assert(applied.ok, true, stringify(applied))
+    assert(f.body("docs/index.md"), imported, "later ingestion and mode change do not rewrite the authored index")
   }) }
 
   exports.testSourceIndexReplacePreview = function() { fixture(function(f) {

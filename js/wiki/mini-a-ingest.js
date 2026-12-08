@@ -495,7 +495,13 @@ MiniAIngest.prototype._sourceIndexPage = function(wm, source, content) {
   if (!isString(meta.description) || !meta.description.trim()) meta.description = this._firstProseDescription(authored.body)
   if (!isString(meta.type) || !meta.type.trim()) meta.type = "index"
   if (!isArray(meta.tags)) meta.tags = []
-  return { meta: meta, body: authored.body }
+  return { meta: meta, body: this._sourceIndexBody(content) }
+}
+
+// Parse metadata normally, but retain body line endings and whitespace.
+MiniAIngest.prototype._sourceIndexBody = function(content) {
+  var header = /^---\r?\n(?:[\s\S]*?\r?\n)?---(?:\r?\n|$)/.exec(content)
+  return header ? content.substring(header[0].length) : content
 }
 
 // ── phase 5: distill ─────────────────────────────────────────
@@ -603,8 +609,8 @@ MiniAIngest.prototype._wikiPathFor = function(section, source, layout) {
 }
 
 // Resolve source-relative page links against this ingestion's actual destinations.
-MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body, mapping, result) {
-  if (src.url || isFunction(src.read)) return body
+MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body, mapping, result, preservedFolders) {
+  if (src.url || isFunction(src.read) && !preservedFolders) return body
   var missing = result.unresolved_links || (result.unresolved_links = [])
   var resolve = function(url) {
     if (/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url)) return url
@@ -615,7 +621,28 @@ MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body,
     var parts = String(src.rel).split("/"), escaped = false; parts.pop()
     path.split("/").forEach(function(p) { if (p === "..") { if (!parts.length) escaped = true; else parts.pop() } else if (p && p !== ".") parts.push(p) })
     var relativeSource = parts.join("/").replace(/\/$/, "")
-    var target = escaped ? null : mapping[relativeSource] || mapping[relativeSource + "/index.md"]
+    var folderTarget = preservedFolders && preservedFolders[relativeSource]
+    var target = escaped ? null : mapping[relativeSource] || folderTarget || mapping[relativeSource + "/index.md"]
+    if (preservedFolders) {
+      // Check the literal link from the destination without changing it.
+      var actual = destination.split("/")
+      actual.pop()
+      var leavesWiki = false
+      path.split("/").forEach(function(part) {
+        if (part === "..") {
+          if (actual.length) actual.pop()
+          else leavesWiki = true
+        } else if (part && part !== ".") actual.push(part)
+      })
+      var literal = actual.join("/")
+      if (!leavesWiki && target && (literal === target || folderTarget && literal + "/index.md" === target)) return url
+      if (target || /\/$|\.(md|markdown|html?|txt|rst|adoc|asciidoc|asc)$/i.test(path)) {
+        missing.push({ source: src.rel, page: destination, link: url,
+          reason: target ? "link differs from its imported destination" : "target not found in this import",
+          destination: target ? wm._relativePath(destination, target) + (split[2] || "") : undefined })
+      }
+      return url
+    }
     if (!target) {
       if (/\.(md|markdown|html?|txt|rst|adoc|asciidoc|asc)$/i.test(path)) missing.push({ source: src.rel, link: url })
       return url
@@ -652,7 +679,7 @@ MiniAIngest.prototype._signature = function(page) {
   if (!isMap(page)) return ""
   var meta = page.meta || {}, stable = {}
   Object.keys(meta).sort().forEach(function(k) { if (["created", "updated", "timestamp", "ingested"].indexOf(k) < 0) stable[k] = meta[k] })
-  return sha1(stringify(stable, __, "") + "\n" + String(page.body || "").trim())
+  return sha1(stringify(stable, __, "") + "\n" + String(page.body || "").replace(/\r\n/g, "\n").trim())
 }
 MiniAIngest.prototype._destinationIdentity = function(wm) {
   if (wm._backendType === "fs") return "fs|" + String(new java.io.File(wm._backend.root).getCanonicalPath())
@@ -1137,6 +1164,11 @@ MiniAIngest.prototype.run = function() {
   try {
     if (["flat", "source"].indexOf(String(a.ingestlayout || "source").toLowerCase()) < 0) throw new Error("invalid ingestlayout")
     if (isDef(a.ingestmode) && ["auto", "normalize", "distill", "raw"].indexOf(String(a.ingestmode).trim().toLowerCase()) < 0) throw new Error("invalid ingestmode")
+    var indexPolicy = isDef(a.ingestindexpolicy) ? String(a.ingestindexpolicy).trim().toLowerCase() : "preserve"
+    if (["preserve", "manage"].indexOf(indexPolicy) < 0) throw new Error("invalid ingestindexpolicy: expected preserve or manage")
+    result.index_policy = indexPolicy
+    result.index_link_warnings = []
+    result.retained_managed_indexes = []
     if (!source) { result.reason = "no-source"; return result }
     if (toBoolean(a.usewiki) !== true) { result.reason = "usewiki-not-set"; return result }
     if (String(a.wikiaccess || "").trim().toLowerCase() === "ro" && !dry) { result.reason = "wiki-read-only"; return result }
@@ -1329,6 +1361,7 @@ MiniAIngest.prototype.run = function() {
     if (approvals.some(function(token) { return !isString(token) || !/^[a-f0-9]{64}$/.test(token) })) throw new Error("Invalid index replacement token. Preview again.")
     var usedApprovals = {}, indexConflicts = []
     result.index_replacements = []
+    var preservedIndexes = [], preservedFolders = Object.create(null)
     var officeCancelled = false
     found.sources.forEach(function(src, sourceIndex) {
       if (officeCancelled) return
@@ -1406,8 +1439,17 @@ MiniAIngest.prototype.run = function() {
       var hash = observed[src.id].hash, chunks = self._chunkRecords(wm, src, content)
       var pathFromSource = self._wikiPathFor(section, src)
       var remainsIndex = prev && /(^|\/)index\.md$/.test(prev.page)
-      var authoredIndex = !src.url && /(^|\/)index\.md$/i.test(src.rel) && (remainsIndex || /(^|\/)index\.md$/.test(pathFromSource))
-      var pagePath = authoredIndex && !remainsIndex ? pathFromSource : prev && prev.page || pathFromSource
+      var sourceIndexFile = !src.url && /(^|\/)index\.md$/i.test(src.rel)
+      var authoredIndex = sourceIndexFile && indexPolicy === "preserve"
+      var sourceFingerprint = authoredIndex ? sha1("preserve-index-verbatim-v1") : fingerprint
+      // Changing policy is not permission to demote or rewrite a previously imported landing page.
+      if (sourceIndexFile && !authoredIndex && remainsIndex) {
+        sourcePaths[src.rel] = prev.page
+        result.retained_managed_indexes.push(prev.page)
+        result.skipped_unchanged++
+        return
+      }
+      var pagePath = authoredIndex && !remainsIndex ? self._wikiPathFor(section, src, "source") : prev && prev.page || pathFromSource
       if (!authoredIndex && !prev && (/(^|\/)(index|AGENTS|log)\.md$/i.test(pagePath) || paths[pagePath] && paths[pagePath] !== key || self._page(wm, pagePath))) {
         pagePath = pagePath.replace(/\.md$/, "-" + key.substring(0, 12) + ".md")
       }
@@ -1420,8 +1462,12 @@ MiniAIngest.prototype.run = function() {
           indexConflicts.push({ source: src.rel, page: pagePath, reason: "index is managed by another source; use a different section" })
           return
         }
+        preservedIndexes.push({ src: src, path: pagePath, content: content })
+        preservedFolders[src.rel.split("/").slice(0, -1).join("/")] = pagePath
+        sourcePaths[src.rel] = pagePath
         var ownsIndex = prev && prev.page === pagePath
-        var editedIndex = ownsIndex && isString(rawIndex) && self._signature(page) !== prev.signature
+        var editedIndex = ownsIndex && isString(rawIndex) && (self._signature(page) !== prev.signature ||
+          isString(prev.indexBodyHash) && sha256(self._sourceIndexBody(rawIndex)) !== prev.indexBodyHash)
         // New sibling files do not propose a replacement for unchanged editorial content.
         if (editedIndex && prev.sourceHash === hash && toBoolean(a.ingestforce) !== true) {
           sourcePaths[src.rel] = pagePath
@@ -1429,7 +1475,7 @@ MiniAIngest.prototype.run = function() {
           return
         }
         if (isString(rawIndex) && !(ownsIndex && !editedIndex)) {
-          var token = sha256(JSON.stringify([scope, key, pagePath, hash, indexBefore]))
+          var token = sha256(JSON.stringify([scope, key, pagePath, hash, indexBefore, indexPolicy, sourceFingerprint]))
           if (approvals.indexOf(token) < 0) {
             var replacement = { source: src.rel, page: pagePath, replacement_id: token, reason: "existing index requires explicit replacement", previously_imported: !!(page && page.meta.ingest_source_index === true) }
             result.index_replacements.push(replacement)
@@ -1463,9 +1509,9 @@ MiniAIngest.prototype.run = function() {
       chunks.forEach(function(c) { if (byId[c.id] && byId[c.id].hash === c.hash) result.chunks_reused++; else if (byId[c.id]) result.chunks_changed++; else result.chunks_added++ })
       oldChunks.forEach(function(c) { if (!chunks.some(function(n) { return c.id === n.id })) result.planned_chunks_removed++ })
       var intact = prev && oldChunks.length === chunks.length && chunks.every(function(c) { return byId[c.id] && byId[c.id].hash === c.hash && manifest.chunks[c.id] && manifest.chunks[c.id].generation === prev.generation && manifest.chunks[c.id].page === pagePath && manifest.chunks[c.id].sourceKey === key && manifest.chunks[c.id].hash === c.hash && sha1(String(manifest.chunks[c.id].text || "")) === c.hash })
-      var candidate = { src: src, key: key, hash: hash, content: content, chunks: chunks, path: pagePath, before: self._signature(page), legacyRetiredIds: legacyRetiredIds, sourceIndex: authoredIndex, indexBefore: indexBefore }
+      var candidate = { src: src, key: key, hash: hash, content: content, chunks: chunks, path: pagePath, before: self._signature(page), legacyRetiredIds: legacyRetiredIds, sourceIndex: authoredIndex, indexBefore: indexBefore, fingerprint: sourceFingerprint }
       // Destination edits only conflict when reconciliation would replace the page.
-      if (toBoolean(a.ingestforce) !== true && prev && prev.page === pagePath && (!authoredIndex || self._signature(page) === prev.signature) && prev.sourceHash === hash && prev.fingerprint === fingerprint && stringify(prev.sourceBrowser, __, "") === stringify(src.sourceBrowser, __, "") && !prev.legacyRepair && !prev.bindingRepair && page && intact) { unchanged.push(candidate); return }
+      if (toBoolean(a.ingestforce) !== true && prev && prev.page === pagePath && (!authoredIndex || self._signature(page) === prev.signature) && prev.sourceHash === hash && prev.fingerprint === sourceFingerprint && stringify(prev.sourceBrowser, __, "") === stringify(src.sourceBrowser, __, "") && !prev.legacyRepair && !prev.bindingRepair && page && intact) { unchanged.push(candidate); return }
       if (!authoredIndex && prev && page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: src.id, page: pagePath, reason: "page ownership or local edit conflict" }); return }
       result.sources_changed++
       if (prev && (!page || prev.legacyRepair || prev.bindingRepair || !intact)) result.planned_repairs.push(pagePath)
@@ -1473,6 +1519,11 @@ MiniAIngest.prototype.run = function() {
       candidate.needs = needs
       pending.push(candidate)
       result.planned_writes.push(pagePath)
+    })
+    preservedIndexes.forEach(function(p) {
+      var warnings = { unresolved_links: [] }
+      self._rewriteSourceLinks(wm, p.src, p.path, self._sourceIndexBody(p.content), sourcePaths, warnings, preservedFolders)
+      result.index_link_warnings = result.index_link_warnings.concat(warnings.unresolved_links)
     })
     if (approvals.some(function(token) { return !usedApprovals[token] })) {
       result.reason = "stale-index-preview"
@@ -1520,13 +1571,16 @@ MiniAIngest.prototype.run = function() {
     var linkTargets = {}
     Object.keys(sourcePaths).forEach(function(rel) { linkTargets[rel] = "source:" + rel })
     var linkIdentityWriter = { _relativePath: function(from, target) { return target } }
-    var linksHash = function(p) { return sha1(self._rewriteSourceLinks(linkIdentityWriter, p.src, p.path, p.content, linkTargets, {})) }
+    // Authored indexes keep the same content and never enter link-only model reconciliation.
+    var linksHash = function(p) {
+      return p.sourceIndex ? p.hash : sha1(self._rewriteSourceLinks(linkIdentityWriter, p.src, p.path, p.content, linkTargets, {}))
+    }
     pending.forEach(function(p) { p.sourceLinksHash = linksHash(p) })
     unchanged.forEach(function(p) {
       p.sourceLinksHash = linksHash(p)
       // Old records with no resolved local links already match their original source hash.
       var previousLinksHash = manifest.sources[p.key].sourceLinksHash || p.hash
-      if (previousLinksHash === p.sourceLinksHash) { result.skipped_unchanged++; return }
+      if (p.sourceIndex || previousLinksHash === p.sourceLinksHash) { result.skipped_unchanged++; return }
       if (self._signature(self._page(wm, p.path)) !== manifest.sources[p.key].signature) { result.conflicts.push({ source: p.src.id, page: p.path, reason: "page ownership or local edit conflict" }); return }
       p.needs = mode === "distill" || mode === "auto" && p.chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs })
       pending.push(p); result.sources_changed++; result.planned_writes.push(p.path)
@@ -1601,7 +1655,7 @@ MiniAIngest.prototype.run = function() {
         meta.ingest_source_index = true
       }
       if (p.src.sourceBrowser) meta.source_browser = p.src.sourceBrowser
-      d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
+      if (!p.sourceIndex) d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
       var after = self._signature({ meta: meta, body: d.page.body })
       self._invalidate(manifest, p.key, result)
       oldIds = oldIds.concat(p.legacyRetiredIds || [])
@@ -1609,9 +1663,10 @@ MiniAIngest.prototype.run = function() {
       p.chunks.forEach(function(c) { c.page = p.path; c.sourceKey = p.key; c.generation = generation; manifest.chunks[c.id] = c })
       var priorIndexPage = p.sourceIndex && manifest.sources[p.key] && manifest.sources[p.key].page
       manifest.sources[p.key] = { scopeId: scope, sourceKey: p.key, source: p.src.rel, sourceId: p.src.id, sourceHash: p.hash, sourceBrowser: p.src.sourceBrowser, sourceDependencies: p.src.asciidoc, normalizedHash: sha1(wm.knowledgeNormalize(p.content)),
-        fingerprint: fingerprint, sourceLinksHash: p.sourceLinksHash, discoveryConfig: discoveryConfig, page: p.path, chunks: p.chunks, generation: generation, signature: after, active: true }
+        fingerprint: p.fingerprint, sourceLinksHash: p.sourceLinksHash, discoveryConfig: discoveryConfig, page: p.path, chunks: p.chunks, generation: generation, signature: after, active: true }
       var operation = { kind: "write", path: p.path, before: p.before, after: after, meta: meta, body: d.page.body }
       if (p.sourceIndex) {
+        manifest.sources[p.key].indexBodyHash = sha256(d.page.body)
         operation.indexBefore = p.indexBefore
         if (priorIndexPage && priorIndexPage !== p.path) {
           if (!isArray(result.retained_index_copies)) result.retained_index_copies = []

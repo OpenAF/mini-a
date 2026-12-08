@@ -1179,6 +1179,7 @@ function MiniAInteractiveSession(args, adapter) {
     ingestargs     : { type: "string", description: "MCP tool arguments as JSON or SLON." },
     ingestselection: { type: "string", description: "MCP result field paths as JSON or SLON." },
     ingesttype     : { type: "string", description: "Ingest source type: markdown, repo, url, s3, s3browse, youtube or mcp (auto-detected when unset)." },
+    ingestindexpolicy: { type: "string", default: "preserve", description: "Index policy: preserve source indexes or manage navigation." },
     ingestlayout: { type: "string", default: "source", description: "New-page layout: flat or source folders." },
     ingestsection  : { type: "string", description: "Wiki section ingested pages are written into." },
     ingestinclude  : { type: "string", description: "Comma-separated path fragments to include when ingesting." },
@@ -1285,7 +1286,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
     { category: "Delegation and servers", subcategory: "Worker registry", names: "workerevictionttl workermode workerreg workerreginterval workerregtoken workerregurl workers workerskills workertags workerurl".split(" ") },
@@ -7123,7 +7124,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/graph [op] [args]", description: "Interact with wiki graph; ops: build, report, query, retrieve, answer (retrieval alias; no synthesis), neighbors, path, communities, surprise, export, stats, falkor, cross (requires usewikigraph=true)" },
       { command: "/dream [memory|wiki] [mode]", description: "Consolidate memory/wiki in dream mode; modes: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, dryrun" },
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
-      { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
+      { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
     helpCommands.push(
       { command: "/delegate <goal>", description: "Delegate using forkpolicy; modifiers: fork, clean, auto; -- preserves literal goals (requires usedelegation=true)" },
@@ -7900,13 +7901,13 @@ function MiniAInteractiveSession(args, adapter) {
       if (lower === "allowemptyprune") { flags.allowemptyprune = true; return }
       if (lower.indexOf("layout=") === 0) { flags.layout = p.substring(7); return }
       if (lower.indexOf("sourceid=") === 0) { flags.sourceid = p.substring(9); return }
-      var option = p.match(/^(type|lang|tool|args|selection|replaceindex)=(.*)$/i)
+      var option = p.match(/^(type|lang|tool|args|selection|indexpolicy|replaceindex)=(.*)$/i)
       if (option) { flags[option[1].toLowerCase()] = option[2]; return }
       operands.push(p)
     })
 
     if (operands.length > 2) {
-      print(colorifyText("Usage: /ingest <source> [section] [type=...] [lang=...] [tool=...] [args=...] [selection=...] [dryrun] [force] [replaceindex=<preview-id,...>] [prune] [allowemptyprune] [sourceid=<id>] [layout=flat|source] [independent]", errorColor))
+      print(colorifyText("Usage: /ingest <source> [section] [type=...] [lang=...] [tool=...] [args=...] [selection=...] [dryrun] [force] [replaceindex=<preview-id,...>] [prune] [allowemptyprune] [sourceid=<id>] [layout=flat|source] [indexpolicy=preserve|manage] [independent]", errorColor))
       print(colorifyText('  Ingests a docs folder, git repo or web page into the active wiki. Quote paths with spaces: /ingest "/path/My Docs" "Team Docs"', hintColor))
       return
     }
@@ -7941,7 +7942,7 @@ function MiniAInteractiveSession(args, adapter) {
     if (flags.allowemptyprune) ingestArgs.ingestallowemptyprune = "true"
     if (flags.layout) ingestArgs.ingestlayout = flags.layout
     if (flags.sourceid) ingestArgs.ingestsourceid = flags.sourceid
-    ;["type", "lang", "tool", "args", "selection", "replaceindex"].forEach(function(option) {
+    ;["type", "lang", "tool", "args", "selection", "indexpolicy", "replaceindex"].forEach(function(option) {
       if (isDef(flags[option])) ingestArgs["ingest" + option] = flags[option]
     })
 

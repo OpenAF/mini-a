@@ -122,6 +122,10 @@ help:
     example  : "false"
     mandatory: false
     options  : ["true", "false"]
+  - name     : ingestindexpolicy
+    desc     : "preserve (default) retains source landing pages verbatim; manage builds wiki navigation"
+    options  : ["preserve", "manage"]
+    mandatory: false
   - name     : ingestreplaceindex
     desc     : Comma-separated replacement IDs from a fresh ingestion preview
     example  : ingestreplaceindex=<preview-id>
@@ -212,6 +216,7 @@ jobs:
       ingestlayout     : isString.default("source")
       ingestmode       : isString.default("auto")
       ingestindependent: toBoolean.isBoolean.default(false)
+      ingestindexpolicy: isString.default("preserve")
       ingestreplaceindex: isString.default(__)
       ingestforce      : toBoolean.isBoolean.default(false)
       ingestledger     : isString.default(__)
