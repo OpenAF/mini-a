@@ -105,13 +105,13 @@ Mini-A can call MCP servers for domain-specific actions. Start with one tool to 
 1. Run Mini-A with **two MCP descriptors** to aggregate capabilities:
    ```bash
    mini-a goal="Gather the latest AAPL stock price and current time" \
-     mcp="[(cmd: 'ojob mcps/mcp-fin.yaml'), (cmd: 'ojob mcps/mcp-time.yaml')]" \
+     mcp="[(cmd: 'ojob mcps/mcp-fin.yaml') | (cmd: 'ojob mcps/mcp-time.yaml')]" \
      timeout=90000
    ```
 2. Add `usetools=true` if you also want the built-in Mini Utils tool for filesystem/math operations:
    ```bash
    mini-a goal="Create a table with the current AAPL stock price and time" \
-     mcp="[(cmd: 'ojob mcps/mcp-fin.yaml'), (cmd: 'ojob mcps/mcp-time.yaml')]" \
+     mcp="[(cmd: 'ojob mcps/mcp-fin.yaml') | (cmd: 'ojob mcps/mcp-time.yaml')]" \
      usetools=true
    ```
 3. Watch the debug trace: Mini-A will call distinct MCP tools (`get-ticker-data`, `current-time`) and then assemble the response.
@@ -123,7 +123,7 @@ When many MCP servers are active, use the proxy feature to expose a single `prox
 1. Enable the proxy:
    ```bash
    mini-a goal="Compare release dates for the latest Node.js and Python versions" \
-     mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-fin.yaml')]" \
+     mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-fin.yaml')]" \
      mcpproxy=true usetools=true
    ```
 2. Inspect the debug output and notice only one tool (`proxy-dispatch`) appears even though multiple backends responded.

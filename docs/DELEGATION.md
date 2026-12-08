@@ -287,7 +287,7 @@ mini-a workermode=true onport=8081 apitoken=secret \
   workername="shell-worker" workerdesc="Shell execution worker" \
   shellworker=true
 
-# Network worker — comma shorthand for workerskills
+# Network worker with a full skill definition
 mini-a workermode=true onport=8082 apitoken=secret \
   workername="network-east" workerdesc="Network diagnostics worker" \
   workerspecialties="network,latency,tls" \
@@ -297,6 +297,12 @@ mini-a workermode=true onport=8082 apitoken=secret \
 mini-a workermode=true onport=8083 apitoken=secret \
   workername="time-worker" workerdesc="Timezone and current time worker" \
   workerspecialties="time,timezone,clock"
+```
+
+The equivalent SLON argument for the network worker.
+
+```sh
+workerskills='[(id: network-latency, name: "Network latency", description: "Measure TCP and TLS latency for remote hosts", tags: ["network" | "latency" | "tls" | "port"], examples: ["Measure latency to yahoo.co.jp:443"])]'
 ```
 
 Mini-A also infers skills from enabled features: `mcp=...` entries, `useutils=true`, `useskills=true`, and `useshell=true` (emits `shell` skill). Explicit `workerskills` take precedence.

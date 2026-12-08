@@ -183,7 +183,13 @@ When nonempty `wikimounts` are supplied without a nonblank `wikiroot`, the defau
 To tell the model up front which topics the mounts cover, opt in with `wikimountshint=true`. A single line such as `Mounted wikis (wiki selector or @name/ prefix): @k8s "Kubernetes" — Cluster runbooks` is then added to the agent-mode wiki prompt section (not chatbot mode) and to the `context`/`search` descriptions of `mcp-wiki.yaml` (and `context` in `mcp-wiki-ops.yaml`). Descriptions come from the mount's `description`, falling back to its `index.md` front matter. `wikimountshintmax` (default 12) caps the list. The hint is off by default because it adds prompt tokens; restricted/safe MCP never emits it.
 
 ```bash
-mini-a usewiki=true wikimounts="[{name:'k8s', label:'Kubernetes', description:'Cluster runbooks', backend:'fs', root:'/shared/k8s-wiki'}]" wikimountshint=true goal="..."
+# JSON
+mini-a usewiki=true wikimountshint=true goal="..." \
+  wikimounts='[{"name":"k8s","label":"Kubernetes","description":"Cluster runbooks","backend":"fs","root":"/shared/k8s-wiki"}]'
+
+# SLON
+mini-a usewiki=true wikimountshint=true goal="..." \
+  wikimounts='[(name: k8s, label: Kubernetes, description: "Cluster runbooks", backend: fs, root: "/shared/k8s-wiki")]'
 ```
 
 Set **`wikiroot=.` explicitly** to retain a current-directory primary alongside mounts. Empty mount configurations and non-filesystem primary backends retain their existing defaults. Invalid mount configuration is reported before primary initialization. This behavior applies to agent, console, web, and MCP sessions, and to dedicated `skillwikimounts` libraries without `skillwikiroot`. Attaching a mount interactively to an ordinary primary does not replace it. Restricted MCP keeps its opaque-reference rules and does not expose the generated navigation page.
@@ -772,10 +778,17 @@ authenticated Browse API. S3 access settings for the destination wiki use the
 separate `wiki*` arguments.
 
 Use `ingestexcluderegex` for a JSON or SLON array of regular expressions on
-source-relative paths. For example, the SLON argument
-`"ingestexcluderegex=['(^|/)drafts/' | '[.]bak$']"` matches draft directories
-and backup files. `ingestexclude` continues to accept comma-separated
-substrings. Remote sources evaluate exclusions before fetching object bytes.
+source-relative paths. Both examples match draft directories and backup files.
+
+```sh
+# JSON
+ingestexcluderegex='["(^|/)drafts/","[.]bak$"]'
+
+# SLON
+ingestexcluderegex='["(^|/)drafts/" | "[.]bak$"]'
+```
+
+`ingestexclude` continues to accept comma-separated substrings. Remote sources evaluate exclusions before fetching object bytes.
 Direct S3 rechecks the live inventory before pruning. Browse API imports retain
 pages whose source is absent from the listing because that API can hide
 objects through route restrictions.
@@ -843,6 +856,27 @@ the original path, including the ingestion prefix.
     }
   }
 }
+```
+
+The same source mapping in SLON.
+
+```text
+(engineering: (
+  browser: "https://docs.example.com/files",
+  prefix: "engineering/",
+  raw: true,
+  ecr: (prefix: "engineering/registry-docs/", browser: "https://docs.example.com/ecr"),
+  artifacts: ("engineering/manuals/package.adoc": (
+    type: codeartifact,
+    browser: "https://docs.example.com/packages",
+    domain: builds,
+    repository: releases,
+    format: maven,
+    namespace: org.example,
+    package: example-app,
+    version: "1.0"
+  ))
+))
 ```
 
 The ECR prefix rule follows the browser's S3 description convention

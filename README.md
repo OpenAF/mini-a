@@ -17,8 +17,10 @@ with another installed Mini-A version.
 [Wiki Studio](docs/WIKI-STUDIO.md) provides a separate authenticated local browser
 for filesystem wikis, Markdown editing, graph exports, staged imports, jobs and
 verified recovery. Start with `ojob mini-a-wiki-studio.yaml studiohome=/data/studio
-studioallowroots='["/data/wikis"]'`; browsing requires no model. See its documented
-capabilities and disabled outbound adapters before enabling workflows.
+studioallowroots='["/data/wikis"]'`. Browsing requires no model. For both
+configuration formats, see [wiki roots](docs/WIKI-STUDIO.md#start-without-a-model)
+and [server-side import directories](docs/WIKI-STUDIO.md#import-an-allowlisted-server-directory).
+See the Studio guide for capabilities and disabled outbound adapters. The usage guide pairs [JSON and SLON examples for other parameters](USAGE.md#json-and-slon-parameter-examples).
 
 ![/.github/mini-a-web-screenshot1.jpg](/.github/mini-a-web-screenshot1.jpg)
 
@@ -299,7 +301,7 @@ mini-a mcptest=true mcp="(cmd: 'ojob mcps/mcp-time.yaml')"
 ```bash
 mini-a goal="compare release dates across APIs" \
   usetools=true mcpproxy=true \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-fin.yaml')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-fin.yaml')]" \
   useutils=true
 ```
 This keeps the LLM context lean by exposing a single `proxy-dispatch` tool even when multiple MCP servers and the Mini Utils Tool are active. For large tool payloads, `proxy-dispatch` can also load arguments from `argumentsFile` and save results to a temporary JSON `resultFile` (`resultToFile=true`) to avoid context bloat. Prefer this pattern when `useutils=true` (recommended) or `useshell=true readwrite=true` and payloads are expected to be large. See [docs/MCPPROXY-FEATURE.md](docs/MCPPROXY-FEATURE.md) for a deep dive.

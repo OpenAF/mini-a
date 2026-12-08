@@ -114,6 +114,12 @@ mini-a workermode=true onport=8083 apitoken=secret \
   mcp="(cmd: 'ojob mcps/mcp-time.yaml')"
 ```
 
+The equivalent SLON argument for the network worker.
+
+```sh
+workerskills='[(id: network-latency, name: "Network latency", description: "Measure TCP/TLS latency to hosts", tags: ["network" | "latency" | "tls"], examples: ["Measure latency to example.com:443"])]'
+```
+
 Any standard Mini-A option (`mcp`, `rules`, `knowledge`, `useshell`, `readwrite`, `maxsteps`, `model`, ...) applies to the tasks that worker runs. Give a worker only the tools and permissions its role needs.
 
 ## Step 4: Dynamic registration (processes)

@@ -348,7 +348,7 @@ Related parameters for enabling, locating, and limiting the virtual skill librar
 | `useskillswiki` | `false` | Must be set to `true` to enable the virtual skill library. |
 | `skillwikiroot` | Generated catalog with nonempty `skillwikimounts`; otherwise `.` | Filesystem root for a dedicated skill wiki; prefer an explicit absolute path. |
 | `skillwikibackend` | `fs` for a dedicated library | Select the backend for a dedicated skill wiki: `fs`, `s3`, `s3fs`, `es`, or `http`. |
-| `skillwikimounts` | Unset | Read-only mounts for a dedicated skill wiki, supplied as a SLON/JSON array using the `wikimounts` shape. |
+| `skillwikimounts` | Unset | Read-only mounts for a dedicated skill wiki, supplied as a SLON/JSON array using the `wikimounts` shape. See [both examples](../USAGE.md#wiki-and-ingestion). |
 | `skillsmaxloaded` | `3` | Maximum distinct local/wiki skills consulted per run, shared by automatic and tool loading. |
 | `skillsmaxchars` | `12000` | Shared local/wiki guidance character budget per run, including rendered invocation arguments, `resolve`, and supporting references. |
 | `skillsautosearch` | Conditional | Defaults to `false`, or `true` when `usedecide=true` and `modeldec` or `OAF_DECIDE_MODEL` is set. Explicit overrides win. Set `false` for model-led or explicit loading. |

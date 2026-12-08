@@ -10,10 +10,14 @@ mini-a-web.sh onport=8888 \
   webhandofforigins=https://search.example
 ```
 
+The equivalent array arguments are `webhandofforigins='["https://search.example"]'`
+in JSON and `webhandofforigins="['https://search.example']"` in SLON. For
+multiple origins, use a comma-separated list or a SLON array.
+
 | Argument | Default | Description |
 |---|---|---|
 | `webhandoffsecret` | unset (disabled) | Shared HMAC-SHA256 secret, at least 16 characters. When unset, `/handoff` returns 404. |
-| `webhandofforigins` | — | Exact `http(s)://host[:port]` origins allowed to post. Comma-separated or JSON/SLON array. Required. |
+| `webhandofforigins` | — | Exact `http(s)://host[:port]` origins allowed to post. Accepts a comma-separated list, a SLON array or a single-entry JSON array. Required. |
 | `webhandoffttl` | `300` | Maximum age of a signed request in seconds (30–3600). |
 
 ## Protocol

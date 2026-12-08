@@ -10,6 +10,18 @@ ojob mini-a-wiki-studio.yaml studiohome=/private/tmp/studio-demo/state \
   studioallowroots='["/private/tmp/studio-demo/wikis"]' onport=8890
 ```
 
+The single-entry `studioallowroots` value above works in JSON and SLON. To open
+the sample source folder from **Sources**, add one of these arguments to the
+start command.
+
+```sh
+# JSON
+studiosourcedirs='[{"id":"lessons","path":"./examples/wiki-studio/source"}]'
+
+# SLON
+studiosourcedirs='[(id: "lessons", path: "./examples/wiki-studio/source")]'
+```
+
 1. Open `http://127.0.0.1:8890`, enter the locally printed token and register
    `alpha` and `beta` at their absolute roots above, access `rw`.
 2. Open Alpha → Pages, open `alpha.md`, edit and Save. Frontmatter comments stay

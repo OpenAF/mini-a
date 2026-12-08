@@ -107,6 +107,16 @@ and rejects unknown keys, invalid booleans and non-positive/non-integer numeric 
 | telemetrySampleQueries | false | Explicit opt-in to at most 64 zero-result query samples, each at most 256 characters |
 | bundlePath | unset | Optional trusted local ZIP destination for streaming export after publication |
 
+Require a matching index contract with either format.
+
+```sh
+# JSON
+wikiretrievalconfig='{"readPolicy":"strict"}'
+
+# SLON
+wikiretrievalconfig='(readPolicy: strict)'
+```
+
 ## Retrieval and lexical capabilities
 
 Search, retrieve and assembleContext use one scoped candidate/ranking pipeline.

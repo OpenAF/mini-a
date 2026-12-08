@@ -173,6 +173,12 @@ You can submit a complete request directly in either surface:
 /decide {"state":{"scope":"Assess only the supplied incident facts.","evidence":"One customer was charged twice; other payments work."},"questions":{"urgent":{"type":"boolean","instructions":"Does this require immediate attention?"},"team":{"type":"choice","instructions":"Choose the responsible team.","criteria":{"billing":"Payments and refunds","technical":"Software failures"}}}}
 ```
 
+The same request in SLON.
+
+```text
+/decide (state: (scope: "Assess only the supplied incident facts.", evidence: "One customer was charged twice; other payments work."), questions: (urgent: (type: boolean, instructions: "Does this require immediate attention?"), team: (type: choice, instructions: "Choose the responsible team.", criteria: (billing: "Payments and refunds", technical: "Software failures"))))
+```
+
 The request accepts only `state` and `questions`, with the same boolean, choice,
 and ordinal score contracts as the decision utility. Score levels start at zero.
 Requests are limited to 32 questions and 48 KiB of serialized UTF-8 data.

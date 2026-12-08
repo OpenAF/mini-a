@@ -9,7 +9,9 @@ Mini-A (Mini Agent) is a goal-oriented autonomous agent that uses Large Language
 For the standalone [Wiki Studio](docs/WIKI-STUDIO.md), use
 `ojob mini-a-wiki-studio.yaml onport=8890 studiohome=/data/studio
 studioallowroots='["/data/wikis"]'`. No model is required for browsing, raw editing,
-structural graphs or maintenance plan; model-dependent operations are opt-in.
+structural graphs or maintenance plans. Model-dependent operations are opt-in.
+See the JSON and SLON examples for [wiki roots](docs/WIKI-STUDIO.md#start-without-a-model)
+and [server-side import directories](docs/WIKI-STUDIO.md#import-an-allowlisted-server-directory).
 The following model prerequisites apply to agent sessions.
 
 - **OpenAF**: Mini-A is built for the OpenAF platform
@@ -737,7 +739,7 @@ docker run --rm -ti \
   -e OAF_MODEL="(type: openai, model: gpt-5-mini, key: 'your-key', timeout: 900000)" \
   openaf/mini-a \
   goal="compare time zones and financial data" \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-fin.yaml')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-fin.yaml')]" \
   usetools=true mcpproxy=true
 ```
 
@@ -877,7 +879,7 @@ docker run --rm \
   openaf/oaf:edge \
   ojob mini-a/mini-a.yaml \
   goal="research latest tech trends and create a comprehensive report" \
-  mcp="[(cmd: 'ojob mcps/mcp-web.yaml'), (cmd: 'ojob mcps/mcp-time.yaml')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-web.yaml') | (cmd: 'ojob mcps/mcp-time.yaml')]" \
   useplanning=true planfile=/work/plan.md \
   outfile=/work/report.md usetools=true mcpproxy=true
 ```
@@ -1004,6 +1006,8 @@ Call `stop()` to halt execution and transition the agent to the `stop` state. If
 
 ## Configuration Options
 
+See [JSON and SLON parameter examples](#json-and-slon-parameter-examples) for structured launcher arguments.
+
 The `start()` method accepts various configuration options:
 
 ### Required Parameters
@@ -1084,7 +1088,7 @@ handoff behavior.
 - **`wikiuseversion1`** (boolean, default: `false`): Use S3 path-style/signature-v1 compatibility for `s3`/`s3fs`.
 - **`wikiignorecertcheck`** (boolean, default: `false`): Disable TLS certificate checks for the S3 endpoint.
 - **`wikiindexdir`** (string, optional): Override the local index/cache directory used for non-filesystem wiki indexes.
-- **`wikilexical`** (SLON/JSON, optional): Lucene lexical configuration. It defaults to `{ language: "english" }`; choose another supported Lucene language and add explicit synonym rules (for example `{ language: "portuguese", synonyms: [["carro", "automovel"]] }`). To keep a larger dictionary outside command-line configuration, set `synonymsFile` (for example `{ synonymsFile: "synonyms.txt" }`); relative paths resolve from a filesystem wiki root, while other backends require an absolute path. The file may be a SLON/JSON array of rules or plain text with one comma-separated rule per line; blank lines and lines beginning with `#` are ignored. File rules are added to any inline `synonyms`. `shingles`, `ngrams`, `queryExpansion`, and `pseudoRelevanceFeedback` are disabled unless explicitly enabled. The matching configuration is recorded in `.mini-a-wiki-lucene/mini-a-lexical.json`; run writable `/wiki reindex` after changing it. Read-only or hydrated legacy indexes continue ordinary Lucene retrieval and log one publisher-reindex warning.
+- **`wikilexical`** (SLON/JSON, optional): Lucene lexical configuration. It defaults to `{ language: "english" }`; choose another supported Lucene language and add explicit synonym rules. See [JSON and SLON examples](#wiki-and-ingestion). To keep a larger dictionary outside command-line configuration, set `synonymsFile` (for example `{ synonymsFile: "synonyms.txt" }`); relative paths resolve from a filesystem wiki root, while other backends require an absolute path. The file may be a SLON/JSON array of rules or plain text with one comma-separated rule per line; blank lines and lines beginning with `#` are ignored. File rules are added to any inline `synonyms`. `shingles`, `ngrams`, `queryExpansion`, and `pseudoRelevanceFeedback` are disabled unless explicitly enabled. The matching configuration is recorded in `.mini-a-wiki-lucene/mini-a-lexical.json`; run writable `/wiki reindex` after changing it. Read-only or hydrated legacy indexes continue ordinary Lucene retrieval and log one publisher-reindex warning.
 - **`wikiretrievalconfig`** (SLON/JSON, optional): V2 passage, cache, artifact and query budgets. `readPolicy` defaults to `"auto"`: read-only V2 readers adopt the published generation's language/analyzer, accent folding, shingles and character n-gram settings, including sizes. This overrides differing startup index settings independently for each wiki mount. Synonyms, query expansion, relevance feedback and resource budgets remain reader-controlled. Use `wikiretrievalconfig='(readPolicy: strict)'` to require the published index to match configured analysis. Writable wikis always use configured build settings and still require explicit reindexing to change their contract. Mounts inherit the parent's retrieval configuration unless a mount supplies its own `wikiretrievalconfig` object.
   Supported existing manifests need no migration. Readers validate integrity, parser/format versions, Lucene compatibility and analyzer capabilities before adopting settings; unsupported generations still require a compatible runtime or publisher reindex. Published shingle/n-gram sizes must be integers within 2–1024 / 1–1024 respectively. Generation switches and predecessor recovery retain the analyzer settings belonging to each pinned snapshot. Unpublished and explicitly legacy wikis keep their existing behavior.
   `page-metadata-binding-failure` means an indexed page's outline, frontmatter, title or description disagrees with its immutable Markdown block. Object-key ordering is ignored; array order and changed values remain checked. Reindex failures include `bindingFailure.page` and `bindingFailure.fields`, and `/wiki reindex` prints those details. Keep the source pages, restart with the updated Mini-A and the intended lexical settings, then reindex. Lint checks source structure independently and may pass even when serving metadata is invalid.
@@ -1110,7 +1114,7 @@ The following `wikisearch*` options configure direct `MiniAWikiManager` instance
 - **`wikisearchparallel`** (boolean, default: `false`): Parallelize the scan-fallback path's `backend.read()` calls via `pForEach`, opt-in. A prior `pForEach`-based read path elsewhere in the wiki manager deadlocked OpenAF's shared thread pool under repeated same-JVM runs, and that failure's root cause was never fully isolated (see `docs/WIKI.md` and the code comment above the `wikisearchparallel` branch in `js/wiki/mini-a-wiki.js`) — leave this off unless you've validated it against your own workload with two consecutive full test-suite runs in one JVM.
 - **`wikilintstaleddays`** (number, default: `90`): Age threshold used by wiki lint stale-page checks.
 - **`wikilintstreamthreshold`** / **`wikilintmaxpairs`**: Inactive configuration plumbing; current lint does not consume either setting.
-- **`wikimounts`** (SLON/JSON, optional): Read-only wiki mounts. Array of `{name, backend, root|bucket|prefix|url|accessKey|secret|region}`. An `fs` root may be a local directory or a local `.zip`/`.okt` archive; archives expose their entry root and are always read-only. Each mount's pages appear under `@<name>/path.md` in search, read, browse, and tree. Example: `wikimounts="[{name: 'reference', backend: 'fs', root: '/shared/reference.okt'}]"`.
+- **`wikimounts`** (SLON/JSON, optional): Read-only wiki mounts. Array of `{name, backend, root|bucket|prefix|url|accessKey|secret|region}`. An `fs` root may be a local directory or a local `.zip`/`.okt` archive; archives expose their entry root and are always read-only. Each mount's pages appear under `@<name>/path.md` in search, read, browse, and tree. See [JSON and SLON mount examples](#wiki-and-ingestion).
 - **`wikimountshint`** (boolean, default `false`): Opt-in. Adds one line listing the mounted wikis (`@name`, label, and description; a mount without a configured `description` falls back to its `index.md` front-matter `description`) to the wiki section of the agent-mode system prompt (chatbot mode has no wiki prompt section, so it is unaffected), so the model can tell which topics the wikis cover before it calls `context`. The same flag on `mcps/mcp-wiki.yaml` and `mcps/mcp-wiki-ops.yaml` appends the line to the `context` (and, on `mcp-wiki.yaml`, `search`) tool descriptions. It costs prompt tokens and is a snapshot: the agent reads it when the prompt is built, and the MCP server when it renders `tools/list`. `mcp-wiki-safe.yaml` and `wikirestrict=true` never emit it.
 - **`wikimountshintmax`** (number, default `12`): Maximum mounts listed by `wikimountshint`; the rest are summarized as `(+N more; call context())`. Each description is truncated to 120 characters.
 - **`usewikigraph`** (boolean, default: `false`): Enable wiki knowledge-graph layer and `graph` action. Also enabled automatically when `wikigraphfalkorhost` is set.
@@ -1306,7 +1310,7 @@ Example:
 ```bash
 mini-a goal="query time + weather tools in one script and summarize" \
   useshell=true usetools=true mcpprogcall=true \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-weather.yaml')]"
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-weather.yaml')]"
 ```
 
 Example script call:
@@ -1441,7 +1445,7 @@ OpenAF if needed for image processing.
 - **`historykeepperiod`** (number, `mini-a-con`): Automatically delete kept conversation files older than the provided number of minutes.
 - **`historykeepcount`** (number, `mini-a-con`): Automatically delete kept conversation files beyond the newest N entries.
   - When both `historykeepperiod` and `historykeepcount` are set, either rule can prune a saved conversation file.
-- **`state`** (object|string): Initial structured state (JSON/SLON) injected before the first step and persisted across turns
+- **`state`** (object|string): Initial structured state injected before the first step and persisted across turns. Use a JSON object for a command-line string.
 
 #### Mode Presets
 - **`mode`** (string): Shortcut for loading one or more comma-separated preset argument bundles from [`mini-a-modes.yaml`](mini-a-modes.yaml), `~/.openaf-mini-a_modes.yaml`, or `~/.openaf-mini-a/modes.yaml` (custom modes override built-in ones, and the new path overrides the legacy one when both exist). Presets are merged before explicit flags, so command-line overrides always win. Bundled configurations include:
@@ -1742,7 +1746,11 @@ Use `policy=` (SLON/JSON) or `policyfile=` (JSON) for centralized restrictions. 
 
 ```bash
 mini-a goal="Find customer records" usetools=true capabilityselection=true capabilitylimit=4
-mini-a goal="Inspect the repository" policy="(shell: deny, delegation: deny)"
+# JSON
+mini-a goal="Inspect the repository" policy='{"shell":"deny","delegation":"deny"}'
+
+# SLON
+mini-a goal="Inspect the repository" policy='(shell: deny, delegation: deny)'
 ```
 
 ### How It Works
@@ -2257,6 +2265,114 @@ For embedded agents, call `agent.prepareSession(options)` before the user submit
 
 `mcplazy=true` is retained for compatibility. The direct MCP path still initializes connections and lists tools before model dispatch; use session preparation to move eligible connection work ahead of submission.
 
+## JSON and SLON parameter examples
+
+Choose one format per argument. Paste the quoted argument after the command that
+accepts it. JSON uses braces for objects and commas between array entries. SLON
+uses parentheses for maps and `|` between array entries.
+
+### Model definitions
+
+The same definitions work for the corresponding environment variables. Replace
+`REPLACE_ME` with the credential for the chosen provider.
+
+```sh
+# JSON
+model='{"type":"openai","model":"gpt-4.1","key":"REPLACE_ME"}'
+modellc='{"type":"openai","model":"gpt-4.1-mini","key":"REPLACE_ME"}'
+modeldec='{"type":"openai","model":"gpt-5-mini","key":"REPLACE_ME"}'
+modelval='{"type":"openai","model":"gpt-4.1-mini","key":"REPLACE_ME"}'
+modelvisual='{"type":"openai","model":"gpt-4.1","key":"REPLACE_ME"}'
+memoryreflectmodel='{"type":"openai","model":"gpt-4.1-mini","key":"REPLACE_ME"}'
+
+# SLON
+model='(type: openai, model: gpt-4.1, key: REPLACE_ME)'
+modellc='(type: openai, model: gpt-4.1-mini, key: REPLACE_ME)'
+modeldec='(type: openai, model: gpt-5-mini, key: REPLACE_ME)'
+modelval='(type: openai, model: gpt-4.1-mini, key: REPLACE_ME)'
+modelvisual='(type: openai, model: gpt-4.1, key: REPLACE_ME)'
+memoryreflectmodel='(type: openai, model: gpt-4.1-mini, key: REPLACE_ME)'
+```
+
+### Channel definitions
+
+These file channel examples use separate paths for each purpose.
+
+```sh
+# JSON
+debugch='{"type":"file","options":{"file":"/tmp/mini-a-debugch.json"}}'
+debuglcch='{"type":"file","options":{"file":"/tmp/mini-a-debuglcch.json"}}'
+debugdecch='{"type":"file","options":{"file":"/tmp/mini-a-debugdecch.json"}}'
+debugvalch='{"type":"file","options":{"file":"/tmp/mini-a-debugvalch.json"}}'
+debugvisualch='{"type":"file","options":{"file":"/tmp/mini-a-debugvisualch.json"}}'
+memorych='{"type":"file","options":{"file":"/tmp/mini-a-memorych.json"}}'
+memorysessionch='{"type":"file","options":{"file":"/tmp/mini-a-memorysessionch.json"}}'
+auditch='{"type":"file","options":{"file":"/tmp/mini-a-auditch.json"}}'
+toollog='{"type":"file","options":{"file":"/tmp/mini-a-toollog.json"}}'
+metricsch='{"type":"file","options":{"file":"/tmp/mini-a-metricsch.json"}}'
+
+# SLON
+debugch='(type: file, options: (file: "/tmp/mini-a-debugch.json"))'
+debuglcch='(type: file, options: (file: "/tmp/mini-a-debuglcch.json"))'
+debugdecch='(type: file, options: (file: "/tmp/mini-a-debugdecch.json"))'
+debugvalch='(type: file, options: (file: "/tmp/mini-a-debugvalch.json"))'
+debugvisualch='(type: file, options: (file: "/tmp/mini-a-debugvisualch.json"))'
+memorych='(type: file, options: (file: "/tmp/mini-a-memorych.json"))'
+memorysessionch='(type: file, options: (file: "/tmp/mini-a-memorysessionch.json"))'
+auditch='(type: file, options: (file: "/tmp/mini-a-auditch.json"))'
+toollog='(type: file, options: (file: "/tmp/mini-a-toollog.json"))'
+metricsch='(type: file, options: (file: "/tmp/mini-a-metricsch.json"))'
+```
+
+### Wiki and ingestion
+
+```sh
+# JSON
+wikimounts='[{"name":"reference","backend":"fs","root":"/shared/reference.okt"},{"name":"team","backend":"fs","root":"/shared/team-wiki"}]'
+skillwikimounts='[{"name":"reference","backend":"fs","root":"/shared/skills"}]'
+wikilexical='{"language":"portuguese","synonyms":[["carro","automovel"]]}'
+wikiretrievalconfig='{"readPolicy":"strict"}'
+ingestexcluderegex='["(^|/)drafts/","[.]bak$"]'
+ingestsourcelinks='{"browser":"https://docs.example.com/files","raw":true}'
+
+# SLON
+wikimounts='[(name: reference, backend: fs, root: "/shared/reference.okt") | (name: team, backend: fs, root: "/shared/team-wiki")]'
+skillwikimounts='[(name: reference, backend: fs, root: "/shared/skills")]'
+wikilexical='(language: portuguese, synonyms: [["carro" | "automovel"]])'
+wikiretrievalconfig='(readPolicy: strict)'
+ingestexcluderegex='["(^|/)drafts/" | "[.]bak$"]'
+ingestsourcelinks='(browser: "https://docs.example.com/files", raw: true)'
+```
+
+See also the paired examples for [Wiki Studio roots](docs/WIKI-STUDIO.md#start-without-a-model),
+[Wiki Studio source directories](docs/WIKI-STUDIO.md#import-an-allowlisted-server-directory)
+and [absorption specifications](docs/ABSORB.md#absorb-knowledge-from-local-wikis).
+
+### Agent, MCP and worker settings
+
+```sh
+# JSON
+fileallow='["/srv/project","/srv/team docs"]'
+rules='["Use local sources","Cite each source"]'
+policy='{"shell":"deny","delegation":"deny"}'
+browsercontext='{"viewportWidth":1280,"panelWidth":720}'
+mcp='[{"cmd":"ojob mcps/mcp-time.yaml","timeout":5000},{"cmd":"ojob mcps/mcp-math.yaml","timeout":5000}]'
+agentcomms='{"profiles":["parent-relay"],"grants":{"send":["parent"],"receive":["parent"]}}'
+workerskills='[{"id":"summarize","name":"Summarize text","tags":["text","summary"]}]'
+
+# SLON
+fileallow='["/srv/project" | "/srv/team docs"]'
+rules='["Use local sources" | "Cite each source"]'
+policy='(shell: deny, delegation: deny)'
+browsercontext='(viewportWidth: 1280, panelWidth: 720)'
+mcp='[(cmd: "ojob mcps/mcp-time.yaml", timeout: 5000) | (cmd: "ojob mcps/mcp-math.yaml", timeout: 5000)]'
+agentcomms='(profiles: ["parent-relay"], grants: (send: ["parent"], receive: ["parent"]))'
+workerskills='[(id: summarize, name: "Summarize text", tags: ["text" | "summary"])]'
+```
+
+See also the [iframe settings](docs/WEB-EMBED.md#configuration) and
+[signed handoff origins](docs/WEB-HANDOFF.md#enable).
+
 ## MCP Integration Deep Dive
 
 Mini-A provides comprehensive support for Model Context Protocol (MCP) servers, enabling integration with databases, APIs, file systems, and custom tools.
@@ -2385,7 +2501,7 @@ Mini-A can coordinate multiple MCP servers simultaneously, enabling complex cros
 ```bash
 mini-a \
   goal="get the latest top 20 tags used by library/ubuntu, cross-check those tag names with the list of Ubuntu releases in Wikipedia, and produce a table with ubuntu release, tag name and latest push date" \
-  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub', timeout: 5000), (cmd: 'docker run --rm -i mcp/wikipedia-mcp', timeout: 5000)]" \
+  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub', timeout: 5000) | (cmd: 'docker run --rm -i mcp/wikipedia-mcp', timeout: 5000)]" \
   rpm=20 \
   tpm=80000 \
   __format=md
@@ -2603,7 +2719,7 @@ agent.start({
 ```bash
 # Try primary MCP, fall back to backup
 mini-a goal="fetch data" \
-  mcp="[(type: remote, url: 'https://primary-mcp.example.com/mcp'), (type: remote, url: 'https://backup-mcp.example.com/mcp')]" \
+  mcp="[(type: remote, url: 'https://primary-mcp.example.com/mcp') | (type: remote, url: 'https://backup-mcp.example.com/mcp')]" \
   usetools=true
 ```
 
@@ -3171,10 +3287,16 @@ Provide extra numbered rules to the system prompt using the `rules` parameter. Y
 var agent = new MiniA()
 agent.start({
     goal: "Review generated SQL queries",
-    rules: "[ 'Never run destructive DDL statements', 'Use markdown tables for final summaries' ]"
+    rules: '["Never run destructive DDL statements", "Use markdown tables for final summaries"]'
 })
 
-// Or load rules from a file
+// The equivalent SLON rule array
+agent.start({
+    goal: "Review generated SQL queries",
+    rules: '["Never run destructive DDL statements" | "Use markdown tables for final summaries"]'
+})
+
+// Load rules from a file
 agent.start({
     goal: "Review generated SQL queries",
     rules: "path/to/custom-rules.md"
@@ -4414,6 +4536,14 @@ Start the parent with this `agentcomms` map (serialize as JSON/SLON on the comma
 }
 ```
 
+The same parent configuration in SLON.
+
+```text
+(profiles: ["parent-relay"], alias: coordinator,
+ grants: (send: ["researcher"], receive: ["researcher"]),
+ delegate: (profiles: ["parent-relay"], grants: (send: ["parent"], receive: ["parent"])))
+```
+
 The parent calls the existing `delegate-subtask` tool with:
 
 ```json
@@ -5260,7 +5390,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `forkstatemaxbytes` | number | `65536` | Maximum serialized state size shared with delegated subtasks. |
 | `noisytools` | string | unset | Comma-separated tool names whose results always trigger automatic summary delegation, regardless of size (requires autodelegation=true). |
 | `showdelegate` | boolean | `false` | Show delegate/subtask events as separate lines (default keeps them inline) |
-| `subtasks` | string | unset | Inline subtasks definition (JSON/SLON) for startup delegation. |
+| `subtasks` | string | unset | Pipe-separated goals for startup delegation. Structured task definitions go in `subtasksfile`. |
 | `subtasksfile` | string | unset | Path to a subtasks file for startup delegation. |
 | `subtaskssequential` | boolean | `false` | Run startup subtasks sequentially instead of in parallel. |
 

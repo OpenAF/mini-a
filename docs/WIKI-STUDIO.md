@@ -21,20 +21,25 @@ need. Studio checks local configuration without contacting a provider. Restart
 Studio after updating the environment. **Open wiki test in new tab** starts a
 separate Mini-A Web server and requires `OAF_MODEL`.
 
-Create a dedicated parent directory for allowed wiki roots, then run:
+Create dedicated parent directories for allowed wiki roots and run either form.
 
 ```sh
-mkdir -p /private/tmp/studio-demo/wikis
+mkdir -p /private/tmp/studio-demo/wikis "/private/tmp/studio-demo/team wikis"
+
+# JSON
 ojob /path/to/mini-a/mini-a-wiki-studio.yaml \
   onport=8890 studiohome=/private/tmp/studio-demo/state \
-  studioallowroots='["/private/tmp/studio-demo/wikis"]'
+  studioallowroots='["/private/tmp/studio-demo/wikis", "/private/tmp/studio-demo/team wikis"]'
+
+# SLON
+ojob /path/to/mini-a/mini-a-wiki-studio.yaml \
+  onport=8890 studiohome=/private/tmp/studio-demo/state \
+  studioallowroots='["/private/tmp/studio-demo/wikis" | "/private/tmp/studio-demo/team wikis"]'
 ```
 
-`studioallowroots` also accepts SLON arrays. Quote each path and separate paths
-with `|`, for example `studioallowroots='["/data/wikis" | "/data/team wikis"]'`.
-If you mount a host directory with `-v "$PWD/__data:/data"`, use
-`studioallowroots='["/data"]'` and register each wiki in its own folder under
-`/data`. Other top-level directories still require a dedicated subdirectory.
+If you mount a host directory with `-v "$PWD/__data:/data"`, both forms use
+`studioallowroots='["/data"]'` for a single root. Register each wiki in its own
+folder under `/data`. Other top-level directories require a dedicated subdirectory.
 
 Use the absolute path to the installed oPack's job when launching outside its
 directory. Libraries and assets are anchored to that job's bundle, even when a
@@ -331,17 +336,22 @@ case-folded paths, unsupported members, ZIP64 and multipart archives. Extraction
 checks actual byte counts and CRC. Imported scripts are never executed. Upload
 resume/TTL cleanup is not implemented.
 
-For operator-allowlisted local folders or existing Git checkouts, add:
+### Import an allowlisted server directory
 
-```text
-studiosourcedirs='[{"id":"docs","path":"/data/source-checkout"}]'
+Add `studiosourcedirs` to the Studio start command to offer existing local
+folders or Git checkouts in **Sources**. Choose either format.
+
+```sh
+# JSON
+studiosourcedirs='[{"id":"docs","path":"/data/source-checkout"}, {"id":"runbooks","path":"/data/team runbooks"}]'
+
+# SLON
+studiosourcedirs='[(id: "docs", path: "/data/source-checkout") | (id: "runbooks", path: "/data/team runbooks")]'
 ```
 
-The equivalent SLON form is:
-
-```text
-studiosourcedirs='[(id: "docs", path: "/data/source-checkout")]'
-```
+Each entry needs a unique `id` and a `path`. JSON separates entries with commas.
+SLON separates array entries with `|` and fields within each map with commas.
+A single directory uses the same array syntax with just one entry.
 
 Each path must be an existing directory on the Studio server or inside its
 container. Use a subdirectory of `/data` or a path with at least three components.

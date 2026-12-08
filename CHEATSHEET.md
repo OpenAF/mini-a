@@ -98,6 +98,8 @@ See [Agent Plugins support](docs/AGENT-PLUGINS.md) for the manifest layout, supp
 
 ## Core Parameters
 
+See [JSON and SLON parameter examples](USAGE.md#json-and-slon-parameter-examples) for paired values across the CLI and jobs.
+
 ### Required
 
 | Parameter | Description | Example |
@@ -350,16 +352,29 @@ mini-a goal="inspect large logs safely" useshell=true shellmaxbytes=12000
 | `nosetmcpwd` | boolean | `false` | Prevent setting `__flags.JSONRPC.cmd.defaultDir` to mini-a oPack location |
 | `noagentsmd` | boolean | `false` | Disable automatic discovery and injection of the nearest `AGENTS.md` file as a rule |
 
-**Single MCP:**
+**Single MCP**
+
 ```bash
+# JSON
 mini-a goal="check weather in Sydney" \
-  mcp="(cmd: 'ojob mcps/mcp-weather.yaml', timeout: 5000)"
+  mcp='{"cmd":"ojob mcps/mcp-weather.yaml","timeout":5000}'
+
+# SLON
+mini-a goal="check weather in Sydney" \
+  mcp='(cmd: "ojob mcps/mcp-weather.yaml", timeout: 5000)'
 ```
 
-**Multiple MCPs:**
+**Multiple MCPs**
+
 ```bash
+# JSON
 mini-a goal="compare Docker tags with Wikipedia releases" \
-  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub', timeout: 5000), (cmd: 'docker run --rm -i mcp/wikipedia-mcp', timeout: 5000)]" \
+  mcp='[{"cmd":"docker run --rm -i mcp/dockerhub","timeout":5000},{"cmd":"docker run --rm -i mcp/wikipedia-mcp","timeout":5000}]' \
+  rpm=20
+
+# SLON
+mini-a goal="compare Docker tags with Wikipedia releases" \
+  mcp='[(cmd: "docker run --rm -i mcp/dockerhub", timeout: 5000) | (cmd: "docker run --rm -i mcp/wikipedia-mcp", timeout: 5000)]' \
   rpm=20
 ```
 
@@ -376,7 +391,7 @@ mini-a goal="check server uptime" \
 **With Dynamic Tool Selection:**
 ```bash
 mini-a goal="query database" \
-  mcp="[(cmd: 'ojob mcps/mcp-db.yaml ...'), (cmd: 'ojob mcps/mcp-net.yaml ...')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-db.yaml ...') | (cmd: 'ojob mcps/mcp-net.yaml ...')]" \
   usetools=true mcpdynamic=true
 ```
 
@@ -399,7 +414,7 @@ Use this when a model/provider sometimes describes tool usage as JSON text inste
 **Lazy Initialization:**
 ```bash
 mini-a goal="analyze local files" \
-  mcp="[(cmd: 'ojob mcps/mcp-db.yaml...'), (cmd: 'ojob mcps/mcp-net.yaml...')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-db.yaml...') | (cmd: 'ojob mcps/mcp-net.yaml...')]" \
   mcplazy=true usetools=true
 ```
 
@@ -426,7 +441,7 @@ mini-a goal="analyze project" useutils=true utilsallow=filesystemQuery,showMessa
 **Proxy Aggregation (single tool exposed):**
 ```bash
 mini-a goal="compare S3 usage with database stats" \
-  mcp="[(cmd: 'ojob mcps/mcp-s3.yaml bucket=my-bucket'), (cmd: 'ojob mcps/mcp-db.yaml jdbc=jdbc:h2:./data')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-s3.yaml bucket=my-bucket') | (cmd: 'ojob mcps/mcp-db.yaml jdbc=jdbc:h2:./data')]" \
   usetools=true mcpproxy=true useutils=true
 ```
 See [docs/MCPPROXY-FEATURE.md](docs/MCPPROXY-FEATURE.md) for full workflows and the `proxy-dispatch` action set.
@@ -435,7 +450,7 @@ See [docs/MCPPROXY-FEATURE.md](docs/MCPPROXY-FEATURE.md) for full workflows and 
 ```bash
 mini-a goal="run MCP tool calls from a script and summarize output" \
   useshell=true usetools=true mcpprogcall=true \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-weather.yaml')]"
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-weather.yaml')]"
 
 # Inside generated shell scripts use:
 # MINI_A_PTC_PORT, MINI_A_PTC_TOKEN, MINI_A_PTC_DIR
@@ -683,7 +698,7 @@ mini-a goal="show meetup locations on a map" \
 | `youare` | string | - | Override opening "You are..." persona sentence (text or `@file` path) |
 | `chatyouare` | string | - | Override chatbot persona sentence when `chatbotmode=true` (text or `@file` path) |
 | `rules` | string | - | Custom rules array in JSON/SLON format (text or file path) |
-| `state` | string/object | - | Initial state data as structured JSON/SLON |
+| `state` | string/object | - | Initial state as an object or JSON string |
 | `conversation` | string | - | Conversation history file to load/save |
 | `maxcontext` | number | `0` | Maximum context size in tokens (auto-summarize when exceeded) |
 | `contextguard` | boolean | `false` | Enable a generic small-window safety budget and bounded tool-output handling when `maxcontext=0` |
@@ -969,7 +984,7 @@ Common folder names: `topics/`, `concepts/`, `entities/`, `comparisons/`. Use th
 | `wikilintstaleddays` | number | `90` | Days before a page without a recent update is flagged stale in lint |
 | `wikilintstreamthreshold` | number | inactive | Not consumed by current lint; no streaming-mode effect |
 | `wikilintmaxpairs` | number | inactive | Not consumed by current lint; does not cap comparisons |
-| `wikimounts` | SLON/JSON | - | Read-only wiki mounts: `[{name: 'team', label: 'Team docs', description: '...', backend: 'fs', root: '/path'}]` — mounts appear as `@name/path.md` |
+| `wikimounts` | SLON/JSON | - | Read-only wiki mounts appear as `@name/path.md`. See [JSON and SLON examples](USAGE.md#wiki-and-ingestion). |
 
 For `mcp-wiki.yaml`, call `context()` to discover names, then use `wiki`: omitted/`"*"` searches all, `"primary"` selects the main wiki, a name selects one mount, and `["a","b"]` selects a subset. `mcp-wiki-safe.yaml` deliberately does not reveal mount names.
 | `usewikigraph` | boolean | `false` | Enable the wiki knowledge graph layer (auto-enabled when `wikigraphfalkorhost` is set) |
@@ -1738,7 +1753,7 @@ mini-a goal="analyze large dataset" rpm=20 tpm=80000
 
 # Use with MCP
 mini-a goal="query multiple sources" \
-  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub'), (cmd: 'docker run --rm -i mcp/wikipedia-mcp')]" \
+  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub') | (cmd: 'docker run --rm -i mcp/wikipedia-mcp')]" \
   rpm=20 tpm=80000
 ```
 
@@ -1831,7 +1846,7 @@ docker run -d --rm \
   -e OAF_MODEL="(type: openai, key: '...', model: gpt-5-mini, timeout: 900000)" \
   -p 12345:12345 \
   openaf/mini-a \
-  mcp="[(cmd: 'ojob mcps/mcp-web.yaml'), (cmd: 'ojob mcps/mcp-time.yaml')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-web.yaml') | (cmd: 'ojob mcps/mcp-time.yaml')]" \
   onport=12345 usecharts=true usediagrams=true usetools=true mcpproxy=true
 ```
 
@@ -1896,7 +1911,7 @@ mini-a goal="research quantum computing and summarize" \
 
 ```bash
 mini-a goal="get latest ubuntu tags from Docker Hub and cross-check with Wikipedia releases" \
-  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub'), (cmd: 'docker run --rm -i mcp/wikipedia-mcp')]" \
+  mcp="[(cmd: 'docker run --rm -i mcp/dockerhub') | (cmd: 'docker run --rm -i mcp/wikipedia-mcp')]" \
   rpm=20 format=md
 ```
 

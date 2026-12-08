@@ -144,8 +144,11 @@ ojob mcps/mcp-wiki-safe.yaml \
   label="Engineering wiki" \
   wikiroot=./wiki \
   wikiid=engineering \
-  wikirestrictrefch="(type: 'redis', options: (host: 'redis.svc', port: 6379))"
+  wikirestrictrefch='(type: redis, options: (host: "redis.svc", port: 6379))'
 ```
+
+The equivalent JSON argument is
+`wikirestrictrefch='{"type":"redis","options":{"host":"redis.svc","port":6379}}'`.
 
 `wikiid` is the logical wiki namespace. Every replica serving Engineering must use `wikiid=engineering`; a separate deployment may use `wikiid=customer-acme` with the same Redis infrastructure and will not share opaque references or page cooldowns. If omitted, Mini-A derives a deterministic `auto-...` identifier from safe effective backend identity (for example, the canonical filesystem root or S3 bucket/prefix), so existing single-wiki setups continue to work. Explicit IDs are recommended for replicated/containerized production deployments, where paths or deployment details may differ across replicas. The effective namespace is included once in restricted-retrieval startup output.
 
@@ -274,7 +277,7 @@ Example — aggregate multiple STDIO MCPs and call remotely:
 ```bash
 # Start the proxy as an HTTP server aggregating mcp-time and mcp-net
 ojob mcps/mcp-proxy.yaml onport=9090 \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-net.yaml')]"
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-net.yaml')]"
 
 # List all available connections and their tools
 oafp in=mcp data="(type: remote, url: 'http://localhost:9090/mcp', tool: proxy-dispatch, params: (action: list))"
@@ -291,7 +294,7 @@ Example — mix STDIO and remote MCPs:
 ```bash
 # Aggregate a local MCP and a remote one
 ojob mcps/mcp-proxy.yaml onport=8080 \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (type: remote, url: 'http://external.mcp.local:1234/mcp')]"
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (type: remote, url: 'http://external.mcp.local:1234/mcp')]"
 ```
 
 Example — use with Mini-A to access aggregated tools:
@@ -413,7 +416,14 @@ Example: start as HTTP remote server on port 12345 with two channels (one simple
 
 ```bash
 ojob mcps/mcp-ch.yaml onport=12345 libs="@mini-a/utils.js" \
-  chs="[( _name: readonly, _type: simple, _rw: false ), ( _name: my-data, _type: file, _rw: true, file: my-data.json )]"
+  chs='[(_name: readonly, _type: simple, _rw: false) | (_name: my-data, _type: file, _rw: true, file: "my-data.json")]'
+```
+
+The same configuration in JSON.
+
+```bash
+ojob mcps/mcp-ch.yaml onport=12345 libs="@mini-a/utils.js" \
+  chs='[{"_name":"readonly","_type":"simple","_rw":false},{"_name":"my-data","_type":"file","_rw":true,"file":"my-data.json"}]'
 ```
 
 Call `ch-get` via STDIO MCP (example using `oafp` to call a tool):
@@ -653,8 +663,15 @@ Example — republish one remote MCP plus extra helpers under a single endpoint:
 
 ```bash
 ojob mcps/mcp-pass.yaml onport=9091 \
-  mainmcp="(type: remote, url: 'http://localhost:8080/mcp')" \
-  othermcps="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-random.yaml')]"
+  mainmcp='(type: remote, url: "http://localhost:8080/mcp")' \
+  othermcps='[(cmd: "ojob mcps/mcp-time.yaml") | (cmd: "ojob mcps/mcp-random.yaml")]'
+```
+
+The equivalent JSON arguments.
+
+```sh
+mainmcp='{"type":"remote","url":"http://localhost:8080/mcp"}'
+othermcps='[{"cmd":"ojob mcps/mcp-time.yaml"},{"cmd":"ojob mcps/mcp-random.yaml"}]'
 ```
 
 #### mcp-shell

@@ -55,7 +55,7 @@ When working with multiple external MCPs (or a mix of external and built-in MCPs
 ```bash
 # Start mcp-proxy aggregating Wikipedia, DuckDuckGo, and built-in mcp-time
 ojob mcps/mcp-proxy.yaml onport=9000 \
-  mcp="[(cmd: 'docker run --rm -i mcp/wikipedia-mcp'), (cmd: 'docker run --rm -i mcp/duckduckgo'), (cmd: 'ojob mcps/mcp-time.yaml')]"
+  mcp="[(cmd: 'docker run --rm -i mcp/wikipedia-mcp') | (cmd: 'docker run --rm -i mcp/duckduckgo') | (cmd: 'ojob mcps/mcp-time.yaml')]"
 
 # Now use the proxy with Mini-A
 mini-a goal="search for information about Lisbon and tell me the current time there" \

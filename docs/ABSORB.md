@@ -32,13 +32,13 @@ sources:
     topic: runtime configuration
 ```
 
-A SLON specification (`sources.slon`):
+The same specification in SLON (`sources.slon`).
 
 ```text
-(sources: [(id: platform, root: "../platform-wiki", paths: ["runtime/", "setup.md#linux"], exclude: ["runtime/old.md"]), (id: operations, root: "../operations-wiki", tags: ["deployment"], topic: "runtime configuration")])
+(sources: [(id: platform, root: "../platform-wiki", paths: ["runtime/" | "setup.md#linux"], exclude: ["runtime/old.md"]) | (id: operations, root: "../operations-wiki", tags: ["deployment"], topic: "runtime configuration")])
 ```
 
-Pass either file with `absorbspec=./sources.yaml` or `absorbspec=./sources.slon`,
+Pass a file with `absorbspec=./sources.json`, `absorbspec=./sources.yaml` or `absorbspec=./sources.slon`,
 or use `/absorb plan ./sources.yaml` in the console.
 
 If the value does not name an existing file, `absorbspec` also accepts an inline
@@ -48,11 +48,15 @@ For example:
 
 ```sh
 ojob mini-a-absorb.yaml absorbop=plan absorbspec='{"sources":[{"id":"platform","root":"./platform-wiki","all":true}]}' wikiroot=./destination wikiaccess=rw
-ojob mini-a-absorb.yaml absorbop=plan absorbspec='[(id: platform, root: "./platform-wiki", all: true)]' wikiroot=./destination wikiaccess=rw
+ojob mini-a-absorb.yaml absorbop=plan absorbspec='(sources: [(id: platform, root: "./platform-wiki", all: true)])' wikiroot=./destination wikiaccess=rw
 ```
 
-In the console, quote the entire inline value, for example
-`/absorb plan '{"sources":[{"id":"platform","root":"./platform-wiki","all":true}]}'`.
+In the console, quote the entire inline value.
+
+```text
+/absorb plan '{"sources":[{"id":"platform","root":"./platform-wiki","all":true}]}'
+/absorb plan '(sources: [(id: platform, root: "./platform-wiki", all: true)])'
+```
 
 Roots are relative to the specification file, or to the current working directory
 for inline specifications. IDs are stable user-assigned names

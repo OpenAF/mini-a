@@ -7,11 +7,20 @@ the first plain goal, so an input box can expand into a conversation.
 ## Configuration
 
 ```sh
+# JSON
 ./mini-a-web.sh onport=8888 webembed=true \
-  webembedorigins='https://app.example.com' \
+  webembedorigins='["https://app.example.com"]' \
+  webembedfields='{"customerId":{"type":"string","required":true},"selectedIds":{"type":"string[]"}}' \
+  webembedprompt=true
+
+# SLON
+./mini-a-web.sh onport=8888 webembed=true \
+  webembedorigins="['https://app.example.com']" \
   webembedfields='(customerId: (type: string, required: true), selectedIds: (type: "string[]"))' \
   webembedprompt=true
 ```
+
+For multiple parent origins, use a comma-separated list or a SLON array.
 
 Configure `OAF_MODEL` as usual. Use your existing authenticated reverse proxy or
 Mini-A authentication. For example, proxy Mini-A under `/mini-a/` on the main
@@ -23,7 +32,7 @@ Advanced token to untrusted users.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `webembed` | `false` | Enable the bridge for `?embed=1`. |
-| `webembedorigins` | unset | Required exact origins, comma-separated or a JSON/SLON array. No wildcards, paths, credentials, queries, or fragments. |
+| `webembedorigins` | unset | Required exact origins. Accepts a comma-separated list, a SLON array or a single-entry JSON array. No wildcards, paths, credentials, queries, or fragments. |
 | `webembedfields` | `{}` | JSON/SLON object of allowed fields. Each definition has `type` and optional boolean `required` (default `false`). |
 | `webembedcontextrequired` | `true` | Require nonempty valid context before embedded goals. Requires at least one configured field. |
 | `webembedprompt` | `false` | Permit one same-origin initial plain-goal handoff per iframe load. |

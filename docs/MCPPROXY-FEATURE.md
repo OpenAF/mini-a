@@ -50,7 +50,7 @@ flowchart LR
 mini-a goal="Your goal here" \
   usetools=true \
   mcpproxy=true \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-db.yaml')]" \
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-db.yaml')]" \
   useutils=true
 ```
 
@@ -262,7 +262,7 @@ The proxy integrates seamlessly with existing mini-a features:
 mini-a goal="Get the current time and query the database" \
   usetools=true \
   mcpproxy=true \
-  mcp="[(cmd: 'ojob mcps/mcp-time.yaml'), (cmd: 'ojob mcps/mcp-db.yaml jdbc=jdbc:h2:./data')]"
+  mcp="[(cmd: 'ojob mcps/mcp-time.yaml') | (cmd: 'ojob mcps/mcp-db.yaml jdbc=jdbc:h2:./data')]"
 ```
 
 The LLM sees only `proxy-dispatch` and learns to:
