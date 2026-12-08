@@ -1597,6 +1597,13 @@ async function pagesView(content, requestedPath, pane) {
   }
   syncModes()
   button(toolbar, "Graph", () => navigate("Graph"), "graph")
+  // Open the configured reader on this origin and hand off the existing in-memory login.
+  button(toolbar, "Browse wiki", function() {
+    var url = new URL(studioSession?.browseUri || "/browse", location.origin)
+    url.searchParams.set("wiki", currentWiki.id)
+    url.hash = "token=" + encodeURIComponent(StudioApi.token)
+    window.open(url.href, "_blank", "noopener")
+  }, "open")
   const split=el("div",undefined,content);split.className="split";
   const aside=el("aside",undefined,split);aside.setAttribute("aria-label","Page explorer");
   const bar=el("div",undefined,aside);bar.className="selection-bar";bar.hidden=true;bar.setAttribute("role","toolbar");bar.setAttribute("aria-label","Selection actions");const rootDrop=el("div","Drop here to move to the wiki root",aside);rootDrop.className="root-drop";rootDrop.hidden=true;const tree=el("div",undefined,aside);tree.setAttribute("aria-multiselectable","true");tree.className="page-tree";tree.setAttribute("role","tree");tree.setAttribute("aria-label","Folders and pages");tree.id="page-list";

@@ -179,6 +179,14 @@ configured in this release.
 
 ## Pages and graph
 
+In **Pages**, select **Browse wiki** to open a separate read-only tab on the
+same Studio server. It lists subfolders and Markdown pages, with breadcrumbs
+and parent-folder navigation. The default URI is `/browse`. Set
+`studiobrowseuri=/wiki/read` when starting Studio to use a different local URI.
+The base URI lists registered wikis. Add `?wiki=<id>` to open a specific wiki.
+A tab launched from Studio uses the existing login. Opening a browse link
+directly or reloading it prompts for the Studio access token.
+
 Pages offers a bounded collapsible folder tree, paginated path list, search, raw editor, safe preview, frontmatter,
 outgoing links and backlinks. The textarea is deliberately dependency-free; this
 release does not bundle CodeMirror. HTML is rendered as text, images/media are

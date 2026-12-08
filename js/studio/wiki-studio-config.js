@@ -31,6 +31,10 @@ var wikiStudioConfig = function(args, base) {
     WikiStudio.assert(!WikiStudio.inside(r, home), 400, "unsafe_allowroot", "Allowroot cannot be inside Studio home")
     return r
   })
+  // Keep the reader URI local and clear of Studio's API and asset namespace.
+  var browseUri = isDef(args.studiobrowseuri) ? String(args.studiobrowseuri).replace(/\/$/, "") : "/browse"
+  WikiStudio.assert(browseUri.length <= 160 && /^(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)+$/.test(browseUri) &&
+    !/^\/api(?:\/|$)/.test(browseUri), 400, "invalid_config", "studiobrowseuri must be a local path outside /api, such as /browse or /wiki/read")
   var listener = wikiStudioListener(args, "Wiki Studio", "STUDIO_TOKEN")
   // Accept parsed arrays and prefer JSON before falling back to SLON.
   var directories = args.studiosourcedirs
@@ -85,6 +89,8 @@ var wikiStudioConfig = function(args, base) {
   WikiStudio.assert(maxStageBytes >= 1 && maxStageBytes <= 9007199254740991 && Math.floor(maxStageBytes) === maxStageBytes,
     400, "invalid_config", "studiomaxstagebytes must be a positive safe integer")
   var c = { maxSourceBytes: maxSourceBytes, maxOfficeSourceBytes: maxOfficeSourceBytes, maxBatchBytes: maxBatchBytes, maxStageBytes: maxStageBytes, home: home, roots: roots, host: listener.host, origin: listener.origin, port: listener.port, token: listener.token, openBrowser: !(args.openbrowser === false || String(args.openbrowser) === "false"), graphNonce: WikiStudio.id(), maxPageBytes: 1048576, maxBodyBytes: 2097152, workers: 2, base: __miniAPath(".", base) }
+
+  c.browseUri = browseUri
 
   // Apply the same snapshot quota to the listener and every worker.
   c.maxBackupInternalBytes = Number(isDef(args.studiomaxbackupinternalbytes) ? args.studiomaxbackupinternalbytes : WikiStudio.defaultMaxBackupInternalBytes)

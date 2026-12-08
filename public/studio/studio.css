@@ -450,3 +450,47 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 .advanced-data-trigger {
   margin-top: .25rem;
 }
+
+/* The standalone reader uses Studio's theme without its editor layout. */
+.studio-browser {
+  max-width: 1040px;
+}
+.studio-browser .browse-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.studio-browser .browse-list li + li {
+  border-top: 1px solid var(--border);
+}
+.studio-browser a {
+  overflow-wrap: anywhere;
+}
+.studio-browser .browse-list a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 8px;
+}
+.studio-browser .browse-list a:hover {
+  background: var(--hover);
+}
+.studio-browser .browse-list svg {
+  flex: none;
+}
+.studio-browser nav a,
+.studio-browser .browse-parent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio-browser .browse-parent {
+  margin-bottom: 10px;
+}
+#browse-heading:focus {
+  outline: none;
+}
+#browse-status:empty {
+  display: none;
+}
