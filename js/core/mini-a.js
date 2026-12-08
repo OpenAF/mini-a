@@ -20542,11 +20542,11 @@ MiniA.prototype._buildRunPrompt = function(args) {
     }
     if (args.usewiki && isObject(this._wikiManager)) {
       baseRules.push(
-        "Before answering questions that may involve domain knowledge, past decisions, or reusable facts, inspect the wiki first: use wiki op='browse' or op='tree' to discover section indexes, use op='search' for relevant keywords, then wiki op='read' selectively for specific pages."
+        "Before answering questions that may involve domain knowledge, past decisions, or reusable facts, search the wiki for relevant keywords, then read the most relevant pages. Browse the section indexes when you need help finding the right topic."
       )
       if (args.wikiaccess === "rw") {
         baseRules.push(
-          "When you discover reusable knowledge — facts, decisions, patterns, how-tos, or lessons learned — record it in the wiki: search first to avoid duplicates, then write a focused page following the contribution rules in AGENTS.md. Prefer updating an existing page over creating a new one. Always use wiki op='write' to create or update wiki pages — never use shell or file tools to write wiki files directly."
+          "When you discover reusable knowledge — facts, decisions, patterns, how-tos, or lessons learned — record it in the wiki. Search first to avoid duplicates and prefer updating an existing page. Follow the contribution rules in AGENTS.md and use the wiki's write operation for all page edits."
         )
       }
       if (args.usewikigraph === true || (isString(args.wikigraphfalkorhost) && args.wikigraphfalkorhost.trim().length > 0)) {
