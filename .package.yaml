@@ -403,7 +403,7 @@ filesHash:
   docs/WIKI-RETRIEVAL-CANDIDATES.md: ea7bf83e6294fb7da43194fc916514278e92e038
   docs/WIKI-RETRIEVAL-V2.md: 81886f339c011c421b9ed0cffb74f635f8ab6260
   docs/WIKI-STUDIO-IMPLEMENTATION.md: 4f15b85733f7dff3b76beadd92f25358a4695a2a
-  docs/WIKI-STUDIO.md: 1c1c657d3a961c5d2f78e17408d4455966c866f0
+  docs/WIKI-STUDIO.md: f21c806d26d6259b59167f5ed2f02bd2c7125dfb
   docs/WIKI.md: cb6d44d9e291bf8bdd934a58bd89d7094927926e
   docs/WORKERS-QUICKSTART.md: 937182afa0d804fd09ae0ec69508acbc853da2df
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
@@ -470,7 +470,7 @@ filesHash:
   js/core/mini-a-supervised.js: 375cb6212b5fec6b4ff5912209ba9287e731c2d1
   js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: 743e2a900ddb9e0d683b2bab70305dcbabb40ba6
+  js/core/mini-a.js: 261fe360df5cf654c89c1a8e51f62e591d8c243a
   js/memory/mini-a-dreams.js: 1232091b9b30ae7b895877c44ba339432eb06d6a
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a9b39aea8d288cae75f8c2045debb5fce6361980
@@ -490,19 +490,19 @@ filesHash:
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
   js/skills/mini-a-skill-runtime.js: 8514075c83a34159d4109d2af34641e22f1dc707
   js/skills/mini-a-skills.js: 496abeceec1f68fd37888ee7b6f229b7a5c15046
-  js/studio/wiki-studio-api.js: af8e7a4698c208469e96f17400e961ce7676e196
+  js/studio/wiki-studio-api.js: 0d40478da0a2609de00a8ac8d447f8ffd9b0111e
   js/studio/wiki-studio-backups.js: 42cd6f51cd87a8049e65f6cd1c5cee727d5e0b1d
   js/studio/wiki-studio-bootstrap.js: 087d3ab4cae7987fe41f15bbd85117d7a0ecddd1
   js/studio/wiki-studio-collections.js: 4412742f57b69ed1b919cfe9e470cbf5775bad5b
   js/studio/wiki-studio-common.js: a1e36e887e1b0b9b459be19a3a872ab4c3bd4c1b
   js/studio/wiki-studio-config.js: 1429f1a0ff592c5e2952159d2783bea65a23a961
-  js/studio/wiki-studio-graph.js: b1945859c760bd6bb080785f986ebfdbfe0a715b
+  js/studio/wiki-studio-graph.js: d825b55eeacceaf8e878df55f127245c69427521
   js/studio/wiki-studio-ingestion.js: d607f38fe73e72e40d9e1146a3a8d5de5914d034
-  js/studio/wiki-studio-jobs.js: 124b50c2c0b49a650ceeb86b815da319b5cde60c
+  js/studio/wiki-studio-jobs.js: fa32a7ed130f06e44f2d1111299cb10beef56705
   js/studio/wiki-studio-mcp.js: b5afc0880a1b8013f3945fa6bafe722154d36e48
-  js/studio/wiki-studio-operations.js: 46f30020382dcaef9494b112109b9465cd444ff9
+  js/studio/wiki-studio-operations.js: 37af0264855c2f47c76c40e874b489de64d96656
   js/studio/wiki-studio-outbound.js: d3f50ce09c7047679f34fd41798e4e6e41f0f080
-  js/studio/wiki-studio-pages.js: 17bc62f19eece235c29b89efb6789762381c935d
+  js/studio/wiki-studio-pages.js: 14b374573f4950c927d1af2356d3d7b6f5f7a862
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: 35fae39aa105e9f48941f3eaf3287edb11fe551e
   js/studio/wiki-studio-usage.js: 56d283af554adf93b757182f5e1c68c581a8de98
@@ -590,7 +590,7 @@ filesHash:
   mini-a-modes.yaml: 56d9a1c5aeb7baa0b711ad9010f363eba665d1f3
   mini-a-web.sh: 31c3f5a5b5cf0b6795f2079ed5821091c48b4184
   mini-a-web.yaml: 5c5e9fee78d24a3756952600b12cb83b84847828
-  mini-a-wiki-studio-worker.yaml: 1f41834531b6599c2956ef579634a870faca5610
+  mini-a-wiki-studio-worker.yaml: e4b133e40d9a04c2115a1a90f9a06a81e76d3158
   mini-a-wiki-studio.yaml: c708699086e5a24be3674df8bba3aee9002e9603
   mini-a-wikiman.js: 91add17fe98d8120835e3d1698790f97cd733923
   mini-a-worker.yaml: 9008de0066ad99d0addae2221b547cb6e8638348
@@ -626,7 +626,7 @@ filesHash:
   public/studio/studio-mcp.js: 9aacaaf8ea8986a06795c4f894d43aed7f769e08
   public/studio/studio-theme.js: d0bb78aac74e6f11265928d84e195982f0efe688
   public/studio/studio.css: 7c46e30bc56f61293361e3ac70a620b29f57f586
-  public/studio/studio.js: 357f425d705a471b084ad4674adbc399c4d63b60
+  public/studio/studio.js: 972b8ebaf3d198806b530cf035aaecfbd259d798
   public/workspace-views.js: f539826252c19f03f0f2bf25f4b75fbee5971c33
   skills/mini-a-contract-authoring/SKILL.md: 0d98a31839edfbe86463893816dfd258e5261de7
   skills/mini-a-contract-authoring/references/CONTRACT.md: 58d482c7a033e0c03e7b0fe40d037bcd99e663c9
