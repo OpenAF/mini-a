@@ -118,7 +118,13 @@ const StudioApi = {
     const { silent = false, ...fetchOptions } = options;
     return this.perform(path, options.method || "GET", options, async signal => {
       const response = await fetch("/api/v1/" + path, { ...fetchOptions, signal, headers: { ...fetchOptions.headers, Authorization: "Bearer " + this.token } });
-      if (!response.ok) throw new Error((await response.json()).error?.message || "Request failed");
+      if (!response.ok) {
+        var problem = (await response.json()).error || {}
+        var error = new Error(problem.message || "Request failed")
+        error.code = problem.code
+        error.status = response.status
+        throw error
+      }
       const result = consume ? await consume(response) : response;
       signal.throwIfAborted();
       return result
@@ -2208,26 +2214,102 @@ async function graphView(content) {
     }
   }))
 
+  // Keep the frame sandbox and theme behavior shared by both export paths.
+  function showFrame(html) {
+    graphFrameBlob = URL.createObjectURL(new Blob([themedGraphHtml(html)], { type: "text/html" }))
+    var frame = el("iframe", undefined, viewer)
+    frame.title = "Wiki graph with search, filters and node details"
+    frame.setAttribute("sandbox", "allow-scripts allow-downloads")
+    status.id = "graph-ready-status"
+    status.textContent = "Loading graph viewer…"
+    frame.src = graphFrameBlob
+    setTimeout(function() {
+      if (frame.isConnected && !frame.dataset.ready) status.textContent = "Viewer unavailable? Download the graph or return to Pages."
+    }, 8000)
+  }
+
+  // Fetch the finished file only when the user chooses to open or download it.
+  var exportPath = "wikis/" + encodeURIComponent(wikiId) + "/graph/export"
+  function ready() {
+    status.textContent = "Graph export ready."
+    var actions = row(viewer)
+    var pending
+    function artifact() {
+      if (!pending) pending = StudioApi.raw(exportPath + "?file=true", {}, async function(response) {
+        return { blob: await response.blob(), nonce: response.headers.get("X-Graph-Nonce") }
+      }).catch(function(error) {
+        pending = null
+        throw error
+      })
+      return pending
+    }
+    var launch = button(actions, "Open graph", async function() {
+      launch.disabled = true
+      try {
+        var file = await artifact()
+        var html = await file.blob.text()
+        if (!viewer.isConnected) return
+        showFrame(html.replace(/<script(?=[ >])/g, '<script nonce="' + file.nonce + '"').replace(/<style>/g, '<style nonce="' + file.nonce + '">'))
+        launch.remove()
+      } finally {
+        launch.disabled = false
+      }
+    })
+    button(actions, "Download HTML", async function() {
+      var file = await artifact()
+      if (!viewer.isConnected) return
+      if (!graphBlob) graphBlob = URL.createObjectURL(file.blob)
+      var link = el("a", undefined, actions)
+      link.href = graphBlob
+      link.download = wikiId + "-graph.html"
+      link.click()
+      link.remove()
+    })
+  }
+
+  // Resume polling after navigation and offer a retry when a job terminates early.
+  async function background(submit) {
+    var job = await StudioApi.request(exportPath, submit ? "POST" : "GET", submit ? {} : undefined)
+    while (viewer.isConnected && job.id && !terminalStates.includes(job.status)) {
+      status.textContent = "Graph export " + job.status + "…"
+      await new Promise(resolve => setTimeout(resolve, 1200))
+      if (!viewer.isConnected) return
+      job = await StudioApi.background("jobs/" + encodeURIComponent(job.id))
+    }
+    if (!viewer.isConnected) return
+    if (job.ready || job.status === "completed") return ready()
+    status.textContent = job.warning || (job.id ? "Graph export " + job.status + "." : "This graph needs a background export.")
+    var generate = button(viewer, "Generate in background", async function() {
+      generate.disabled = true
+      try {
+        await background(true)
+        generate.remove()
+      } finally {
+        generate.disabled = false
+      }
+    })
+  }
+
   // Ignore a response if the operator left this wiki while the graph was exporting.
   async function open() {
     try {
       var html = await StudioApi.graphHtml(wikiId)
       if (!viewer.isConnected) return
       graphBlob = URL.createObjectURL(new Blob([html], { type: "text/html" }))
-      graphFrameBlob = URL.createObjectURL(new Blob([themedGraphHtml(html)], { type: "text/html" }))
-      var frame = el("iframe", undefined, viewer)
-      frame.title = "Wiki graph with search, filters and node details"
-      frame.setAttribute("sandbox", "allow-scripts allow-downloads")
-      status.id = "graph-ready-status"
-      status.textContent = "Loading graph viewer…"
-      frame.src = graphFrameBlob
+      showFrame(html)
       var download = el("a", "Download offline HTML", viewer)
       download.href = graphBlob
       download.download = wikiId + "-graph.html"
-      setTimeout(function() {
-        if (frame.isConnected && !frame.dataset.ready) status.textContent = "Viewer unavailable? Download the graph or return to Pages."
-      }, 8000)
     } catch (error) {
+      if (!viewer.isConnected) return
+      if (error.code === "graph_limit" || error.code === "result_limit") {
+        try {
+          await background(false)
+          return
+        } catch (exportError) {
+          error = exportError
+        }
+      }
       if (!viewer.isConnected) return
       status.textContent = error.message
       button(viewer, "Retry graph", function() { return navigate("Graph", false) })

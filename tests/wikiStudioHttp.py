@@ -57,9 +57,13 @@ def job(path, body, expected="completed"):
     submitted = request(path, "POST", body, headers={"Idempotency-Key": key})
     duplicate = request(path, "POST", body, headers={"Idempotency-Key": key})
     assert submitted["id"] == duplicate["id"]
+    return wait_job(submitted["id"], expected)
+
+
+def wait_job(job_id, expected="completed"):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        result = request("jobs/" + submitted["id"])
+        result = request("jobs/" + job_id)
         if result["status"] in {"completed", "failed", "partial", "recovery-required", "interrupted", "cancelled"}:
             assert result["status"] == expected, result
             events = request("jobs/" + result["id"] + "/events")
@@ -70,7 +74,7 @@ def job(path, body, expected="completed"):
             request("jobs/" + result["id"] + "/events", auth=False, status=401)
             return result
         time.sleep(0.3)
-    raise AssertionError("Worker timeout: " + submitted["id"])
+    raise AssertionError("Worker timeout: " + job_id)
 
 
 root = temp / "wikis"
@@ -115,6 +119,33 @@ try:
     request("session", headers={"Origin": "https://evil.invalid"}, status=403)
     for name in ["a", "b"]:
         request("wikis", "POST", {"id": name, "name": name.upper(), "root": str(root / name), "access": "rw"})
+    # Export an oversized read-only graph through the real scheduler and download route.
+    large = root / "large"
+    graph_dir = large / ".mini-a-wiki-graph"
+    graph_dir.mkdir(parents=True)
+    (large / "one.md").write_text("# One")
+    graph = {"nodes": {f"node-{n}": {"props": {"title": "x" * 900}} for n in range(5001)}, "edges": []}
+    snapshot = graph_dir / "graph.json"
+    snapshot.write_text(json.dumps(graph))
+    request("wikis", "POST", {"id": "large", "name": "Large", "root": str(large), "access": "ro"})
+    export = "wikis/large/graph/export"
+    assert request("wikis/large/graph/html", status=413)["error"]["code"] == "graph_limit"
+    assert request(export)["ready"] is False
+    first = request(export, "POST", {}, headers={"Idempotency-Key": uuid.uuid4().hex})
+    duplicate = request(export, "POST", {}, headers={"Idempotency-Key": uuid.uuid4().hex})
+    assert duplicate.get("ready") or duplicate["id"] == first["id"]
+    progress = request(export)
+    assert progress.get("ready") or progress["id"] == first["id"]
+    request("wikis/large/children")
+    wait_job(first["id"])
+    assert request(export)["ready"] and request(export, "POST", {})["ready"]
+    request(export + "?file=true", auth=False, status=401)
+    artifact = request(export + "?file=true")
+    assert len(artifact) > 8388608 and "node-5000" in artifact
+    graph["nodes"]["extra"] = {}
+    snapshot.write_text(json.dumps(graph))
+    assert request(export)["ready"] is False
+    request(export + "?file=true", status=404)
     # Resolve recursive inputs and run the model-free collection actions in real workers.
     collections = root / "a" / "collections"
     for folder in ["before", "after"]:

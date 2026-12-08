@@ -181,9 +181,12 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
   var self = this, q = req.query || {}, body = req.body || {}, route = parts.join("/"), read = req.method === "GET"
   if (this.jobWikiRoute && ["collections/preview", "collections/draft", "dreams", "ingestions", "absorptions", "graph/rebuild", "graph/settings", "graph/preview", "graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile", "backups", "changes", "maintenance", "sources", "folders/preview", "folders/move", "folders/delete", "selection/preview", "selection/move", "selection/delete", "exports"].indexOf(route) >= 0 || this.jobWikiRoute && /^(backups|exports|sources)\//.test(route)) return this.jobWikiRoute(req, w, parts, role)
   // GETs only read the wiki, so they share the lock; writes stay exclusive
-  return (read ? WikiStudio.wikiReadLock : WikiStudio.wikiLock)(this.config.home, w.id, function() {
+  return (read || route === "graph/export" ? WikiStudio.wikiReadLock : WikiStudio.wikiLock)(this.config.home, w.id, function() {
     self.registry.verify(w)
-    if (self.assertIdle) self.assertIdle(w.id)
+    if (route === "graph/export" && (read || req.method === "POST")) {
+      return self.graphExport(req, w, role)
+    }
+    if (self.assertIdle) self.assertIdle(w.id, read)
     if (route === "children" && read) {
       var path = q.path || "", folder = path ? WikiStudio.safeFile(w.root,path,false) : w.root
       WikiStudio.assert(new java.io.File(folder).isDirectory(),404,"folder_not_found","Folder not found")

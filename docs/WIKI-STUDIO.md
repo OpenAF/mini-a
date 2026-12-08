@@ -213,9 +213,14 @@ future ingestion may conflict with manual edits and must not silently overwrite
 them. Search preserves the engine's partial-coverage warnings: no result does not
 establish absence. All-wiki search coordinates up to 20 registered wikis and reports per-wiki coverage, namespaced results and omitted wikis. Page history is not provided.
 
-Graph uses `utils/wikiGraph.yaml`, not a second graph engine. Generated HTML is
-cached outside the wiki under a content-and-graph fingerprint, with at most three
-cached HTML exports per wiki. External changes invalidate the cache on export.
+Graph uses `utils/wikiGraph.yaml`. Studio caches the HTML outside the wiki and
+reuses it while the renderer, wiki identity, title, and graph inputs match.
+When the graph exceeds the embedded viewer limit, choose **Generate in background**.
+You can browse pages during the export or return to Graph later. **Open graph**
+loads the interactive viewer, and **Download HTML** saves a standalone copy.
+The browser still calculates the layout when you open it. Studio accepts background
+snapshots and output files up to 64 MiB each. For larger files, run the offline
+utility directly. Studio retains up to three recent exports of each kind per wiki.
 Persisted snapshots are labelled knowledge graph; without one the exporter scans
 Markdown links. Snapshot presence alone does not establish freshness or semantic
 extraction. Graph rebuild defaults to `semantic=false`.

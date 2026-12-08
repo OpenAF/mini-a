@@ -55,6 +55,12 @@ WikiStudioJobs.prototype.submit = function(w, operation, params, key, role) {
     }
     var previous = self.list().filter(function(j) { return j.idempotency === scope })[0]
     if (previous) { WikiStudio.assert(previous.payloadHash === digest, 409, "idempotency_conflict", "Idempotency key already used with a different payload"); return previous }
+    if (operation === "graph.export") {
+      var active = self.list().filter(function(j) {
+        return j.wikiId === w.id && j.operation === operation && WikiStudioJobs.terminal.indexOf(j.status) < 0
+      })[0]
+      if (active) return active
+    }
     WikiStudio.assert(self.list().length < 1000, 507, "job_retention_limit", "Job inventory is full; delete eligible history in Activity")
     var id = WikiStudio.id(), dir = self.dir(id)
     WikiStudio.privateDir(dir)
@@ -63,9 +69,9 @@ WikiStudioJobs.prototype.submit = function(w, operation, params, key, role) {
     return j
   })
 }
-WikiStudioServer.prototype.assertIdle = function(wikiId) {
+WikiStudioServer.prototype.assertIdle = function(wikiId, read) {
   if (!this.jobs) return
-  WikiStudio.assert(!this.jobs.list().some(function(j) { return j.wikiId === wikiId && WikiStudioJobs.terminal.indexOf(j.status) < 0 }), 423, "wiki_maintenance", "Wiki has queued or running maintenance; wait for it to finish")
+  WikiStudio.assert(!this.jobs.list().some(function(j) { return j.wikiId === wikiId && !(read && j.operation === "graph.export") && WikiStudioJobs.terminal.indexOf(j.status) < 0 }), 423, "wiki_maintenance", "Wiki has queued or running maintenance; wait for it to finish")
 }
 WikiStudioServer.prototype.startJobs = function() {
   var self = this, c = this.config
@@ -154,6 +160,9 @@ WikiStudioServer.prototype.extraRoute = function(req, parts, role) {
       WikiStudio.authorize(role, "admin"); WikiStudio.fields(body, [])
       if (j.status === "queued") { var cancelled=jobs.transition(j.id,["queued"],{status:"cancelled",phase:"cancelled",cancelRequested:true}); if(cancelled)return WikiStudioJobs.publicJob(cancelled);j=jobs.get(j.id) }
       WikiStudio.assert(WikiStudioJobs.terminal.indexOf(j.status) < 0, 409, "job_finished", "Job is already terminal")
+      if (j.operation === "graph.export") {
+        return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: "Cancellation requested. An export already generating its HTML will finish." }))
+      }
       return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: (j.operation.indexOf("graph.") === 0 || j.operation === "dream.rebuild") ? "Cancellation requested. Completed graph work is checkpointed; no further model calls will be scheduled. In-flight calls use their request timeout." : "Cancellation requested. Active engines have no safe abort checkpoint; the job may finish with writes. No rollback is implied." }))
     }
   }

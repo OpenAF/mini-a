@@ -242,6 +242,21 @@ WikiStudioServer.prototype.handle = function(ex) {
         if (method !== "GET") this.audit(id, role, method + " " + path, path.split("/")[4])
         result = this.dispatch(req)
       }
+      // Large graph artifacts are streamed from the authenticated wiki route.
+      if (result && result.studioGraphFile) {
+        var input = result.studioGraphFile
+        try {
+          response.set("Content-Type", "application/octet-stream")
+          response.set("Content-Disposition", 'attachment; filename="wiki-graph.html"')
+          response.set("X-Graph-Nonce", c.graphNonce)
+          ex.sendResponseHeaders(200, input.getChannel().size())
+          input.transferTo(ex.getResponseBody())
+        } finally {
+          input.close()
+          ex.close()
+        }
+        return
+      }
       if (result && result.studioHtml) { mime = "text/html; charset=utf-8"; result = result.studioHtml }
     }
   } catch(e) {

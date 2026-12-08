@@ -18,6 +18,7 @@ jobs:
     loadLib(base + "/js/studio/wiki-studio-registry.js")
     loadLib(base + "/js/studio/wiki-studio-api.js")
     loadLib(base + "/js/studio/wiki-studio-pages.js")
+    loadLib(base + "/js/studio/wiki-studio-graph.js")
     loadLib(base + "/js/studio/wiki-studio-outbound.js")
     loadLib(base + "/js/studio/wiki-studio-sources.js")
     loadLib(base + "/js/studio/wiki-studio-jobs.js")

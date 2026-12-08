@@ -163,6 +163,24 @@ var wikiStudioRunWorker = function(config, id) {
   if (j.status !== "acquiring-lock") return
   function phase(name, message) { jobs.update(id, { status: name === "running" ? "running" : name, phase: name }); jobs.event(id, name, message) }
   try {
+    // Export under a shared lock so pages remain readable throughout generation.
+    if (j.operation === "graph.export") {
+      WikiStudio.wikiReadLock(config.home, j.wikiId, function() {
+        var w = registry.verify(registry.get(j.wikiId))
+        WikiStudio.authorize(j.role, "admin")
+        WikiStudio.assert(w.root === j.root && w.identity === j.rootIdentity, 409, "root_changed", "Wiki root changed")
+        if (jobs.get(id).cancelRequested) {
+          jobs.update(id, { status: "cancelled", phase: "cancelled" })
+          return
+        }
+        phase("running", "Generating offline graph HTML")
+        var inputs = WikiStudio.graphInputs(config, w)
+        WikiStudio.renderGraph(w, inputs, true)
+        jobs.event(id, "completed", "Graph export ready")
+        jobs.update(id, { status: "completed", phase: "completed", completedAt: WikiStudio.now() })
+      })
+      return
+    }
     WikiStudio.wikiLockWait(config.home, j.wikiId, function() {
       var w = registry.verify(registry.get(j.wikiId)); WikiStudio.authorize(j.role, "admin", j.operation === "wiki.export" ? __ : w)
       WikiStudio.assert(w.root === j.root && w.identity === j.rootIdentity, 409, "root_changed", "Job root identity no longer matches registry")
