@@ -228,10 +228,10 @@
   }
 
   exports.testOversizedResultSpillsToResultStore = function() {
+    var largeText = new Array(200).join("x")
     // Configure a tiny threshold so our result always spills
     var agent = makeMockAgent({
       _callMcpToolImpl: function(toolName, params) {
-        var largeText = new Array(200).join("x")  // 199-char string
         return {
           rawResult : { text: largeText },
           normalized: { processed: largeText, display: largeText, hasError: false },
@@ -253,9 +253,21 @@
       // Retrieve the full result
       var r2 = httpGet(port, "/result/" + r.resultId, token)
       ow.test.assert(isMap(r2) && r2.ok === true,      true, "/result/{id} should return ok:true")
-      ow.test.assert(isDef(r2.result),                 true, "/result/{id} should include full result")
+      ow.test.assert(r2.result.text, largeText, "/result/{id} returns the exact full result")
     } finally {
       srv.stop()
+    }
+
+    // A larger bridge limit saves an HTTP fetch within the generated program.
+    // Both paths make one MCP call and require no additional model interaction.
+    var inlineServer = new MiniAProgCallServer(agent)
+    inlineServer.start({ maxBytes: 512 })
+    try {
+      var inline = httpPost(inlineServer._port, "/call-tool", inlineServer._token, { name: "read_file", params: {} })
+      ow.test.assert(inline.result.text, largeText, "Larger HTTP budget delivers the identical payload inline")
+      ow.test.assert(isUnDef(inline.resultId), true, "Inline program result requires no HTTP retrieval")
+    } finally {
+      inlineServer.stop()
     }
   }
 
@@ -675,12 +687,16 @@
           }
           try {
             agent.init(args)
+            // Model-facing batch capacity must survive calls whose recipient is Python.
+            agent._sessionArgs = args
+            agent._toolContextBudget = { bytes: 1024, perResult: 512, available: new java.util.concurrent.atomic.AtomicInteger(1024) }
             var srv = agent._progCallServer
             var tools = httpGet(srv._port, "/list-tools", srv._token).tools
             ow.test.assert(tools.some(function(t) { return t.name === "systemInfo" }), true, "Fixture remains discoverable across runtime options")
             var r = httpPost(srv._port, "/call-tool", srv._token, { name: "systemInfo", params: {} })
             ow.test.assert(r.ok, true, "Runtime call succeeds proxy=" + proxy + " json=" + jsonTool + " lazy=" + lazy)
             ow.test.assert(r.result.os, "fixture", "Real registration and normalization preserve result")
+            ow.test.assert(agent._toolContextBudget.available.get(), 1024, "Generated program calls preserve model batch capacity")
             agent._refreshRunPrompt(args)
             ow.test.assert(agent._systemInst.split("## Programmatic Tool Calling").length, 2, "Runtime guidance appears once after prompt refresh")
             ow.test.assert(agent._systemInst.indexOf("Prefer programmatic tool calling") >= 0, true, "Agent/chatbot and minimal profiles retain guidance")
@@ -688,6 +704,10 @@
             if (!proxy && !jsonTool && !lazy) {
               var script = 'import os,json,urllib.request\nreq=urllib.request.Request("http://127.0.0.1:"+os.environ["MINI_A_PTC_PORT"]+"/call-tool",data=json.dumps({"name":"systemInfo","params":{}}).encode(),headers={"X-Mini-A-Token":os.environ["MINI_A_PTC_TOKEN"],"Content-Type":"application/json"})\nwith urllib.request.urlopen(req) as response: print(response.read().decode())\n'
               io.writeFileString(srv._tmpDir + "/probe.py", script)
+              // Supply the interactive approval for this exact fixture command in headless CI.
+              agent._confirmFn = function(prompt) {
+                return prompt.indexOf('python3 "$MINI_A_PTC_DIR/probe.py"') >= 0 ? 1 : 0
+              }
               var shell = agent._runCommand({ command: 'python3 "$MINI_A_PTC_DIR/probe.py"', readwrite: false })
               ow.test.assert(jsonParse(shell.output).result.os, "fixture", "Actual generated-code subprocess receives bridge environment and calls MCP")
             }

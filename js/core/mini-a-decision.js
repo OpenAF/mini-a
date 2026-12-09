@@ -25,7 +25,7 @@ MiniADecision.prototype.isConfigured = function() {
   return isDef(this._config) || isDef(this._error)
 }
 
-MiniADecision.prototype._client = function() {
+MiniADecision.prototype._client = function(configure) {
   if (this._error) throw MiniADecision.error(this._error)
   if (!this._config) throw MiniADecision.error("MINI_A_DECISION_NOT_CONFIGURED")
   // A fresh bare client per invocation avoids conversation/tools and shared stats.
@@ -34,7 +34,7 @@ MiniADecision.prototype._client = function() {
   if (!client || !isFunction(client.getCapabilities) || !isFunction(client.decideWithStats)) {
     throw MiniADecision.error("MINI_A_DECISION_RUNTIME_UNSUPPORTED")
   }
-  if (isFunction(this._options.configureClient)) this._options.configureClient(client, this._config)
+  if (configure !== false && isFunction(this._options.configureClient)) this._options.configureClient(client, this._config)
   return client
 }
 
@@ -121,6 +121,12 @@ MiniADecision.request = function(request) {
 MiniADecision.prototype.decide = function(state, questions, options) {
   var observe = this._options.observe || function() {}
   var emit = function(event) { try { observe(event) } catch(ignoreObserver) {} }
+  var trace = this._options.trace, requestId, modelName
+  // Keep the structured prompt and validated answer on the same trace.
+  var record = function(kind, payload) {
+    try { trace(kind, merge({ model: "decide", modelName: modelName, requestId: requestId }, payload)) }
+    catch(ignoreTraceError) {}
+  }
   var started = now(), called = false
   try {
     var client = this._client()
@@ -128,12 +134,19 @@ MiniADecision.prototype.decide = function(state, questions, options) {
     // Inspect metadata without probing a provider or inferring support from its name.
     client.getCapabilities()
     called = true
+    if (isFunction(trace)) {
+      requestId = genUUID()
+      modelName = options && isString(options.model) ? options.model : this._config.model
+      record("llm_prompt", { label: "Decision request", content: { state: state, questions: questions } })
+    }
     var flow = this._options.callFlow
     var result = flow ? flow.model(client, "decision", client.decideWithStats, arguments) : client.decideWithStats(state, questions, options)
+    if (isDef(requestId)) record("llm_response", { label: "Decision answer", response: result })
     emit({ called: true, duration_ms: now() - started, stats: result.stats })
     return result
   } catch(e) {
     var safe = MiniADecision.sanitize(e)
+    if (isDef(requestId)) record("llm_response", { label: "Decision failed", error: { code: safe.code, status: safe.status } })
     emit({ called: called, duration_ms: now() - started, error: safe.code })
     throw safe
   }
@@ -194,7 +207,9 @@ if (typeof MiniA === "function") {
     if (!this._decisionMetrics) this._decisionMetrics = { calls: 0, failures: 0, fallbacks: 0, empty_selections: 0,
       duration_ms: 0, input_tokens: 0, output_tokens: 0, total_tokens: 0, usage_reports: 0, reasons: {} }
     if (!this._decisionMetricsLock) this._decisionMetricsLock = "mini_a_decision_metrics_" + genUUID()
-    this._decision = new MiniADecision({ modeldec: args.modeldec, configureClient: function(client, config) {
+    this._decision = new MiniADecision({ modeldec: args.modeldec, trace: function(kind, payload) {
+      self._trace(kind, payload)
+    }, configureClient: function(client, config) {
       self._instrumentStartupLlm(client, "decision", config)
       self._configureDebugChannel(client, args.debugdecch, "__mini_a_de_llm_debug", "Decision LLM")
     }, enabled: isUnDef(args.usedecide) || toBoolean(args.usedecide) === true, observe: function(event) {
@@ -438,12 +453,14 @@ MiniADecision.prototype.bounded = function(maxMs, configureClient) {
   if (isDef(config.timeout) && (!isNumber(config.timeout) || config.timeout <= 0)) throw MiniADecision.error("MINI_A_DECISION_INVALID_CONFIG")
   config.timeout = Math.max(1, Math.floor(Math.min(maxMs, isNumber(config.timeout) ? config.timeout : maxMs)))
   settings.modeldec = config
-  var bounded = new MiniADecision(settings), client = bounded._client()
+  // Check the transport before instrumentation changes the function being inspected.
+  var bounded = new MiniADecision(settings), client = bounded._client(false)
   var gpt = isFunction(client.getGPT) ? client.getGPT() : __
   var transport = gpt && gpt.model ? gpt.model._decisionRequest : __
   var supported = this._options.supportsBoundedRequests === true ||
     (isFunction(transport) && String(transport).indexOf("__decision.http") >= 0 && ow.ai && ow.ai.__decision && isFunction(ow.ai.__decision.http))
   if (!supported) throw MiniADecision.error("MINI_A_DECISION_RUNTIME_UNSUPPORTED")
+  if (isFunction(settings.configureClient)) settings.configureClient(client, bounded._config)
   bounded._client = function() { return client }
   return bounded
 }

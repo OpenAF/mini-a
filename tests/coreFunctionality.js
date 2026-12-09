@@ -1247,6 +1247,21 @@
     ow.test.assert(records[0].kind, "event", "Interaction records should use the event trace kind")
     ow.test.assert(records[0].payload.message, "trace event", "Interaction records should keep the full message")
     ow.test.assert(records[1].payload.content, "full prompt", "Trace records should preserve full diagnostic payloads")
+
+    // Native callbacks use the client role and restore it after a nested call.
+    var validator = agent._instrumentStartupLlm({ prompt: function() {
+      agent._trace("tool_call", { name: "validate" })
+      throw new Error("fixture")
+    } }, "validator")
+    var executor = agent._instrumentStartupLlm({ prompt: function() {
+      agent._trace("tool_call", { name: "inspect" })
+      try { validator.prompt() } catch(ignoreFixture) {}
+      agent._trace("tool_result", { name: "inspect" })
+    } }, "main")
+    executor.prompt()
+    agent._trace("tool_result", { name: "background" })
+    ow.test.assert(records.slice(2).map(function(record) { return record.payload.model || "" }),
+      ["main", "val", "main", ""], "Nested and failed calls do not leak the model role")
   }
 
   exports.testSupportsPromptStreamWithStatsCompatForRawPromptStreamProviders = function() {
@@ -2316,6 +2331,75 @@
 
     ow.test.assert(isMap(result), true, "Proxy dispatch should return a result map for malformed calls")
     ow.test.assert(isString(result.error) && result.error.indexOf("downstream input(s) at the proxy level: level") >= 0, true, "Proxy should reject misplaced downstream inputs instead of invoking the tool with empty arguments")
+  }
+
+  // Exercise per-dispatch budgets, parallel reservations and the actual proxy/read tools.
+  exports.testAdaptiveContextSizing = function() {
+    var a = createAgent()
+    var history = []
+    var opts = { adaptivecontext: true, maxcontextdiscovery: true, goal: "find approved receipt" }
+    var large = { getGPT: function() { return {
+      __type: "fixture", getModelName: function() { return "large" },
+      getModelLimits: function() { return { maxInputTokens: 64000, source: "fixture" } },
+      getConversation: function() { return history }
+    } } }
+    var small = { getGPT: function() { return {
+      __type: "fixture", getModelName: function() { return "small" },
+      getModelLimits: function() { return { contextWindow: 2048, source: "fixture" } },
+      getConversation: function() { return [] }
+    } } }
+    a.fnI = function() {}
+    a._sessionArgs = opts
+    a._beginToolResultBudget(opts, large, "query")
+    var largeLimit = a._toolContextBudget.perResult
+    a._beginToolResultBudget(opts, small, "query")
+    ow.test.assert(a._toolContextBudget.perResult < largeLimit, true, "Role switch selects the smaller model")
+    var smallLimit = a._toolContextBudget.perResult
+    history.push({ role: "user", content: "x".repeat(254000) })
+    a._beginToolResultBudget(opts, large, "query")
+    ow.test.assert(a._toolContextBudget.perResult < smallLimit, true, "Nearly full large model has less space than the small model")
+    history = []
+    a._beginToolResultBudget(opts, large, "query")
+    var reservations = pForEach([1, 2, 3, 4], function() { return a._allocateToolResult(opts, largeLimit, true).limit })
+    ow.test.assert(reservations.reduce(function(sum, item) { return sum + item }, 0) <= a._toolContextBudget.bytes, true, "Parallel responses share one allowance")
+
+    var value = "pending ".repeat(12000) + "approved receipt B42" + " pending".repeat(9000)
+    var cfg = a._createMcpProxyConfig([{ id: "ledger", type: "dummy", options: {
+      fns: { ledger: function() { return { content: [{ type: "text", text: stringify({ value: value }) }] } } },
+      fnsMeta: { ledger: { name: "ledger", inputSchema: { type: "object", properties: {} } } }
+    } }], opts)
+    var dispatch = cfg.options.fns["proxy-dispatch"]
+    a._beginToolResultBudget(opts, large, "query")
+    var result = dispatch({ action: "call", tool: "ledger", arguments: {} })
+    ow.test.assert(result.autoSpilled, true, "Oversized proxy result spills")
+    ow.test.assert(result.content[0].text.indexOf("approved receipt B42") >= 0, true, "Exact relevant excerpt survives delivery")
+    ow.test.assert(result.content[0].text.indexOf("One literal match for 'approved'") >= 0, true, "Preview explains a verified unique literal match")
+    ow.test.assert(result.content[0].text.indexOf("first (size check)") < 0, true, "Size is already supplied")
+    var direct = dispatch({ action: "call", tool: "ledger", arguments: {}, resultSizeThreshold: 0 })
+    ow.test.assert(isUnDef(direct.resultFile), true, "Per-call zero disables proxy spill")
+    ow.test.assert(a._toolContextBudget.available.get(), 0, "Pinned full result consumes remaining batch headroom")
+    a._beginToolResultBudget(opts, large, "read the saved result")
+    var path = result.resultFile
+    var exact = "é".repeat(140) + "🧭" + "漢".repeat(120)
+    io.writeFileString(path, exact)
+    var stat = dispatch({ action: "readresult", op: "stat", resultFile: path })
+    ow.test.assert(stat.byteSize, af.fromString2Bytes(exact).length, "Metadata reports actual UTF-8 bytes")
+    var first = dispatch({ action: "readresult", op: "read", resultFile: path, maxBytes: 282 })
+    var second = dispatch({ action: "readresult", op: "slice", resultFile: path, fromChar: first.next.fromChar })
+    ow.test.assert(first.content[0].text.split("\n[TRUNCATED")[0] + second.content[0].text, exact, "Continuation retains the whole surrogate pair and all source text")
+    opts.toolresultmaxinline = 282
+    var bounded = dispatch({ action: "readresult", op: "head", resultFile: path })
+    ow.test.assert(bounded.content[0].text.split("\n[TRUNCATED")[0], "é".repeat(140), "The head limit is measured in UTF-8 bytes")
+    opts.toolresultmaxinline = 362
+    bounded = dispatch({ action: "readresult", op: "tail", resultFile: path })
+    ow.test.assert(bounded.content[0].text.split("\n[TRUNCATED")[0], "漢".repeat(120), "A tail starts on a complete Unicode code point")
+    delete opts.toolresultmaxinline
+    var missing = a._deliverToolText(opts, "ledger", value, 256, 64)
+    ow.test.assert(isUnDef(missing.resultFile) && missing.text.indexOf("TRUNCATED") >= 0, true, "No inaccessible handle without a registered reader")
+    a._beginToolResultBudget({ adaptivecontext: false }, large, "query")
+    ow.test.assert(isUnDef(a._toolContextBudget), true, "Fixed mode clears the dispatch allowance")
+    a._beginToolResultBudget({ adaptivecontext: true, maxcontextdiscovery: false }, large, "query")
+    ow.test.assert(isUnDef(a._toolContextBudget), true, "Unknown capacity retains fixed fallbacks")
   }
 
   exports.testContextGuardBudgetHelpers = function() {

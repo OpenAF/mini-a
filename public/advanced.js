@@ -213,7 +213,7 @@ window.MiniAAdvancedUI = function(bridge) {
     ['history', 'History', 'Open saved conversations, restore history, or rewind exchanges.'],
     ['context', 'Context', 'Inspect, compact, and summarize the agent conversation context.'],
     ['stats', 'Statistics', 'Inspect token usage, tools, memory, and wiki statistics.'],
-    ['debug', 'Debug', 'Browse the previous goal detailed trace and inspect individual records.'],
+    ['debug', 'Debug', 'Inspect the trace for the latest goal or direct decision.'],
     ['wiki', 'Wiki', 'Search, browse, edit, and maintain the knowledge base.'],
     ['graph', 'Graph', 'Explore wiki relationships, paths, and graph operations.'],
     ['ingest', 'Ingest', 'Import sources into the wiki and manage ingestion recovery.'],
@@ -1268,6 +1268,22 @@ window.MiniAAdvancedUI = function(bridge) {
     var details = el('details', undefined, 'advanced-context-tool-details')
     details.open = expanded === true
     details.append(el('summary', 'Tool context details'))
+    var sizing = usage.toolSizing
+    if (sizing && typeof sizing.source === 'string') {
+      var policy = el('dl', undefined, 'advanced-context-summary')
+      policy.append(el('dt', 'Result sizing'), el('dd', sizing.source))
+      if (Number.isFinite(sizing.remaining)) {
+        policy.append(el('dt', 'Estimated headroom'), el('dd', sizing.remaining.toLocaleString() + ' tokens'))
+      }
+      var sizes = [sizing.inline, sizing.proxy, sizing.page]
+      if (sizes.every(Number.isFinite)) {
+        policy.append(el('dt', 'Inline / proxy / page limits'), el('dd', sizes.map(value => value.toLocaleString()).join(' / ') + ' bytes'))
+      }
+      if (sizing.inlineSource && sizing.proxySource) {
+        policy.append(el('dt', 'Limit sources'), el('dd', 'Inline · ' + sizing.inlineSource + ' · Proxy · ' + sizing.proxySource))
+      }
+      details.append(policy)
+    }
     var breakdown = usage.toolBreakdown
     if (!breakdown) {
       details.append(el('p', 'Definitions and results unavailable for this request.', 'advanced-prompt-help'))
@@ -1332,7 +1348,7 @@ window.MiniAAdvancedUI = function(bridge) {
     }
     if (legend.childElementCount > 0) figure.append(legend)
     if (usage.inputEstimated) figure.append(el('p', 'Input roles are estimated from context contents.', 'advanced-prompt-help'))
-    if (usage.toolBreakdown || (usage.segments || []).some(segment => segment.id === 'tool' && segment.tokens > 0)) {
+    if (usage.toolSizing || usage.toolBreakdown || (usage.segments || []).some(segment => segment.id === 'tool' && segment.tokens > 0)) {
       figure.append(contextToolDetails(usage))
     }
     return figure
@@ -1769,8 +1785,8 @@ window.MiniAAdvancedUI = function(bridge) {
     const frame = el('div', undefined, 'advanced-debug-table');
     const table = el('table'); table.setAttribute('aria-label', 'Chronological debug events');
     const head = el('thead'), headings = el('tr'), body = el('tbody');
-    ['Sequence', 'Kind', 'Summary', 'Timestamp', 'Category'].forEach((label, index) => {
-      const cell = el('th', label, index > 2 ? 'advanced-debug-secondary' : undefined);
+    ['Sequence', 'Kind', 'Summary', 'Model', 'Timestamp', 'Category'].forEach((label, index) => {
+      const cell = el('th', label, index === 3 ? 'advanced-debug-model' : index > 3 ? 'advanced-debug-secondary' : undefined);
       cell.setAttribute('scope', 'col'); headings.append(cell);
     });
     head.append(headings); table.append(head, body); frame.append(table);
@@ -1845,15 +1861,16 @@ window.MiniAAdvancedUI = function(bridge) {
         }
         for (const item of result.events || []) {
           const row = el('tr'), control = button('#' + item.sequence, () => select(item, true));
-          control.setAttribute('aria-label', `Inspect #${item.sequence} ${item.kind} — ${activityText(item.summary) || item.kind}`);
+          const model = item.model || '';
+          control.setAttribute('aria-label', `Inspect #${item.sequence} ${item.kind}${model ? ' (' + model + ')' : ''} — ${activityText(item.summary) || item.kind}`);
           const sequence = el('td'); sequence.append(control);
-          row.append(sequence, el('td', item.kind), el('td', activityText(item.summary) || item.kind),
+          row.append(sequence, el('td', item.kind), el('td', activityText(item.summary) || item.kind), el('td', model || '—', 'advanced-debug-model'),
             el('td', item.timestamp, 'advanced-debug-secondary'), el('td', filters.find(filter => filter.category === item.category)?.label || item.category, 'advanced-debug-secondary'));
           row.addEventListener('click', event => { if (!control.contains(event.target)) select(item, true); });
           rows.push({item, node: row, control}); body.append(row); cursor = item.sequence;
         }
         more.hidden = !result.hasMore;
-        notice.textContent = rows.length ? `${rows.length} events loaded in chronological order.` : result.total ? 'No events in this category.' : 'No debug trace events are available. Run a goal with debugtrace=true to collect a trace.';
+        notice.textContent = rows.length ? `${rows.length} events loaded in chronological order.` : result.total ? 'No events in this category.' : 'Run a goal or submit a decision with debugtrace=true to collect a trace.';
         if (selected === null && rows.length) select(rows[0].item);
         else markSelection();
         if (!rows.length) detailStatus.textContent = 'No record selected.';

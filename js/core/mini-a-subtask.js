@@ -1327,7 +1327,7 @@ SubtaskManager.prototype._remoteObservationTimeoutMs = function(subtask) {
 // Requeue a returned deliverable with targeted feedback, without replaying uncertain actions.
 SubtaskManager.prototype._repairDeliverable = function(subtask) {
   var manager = this, agent = this.parentAgent, task = this._executionTask(subtask)
-  if (!task || (task.auto_generated !== true && task.mode !== "research") || task.acceptance === "accepted" || task.status !== "finished" || this._running !== true) return false
+  if (!task || task.required === false || (task.auto_generated !== true && task.mode !== "research") || task.acceptance === "accepted" || task.status !== "finished" || this._running !== true) return false
   var limit = Number(this.parentArgs.delegationmaxrepairs)
   if (!isFinite(limit) || limit < 0) limit = 2
   limit = Math.floor(limit)
@@ -1413,7 +1413,9 @@ SubtaskManager.prototype._completeSubtask = function(subtask, prefix, answer, me
   this._saveExecutionTasks()
   this._touchSubtask(subtask, "completed")
 
-  if (isObject(this.parentAgent) && isObject(this.parentAgent._historyVm) && this.parentAgent._historyVm.contextVirtualization) {
+  // Keep rejected tool summaries out of the parent's retrievable evidence.
+  var accepted = !executionTask || executionTask.acceptance === "accepted"
+  if ((accepted || executionTask.required !== false) && isObject(this.parentAgent) && isObject(this.parentAgent._historyVm) && this.parentAgent._historyVm.contextVirtualization) {
     this.parentAgent._historyVm.upsertContextSource("delegation", subtask.id, {
       goal: subtask.goal, result: answer,
       child_diagnostics: { diagnostics_scope: diagnosticsScope, state: state, metrics: metrics }
@@ -1424,7 +1426,6 @@ SubtaskManager.prototype._completeSubtask = function(subtask, prefix, answer, me
   this.metrics.totalDurationMs += duration
   this.metrics.completed++
 
-  var accepted = !executionTask || executionTask.acceptance === "accepted"
   if (executionTask) executionTask.phase = accepted ? "accepted" : "blocked"
   this.interactionFn("delegate", prefix + (accepted ? " ✅ Accepted in " : " ⚠️ Returned; acceptance incomplete after ") + Math.round(duration / 1000) + "s")
   this._repairDeliverable(subtask)
@@ -2014,7 +2015,8 @@ SubtaskManager.prototype.submit = function(goal, childArgs, opts) {
       spec.resources = { reads: ["*"], writes: [] }
     }
     spec.resources = spec.resources || (oldTask && oldTask.resources) || { reads: [], writes: ["*"] }
-    spec.required = true
+    // Only the internal tool summarizer may submit an advisory child.
+    spec.required = opts._automaticToolSummary !== true
     spec = this.parentAgent._executionNormalizeTask(spec)
     this.parentAgent._executionSync(function(e) {
       if (opts._existingTask === true) {

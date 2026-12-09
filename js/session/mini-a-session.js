@@ -762,7 +762,7 @@ function MiniAInteractiveSession(args, adapter) {
     agentcomms: { type: "string", description: "Opt-in communication profiles, grants, delegation allowance and limits (JSON/SLON); see USAGE.md", dataEditor: "map" },
     contextguard: { type: "boolean", description: "Enable generic context/tool-output guardrails when maxcontext is unset (default: false)" },
     contextguardbudget: { type: "number", description: "Explicit context ceiling when maxcontext=0; 0 uses automatic compaction and provider-overflow recovery (default: 0)" },
-    toolresultmaxinline: { type: "number", description: "Maximum bytes of tool/readresult output kept inline before spilling or truncating under contextguard" },
+    toolresultmaxinline: { type: "number", description: "Explicit inline observation and result-page limit in bytes" },
     readresultmaxmatches: { type: "number", description: "Maximum matching regions returned by proxy-dispatch readresult op=grep under contextguard" },
     outerloop: { type: "boolean", description: "Enable autonomous multi-cycle coding loop with durable per-session state" },
     runstatus: { type: "string", description: "Inspect persisted durable run status by run identifier" },
@@ -830,7 +830,7 @@ function MiniAInteractiveSession(args, adapter) {
     verbose        : { type: "boolean", default: false, description: "Print detailed interaction events" },
     debug          : { type: "boolean", default: false, description: "Enable debug logging" },
     debugfile      : { type: "string", description: "Write debug output to this file instead of screen (implies debug=true)" },
-    debugtrace     : { type: "boolean", default: true, description: "Capture the previous goal trace for /debug in a temporary file" },
+    debugtrace     : { type: "boolean", default: true, description: "Capture the latest goal or direct decision trace for /debug in a temporary file" },
     durable        : { type: "boolean", default: false, description: "Persist a resumable run state and redacted JSONL trace" },
     runid          : { type: "string", description: "Stable identifier for a durable run" },
     resumerun      : { type: "string", description: "Resume an interrupted durable run by ID" },
@@ -988,8 +988,8 @@ function MiniAInteractiveSession(args, adapter) {
     mcplazy        : { type: "boolean", default: false, description: "MCP preparation compatibility option; direct catalogs are discovered before model dispatch" },
     mcpdynamic     : { type: "boolean", default: false, description: "Select MCP tools dynamically per goal" },
     mcpproxy       : { type: "boolean", default: false, description: "Aggregate all MCP connections through a single proxy interface" },
-    mcpproxythreshold: { type: "number", description: "Global byte threshold for proxy auto-spill to temporary files (0 disables)" },
-    mcpproxytoon   : { type: "boolean", default: false, description: "When mcpproxythreshold>0, serialize spilled proxy results as TOON text" },
+    mcpproxythreshold: { type: "number", description: "Explicit proxy spill threshold in bytes (0 disables, omitted uses the context policy)" },
+    mcpproxytoon   : { type: "boolean", default: false, description: "Use TOON for proxy results with adaptive or positive spill thresholds" },
     mcpprogcall    : { type: "boolean", default: false, description: "Start a per-session localhost bridge for programmatic MCP tool calls (requires useshell=true to execute scripts)" },
     mcpprogcallport: { type: "number", default: 0, description: "Port for the programmatic bridge (0 auto-selects a free port)" },
     mcpprogcallmaxbytes: { type: "number", default: 4096, description: "Max inline JSON response size before returning a stored resultId" },
@@ -1005,7 +1005,8 @@ function MiniAInteractiveSession(args, adapter) {
     runmaxtokens   : { type: "number", description: "Aggregate auto-mode model token admission cap across the agent tree (0=unlimited)." },
     runmaxtimems   : { type: "number", description: "Aggregate auto-mode elapsed-time admission cap in milliseconds (0=unlimited)." },
     maxtotalsteps  : { type: "number", description: "Hard ceiling on total steps regardless of progress (0=disabled)" },
-    maxcontextdiscovery: { type: "boolean", default: false, description: "Discover model limits for display and use them for request budgeting when maxcontext is unset or zero" },
+    adaptivecontext: { type: "boolean", default: true, description: "Size omitted tool result and progress limits using remaining input tokens" },
+    maxcontextdiscovery: { type: "boolean", default: true, description: "Discover model limits for display and use them for request budgeting when maxcontext is unset or zero" },
     maxcontext     : { type: "number", description: "Maximum allowed context tokens" },
     compressgoal   : { type: "boolean", default: false, description: "Automatically compress oversized goal text before execution" },
     compressgoaltokens: { type: "number", default: 250, description: "Estimated token threshold before goal compression is considered" },
@@ -1115,7 +1116,7 @@ function MiniAInteractiveSession(args, adapter) {
     delegationmaxrepairs: { type: "number", default: 2, description: "Maximum targeted deliverable repairs per automatic sub-agent task" },
     delegationmaxretries: { type: "number", default: 2, description: "Default retry count for failed subtasks" },
     autodelegation : { type: "boolean", default: false, description: "Enable automatic delegation based on context size and complexity." },
-    autodelegationthreshold: { type: "number", default: 8192, description: "Tool-result text length threshold that triggers automatic summary delegation when enabled." },
+    autodelegationthreshold: { type: "number", description: "Tool-result text length threshold that triggers automatic summary delegation when enabled." },
     autodelegationmaxperstep: { type: "number", default: 2, description: "Maximum number of auto-delegations per step." },
     noisytools     : { type: "string", description: "Comma-separated tool names whose results always trigger automatic summary delegation, regardless of size (requires autodelegation=true)." },
     subtasks       : { type: "string", dataEditor: "array", description: "Inline subtasks definition (JSON/SLON) for startup delegation." },
@@ -1266,7 +1267,7 @@ function MiniAInteractiveSession(args, adapter) {
   var argumentHelpGroups = [
     { category: "Session", subcategory: "Goals and prompts", names: "agentcomms agent agentfile chatbotmode chatyouare goal goalprefix knowledge noagentsmd rules state youare".split(" ") },
     { category: "Session", subcategory: "History and attachments", names: "conversation historykeep historykeepcount historykeepperiod historypath historyretention historys3accesskey historys3bucket historys3ignorecertcheck historys3prefix historys3region historys3secret historys3url historys3useversion1 resume useattach usehistory".split(" ") },
-    { category: "Session", subcategory: "Context management", names: "contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },
+    { category: "Session", subcategory: "Context management", names: "adaptivecontext contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },
     { category: "Session", subcategory: "Durable runs", names: "runstatus durable resumerun runid runroot".split(" ") },
     { category: "Session", subcategory: "Console and editor", names: "editor homedir libs mode modelman showseparator useeditor".split(" ") },
     { category: "Models and execution", subcategory: "Model selection", names: "model modeldec modellc modellock modelstrategy contractfile contractargs savecontract reusecontract modelval modelvisual secpass".split(" ") },
@@ -3495,6 +3496,7 @@ function MiniAInteractiveSession(args, adapter) {
       inputOnly: inputOnly,
       inputEstimated: inputEstimated,
       toolBreakdown: toolBreakdown,
+      toolSizing: usage.toolSizing,
       used: used,
       over: isDef(remaining) ? Math.max(0, used - limit) : 0,
       percent: limit > 0 && isDef(used) ? used / limit * 100 : __,
@@ -3720,6 +3722,13 @@ function MiniAInteractiveSession(args, adapter) {
     if (showDetails === true) {
       lines.push("")
       lines.push(colorifyText("Tool context details", accentColor))
+      if (isMap(window.toolSizing)) {
+        var sizing = window.toolSizing
+        lines.push("  Result sizing · " + sizing.source)
+        if (isNumber(sizing.remaining)) lines.push("  Estimated headroom · " + formatContextCount(sizing.remaining) + " tokens")
+        lines.push("  Inline / proxy / page limits · " + [sizing.inline, sizing.proxy, sizing.page].map(formatContextCount).join(" / ") + " bytes")
+        lines.push("  Inline · " + sizing.inlineSource + " · Proxy · " + sizing.proxySource)
+      }
       if (isMap(window.toolBreakdown)) {
         lines.push("  Definitions · ~" + formatContextCount(window.toolBreakdown.definitions) + " tokens")
         lines.push("  Results · ~" + formatContextCount(window.toolBreakdown.results) + " tokens")
@@ -5616,32 +5625,39 @@ function MiniAInteractiveSession(args, adapter) {
     //print(prefix + " " + iconText + " " + message)
   }
 
+  // Retire the trace before deleting it so late tool replies cannot recreate it.
   function clearDebugTrace() {
-    if (!isObject(lastDebugTrace) || !isString(lastDebugTrace.path)) {
-      lastDebugTrace = __
-      return
-    }
-    try {
-      if (io.fileExists(lastDebugTrace.path)) io.rm(lastDebugTrace.path)
-    } catch(ignoreTraceCleanupError) {}
+    var trace = lastDebugTrace
     lastDebugTrace = __
+    if (!isObject(trace)) return
+    sync(function() {
+      try { if (io.fileExists(trace.path)) io.rm(trace.path) }
+      catch(ignoreTraceCleanupError) {}
+    }, trace.path)
   }
 
-  function createDebugTrace(goalText) {
+  // Serialize records from parallel tools and apply the session adapter's redaction.
+  function createDebugTrace() {
     clearDebugTrace()
-    var tracePath = String(io.createTempFile("mini-a-debug-trace-", ".ndjson"))
+    var tracePath
+    try { tracePath = String(io.createTempFile("mini-a-debug-trace-", ".ndjson")) }
+    catch(ignoreTraceOpenError) { return function() {} }
     var trace = { path: tracePath, sequence: 0, status: "running" }
     lastDebugTrace = trace
     return function(kind, payload) {
-      try {
-        trace.sequence++
-        io.writeFileString(tracePath, stringify({
-          sequence : trace.sequence,
-          timestamp: new Date().toISOString(),
-          kind     : kind,
-          payload  : payload
-        }, __, "") + "\n", __, true)
-      } catch(ignoreTraceWriteError) {}
+      sync(function() {
+        if (lastDebugTrace !== trace) return
+        try {
+          var safe = adapter && isFunction(adapter.safeTrace) ? adapter.safeTrace(payload) : payload
+          io.writeFileString(tracePath, stringify({
+            sequence : trace.sequence + 1,
+            timestamp: new Date().toISOString(),
+            kind     : kind,
+            payload  : safe
+          }, __, "") + "\n", __, true)
+          trace.sequence++
+        } catch(ignoreTraceWriteError) {}
+      }, tracePath)
     }
   }
 
@@ -5711,7 +5727,8 @@ function MiniAInteractiveSession(args, adapter) {
         var line = String(new java.lang.String(new java.lang.String(rawLine).getBytes("ISO-8859-1"), "UTF-8"))
         var record = jsonParse(line, __, __, true)
         if (!isMap(record)) continue
-        index.push({ offset: offset, sequence: record.sequence, kind: record.kind, category: classifyDebugTraceRecord(record), timestamp: record.timestamp, summary: traceEventSummary(record, compact) })
+        var model = isMap(record.payload) && isString(record.payload.model) ? record.payload.model : __
+        index.push({ offset: offset, sequence: record.sequence, kind: record.kind, category: classifyDebugTraceRecord(record), timestamp: record.timestamp, model: model, summary: traceEventSummary(record, compact) })
       }
     } finally {
       if (isDef(raf)) try { raf.close() } catch(ignoreTraceIndexCloseError) {}
@@ -5735,11 +5752,11 @@ function MiniAInteractiveSession(args, adapter) {
 
   function inspectDebugTrace(filterArg) {
     if (toBoolean(sessionOptions.debugtrace) !== true) {
-      print(colorifyText("Debug tracing is disabled. Use /set debugtrace true before running a goal.", hintColor))
+      print(colorifyText("Debug tracing is disabled. Use /set debugtrace true before running a goal or decision.", hintColor))
       return
     }
     if (!isObject(lastDebugTrace) || !isString(lastDebugTrace.path) || !io.fileExists(lastDebugTrace.path)) {
-      print(colorifyText("No debug trace is available for a previous goal.", hintColor))
+      print(colorifyText("No debug trace is available for a goal or decision.", hintColor))
       return
     }
     var index
@@ -5748,7 +5765,7 @@ function MiniAInteractiveSession(args, adapter) {
       return
     }
     if (!isArray(index) || index.length === 0) {
-      print(colorifyText("The previous goal did not produce any trace events.", hintColor))
+      print(colorifyText("The latest trace contains no events.", hintColor))
       return
     }
     var interactiveFilter = !isString(filterArg) || filterArg.trim().length === 0
@@ -5762,13 +5779,14 @@ function MiniAInteractiveSession(args, adapter) {
       }
       var filteredIndex = filter.key === "all" ? index : index.filter(function(entry) { return entry.category === filter.key })
       if (filteredIndex.length === 0) {
-        print(colorifyText("No " + filter.label.toLowerCase() + " were recorded for the previous goal.", hintColor))
+        print(colorifyText("No " + filter.label.toLowerCase() + " were recorded in the latest trace.", hintColor))
         if (interactiveFilter) continue
         return
       }
       while (true) {
         var choices = filteredIndex.map(function(entry) {
-          return "#" + entry.sequence + " " + entry.kind + " — " + entry.summary
+          var model = isString(entry.model) ? " [" + entry.model + "]" : ""
+          return "#" + entry.sequence + " " + entry.kind + model + " — " + entry.summary
         })
         choices.push(interactiveFilter ? "🔙 Back to filters" : "🔙 Cancel")
         var selected = __miniANormalizeChoiceIndex(askChoose("Choose a debug event: ", choices, Math.min(choices.length, 12)), choices.length - 1)
@@ -5905,7 +5923,7 @@ function MiniAInteractiveSession(args, adapter) {
     if (!ensureModel(_args)) return false
     var traceSink = __
     if (toBoolean(_args.debugtrace) === true) {
-      traceSink = createDebugTrace(goalText)
+      traceSink = createDebugTrace()
       traceSink("goal", { goal: goalText })
     }
 
@@ -7081,6 +7099,7 @@ function MiniAInteractiveSession(args, adapter) {
       var result
       try {
         if (isCancelled()) throw { cancelled: true }
+        if (toBoolean(sessionOptions.debugtrace) === true) client._options.trace = createDebugTrace()
         result = client.decide(request.state, request.questions)
       }
       finally { directDecisionLimiter.afterCall(MiniA.prototype._getTotalTokens(result && result.stats || {})) }
@@ -8793,19 +8812,25 @@ function MiniAInteractiveSession(args, adapter) {
           delete sessionExplicitOptions[key]
         })
       },
-      beginTrace: function(goal) { return toBoolean(sessionOptions.debugtrace) === true ? createDebugTrace(goal) : function() {} },
+      beginTrace: function() { return toBoolean(sessionOptions.debugtrace) === true ? createDebugTrace() : function() {} },
       tracePage: function(after, limit, category, sequence) {
         if (category && !debugTraceFilters.some(function(f) { return f.key === category })) throw new Error("Invalid debug filter: " + category)
         var filters = debugTraceFilters.map(function(filter) { return { category: filter.key, label: filter.label } })
-        if (!lastDebugTrace) return isDef(sequence) ? {} : { events: [], total: 0, hasMore: false, filters: filters }
-        var index = readDebugTraceIndex(lastDebugTrace.path, true)
-        if (isDef(sequence)) {
-          var entry = index.filter(function(e) { return e.sequence === sequence })[0]
-          return entry ? readDebugTraceRecord(lastDebugTrace.path, entry.offset) : {}
-        }
-        var remaining = index.filter(function(e) { return e.sequence > after && (!category || category === "all" || category === e.category) })
-        var rows = remaining.slice(0, limit)
-        return { events: rows.map(function(e) { var out = merge({}, e); delete out.offset; return out }), total: index.length, hasMore: remaining.length > rows.length, filters: filters }
+        var empty = isDef(sequence) ? {} : { events: [], total: 0, hasMore: false, filters: filters }
+        var trace = lastDebugTrace
+        if (!trace) return empty
+        // Keep a page or detail lookup on one trace while a new run may replace it.
+        return syncFn(function() {
+          if (lastDebugTrace !== trace) return empty
+          var index = readDebugTraceIndex(trace.path, true)
+          if (isDef(sequence)) {
+            var entry = index.filter(function(e) { return e.sequence === sequence })[0]
+            return entry ? readDebugTraceRecord(trace.path, entry.offset) : {}
+          }
+          var remaining = index.filter(function(e) { return e.sequence > after && (!category || category === "all" || category === e.category) })
+          var rows = remaining.slice(0, limit)
+          return { events: rows.map(function(e) { var out = merge({}, e); delete out.offset; return out }), total: index.length, hasMore: remaining.length > rows.length, filters: filters }
+        }, trace.path)
       },
       dispose: function() {
         clearDebugTrace()

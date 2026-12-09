@@ -807,7 +807,7 @@ Auto-delegation automatically intercepts tool results that are too large or verb
 2. After execution, if the result size ≥ `autodelegationthreshold` **or** the tool name is in `noisytools`, a summarization sub-agent is spawned
 3. The common `forkpolicy` resolver selects inheritance. `auto` uses `clean` because the summary task includes the input. `legacy` retains the prior memory-enabled/nonempty-memory fork rule; forced policies apply normally.
 4. The sub-agent receives the raw tool output (up to 32 KB) and the parent goal; it answers in 2–5 sentences
-5. The parent's context records `[OBS …] [auto-delegated summary] …` instead of the raw output
+5. The parent records a usable summary as `[OBS …] [auto-delegated summary] …`. With execution review active, the summary must pass its own check. If it fails or is still pending when the foreground wait ends, the parent keeps the original tool output. The parent can complete its goal independently of that summary.
 
 ### Configuration
 

@@ -562,7 +562,7 @@
     }
     var openai = { __type: "openai", getModelName: function() { return "sample" }, getModelInfo: function() { throw "fixture unavailable" } }
     var config = { type: "openai", options: { model: "sample" } }
-    ow.test.assert(isUnDef(idle._discoverContextBudget(openai, config, __, 4096, {})), true, "Discovery defaults off")
+    ow.test.assert(isUnDef(idle._discoverContextBudget(openai, config, __, 4096, { maxcontextdiscovery: false })), true, "Discovery can be disabled")
     ow.test.assert(isUnDef(idle._discoverContextBudget(openai, config, __, 4096, { maxcontextdiscovery: true, maxcontent: 3000 })), true, "Positive maxcontent alias skips discovery")
     var fallback = idle._discoverContextBudget(openai, config, __, 4096, { maxcontextdiscovery: true })
     ow.test.assert(fallback.input_budget, 23000, "Catalog is used after a failed provider lookup")
@@ -808,6 +808,8 @@
         if (type === "error") errors.push(message)
       }
       var respond = function(uri, body) {
+        // Discovery can also request model metadata through the adapter.
+        if (!isMap(body) || !isArray(body.messages)) return {}
         dispatched++
         ow.test.assert(second._historyVm.contextVirtualizationActiveLast.requestTokens <= 200000, true, "Preflight counts output reserve within the ceiling")
         ow.test.assert(body.messages.some(function(entry) { return entry.content.indexOf("[Archived completed tool exchange:") === 0 }), true, "Completed parallel calls are replaced as a unit")
