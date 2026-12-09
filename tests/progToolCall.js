@@ -702,14 +702,21 @@
             ow.test.assert(agent._systemInst.indexOf("Prefer programmatic tool calling") >= 0, true, "Agent/chatbot and minimal profiles retain guidance")
             ow.test.assert(String(agent._promptArgs.knowledge).indexOf("Programmatic Tool Calling"), -1, "Capability instructions are not virtualized knowledge")
             if (!proxy && !jsonTool && !lazy) {
-              var script = 'import os,json,urllib.request\nreq=urllib.request.Request("http://127.0.0.1:"+os.environ["MINI_A_PTC_PORT"]+"/call-tool",data=json.dumps({"name":"systemInfo","params":{}}).encode(),headers={"X-Mini-A-Token":os.environ["MINI_A_PTC_TOKEN"],"Content-Type":"application/json"})\nwith urllib.request.urlopen(req) as response: print(response.read().decode())\n'
+              var script = [
+                'import os,json,urllib.request',
+                'req=urllib.request.Request("http://127.0.0.1:"+os.environ["MINI_A_PTC_PORT"]+"/call-tool",data=json.dumps({"name":"systemInfo","params":{}}).encode(),headers={"X-Mini-A-Token":os.environ["MINI_A_PTC_TOKEN"],"Content-Type":"application/json"})',
+                'with urllib.request.urlopen(req) as response:',
+                '    print(json.dumps({"result": json.load(response)["result"], "path": os.getenv("PATH")}))'
+              ].join("\n")
               io.writeFileString(srv._tmpDir + "/probe.py", script)
               // Supply the interactive approval for this exact fixture command in headless CI.
               agent._confirmFn = function(prompt) {
                 return prompt.indexOf('python3 "$MINI_A_PTC_DIR/probe.py"') >= 0 ? 1 : 0
               }
               var shell = agent._runCommand({ command: 'python3 "$MINI_A_PTC_DIR/probe.py"', readwrite: false })
-              ow.test.assert(jsonParse(shell.output).result.os, "fixture", "Actual generated-code subprocess receives bridge environment and calls MCP")
+              var probe = jsonParse(shell.output)
+              ow.test.assert(probe.result.os, "fixture", "Actual generated-code subprocess receives bridge environment and calls MCP")
+              ow.test.assert(probe.path, getEnv("PATH"), "Bridge-enabled shell inherits the caller's PATH")
             }
           } finally { agent._stopAgentResources() }
         })

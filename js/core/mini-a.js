@@ -18326,7 +18326,7 @@ MiniA.prototype._runCommand = function(args) {
         this._trace("shell_call", { command: originalCommand, executedCommand: finalCommand })
         var shellExec = $sh(shInput)
         if (isNumber(args.shelltimeout)) shellExec = shellExec.timeout(args.shelltimeout)
-        if (isObject(this._progCallEnv)) shellExec = shellExec.envs(this._progCallEnv)
+        if (isObject(this._progCallEnv)) shellExec = shellExec.envs(this._progCallEnv, true)
         var _r
         this._beginToolMutation()
         try { _r = shellExec.get(0) } finally { this._endToolMutation() }
