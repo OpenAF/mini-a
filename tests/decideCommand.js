@@ -18,8 +18,9 @@ try {
   var advanced = new MiniAAdvanced({homedir:testRoot,webadvancedpath:testRoot,usehistory:false})
   advanced.schedule = function(fn) { jobs.push(fn); return {catch:function(){}} }
   var state = advanced.get('decide'), runtime = state.runtime, sequence = 0
+  MiniALauncher.loadAgent(__miniAPackageRoot)
   var originalClient = MiniADecision.prototype._client
-  MiniADecision.prototype._client = function() { this._options.clientFactory = fixtureClient; return originalClient.call(this) }
+  MiniADecision.prototype._client = function(configure) { this._options.clientFactory = fixtureClient; return originalClient.call(this, configure) }
   function fixtureClient(config) {
     return {
       getCapabilities: function() { return {} },
@@ -39,7 +40,7 @@ try {
     return advanced.request({uuid:'decide',action:'result',sequence:page.results[0].sequence}).value
   }
   function stats() { return advanced.request({uuid:'decide',action:'stats'}) }
-  var payload = {state:{scope:'Assess this incident',evidence:'Double charge'},questions:{urgent:{type:'boolean',instructions:'Urgent?'}}}
+  var payload = {state:{scope:'Assess this incident',evidence:'Double charge',token:'PRIVATE FIXTURE TOKEN'},questions:{urgent:{type:'boolean',instructions:'Urgent?'}}}
   check(runtime.commands().indexOf('decide')>=0 && runtime.commandMetadata().some(function(m){return m.name==='decide' && m.destination==='decide'}), 'registered command')
   check(command('/decide help').status==='completed' && calls.length===0, 'help makes no call')
   check(command('/decide').blocks[0].value.compose===true && calls.length===0, 'bare web command opens form')
@@ -47,13 +48,22 @@ try {
   var result = command('/decide '+stringify(payload))
   check(result.status==='completed' && result.blocks[0].value.response.answers.urgent.value===false, 'typed answer')
   check(calls.length===1 && calls[0].config.model==='env-decision' && !runtime.agent(), 'environment model without agent initialization')
+  var traceRequest = runtime.tracePage(0, 100, 'all', 1)
+  var traceAnswer = runtime.tracePage(0, 100, 'all', 2)
+  check(traceRequest.kind === 'llm_prompt' && traceRequest.payload.model === 'decide' &&
+    traceRequest.payload.content.questions.urgent.instructions === 'Urgent?', 'direct decision request enters debug trace')
+  check(traceRequest.payload.content.state.token === '[redacted]', 'Advanced trace sanitizes credentials before storing')
+  check(traceAnswer.kind === 'llm_response' && traceAnswer.payload.requestId === traceRequest.payload.requestId &&
+    traceAnswer.payload.response.response.answers.urgent.value === false, 'direct decision answer matches request')
   check(stats().details.decisions.calls===1 && stats().metrics.llm_calls.total===1, 'stats before first goal')
   check(command('/stats').status==='completed', 'slash stats before first goal')
   check(command('/last').blocks[0].value.answer==='Prior answer', 'previous answer preserved')
-  runtime.setOptions({modeldec:'(type: ollama, model: session-decision)',debugdecch:'(type: simple, name: decide_test_debug)'})
+  runtime.setOptions({modeldec:'(type: ollama, model: session-decision)',debugdecch:'(type: simple, name: decide_test_debug)',debugtrace:false})
   command('/decide (state: Evidence, questions: (urgent: (type: boolean, instructions: Urgent?)))')
   check(calls.length===2 && calls[1].config.model==='session-decision', 'SLON and model override')
   check(debugChannels.length===1 && debugChannels[0]==='decide_test_debug', 'debug channel attached')
+  check(runtime.tracePage(0, 100, 'all', 1).payload.requestId === traceRequest.payload.requestId, 'disabled tracing skips new direct decisions')
+  runtime.setOptions({debugtrace:true})
   var agentMetrics = {decisions:{calls:3,total_tokens:30,usage_reports:1},llm_calls:{decision:3,total:5}}
   var agent = {getMetrics:function(){return agentMetrics}}
   global.__conversations.decide=agent
@@ -73,6 +83,8 @@ try {
   fail=true
   result=command('/decide '+stringify(payload))
   check(result.status==='failed' && stringify(result).indexOf('PRIVATE PROVIDER')<0, 'sanitized error')
+  traceAnswer = runtime.tracePage(0, 100, 'all', 2)
+  check(traceAnswer.payload.error.code === 'LLM_DECISION_PROVIDER_ERROR' && stringify(traceAnswer).indexOf('PRIVATE PROVIDER') < 0, 'failed decision traces use sanitized errors')
   check(stats().details.decisions.calls===6 && stats().details.decisions.failures===1, 'failed request counted')
   fail=false
   function interactive(answers) {

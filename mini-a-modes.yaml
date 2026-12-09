@@ -82,7 +82,7 @@ modes:
       mcpproxy         : true
       mini-a-docs      : true
       toolcachettl     : 5000
-      mcpproxythreshold: 51200
+      _mcpproxyfallback: 51200
       mcpproxytoon     : true
       mcpprogcall      : true
       mcpdynamic       : true
@@ -127,7 +127,7 @@ modes:
       contextguard     : false
       orchestration    : auto
       mcpproxy         : true
-      mcpproxythreshold: 51200
+      _mcpproxyfallback: 51200
       mcpproxytoon     : true
       usestream        : true
       usedelegation    : true
@@ -166,7 +166,7 @@ modes:
       usemath              : true
       useattach            : true
       mcpproxy             : true
-      mcpproxythreshold    : 51200
+      _mcpproxyfallback    : 51200
       mcpproxytoon         : true
       historyvm            : true
       contextvirtualization: true

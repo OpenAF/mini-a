@@ -92,6 +92,10 @@ help:
   - name     : delegationmaxretries
     desc     : "Default retry count for failed subtasks"
     mandatory: false
+  - name     : adaptivecontext
+    desc     : Size omitted tool result and progress limits using the receiving model's remaining input budget
+    mandatory: false
+    options  : ["true", "false"]
   - name     : maxcontextdiscovery
     desc     : Discover model limits for display and use them for request budgeting when maxcontext is unset or zero
     mandatory: false
@@ -570,7 +574,8 @@ jobs:
     }
 
     // Initialize global state
-    args.maxcontextdiscovery = toBoolean(args.maxcontextdiscovery) === true
+    args.maxcontextdiscovery = isUnDef(args.maxcontextdiscovery) || toBoolean(args.maxcontextdiscovery) === true
+    args.adaptivecontext = isUnDef(args.adaptivecontext) || toBoolean(args.adaptivecontext) === true
     global.__worker_args = args
     global.__worker_tasks = {}
     global.__worker_instanceId = genUUID()

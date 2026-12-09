@@ -146,6 +146,7 @@ MiniAAdvanced.prototype._get = function(uuid) {
   function emit(type, value) { self.emit(state, type, value) }
   state.runtime = MiniAInteractiveSession(options, {
     callFlow: state.callFlow,
+    safeTrace: function(payload) { return self.safe(payload) },
     conversationPath: function(directory) {
       var legacy = self.root + "/c-" + uuid + ".json"
       return io.fileExists(legacy) ? legacy : directory + "/c-" + uuid + ".json"

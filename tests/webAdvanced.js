@@ -169,9 +169,10 @@ try {
   advanced.request({uuid:'first',action:'stop'})
   check(first.cancelled && first.pending===null,'stop unblocks pending interaction')
   var sink=first.runtime.beginTrace('fixture')
-  sink('tool_call',{name:'fixture',arguments:{text:'hello'}})
+  sink('tool_call',{name:'fixture',model:'lc',arguments:{text:'hello'}})
   var traces=first.runtime.tracePage(0,100,'calls')
   check(traces.events.length===1,'shared trace classification')
+  check(traces.events[0].model==='lc','shared trace index carries the originating model')
   check(first.runtime.tracePage(0,100,'all',1).payload.name==='fixture','trace details')
   var traceJournalSequence = first.sequence
   var longTraceText = new Array(15002).join('x') + '<script>café 漢字</script>'

@@ -168,6 +168,10 @@ help:
     example  : "true"
     mandatory: false
     options  : ["true", "false"]
+  - name     : adaptivecontext
+    desc     : Size omitted tool result and progress limits using the receiving model's remaining input budget
+    mandatory: false
+    options  : ["true", "false"]
   - name     : maxcontextdiscovery
     desc     : Discover model limits for display and use them for request budgeting when maxcontext is unset or zero
     mandatory: false
@@ -186,11 +190,11 @@ help:
     example  : "32000"
     mandatory: false
   - name     : toolresultmaxinline
-    desc     : "Maximum bytes of tool/readresult output kept inline before spilling or truncating under contextguard"
+    desc     : "Explicit inline observation and result-page limit in bytes"
     example  : "4096"
     mandatory: false
   - name     : readresultmaxmatches
-    desc     : "Maximum matching regions returned by proxy-dispatch readresult op=grep under contextguard"
+    desc     : "Explicit maximum matching regions per spilled-result search page"
     example  : "20"
     mandatory: false
   - name     : compressgoal
@@ -2171,7 +2175,8 @@ jobs:
       runmaxtimems    : toNumber().isNumber().default(__)
       maxtotalsteps   : toNumber().isNumber().default(__)
       earlystopthreshold: toNumber().isNumber().default(__)
-      maxcontextdiscovery: toBoolean().isBoolean().default(false)
+      adaptivecontext: toBoolean().isBoolean().default(true)
+      maxcontextdiscovery: toBoolean().isBoolean().default(true)
       maxcontext      : toNumber().isNumber().default(__)
       contextguard    : toBoolean().isBoolean().default(false)
       contextguardbudget: toNumber().isNumber().default(0)
@@ -2295,7 +2300,7 @@ jobs:
       mcplazy        : toBoolean().isBoolean().default(false)
       mcpdynamic     : toBoolean().isBoolean().default(false)
       mcpproxy       : toBoolean().isBoolean().default(false)
-      mcpproxythreshold: toNumber().isNumber().default(0)
+      mcpproxythreshold: toNumber().isNumber().default(__)
       mcpproxytoon   : toBoolean().isBoolean().default(false)
       mcpprogcall    : toBoolean().isBoolean().default(false)
       mcpprogcallport: toNumber().isNumber().default(0)
@@ -2412,7 +2417,7 @@ jobs:
       forkdecide    : toBoolean().isBoolean().default(true)
       forkstatemaxbytes: toNumber().isNumber().default(65536)
       autodelegation : toBoolean().isBoolean().default(false)
-      autodelegationthreshold: toNumber().isNumber().default(8192)
+      autodelegationthreshold: toNumber().isNumber().default(__)
       autodelegationmaxperstep: toNumber().isNumber().default(2)
       noisytools     : isString().default(__)
       deepresearch   : toBoolean().isBoolean().default(false)

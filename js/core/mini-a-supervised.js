@@ -488,7 +488,10 @@ MiniASupervised.prototype.reconnaissance = function() {
   var actions = isArray(request.actions) ? request.actions.slice(0, 2) : [], self = this
   actions.forEach(function(action) {
     if (!self.readOnly(action.tool, action.params)) return
-    var results = self.agent._executeParallelToolBatch([{ toolName: action.tool, params: action.params || {}, stepLabel: "recon", updateContext: true }])
+    var results = self.agent._executeParallelToolBatch(
+      [{ toolName: action.tool, params: action.params || {}, stepLabel: "recon", updateContext: true }],
+      { model: "lc" }
+    )
     evidence.push({ tool: action.tool, params: action.params, result: results[0] })
   })
   return evidence

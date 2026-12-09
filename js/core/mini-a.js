@@ -59,6 +59,7 @@ if (!global.__miniAReflectionRequests) global.__miniAReflectionRequests = []
 if (!global.__miniAReflectionAdmission) global.__miniAReflectionAdmission = new java.util.concurrent.atomic.AtomicBoolean(false)
 if (!global.__miniAMemoryLifecycleLock) global.__miniAMemoryLifecycleLock = new java.util.concurrent.locks.ReentrantReadWriteLock(true)
 if (!global.__miniAMemoryProcessOwner) global.__miniAMemoryProcessOwner = new java.lang.ThreadLocal()
+if (!global.__miniATraceModel) global.__miniATraceModel = new java.lang.ThreadLocal()
 
 var MiniA = function() {
   this._userInputFn = __
@@ -468,7 +469,7 @@ Arguments: {
 {{/if}}
 {{#if useMcpProxy}}• To list available tools: call proxy-dispatch with {"action":"list","includeTools":true}{{/if}}
 {{else}}
-• Call MCP tools through the JSON "action" field{{#if useMcpProxy}}, using "proxy-dispatch". For a downstream MCP tool use params {"action":"call","tool":"tool-name","arguments":{...}}. To read a spilled result, use params {"action":"readresult","resultFile":"...","op":"stat"} directly — do not wrap readresult in "call" or "arguments".{{else}}, just like shell or custom actions{{/if}}
+• Call MCP tools through the JSON "action" field{{#if useMcpProxy}}, using "proxy-dispatch". For a downstream MCP tool use params {"action":"call","tool":"tool-name","arguments":{...}}. To read a spilled result, use params {"action":"readresult","resultFile":"...","op":"grep","pattern":"..."} directly — do not wrap readresult in "call" or "arguments".{{else}}, just like shell or custom actions{{/if}}
 • The JSON "action" field can be: {{{actionFieldValues}}}{{#if useMcpProxy}} | proxy-dispatch{{/if}}
 {{#if includeExamples}}
 ### How to call MCP tools:
@@ -1757,6 +1758,20 @@ MiniA.prototype.setTraceFn = function(fn) {
   this._traceFn = isFunction(fn) ? fn : __
 }
 
+// Keep native tool callbacks tied to their invoking model, including nested calls.
+MiniA.prototype._withTraceModel = function(role, fn) {
+  if (!isString(role)) return fn()
+  var current = global.__miniATraceModel
+  var previous = current.get()
+  var model = role === "decision" ? "decide" : role === "validator" ? "val" : role
+  current.set(model)
+  try { return fn() }
+  finally {
+    if (previous === null) current.remove()
+    else current.set(previous)
+  }
+}
+
 MiniA.prototype._trace = function(kind, payload) {
   // Built-in wiki actions also run without an MCP connection.
   if (kind === "wiki_result" && payload && !payload.error && MiniA._wikiReadOperation(payload.op)) {
@@ -1827,6 +1842,12 @@ MiniA.prototype._trace = function(kind, payload) {
   }
   if (isMap(payload) && MiniA._isCommsTool(payload.name, payload.params)) {
     payload = { name: payload.name, params: { action: payload.params && payload.params.action }, error: payload.error, payloadOmitted: true }
+  }
+  // The trace role describes the model that issued the action.
+  if (isMap(payload) && (/^(tool|shell|wiki)_(call|result)$/.test(kind) ||
+      kind === "event" && /^(mcp|exec|shell)$/.test(payload.event))) {
+    var model = global.__miniATraceModel.get()
+    if (model !== null && isUnDef(payload.model)) payload = merge(payload, { model: String(model) })
   }
   this._recordRunEvent(kind, payload)
   if (!isFunction(this._traceFn)) return
@@ -3882,6 +3903,7 @@ MiniA.prototype._prepareContextInvocation = function(llm, prompt, consumer, reco
     this.fnI("recover", "Context budget recovery rebuilt working notes (estimated prompt tokens " + error.components.current_prompt + " -> " + this._historyVm.estimateTokens(prepared) + ").")
     return prepared
   }
+  if (key === "executor") this._beginToolResultBudget(this._sessionArgs, llm, prepared)
   this._contextInvocationInputs[key] = { original: original, prepared: prepared }
   return prepared
 }
@@ -4371,6 +4393,7 @@ MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks)
           try {
             var weights = __miniAContextInputWeights(body)
             if (isMap(weights)) {
+              agent._beginToolResultBudget(agent._sessionArgs, llm, __, body)
               observed = { weights: weights, model: isString(body.model) ? body.model : __ }
               gpt.model._miniAContextRequest = observed
             }
@@ -4385,7 +4408,7 @@ MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks)
     })
   }
   gpt.model._miniACheckRequest = function(body, modelId) {
-    var args = agent._startupTimingArgs || agent._sessionArgs
+    var args = agent._sessionArgs || agent._startupTimingArgs
     if (!isMap(args) || toBoolean(args.maxcontextdiscovery) !== true || args.maxcontext > 0) return
     if (args.maxcontextdiscovery !== true) args = merge(args, { maxcontextdiscovery: true })
     var hooks = gpt.model._miniAExecutionHooks
@@ -4460,7 +4483,7 @@ MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks)
       }
       try {
         while (true) {
-          var before = stringify(gpt.getConversation(), __, "")
+          var before = isFunction(gpt.getConversation) ? stringify(gpt.getConversation(), __, "") : __
           var view = vm._providerView
           var result, failure
           try { result = invoke(this, callArgs) } catch(error) { failure = error }
@@ -4473,7 +4496,7 @@ MiniA.prototype._guardNativeToolRounds = function(llm, consumer, executionHooks)
 
           // Only the rejected round may retry. A parent has already run tools
           // if the adapter entered a continuation, and streamed text is observable.
-          if (!round.continued && !round.emitted && !round.toolStarted && rejected.toolsExecuted !== true && rejected.safeToRetry !== false &&
+          if (isString(before) && !round.continued && !round.emitted && !round.toolStarted && rejected.toolsExecuted !== true && rejected.safeToRetry !== false &&
               agent._compactRejectedModelRequest(llm, text, before, view)) continue
           throw agent._providerContextFailure(rejected)
         }
@@ -4527,7 +4550,10 @@ MiniA.prototype._promptStreamWithStatsCompat = function(llmInstance, prompt, jso
         var response = gptInstance.model.rawPromptStream(input, void 0, void 0, jsonFlag === true, void 0, onDelta)
         return { response: response, stats: gptInstance.getLastStats() }
       }
-      return this._callFlow ? this._callFlow.model(llmInstance, role, invoke, [prompt], modelConfig) : invoke(prompt)
+      var parent = this
+      return this._withTraceModel(role, function() {
+        return parent._callFlow ? parent._callFlow.model(llmInstance, role, invoke, [prompt], modelConfig) : invoke(prompt)
+      })
     }
   }
 
@@ -5891,6 +5917,7 @@ MiniA.prototype._recordConversationContextUsage = function(stats, llm) {
     discoveredWindow: budget && budget.context_window,
     discoveredMaxInput: budget && budget.max_input,
     discoveredInput: budget && budget.input_budget,
+    toolSizing: this._toolSizingDetails(args),
     discoverySource: budget && budget.source
   }
 }
@@ -9603,7 +9630,7 @@ MiniA.prototype._normalizeActionParams = function(actionName, message, params) {
 }
 
 MiniA.prototype._canReadSpilledResults = function(args) {
-  if (toBoolean(isMap(args) ? args.usestdutils : false) === true) return true
+  if (isObject(this.mcpToolToConnection) && isDef(this.mcpToolToConnection.result_slice)) return true
   return isObject(this.mcpToolToConnection) && isDef(this.mcpToolToConnection["proxy-dispatch"])
 }
 
@@ -10424,7 +10451,10 @@ MiniA.prototype._instrumentStartupLlm = function(llm, role, modelConfig) {
       }
       depth++
       try {
-        response = parent._callFlow ? parent._callFlow.model(llm, role, original, arguments, modelConfig) : original.apply(llm, arguments)
+        var callArgs = arguments
+        response = parent._withTraceModel(role, function() {
+          return parent._callFlow ? parent._callFlow.model(llm, role, original, callArgs, modelConfig) : original.apply(llm, callArgs)
+        })
         return response
       }
       finally {
@@ -12823,6 +12853,20 @@ MiniA.prototype._readModelLimitCatalog = function() {
   return cached
 }
 
+// Honor generation options before applying a fallback output reserve.
+MiniA.prototype._contextOutputReserve = function(config, window, output, maxOutput) {
+  config = isMap(config.options) ? merge(config, config.options) : config
+  var params = config.params || {}
+  var positive = function(value) { return isNumber(value) && isFinite(value) && value > 0 ? Math.floor(value) : 0 }
+  var generation = params.generationConfig || params.inferenceConfig || params.textGenerationConfig || {}
+  var reserve = positive(params.max_output_tokens || params.max_completion_tokens || params.max_tokens ||
+    params.num_predict || params.max_gen_len || generation.maxOutputTokens || generation.maxTokens ||
+    generation.max_new_tokens || generation.maxTokenCount || config.max_tokens)
+  if (reserve === 0) reserve = window > 0 ? Math.min(output, Math.max(1, Math.floor(window * 0.15))) : output
+  if (maxOutput > 0) reserve = Math.min(maxOutput, reserve)
+  return reserve
+}
+
 // Resolve limits for the client that will dispatch the request.
 MiniA.prototype._discoverContextBudget = function(gpt, config, overrideId, output, args) {
   if (args.maxcontextdiscovery !== true || args.maxcontext > 0 ||
@@ -12884,12 +12928,7 @@ MiniA.prototype._discoverContextBudget = function(gpt, config, overrideId, outpu
   var window = positive(limits.contextWindow)
   var input = positive(limits.maxInputTokens)
   var maxOutput = positive(limits.maxOutputTokens)
-  var generation = params.generationConfig || params.inferenceConfig || params.textGenerationConfig || {}
-  var reserve = positive(params.max_output_tokens || params.max_completion_tokens || params.max_tokens ||
-    params.num_predict || params.max_gen_len || generation.maxOutputTokens || generation.maxTokens ||
-    generation.max_new_tokens || generation.maxTokenCount || config.max_tokens)
-  if (reserve === 0) reserve = window > 0 ? Math.min(output, Math.max(1, Math.floor(window * 0.15))) : output
-  if (maxOutput > 0) reserve = Math.min(maxOutput, reserve)
+  var reserve = this._contextOutputReserve(config, window, output, maxOutput)
   if (window > 0) {
     var windowInput = Math.max(0, window - reserve)
     input = input > 0 ? Math.min(input, windowInput) : windowInput
@@ -12923,6 +12962,194 @@ MiniA.prototype._getEffectiveContextBudget = function(args, fallback, llm) {
 
 MiniA.prototype._isSpilledResultObservation = function(content) {
   return isString(content) && /action\s*[=:]\s*['"]?readresult|auto-spilled to temporary|retroactively spilled|\[(?:TRUNCATED(?: at \d+|;)|LIMITED;)|result_(?:stat|read|head|tail|slice|grep)/i.test(content)
+}
+
+// Estimate the receiving request before allocating optional content. Discovered input
+// ceilings already exclude generation space, while a configured window includes it.
+MiniA.prototype._toolContextHeadroom = function(args, llm, pending, wireBody) {
+  if (!isMap(args) || args.adaptivecontext !== true || !isObject(llm) || !isFunction(llm.getGPT)) return
+  var gpt = llm.getGPT()
+  if (!isObject(gpt)) return
+  var hooks = gpt.model && gpt.model._miniAExecutionHooks
+  var config = hooks && hooks.modelConfig || (llm === this.lc_llm ? this._oaf_lc_model : this._oaf_model) || {}
+  var budget = this._discoverContextBudget(gpt, config, wireBody && wireBody.model, 4096, args)
+  var explicit = this._getExplicitContextBudget(args)
+  var input = budget && budget.input_budget
+  var source = budget && budget.source
+  if (!isNumber(input)) {
+    if (!(explicit > 0)) return
+    var reserve = this._contextOutputReserve(config, explicit, 4096, 0)
+    input = Math.max(0, explicit - reserve)
+    source = args.maxcontext > 0 ? "maxcontext" : "contextguardbudget"
+  }
+  var occupied
+  if (isMap(wireBody)) {
+    occupied = this._estimateTokens(stringify(wireBody, __, ""))
+  } else {
+    var conversation = isFunction(gpt.getConversation) ? gpt.getConversation() : []
+    conversation = isArray(conversation) ? conversation : []
+    var instructions = this._systemInst || ""
+    var hasInstructions = conversation.some(function(entry) {
+      return isMap(entry) && (entry.role === "system" || entry.role === "developer") &&
+        (entry.content === instructions || isArray(entry.parts) && entry.parts[0] && entry.parts[0].text === instructions)
+    })
+    var schemas = gpt.model && gpt.model.tools || this.mcpTools || []
+    occupied = this._estimateTokens(stringify(conversation, __, "")) + this._estimateTokens(pending) +
+      this._estimateTokens(stringify(schemas, __, "")) + (hasInstructions ? 0 : this._estimateTokens(instructions))
+  }
+  return { model: wireBody && wireBody.model || budget && budget.model || (isFunction(gpt.getModelName) ? gpt.getModelName() : config.model),
+    source: source, input: input, remaining: Math.max(0, input - occupied - 256) }
+}
+
+// Each dispatch has one shared allowance. Keep room for the rest of the turn and
+// cap a single observation even on million-token models.
+MiniA.prototype._beginToolResultBudget = function(args, llm, pending, wireBody) {
+  var budget = this._toolContextHeadroom(args, llm, pending, wireBody)
+  this._toolContextBudget = budget
+  if (!budget) return
+  budget.bytes = Math.min(131072, Math.floor(budget.remaining / 2) * 4)
+  budget.perResult = Math.min(65536, Math.floor(budget.bytes / 2))
+  budget.available = new java.util.concurrent.atomic.AtomicInteger(budget.bytes)
+}
+
+// Reserve a share atomically for native parallel callbacks. Oversized responses
+// spend only their excerpt allowance, leaving space for subsequent siblings.
+MiniA.prototype._allocateToolResult = function(args, size, reading) {
+  var budget = this._toolContextBudget
+  if (!budget || args.adaptivecontext !== true) return
+  var before
+  var limit
+  var cost
+  do {
+    before = budget.available.get()
+    limit = Math.max(0, Math.min(budget.perResult, before - 256))
+    cost = size <= limit || reading ? Math.min(size, limit) : Math.min(2048, Math.floor(limit / 4))
+    cost = Math.min(before, cost + 256)
+  } while (!budget.available.compareAndSet(before, before - cost))
+  return { limit: limit, preview: Math.min(2048, Math.floor(limit / 4)) }
+}
+
+// Explicit limits take precedence, but their delivered bytes still occupy the batch.
+MiniA.prototype._chargeFixedToolResult = function(args, size) {
+  var budget = this._toolContextBudget
+  if (!budget || args.adaptivecontext !== true) return
+  var before
+  do {
+    before = budget.available.get()
+  } while (!budget.available.compareAndSet(before, Math.max(0, before - size - 256)))
+}
+
+// Save plain values only. Atomic counters belong to the live dispatch.
+MiniA.prototype._toolSizingDetails = function(args) {
+  if (!isMap(args)) return
+  var frame = this._toolContextBudget
+  var known = args.adaptivecontext === true && isMap(frame)
+  var inline = args.toolresultmaxinline
+  var proxy = args.mcpproxythreshold
+  return {
+    model: known ? frame.model : __,
+    source: known ? frame.source : args.adaptivecontext === false ? "fixed sizing" : "capacity unknown",
+    remaining: known ? frame.remaining : __,
+    inlineSource: inline > 0 ? "configured" : known ? "adaptive" : "fallback",
+    proxySource: isNumber(proxy) ? "configured" : known ? "adaptive" : "fallback",
+    inline: inline > 0 ? inline : known ? frame.perResult : this._getToolResultInlineLimit(args, 0),
+    proxy: isNumber(proxy) ? proxy : known ? frame.perResult : args._mcpproxyfallback || 0,
+    page: inline > 0 ? inline : known ? frame.perResult : this._getToolResultInlineLimit(args, 16000)
+  }
+}
+
+// Keep the full observation recoverable when this session exposes a reader.
+MiniA.prototype._deliverToolText = function(args, tool, value, limit, preview, fixedExcerpt) {
+  var bytes = af.fromString2Bytes(value).length
+  if (bytes <= limit) {
+    this._traceToolSizing(args, tool, bytes, limit, "inline")
+    return { text: value }
+  }
+  var excerpt = isString(fixedExcerpt) ? fixedExcerpt : this._toolResultExcerpt(value, Math.min(preview, limit), args.goal)
+  if (this._canReadSpilledResults(args)) {
+    try {
+      var temp = java.nio.file.Files.createTempFile("mini-a-tool-obs-", ".txt")
+      temp.toFile().deleteOnExit()
+      var path = String(temp.toAbsolutePath())
+      io.writeFileString(path, value)
+      this._registerOwnedResultFile(path)
+      MiniA._registerProxyTempFile(path)
+      var hint = isDef(this.mcpToolToConnection.result_slice) ? "result_grep or result_slice" : "proxy-dispatch action='readresult' with op='grep' or op='slice'"
+      this._traceToolSizing(args, tool, bytes, limit, "spill")
+      return { resultFile: path, bytes: bytes, text: "[Observation spilled to temporary file. File: " + path +
+        " | Size: " + bytes + " bytes. Search with " + hint + ".]\n" + excerpt }
+    } catch (error) {
+      this._traceToolSizing(args, tool, bytes, limit, "spill failed")
+    }
+  }
+  this._traceToolSizing(args, tool, bytes, limit, "truncate")
+  if (isString(fixedExcerpt)) return { text: fixedExcerpt }
+  return { text: this._toolResultExcerpt(value, limit, args.goal) + "\n[TRUNCATED; full result unavailable]" }
+}
+
+// Trace decisions without copying tool payloads or file locations into diagnostics.
+MiniA.prototype._traceToolSizing = function(args, tool, bytes, limit, decision) {
+  if (args.debug !== true) return
+  var frame = this._toolContextBudget
+  this._trace("tool_result_sizing", { tool: tool, bytes: bytes, limit: limit, decision: decision,
+    model: frame && frame.model, capacitySource: frame && frame.source, remainingTokens: frame && frame.remaining })
+}
+
+// Bound an excerpt by its UTF-8 size and retain complete Unicode code points.
+MiniA.prototype._toolResultPrefix = function(value, bytes, fromEnd) {
+  var low = 0
+  var high = Math.min(value.length, bytes)
+  while (low < high) {
+    var middle = Math.ceil((low + high) / 2)
+    var segment = fromEnd ? value.substring(value.length - middle) : value.substring(0, middle)
+    if (af.fromString2Bytes(segment).length <= bytes) low = middle
+    else high = middle - 1
+  }
+  if (fromEnd) {
+    if (low > 0 && low < value.length && /[\uDC00-\uDFFF]/.test(value.charAt(value.length - low))) low--
+    return value.substring(value.length - low)
+  }
+  if (low > 0 && low < value.length && /[\uD800-\uDBFF]/.test(value.charAt(low - 1))) low--
+  return value.substring(0, low)
+}
+
+// Pick a contiguous source excerpt that covers the most goal terms. Bounded
+// scanning also handles minified JSON, whose line count gives no useful hint.
+MiniA.prototype._toolResultExcerpt = function(text, bytes, goal) {
+  if (bytes < 64) return this._toolResultPrefix(text, bytes)
+  var terms = MiniAForkPolicy.tokens(String(goal || "").substring(0, 2048)).filter(function(term) {
+    return term.length <= 48
+  }).slice(0, 16)
+  var span = Math.min(1200, Math.floor(bytes / 2))
+  var best = 0
+  var score = 0
+  var end = Math.min(text.length, 1000000)
+  for (var start = 0; terms.length > 0 && start < end; start += span) {
+    var chunk = text.substring(start, start + span + 100).toLowerCase()
+    var hits = terms.filter(function(term) { return chunk.indexOf(term) >= 0 }).length
+    if (hits > score) {
+      best = start
+      score = hits
+    }
+  }
+  // When a goal term occurs just once, report that verified fact and center
+  // the excerpt there. UTF-16 offsets come from the original source string.
+  var unique = ""
+  if (bytes >= 256 && text.length <= end && score > 0) {
+    terms.some(function(term) {
+      var rx = new RegExp(term, "gi")
+      var hit = rx.exec(text)
+      if (!hit || hit.index < best || hit.index >= best + span + 100 || rx.exec(text)) return false
+      best = Math.max(0, hit.index - Math.min(120, Math.floor(bytes / 12)))
+      unique = "One literal match for '" + term + "' in the full result. "
+      return true
+    })
+  }
+  if (best > 0 && /[\uDC00-\uDFFF]/.test(text.charAt(best))) best--
+  var label = unique + "Excerpt from character " + (best + 1) + ": "
+  var room = Math.max(0, bytes - af.fromString2Bytes(label).length)
+  if (unique.length > 0) room = Math.min(room, 768)
+  return label + this._toolResultPrefix(text.substring(best, best + room), room)
 }
 
 MiniA.prototype._getToolResultInlineLimit = function(args, fallback) {
@@ -15298,10 +15525,14 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
       parent.fnI("info", "[mcp-proxy] Tool filter active. allow=" + (proxyAllowTools.join(",") || "*") + " deny=" + (proxyDenyTools.join(",") || "-"))
     }
 
-    // Capture auto-spill threshold (0 = disabled) from args at config creation time
-    var globalSpillThreshold = isNumber(args.mcpproxythreshold) && args.mcpproxythreshold > 0
-      ? Math.floor(args.mcpproxythreshold) : 0
-    var globalSpillToon = toBoolean(args.mcpproxytoon) === true && globalSpillThreshold > 0
+    // Read run-specific limits at call time because proxy clients can be reused.
+    function resultOptions(owner) {
+      var opts = isMap(owner._sessionArgs) ? owner._sessionArgs : args
+      if (typeof MiniAProgCallServer === "function" && MiniAProgCallServer._calling && MiniAProgCallServer._calling.get() !== null) {
+        return Object.assign({}, opts, { adaptivecontext: false })
+      }
+      return opts
+    }
 
     // Shared implementation for readresult — called by proxy-dispatch (action='readresult')
     // and by the result_* alias tools exposed when usestdutils=true.
@@ -15329,8 +15560,9 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
       }
       var ropMaxBytes = isNumber(params.maxBytes) && params.maxBytes >= 0 ? Math.floor(params.maxBytes) : 0
       try {
-        var spilledRaw = io.readFileString(parent._resultFilePath(resultFilePath))
-        var spilledByteSize = isString(spilledRaw) ? spilledRaw.length : 0
+        var reader = __miniAMcpCallingAgent.get() || parent
+        var spilledRaw = io.readFileString(reader._resultFilePath(resultFilePath))
+        var spilledByteSize = af.fromString2Bytes(spilledRaw).length
 
         if (rop === "stat") {
           var statLineCount = spilledRaw.split("\n").length
@@ -15353,7 +15585,13 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
 
         // Shared auto-cap threshold for all readresult ops — prevents obs-spill cascade
         // (readresult response itself gets spilled → model tries to readresult again → infinite loop).
-        var _autoCapThreshold = parent._getToolResultInlineLimit(args, 16000)
+        var options = resultOptions(reader)
+        var page = !options.toolresultmaxinline && !(rop === "read" && ropMaxBytes > 0)
+          ? reader._allocateToolResult(options, spilledByteSize, true) : __
+        var pageBytes = rop === "read" && ropMaxBytes > 0 ? ropMaxBytes : page ? page.limit : reader._getToolResultInlineLimit(options, 16000)
+        if (!page) reader._chargeFixedToolResult(options, Math.min(spilledByteSize, pageBytes))
+        reader._traceToolSizing(options, "readresult." + rop, spilledByteSize, pageBytes, "read page")
+        if (page && pageBytes < 128 && spilledByteSize > pageBytes) return { error: "Remaining context is too small for a result page and its continuation." }
 
         // Positions refer to the original string, in 1-based inclusive UTF-16 units.
         var lineOffsets = [], offset = 0
@@ -15380,12 +15618,13 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
           if (!isNumber(charFrom) || !isNumber(charTo) || charFrom < 1 || charTo < 0 || Math.floor(charFrom) !== charFrom || Math.floor(charTo) !== charTo) return { error: "Character positions must be positive integers (UTF-16 units)." }
           charTo = Math.min(charTo, spilledRaw.length)
           var sliceText = spilledRaw.substring(charFrom - 1, Math.max(charFrom - 1, charTo))
-          var sliceTruncated = sliceText.length > _autoCapThreshold
+          var sliceTruncated = af.fromString2Bytes(sliceText).length > pageBytes
           var sliceNext, sliceSuffix = ""
           if (sliceTruncated) {
-            var sliceRoom = _autoCapThreshold - nextNotice({ fromChar: spilledRaw.length + 1, toChar: charTo }, false).length
+            var sliceRoom = pageBytes - nextNotice({ fromChar: spilledRaw.length + 1, toChar: charTo }, false).length
             if (sliceRoom < 1) return budgetError()
-            sliceText = sliceText.substring(0, sliceRoom)
+            sliceText = reader._toolResultPrefix(sliceText, sliceRoom)
+            if (sliceText.length === 0) return budgetError()
             sliceNext = { fromChar: charFrom + sliceText.length, toChar: charTo }
             sliceSuffix = nextNotice(sliceNext, false)
           }
@@ -15403,12 +15642,12 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
         if (rop === "head") {
           var headN = isNumber(params.lines) && params.lines > 0 ? Math.floor(params.lines) : 50
           var headText = ropLines.slice(0, headN).join("\n")
-          var headTruncated = headText.length > _autoCapThreshold
-          if (headTruncated) headText = headText.substring(0, _autoCapThreshold)
+          var headTruncated = af.fromString2Bytes(headText).length > pageBytes
+          if (headTruncated) headText = reader._toolResultPrefix(headText, pageBytes)
           var headResp = {
             action: "readresult", op: "head", resultFile: resultFilePath,
             lines: headN, totalLines: ropTotalLines,
-            content: [{ type: "text", text: headText + (headTruncated ? "\n[TRUNCATED at " + _autoCapThreshold + " bytes. Reduce lines count.]" : "") }],
+            content: [{ type: "text", text: headText + (headTruncated ? "\n[TRUNCATED at " + pageBytes + " bytes. Reduce lines count.]" : "") }],
             estimatedTokens: Math.ceil(headText.length / 4)
           }
           if (headTruncated) headResp.truncated = true
@@ -15418,12 +15657,12 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
         if (rop === "tail") {
           var tailN = isNumber(params.lines) && params.lines > 0 ? Math.floor(params.lines) : 50
           var tailText = ropLines.slice(Math.max(0, ropTotalLines - tailN)).join("\n")
-          var tailTruncated = tailText.length > _autoCapThreshold
-          if (tailTruncated) tailText = tailText.substring(0, _autoCapThreshold)
+          var tailTruncated = af.fromString2Bytes(tailText).length > pageBytes
+          if (tailTruncated) tailText = reader._toolResultPrefix(tailText, pageBytes, true)
           var tailResp = {
             action: "readresult", op: "tail", resultFile: resultFilePath,
             lines: tailN, totalLines: ropTotalLines,
-            content: [{ type: "text", text: tailText + (tailTruncated ? "\n[TRUNCATED at " + _autoCapThreshold + " bytes. Reduce lines count.]" : "") }],
+            content: [{ type: "text", text: tailText + (tailTruncated ? "\n[TRUNCATED at " + pageBytes + " bytes. Reduce lines count.]" : "") }],
             estimatedTokens: Math.ceil(tailText.length / 4)
           }
           if (tailTruncated) tailResp.truncated = true
@@ -15431,6 +15670,10 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
         }
 
         if (rop === "grep") {
+          // Allow space for UTF-8 bytes beyond one byte per UTF-16 unit,
+          // bounded both by the whole file's excess and by a worst-case page.
+          var excessBytes = Math.max(0, spilledByteSize - spilledRaw.length)
+          var _autoCapThreshold = Math.max(Math.floor(pageBytes / 3), pageBytes - excessBytes)
           var grepPat = isString(params.pattern) ? params.pattern : ""
           if (grepPat.length === 0) return { error: "readresult op='grep' requires a 'pattern' parameter." }
           var grepCtx = isNumber(params.context) && params.context >= 0 ? Math.floor(params.context) : 0
@@ -15441,7 +15684,7 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
             grepRx = new RegExp(grepPat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
           }
           var grepStart = isNumber(params.startChar) && params.startChar > 0 ? Math.floor(params.startChar) - 1 : 0
-          var grepMatchCount = 0, grepMaxMatches = parent._getReadresultMaxMatches(args, 0)
+          var grepMatchCount = 0, grepMaxMatches = page && !options.readresultmaxmatches ? Math.max(1, Math.floor(_autoCapThreshold / 160)) : reader._getReadresultMaxMatches(options, 0)
           var regions = [], matchingLines = {}
           grepRx = new RegExp(grepRx.source, "gi")
           for (var gi = 0; gi < ropLines.length; gi++) {
@@ -15537,23 +15780,21 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
           return grepResp
         }
 
-        // read: full content inline (or truncated when maxBytes set and exceeded)
-        if (rop === "read" && ropMaxBytes === 0 && spilledByteSize > _autoCapThreshold) {
-          ropMaxBytes = _autoCapThreshold
-        }
+        // maxBytes counts encoded bytes. The continuation uses the original
+        // string's 1-based inclusive UTF-16 coordinates.
         var readContent = spilledRaw
-        var readTruncated = false
-        if (ropMaxBytes > 0 && spilledByteSize > ropMaxBytes) {
-          readContent = spilledRaw.substring(0, ropMaxBytes)
-          readTruncated = true
-        }
+        if (spilledByteSize > pageBytes) readContent = reader._toolResultPrefix(spilledRaw, pageBytes)
         var readResponse = {
           action: "readresult", op: "read", resultFile: resultFilePath,
           totalLines: ropTotalLines, byteSize: spilledByteSize,
-          content: [{ type: "text", text: readContent + (readTruncated ? "\n[TRUNCATED at " + ropMaxBytes + " bytes. " + (spilledByteSize - ropMaxBytes) + " bytes remaining. Use op='slice' with fromLine/toLine or op='grep' with pattern to access remaining content.]" : "") }],
+          content: [{ type: "text", text: readContent }],
           estimatedTokens: Math.ceil(readContent.length / 4)
         }
-        if (readTruncated) readResponse.truncated = true
+        if (readContent.length < spilledRaw.length) {
+          readResponse.truncated = true
+          readResponse.next = { fromChar: readContent.length + 1, toChar: spilledRaw.length }
+          readResponse.content[0].text += "\n[TRUNCATED; continue with op='slice' fromChar=" + readResponse.next.fromChar + ", or op='grep' with a pattern.]"
+        }
         return readResponse
 
       } catch(readErr) {
@@ -15630,6 +15871,8 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
           }
 
           parent._registerOwnedResultFile(tempPath)
+          var caller = __miniAMcpCallingAgent.get()
+          if (caller && caller !== parent) caller._registerOwnedResultFile(tempPath)
           return tempPath
         }
 
@@ -15948,10 +16191,12 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
           var meta = isMap(params.meta) ? params.meta : __
           var useResultFile = toBoolean(params.resultToFile) === true
 
-          // Per-call threshold (overrides global); 0 = use global
-          var callSpillThreshold = isNumber(params.resultSizeThreshold) && params.resultSizeThreshold > 0
-            ? Math.floor(params.resultSizeThreshold)
-            : globalSpillThreshold
+          var resultOwner = __miniAMcpCallingAgent.get() || parent
+          var options = resultOptions(resultOwner)
+          var pinned = isNumber(params.resultSizeThreshold) && params.resultSizeThreshold >= 0
+            ? params.resultSizeThreshold : options.mcpproxythreshold
+          var callSpillThreshold = isNumber(pinned) ? Math.floor(pinned) : options._mcpproxyfallback || 0
+          var adaptiveSpill = isUnDef(pinned) && options.adaptivecontext === true && isMap(resultOwner._toolContextBudget)
 
           // Track if argumentsFile was used to suppress echoing large args
           var usedArgumentsFile = isString(params.argumentsFile) && params.argumentsFile.trim().length > 0
@@ -16000,7 +16245,7 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
             var resultJson = stringify(resultPayload, __, "")
             var resultText = resultJson
             var resultFormat = "json"
-            if (globalSpillToon && (isMap(resultPayload) || isArray(resultPayload))) {
+            if (toBoolean(options.mcpproxytoon) === true && (callSpillThreshold > 0 || adaptiveSpill) && (isMap(resultPayload) || isArray(resultPayload))) {
               try {
                 resultText = af.toTOON(resultPayload)
                 resultFormat = "toon"
@@ -16009,11 +16254,16 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
                 resultFormat = "json"
               }
             }
-            var resultByteSize = isString(resultText) ? resultText.length : 0
+            var resultByteSize = af.fromString2Bytes(resultText).length
+            var allowance
+            if (adaptiveSpill) {
+              allowance = resultOwner._allocateToolResult(options, resultByteSize, false)
+              callSpillThreshold = options.toolresultmaxinline > 0 ? Math.min(options.toolresultmaxinline, allowance.limit) : allowance.limit
+            }
 
             // Auto-spill when result exceeds threshold and file mode not already requested
             var autoSpilled = false
-            if (!useResultFile && callSpillThreshold > 0 && resultByteSize > callSpillThreshold) {
+            if (!useResultFile && (adaptiveSpill || callSpillThreshold > 0) && resultByteSize > callSpillThreshold) {
               useResultFile = true
               autoSpilled = true
             }
@@ -16043,17 +16293,18 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
                 spillReason + resultFile + " (auto-deleted at shutdown).",
                 "Size: " + resultByteSize + " bytes (~" + estTokens + " tokens).",
                 (toBoolean(args.usestdutils) === true
-                  ? "IMPORTANT: Call result_stat with resultFile='" + resultFile + "' first (size check). Then use result_read (full), result_head/result_tail (first/last N lines), result_grep (regex search), then result_slice (fromChar/toChar) or returned next arguments with the same file/pattern."
-                  : "IMPORTANT: To access this data call proxy-dispatch with action='readresult' and resultFile='" + resultFile + "'. Start with op='stat', then use op='read', op='head', op='grep', or op='slice' with fromChar/toChar; follow next arguments with the same file/pattern. Refetch only if the saved source is unsuitable.")
+                  ? "IMPORTANT: Use the preview if sufficient. Otherwise use result_grep directly, or result_slice (fromChar/toChar) or returned next arguments with the same file/pattern."
+                  : "IMPORTANT: To access this data call proxy-dispatch with action='readresult' and resultFile='" + resultFile + "'. Use the preview if sufficient. Otherwise use op='grep' or op='slice' with fromChar/toChar; follow next arguments with the same file/pattern. Refetch only if the saved source is unsuitable.")
               ]
               previewLines.push("Format: " + resultFormat.toUpperCase() + ".")
               if (isMap(resultPayload)) {
-                previewLines.push("Top-level keys: [" + Object.keys(resultPayload).join(", ") + "]")
+                previewLines.push("Top-level keys: [" + parent._toolResultPrefix(Object.keys(resultPayload).slice(0, 20).join(", "), 200) + "]")
               } else if (isArray(resultPayload)) {
                 previewLines.push("Result is an array with " + resultPayload.length + " element(s).")
               }
               var previewSource = isString(resultText) ? resultText : stringify(resultText, __, "")
-              var previewChars = previewSource.length > 300 ? previewSource.substring(0, 300) + "..." : previewSource
+              var previewChars = allowance ? parent._toolResultExcerpt(previewSource, allowance.preview, options.goal) : parent._toolResultPrefix(previewSource, 300)
+              if (previewChars.length < previewSource.length) previewChars += "..."
               if (isString(resultText) && resultText.length > 0) {
                 previewLines.push("Preview: " + previewChars)
               } else if (isString(previewSource) && previewSource.length > 0) {
@@ -16062,6 +16313,9 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
               contentText = previewLines.join("\n")
             } else {
               contentText = resultText
+            }
+            if (!allowance && options.adaptivecontext && resultOwner._toolContextBudget) {
+              resultOwner._chargeFixedToolResult(options, useResultFile ? af.fromString2Bytes(contentText).length : resultByteSize)
             }
 
             // Suppress echoing large parsed args when argumentsFile was used
@@ -16087,6 +16341,7 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
             if (isMap(result) && result.isError === true) responseObj.isError = true
             if (isMap(result) && isDef(result.outcome)) responseObj.outcome = result.outcome
             if (isMap(result) && isDef(result.retryable)) responseObj.retryable = result.retryable
+            resultOwner._traceToolSizing(options, toolName, resultByteSize, callSpillThreshold, useResultFile ? "spill" : "inline")
             if (autoSpilled) responseObj.autoSpilled = true
             if (!useResultFile && resultByteSize > 0) responseObj.estimatedTokens = Math.ceil(resultByteSize / 4)
 
@@ -16203,7 +16458,7 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
       }
       _proxyDispatchProps.op = {
         type       : "string",
-        description: "Sub-operation for action='readresult'. 'stat' (default, always use first): size/line count only. 'read': full content (after stat confirms size). 'head'/'tail': first/last N lines. 'slice': line or UTF-16 character range (do not mix). 'grep': matching lines or labeled excerpts; follow returned next arguments with the same file/pattern.",
+        description: "Sub-operation for action='readresult'. 'stat' (default): size/line count only. 'read': full content (when size fits). 'head'/'tail': first/last N lines. 'slice': line or UTF-16 character range (do not mix). 'grep': matching lines or labeled excerpts; follow returned next arguments with the same file/pattern.",
         enum       : [ "stat", "read", "head", "tail", "slice", "grep" ]
       }
       _proxyDispatchProps.fromLine = { type: "integer", description: "For op='slice': 1-based start line.", minimum: 1 }
@@ -16241,7 +16496,7 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
       }
       fnsMeta["result_stat"] = {
         name       : "result_stat",
-        description: "Get metadata (byte size, line count, token estimate) of a spilled result file. ALWAYS call this first before reading content to avoid context overflow.",
+        description: "Get metadata (byte size, line count, token estimate) of a spilled result file. Use when size or line count is unknown.",
         inputSchema: {
           type      : "object",
           properties: { resultFile: { type: "string", description: "Path returned in 'resultFile' from a prior proxy-dispatch call." } },
@@ -16255,12 +16510,12 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
       }
       fnsMeta["result_read"] = {
         name       : "result_read",
-        description: "Read full content of a spilled result file inline. Use only after result_stat confirms the file is small enough. Set maxBytes (e.g. 50000) to cap the response on large files.",
+        description: "Read full content of a spilled result file inline. Use when the reported size fits. Set maxBytes (e.g. 50000) to cap the response on large files.",
         inputSchema: {
           type      : "object",
           properties: {
             resultFile: { type: "string", description: "Path to the spilled result file." },
-            maxBytes  : { type: "integer", minimum: 0, description: "Max bytes to return (0 = auto-cap at ~16KB). Recommended: 50000." }
+            maxBytes  : { type: "integer", minimum: 0, description: "Max bytes to return (0 = automatic page size). Recommended: 50000." }
           },
           required: ["resultFile"]
         }
@@ -17412,6 +17667,7 @@ MiniA.prototype._executeParallelToolBatch = function(batch, options) {
   if (entries.length === 0) return []
 
   var parent = this
+  var model = options && options.model
   var results = []
 
   var execFn = function(entry, index) {
@@ -17555,8 +17811,11 @@ MiniA.prototype._executeParallelToolBatch = function(batch, options) {
   }
 
   var seq = entries.length <= 1
-  results = pForEach(entries, execFn, errFn, seq)
-  return this._reconcileParallelToolBatchResults(entries, results)
+  // Explicit actions can run on separate workers after the model call returned.
+  results = pForEach(entries, function(entry, index) {
+    return parent._withTraceModel(model, function() { return execFn(entry, index) })
+  }, errFn, seq)
+  return this._withTraceModel(model, function() { return parent._reconcileParallelToolBatchResults(entries, results) })
 }
 
 MiniA.prototype._deduplicateContext = function(contextArray) {
@@ -18068,7 +18327,15 @@ MiniA.prototype._runCommand = function(args) {
         try { _r = shellExec.get(0) } finally { this._endToolMutation() }
         if (this._supervised) args.exitcode = _r.exitcode
         args.output = _r.stdout + (isDef(_r.stderr) && _r.stderr.length > 0 ? "\n[stderr] " + _r.stderr : "")
-        args.output = this._truncateShellOutput(args.output, shellMaxBytesValue)
+        // Keep the established shell limit. Preserve a recoverable full copy
+        // when the session already offers a spill reader.
+        var opts = this._sessionArgs
+        if (!shellMaxBytesValue && isMap(opts) && opts.adaptivecontext && this._toolContextBudget &&
+            args.output.length > 8000 && this._canReadSpilledResults(opts)) {
+          args.output = this._deliverToolText(opts, "shell", args.output, 8000, 0, this._truncateShellOutput(args.output, 8000)).text
+        } else {
+          args.output = this._truncateShellOutput(args.output, shellMaxBytesValue)
+        }
         args.executedCommand = finalCommand
         global.__mini_a_metrics.shell_commands_executed.inc()
         var afterShellResult = this._runHook("after_shell", {
@@ -18188,6 +18455,7 @@ MiniA.prototype._buildChildMcpHandoffArgs = function(goal, request, parentArgs) 
     handoff.mcpproxy = true
     handoff.mcpproxyallow = selected.join(",")
     if (isNumber(parentArgs.mcpproxythreshold)) handoff.mcpproxythreshold = parentArgs.mcpproxythreshold
+    else if (isNumber(parentArgs._mcpproxyfallback)) handoff._mcpproxyfallback = parentArgs._mcpproxyfallback
     if (toBoolean(parentArgs.mcpproxytoon) === true) handoff.mcpproxytoon = true
   } else {
     handoff.mcpdynamic = false
@@ -19414,6 +19682,8 @@ MiniA.prototype.init = function(args) {
       { name: "shellmaxbytes", type: "number", default: __ },
       { name: "toolcachettl", type: "number", default: __ },
       { name: "mcplazy", type: "boolean", default: false },
+      { name: "adaptivecontext", type: "boolean", default: true },
+      { name: "maxcontextdiscovery", type: "boolean", default: true },
       { name: "contextguard", type: "boolean", default: false },
       { name: "contextguardbudget", type: "number", default: 0 },
       { name: "toolresultmaxinline", type: "number", default: __ },
@@ -19421,7 +19691,7 @@ MiniA.prototype.init = function(args) {
       { name: "usedecide", type: "boolean", default: __ },
       { name: "llmcomplexity", type: "boolean", default: __ },
       { name: "mcpproxy", type: "boolean", default: false },
-      { name: "mcpproxythreshold", type: "number", default: 0 },
+      { name: "mcpproxythreshold", type: "number", default: __ },
       { name: "mcpproxytoon", type: "boolean", default: false },
       { name: "toolargcheck", type: "boolean", default: true },
       { name: "toolargrepair", type: "boolean", default: true },
@@ -19471,7 +19741,7 @@ MiniA.prototype.init = function(args) {
       { name: "delegationmaxretries", type: "number", default: 2 },
       { name: "delegationmaxrepairs", type: "number", default: 2 },
       { name: "autodelegation", type: "boolean", default: false },
-      { name: "autodelegationthreshold", type: "number", default: 8192 },
+      { name: "autodelegationthreshold", type: "number", default: __ },
       { name: "autodelegationmaxperstep", type: "number", default: 2 },
       { name: "noisytools", type: "string", default: "" },
       { name: "subtasks", type: "string", default: "" },
@@ -19567,8 +19837,8 @@ MiniA.prototype.init = function(args) {
     args["mini-a-docs"] = _$(toBoolean(isDef(args["mini-a-docs"]) ? args["mini-a-docs"] : args.miniadocs), "args['mini-a-docs']").isBoolean().default(false)
     args.usedelegation = _$(toBoolean(args.usedelegation), "args.usedelegation").isBoolean().default(false)
     args.autodelegation = _$(toBoolean(args.autodelegation), "args.autodelegation").isBoolean().default(false)
-    args.autodelegationthreshold = _$(args.autodelegationthreshold, "args.autodelegationthreshold").isNumber().default(8192)
-    if (args.autodelegationthreshold <= 0) args.autodelegationthreshold = 8192
+    args.autodelegationthreshold = _$(args.autodelegationthreshold, "args.autodelegationthreshold").isNumber().default(__)
+    if (args.autodelegationthreshold <= 0) args.autodelegationthreshold = __
     args.autodelegationmaxperstep = _$(args.autodelegationmaxperstep, "args.autodelegationmaxperstep").isNumber().default(2)
     if (args.autodelegationmaxperstep <= 0) args.autodelegationmaxperstep = 1
     args.noisytools = _$(args.noisytools, "args.noisytools").isString().default("")
@@ -20256,6 +20526,7 @@ MiniA.prototype.init = function(args) {
                     context      : currentCtx,
                     contextId    : isObject(currentCtx) ? currentCtx.contextId : __,
                     updateContext: false,
+                    nativeDelivery: true,
                     error        : hasError || (isObject(normalized) && normalized.hasError === true)
                   })
                 }
@@ -20298,7 +20569,23 @@ MiniA.prototype.init = function(args) {
             mcp.callTool = (toolName, params, meta) => {
               var ctx = __
               if (isObject(meta) && isObject(meta.__miniACallContext)) ctx = meta.__miniACallContext
-              return parent._executeToolWithCache(id, toolName, params, ctx)
+              var result = parent._executeToolWithCache(id, toolName, params, ctx)
+              var receiver = __miniAMcpCallingAgent.get() || parent
+              var opts = receiver._sessionArgs
+              if (isDef(ctx) || mcpConfig.id === "mini-a-mcp-proxy" || !isMap(opts) || !receiver._toolContextBudget ||
+                  !isMap(result) || result.isError || result.error || !isArray(result.content) ||
+                  result.content.length !== 1 || result.content[0].type !== "text" || !isString(result.content[0].text) ||
+                  isDef(result.structuredContent)) return result
+              var value = result.content[0].text
+              var allocation = opts.toolresultmaxinline > 0 ? { limit: opts.toolresultmaxinline, preview: 0 }
+                : receiver._allocateToolResult(opts, af.fromString2Bytes(value).length, false)
+              if (!allocation) return result
+              var output = receiver._deliverToolText(opts, toolName, value, allocation.limit, allocation.preview)
+              if (opts.toolresultmaxinline > 0) receiver._chargeFixedToolResult(opts, af.fromString2Bytes(output.text).length)
+              if (output.text === value) return result
+              var bounded = Object.assign({}, result)
+              bounded.content = [Object.assign({}, result.content[0], { text: output.text })]
+              return bounded
             }
           }
 
@@ -20508,15 +20795,14 @@ MiniA.prototype._buildRunPrompt = function(args) {
         baseRules.push("Do not call a tool named 'json' unless explicitly listed in available tools; otherwise return the JSON response directly.")
       }
       baseRules.push("'list'/'search' default to format='compact' (lowest cost). Schema retrieval requires format='detail' and includeInputSchema=true. Use action='status' to check catalogHash before re-listing.")
-      var spillThreshold = isNumber(args.mcpproxythreshold) && args.mcpproxythreshold > 0
-        ? args.mcpproxythreshold : 0
+      var spillThreshold = isNumber(args.mcpproxythreshold) ? args.mcpproxythreshold : args.adaptivecontext === false ? args._mcpproxyfallback || 0 : 0
       var spillToon = toBoolean(args.mcpproxytoon) === true && spillThreshold > 0
       var spillNote = spillThreshold > 0
         ? "Results over " + spillThreshold + " bytes (~" + Math.ceil(spillThreshold / 4) + " tok) auto-spill to a temp file." + (spillToon ? " (TOON format)" : "")
-        : "Set mcpproxythreshold=<bytes> to enable auto-spill, or pass resultToFile=true manually."
+        : "Omitted spill limits use the active context policy. Pass resultToFile=true for a file handoff."
       var spillReadTool = toBoolean(args.usestdutils) === true
-        ? "the result_* tools (result_stat first, then result_read/result_head/result_tail/result_slice/result_grep)"
-        : "action='readresult' with op='stat' first, then op='read'/'head'/'tail'/'slice'/'grep'"
+        ? "the result_* tools (result_read/result_head/result_tail/result_slice/result_grep)"
+        : "action='readresult' with op='read'/'head'/'tail'/'slice'/'grep'"
       baseRules.push(
         "For large MCP payloads: pass 'argumentsFile' to load arguments from disk, 'resultToFile=true' or 'resultSizeThreshold' to spill results to a temp file. " +
         spillNote + " ~4 chars = 1 token. " +
@@ -21094,7 +21380,8 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       { name: "contextvirtualization", type: "boolean", default: false },
       { name: "contextvirtualizationshadow", type: "boolean", default: false },
       { name: "maxcontext", type: "number", default: 0 },
-      { name: "maxcontextdiscovery", type: "boolean", default: false },
+      { name: "adaptivecontext", type: "boolean", default: true },
+      { name: "maxcontextdiscovery", type: "boolean", default: true },
       { name: "contextguard", type: "boolean", default: false },
       { name: "contextguardbudget", type: "number", default: 0 },
       { name: "toolresultmaxinline", type: "number", default: __ },
@@ -21140,7 +21427,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       { name: "toolfallback", type: "boolean", default: false },
       { name: "mcpproxy", type: "boolean", default: false },
       { name: "mcpproxynative", type: "boolean", default: true },
-      { name: "mcpproxythreshold", type: "number", default: 0 },
+      { name: "mcpproxythreshold", type: "number", default: __ },
       { name: "mcpproxytoon", type: "boolean", default: false },
       { name: "mcpproxyallow", type: "string", default: __ },
       { name: "mcpproxydeny", type: "string", default: __ },
@@ -21262,15 +21549,12 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     if (isNumber(args.shelltimeout) && args.shelltimeout <= 0) args.shelltimeout = __
     args.shellmaxbytes = _$(args.shellmaxbytes, "args.shellmaxbytes").isNumber().default(__)
     if (isNumber(args.shellmaxbytes) && args.shellmaxbytes <= 0) args.shellmaxbytes = __
-    args.mcpproxythreshold = _$(args.mcpproxythreshold, "args.mcpproxythreshold").isNumber().default(0)
+    args.mcpproxythreshold = _$(args.mcpproxythreshold, "args.mcpproxythreshold").isNumber().default(__)
     if (isNumber(args.mcpproxythreshold) && args.mcpproxythreshold < 0) args.mcpproxythreshold = 0
-    // Prevent auto-delegation from summarizing content that the proxy already passes inline:
-    // if the proxy is configured to allow content up to N bytes through without spilling,
-    // auto-delegation should not compress it either.
-    if (args.mcpproxythreshold > 0 && args.autodelegation === true &&
-        args.autodelegationthreshold < args.mcpproxythreshold) {
-      args.autodelegationthreshold = args.mcpproxythreshold
-    }
+    // An omitted delegation threshold keeps the legacy proxy/preset floor.
+    // Keep an explicitly configured threshold independent of spill tuning.
+    var fallbackSpill = isNumber(args.mcpproxythreshold) ? args.mcpproxythreshold : args._mcpproxyfallback || 0
+    var summaryThreshold = args.autodelegationthreshold > 0 ? args.autodelegationthreshold : Math.max(8192, fallbackSpill)
     args.mcpproxytoon = _$(toBoolean(args.mcpproxytoon), "args.mcpproxytoon").isBoolean().default(false)
     args.mcpproxyallow = _$(args.mcpproxyallow, "args.mcpproxyallow").isString().default(__)
     args.mcpproxydeny = _$(args.mcpproxydeny, "args.mcpproxydeny").isString().default(__)
@@ -21359,6 +21643,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
     }
 
     this._sessionArgs = args
+    this._toolContextBudget = __
     this._contextDiscoveryLast = __
     this._lastReportedUsage = __
     this._initDecisionRuntime(args)
@@ -21408,7 +21693,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       preferredOrder: routeOrder.length > 0 ? routeOrder : MiniAToolRouter.DEFAULT_ORDER,
       allow         : routeAllow,
       deny          : routeDeny,
-      proxyThreshold: isNumber(args.routerproxythreshold) ? args.routerproxythreshold : args.mcpproxythreshold
+      proxyThreshold: isNumber(args.routerproxythreshold) ? args.routerproxythreshold : fallbackSpill
     })
     this._routeHistory = {}
     this._configurePlanUpdates(args)
@@ -22258,6 +22543,12 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
         return true
       }
 
+      var newestObservation
+      if (args.adaptivecontext === true && stepBudget && allEntries.length > 0) {
+        var newest = allEntries.length - 1
+        if (/^\[OBS /.test(allEntries[newest]) && includeEntry(newest, false)) newestObservation = selectedEntries.pop()
+      }
+
       // Include anchor entries that frame the run, including loaded skills.
       for (var anchorIndex = 0; anchorIndex < allEntries.length; anchorIndex++) {
         if (isPromptContextAnchor(allEntries[anchorIndex])) includeEntry(anchorIndex, false)
@@ -22328,8 +22619,8 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 " File: " + retroTempPath +
                 " | Size: " + obsContent.length + " bytes (~" + estTokens + " tokens)." +
                 (toBoolean(args.usestdutils) === true
-                  ? " | IMPORTANT: Call result_stat resultFile='" + retroTempPath + "' first (size check). Then search with result_grep; use result_slice fromChar/toChar or follow next arguments (same file/pattern). Refetch only if the saved source is unsuitable.]"
-                  : " | IMPORTANT: Use proxy-dispatch action='readresult' resultFile='" + retroTempPath + "' to access. Start with op='stat', then op='read', op='head', op='grep', or op='slice' with fromChar/toChar; follow next arguments with the same file/pattern. Refetch only if the saved source is unsuitable.]")
+                  ? " | IMPORTANT: Search directly with result_grep resultFile='" + retroTempPath + "'; use result_slice fromChar/toChar or follow next arguments (same file/pattern). Refetch only if the saved source is unsuitable.]"
+                  : " | IMPORTANT: Use proxy-dispatch action='readresult' resultFile='" + retroTempPath + "' to access. Use op='grep' or op='slice' with fromChar/toChar; follow next arguments with the same file/pattern. Refetch only if the saved source is unsuitable.]")
               // Patch the live context entry so future selectPromptContext calls see
               // the notice directly and do not retro-spill the same data again.
               if (i >= 0 && i < runtime.context.length && runtime.context[i] === entry) {
@@ -22361,6 +22652,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
         }
       }
 
+      if (isDef(newestObservation)) selectedEntries.push(newestObservation)
       return selectedEntries
     }
 
@@ -22617,37 +22909,28 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       }
       if (!hasError && isString(observation) && observation.length > 0) {
         var inlineLimit = this._getToolResultInlineLimit(args, 0)
-        var isProxySpill = isMap(rawResult) && rawResult.autoSpilled === true && isString(rawResult.resultFile)
+        var delivery = isMap(resultEnvelope) ? resultEnvelope.rawResult : rawResult
+        var proxyDelivery = isMap(delivery) && delivery.action === "call" && isMap(delivery.connection)
+        var isProxySpill = isMap(delivery) && isString(delivery.resultFile)
+        var autoLimit
         var _RESULT_ALIAS_NAMES = { "result_stat":true, "result_read":true, "result_head":true, "result_tail":true, "result_slice":true, "result_grep":true }
         var isReadresultCall = (_RESULT_ALIAS_NAMES[toolName] === true) ||
           (toolName === "proxy-dispatch" && isMap(params) && params.action === "readresult")
+        if (isMap(delivery) && delivery.action === "readresult") isReadresultCall = true
         if (isReadresultCall) {
           if (!isMap(runtime.retrievalObservations)) runtime.retrievalObservations = {}
           runtime.retrievalObservations["[OBS " + stepLabel + "]"] = true
         }
-        if (inlineLimit > 0 && !isProxySpill && !isReadresultCall && observation.length > inlineLimit) {
-          try {
-            var obsTempFile = java.nio.file.Files.createTempFile("mini-a-tool-obs-", ".txt")
-            var obsTempPath = String(obsTempFile.toAbsolutePath())
-            io.writeFileString(obsTempPath, observation)
-            fileAccessOwner._registerOwnedResultFile(obsTempPath)
-            if (isFunction(MiniA._registerProxyTempFile)) MiniA._registerProxyTempFile(obsTempPath)
-            var obsTokens = Math.ceil(observation.length / 4)
-            observation = "[Observation spilled to temporary file to protect context (auto-deleted at shutdown)." +
-              " File: " + obsTempPath +
-              " | Size: " + observation.length + " bytes (~" + obsTokens + " tokens)." +
-              (toBoolean(args.usestdutils) === true
-                ? " | IMPORTANT: Call result_stat resultFile='" + obsTempPath + "' first (size check). Then search with result_grep; use result_slice fromChar/toChar or follow next arguments (same file/pattern). Refetch only if the saved source is unsuitable.]"
-                : " | IMPORTANT: Use proxy-dispatch action='readresult' resultFile='" + obsTempPath + "' to inspect it. Start with op='stat', then use op='head', op='grep', or op='slice' with fromChar/toChar; follow next arguments with the same file/pattern. Refetch only if the saved source is unsuitable.]")
-            rawResult = {
-              autoSpilled: true,
-              resultFile : obsTempPath,
-              tool       : toolName,
-              byteSize   : io.fileInfo(obsTempPath).size
-            }
-          } catch(obsSpillErr) {
-            observation = observation.substring(0, inlineLimit) + "\n[TRUNCATED at " + inlineLimit + " bytes. Full observation could not be spilled to a temporary file.]"
+        if (details.nativeDelivery !== true && !isReadresultCall && !isProxySpill && !(proxyDelivery && this._toolContextBudget && !args.toolresultmaxinline)) {
+          var size = af.fromString2Bytes(observation).length
+          if (!args.toolresultmaxinline && !proxyDelivery && toolName !== "shell") autoLimit = this._allocateToolResult(args, size, false)
+          if (autoLimit) inlineLimit = autoLimit.limit
+          if (autoLimit || inlineLimit > 0) {
+            var output = this._deliverToolText(args, toolName, observation, inlineLimit, autoLimit ? autoLimit.preview : 0)
+            observation = output.text
+            if (output.resultFile) rawResult = { autoSpilled: true, resultFile: output.resultFile, tool: toolName, byteSize: output.bytes }
           }
+          if (!autoLimit && !proxyDelivery) this._chargeFixedToolResult(args, af.fromString2Bytes(observation).length)
         }
       }
       if (!hasError && isString(toolName) && toolName.length > 0) {
@@ -22715,7 +22998,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           var _isNoisyTool = isMap(args._noisyToolSet) && args._noisyToolSet[toolName.toLowerCase()] === true
           var _obsSize = isString(observation) ? observation.length : (isDef(rawResult) ? stringify(rawResult, __, "").length : 0)
           var _autoDelegCap = isNumber(args.autodelegationmaxperstep) ? args.autodelegationmaxperstep : 2
-          if ((_isNoisyTool || _obsSize >= args.autodelegationthreshold) && runtime._autoDelegationThisStep < _autoDelegCap) {
+          if ((_isNoisyTool || _obsSize >= summaryThreshold) && runtime._autoDelegationThisStep < _autoDelegCap) {
             var _summaryDecision = this._orchestrationDecision("summary_delegation", args,
               { goal: String(args.goal || "").substring(0, 2000), tool: toolName, size: _obsSize,
                 preview: String(observation || "").substring(0, 1500) },
@@ -23002,97 +23285,6 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       checkAndSummarizeContext()
       var stepStartTime = now()
       global.__mini_a_metrics.steps_taken.inc()
-      var promptBuildStart = now()
-      var stateSnapshot = getStateSnapshot()
-      if (args.debug || args.verbose) {
-        this.fnI("info", `[STATE before step ${step + 1}] ${stateSnapshot}`)
-      }
-      // Use selective context to reduce prompt size while preserving key information.
-      // The state snapshot is rendered once via CURRENT STATE: {{{state}}} below -- it is
-      // deliberately not also unshifted into progressEntries (that duplicated the entire
-      // memory snapshot in "full" inject mode on every step).
-      var contextMaxTokens = (getEffectiveContextBudget() || 4000) - (this._memoryPromptTokens || 0)
-      var fixedRequestTokens = Math.max(this._estimateTokens(stateSnapshot) + 500, 1000)
-      var commsObservation = ""
-      var stepRecovery = makeBudgetRecovery(() => {
-        var rebuilt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
-          goalBlock: cachedGoalBlock, hookContextBlock: cachedHookContextBlock,
-          progress: selectPromptContext(promptContextBudget).filter(function(entry) { return entry !== commsObservation }).join("\n"), state: getStateSnapshot()
-        })
-        if (commsObservation) rebuilt += "\n" + commsObservation
-        rebuilt = this._maybeInjectPlanReminder(rebuilt, runtime.currentStepNumber, maxSteps)
-        rebuilt = this._injectSimplePlanStepContext(rebuilt)
-        return this._maybeInjectRepeatedActionWarning(rebuilt, runtime)
-      })
-      if (isObject(this._historyVm) && !this._historyVm.degraded && (this._historyVm.enabled || this._historyVm.shadow)) {
-        this._prepareHistoryVmProjection(runtime.currentStepNumber)
-        if (this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow &&
-            (args.maxcontextdiscovery !== true || args.maxcontext > 0)) {
-          this._prepareContextInvocation(this._getActiveConversationLLM(), cachedGoalBlock + cachedHookContextBlock + stateSnapshot, "executor",
-            merge(stepRecovery, { progressReserveTokens: Math.min(4096, Math.floor(contextMaxTokens * 0.2)) }, true))
-        }
-        try { fixedRequestTokens += this._estimateTokens(stringify(this._getActiveConversationLLM().getGPT().getConversation(), __, "")) } catch(ignoreHistoryVmConversationSize) {}
-        fixedRequestTokens += this._estimateTokens(cachedGoalBlock + cachedHookContextBlock)
-        fixedRequestTokens += this._estimateTokens(stringify(this.mcpTools || [], __, ""))
-      }
-      var remainingContextTokens = contextMaxTokens - fixedRequestTokens
-      // An automatic target must not starve the executor of every new result.
-      // Explicit ceilings still apply to the complete request at dispatch.
-      var promptContextBudget = isObject(this._historyVm) && this._historyVm.enabled === true && this._getExplicitContextBudget(args) > 0
-        ? Math.max(0, remainingContextTokens)
-        : Math.max(2000, remainingContextTokens)
-      // VM-PLAN.md #5: overflow recovery must report the unsatisfiable budget and
-      // must not endlessly retry the same oversized request. A single one-time
-      // warning previously left the agent silently starved (0 progress tokens)
-      // for the rest of the run, re-sending the identical oversized fixed/protected
-      // content every step. Track consecutive overflow steps and force a stop
-      // (with an IN_PROGRESS summary, same pattern as the other hard ceilings
-      // above) once retrying clearly cannot recover.
-      if (isObject(this._historyVm) && this._historyVm.enabled === true && this._getExplicitContextBudget(args) > 0 && remainingContextTokens < 0 &&
-          (!this._historyVm.contextVirtualization || this._historyVm.contextVirtualizationShadow)) {
-        runtime.historyVmBudgetOverflowStreak = (runtime.historyVmBudgetOverflowStreak || 0) + 1
-        if (runtime.historyVmBudgetWarned !== true) {
-          runtime.historyVmBudgetWarned = true
-          this.fnI("warn", "History VM protected/fixed request content exceeds the effective context budget by ~" + Math.abs(remainingContextTokens) + " tokens; no runtime history was selected.")
-        }
-        var historyVmOverflowHardLimit = 5
-        if (runtime.historyVmBudgetOverflowStreak >= historyVmOverflowHardLimit) {
-          runtime.context.push(`[OBS LIMIT] History VM protected/fixed request content has exceeded the effective context budget for ${runtime.historyVmBudgetOverflowStreak} consecutive steps (~${Math.abs(remainingContextTokens)} tokens over); stopping instead of retrying the same oversized request.`)
-          this._recordPlanActivity("step-limit", {
-            step       : runtime.currentStepNumber,
-            status     : "IN_PROGRESS",
-            description: "History VM budget unsatisfiable across consecutive steps",
-            result     : this._summarizeRecentContext(runtime),
-            force      : true
-          })
-          runtime.historyVmBudgetCeilingHit = true
-          break
-        }
-      } else {
-        runtime.historyVmBudgetOverflowStreak = 0
-      }
-      var progressEntries = selectPromptContext(promptContextBudget)
-      var prompt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
-        goalBlock      : cachedGoalBlock,
-        hookContextBlock: cachedHookContextBlock,
-        progress       : progressEntries.join("\n"),
-        state          : stateSnapshot
-      })
-      // Deliver after history selection so a fresh inbox cannot be filtered out or
-      // summarized away before the receiving model has seen it once.
-      commsObservation = this._drainCommsObservation()
-      if (commsObservation) {
-        prompt += "\n" + commsObservation
-        runtime.context.push(commsObservation)
-        markContextDirty()
-      }
-      if (this._supervised) prompt += "\n[ACTIVE CONTRACT] " + this._supervised.boundInstructions + "\n[REQUIRED CHECKS] " + stringify(this._supervised.contract.checks, __, "")
-      prompt = this._maybeInjectPlanReminder(prompt, runtime.currentStepNumber, maxSteps)
-      prompt = this._injectSimplePlanStepContext(prompt)
-      prompt = this._maybeInjectRepeatedActionWarning(prompt, runtime)
-      var promptBuildMs = now() - promptBuildStart
-      if (promptBuildMs > 0) global.__mini_a_metrics.step_prompt_build_ms.getAdd(promptBuildMs)
-
       var contextTokens = getCachedContextTokens()
       global.__mini_a_metrics.max_context_tokens.set(Math.max(global.__mini_a_metrics.max_context_tokens.get(), contextTokens))
       
@@ -23273,6 +23465,104 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       var currentLLM = useLowCost ? this.lc_llm : this.llm
       var llmType = useLowCost ? "low-cost" : "main"
       
+      var promptBuildStart = now()
+      var stateSnapshot = getStateSnapshot()
+      if (args.debug || args.verbose) {
+        this.fnI("info", `[STATE before step ${step + 1}] ${stateSnapshot}`)
+      }
+      // Use selective context to reduce prompt size while preserving key information.
+      // The state snapshot is rendered once via CURRENT STATE: {{{state}}} below -- it is
+      // deliberately not also unshifted into progressEntries (that duplicated the entire
+      // memory snapshot in "full" inject mode on every step).
+      var fixedPrompt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
+        goalBlock: cachedGoalBlock, hookContextBlock: cachedHookContextBlock, progress: "", state: stateSnapshot
+      })
+      var contextMaxTokens = (getEffectiveContextBudget() || 4000) - (this._memoryPromptTokens || 0)
+      var fixedRequestTokens = Math.max(this._estimateTokens(stateSnapshot) + 500, 1000)
+      var commsObservation = ""
+      var stepRecovery = makeBudgetRecovery(() => {
+        var rebuilt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
+          goalBlock: cachedGoalBlock, hookContextBlock: cachedHookContextBlock,
+          progress: selectPromptContext(promptContextBudget).filter(function(entry) { return entry !== commsObservation }).join("\n"), state: getStateSnapshot()
+        })
+        if (commsObservation) rebuilt += "\n" + commsObservation
+        rebuilt = this._maybeInjectPlanReminder(rebuilt, runtime.currentStepNumber, maxSteps)
+        rebuilt = this._injectSimplePlanStepContext(rebuilt)
+        return this._maybeInjectRepeatedActionWarning(rebuilt, runtime)
+      })
+      if (isObject(this._historyVm) && !this._historyVm.degraded && (this._historyVm.enabled || this._historyVm.shadow)) {
+        this._prepareHistoryVmProjection(runtime.currentStepNumber)
+        if (this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow &&
+            (args.maxcontextdiscovery !== true || args.maxcontext > 0)) {
+          this._prepareContextInvocation(this._getActiveConversationLLM(), cachedGoalBlock + cachedHookContextBlock + stateSnapshot, "executor",
+            merge(stepRecovery, { progressReserveTokens: Math.min(4096, Math.floor(contextMaxTokens * 0.2)) }, true))
+        }
+        try { fixedRequestTokens += this._estimateTokens(stringify(this._getActiveConversationLLM().getGPT().getConversation(), __, "")) } catch(ignoreHistoryVmConversationSize) {}
+        fixedRequestTokens += this._estimateTokens(cachedGoalBlock + cachedHookContextBlock)
+        fixedRequestTokens += this._estimateTokens(stringify(this.mcpTools || [], __, ""))
+      }
+      // Resolve headroom after any VM projection has compacted provider history.
+      var stepBudget = this._toolContextHeadroom(args, currentLLM, fixedPrompt)
+      var remainingContextTokens = stepBudget ? stepBudget.remaining : contextMaxTokens - fixedRequestTokens
+      // An automatic target must not starve the executor of every new result.
+      // Explicit ceilings still apply to the complete request at dispatch.
+      var promptContextBudget = Math.max(2000, remainingContextTokens)
+      if (stepBudget) promptContextBudget = Math.min(32768, remainingContextTokens)
+      else if (isObject(this._historyVm) && this._historyVm.enabled === true && this._getExplicitContextBudget(args) > 0) {
+        promptContextBudget = Math.max(0, remainingContextTokens)
+      }
+      // VM-PLAN.md #5: overflow recovery must report the unsatisfiable budget and
+      // must not endlessly retry the same oversized request. A single one-time
+      // warning previously left the agent silently starved (0 progress tokens)
+      // for the rest of the run, re-sending the identical oversized fixed/protected
+      // content every step. Track consecutive overflow steps and force a stop
+      // (with an IN_PROGRESS summary, same pattern as the other hard ceilings
+      // above) once retrying clearly cannot recover.
+      if (isObject(this._historyVm) && this._historyVm.enabled === true && this._getExplicitContextBudget(args) > 0 && contextMaxTokens - fixedRequestTokens < 0 &&
+          (!this._historyVm.contextVirtualization || this._historyVm.contextVirtualizationShadow)) {
+        runtime.historyVmBudgetOverflowStreak = (runtime.historyVmBudgetOverflowStreak || 0) + 1
+        if (runtime.historyVmBudgetWarned !== true) {
+          runtime.historyVmBudgetWarned = true
+          this.fnI("warn", "History VM protected/fixed request content exceeds the effective context budget by ~" + (fixedRequestTokens - contextMaxTokens) + " tokens; no runtime history was selected.")
+        }
+        var historyVmOverflowHardLimit = 5
+        if (runtime.historyVmBudgetOverflowStreak >= historyVmOverflowHardLimit) {
+          runtime.context.push(`[OBS LIMIT] History VM protected/fixed request content has exceeded the effective context budget for ${runtime.historyVmBudgetOverflowStreak} consecutive steps (~${fixedRequestTokens - contextMaxTokens} tokens over); stopping instead of retrying the same oversized request.`)
+          this._recordPlanActivity("step-limit", {
+            step       : runtime.currentStepNumber,
+            status     : "IN_PROGRESS",
+            description: "History VM budget unsatisfiable across consecutive steps",
+            result     : this._summarizeRecentContext(runtime),
+            force      : true
+          })
+          runtime.historyVmBudgetCeilingHit = true
+          break
+        }
+      } else {
+        runtime.historyVmBudgetOverflowStreak = 0
+      }
+      var progressEntries = selectPromptContext(promptContextBudget)
+      var prompt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
+        goalBlock      : cachedGoalBlock,
+        hookContextBlock: cachedHookContextBlock,
+        progress       : progressEntries.join("\n"),
+        state          : stateSnapshot
+      })
+      // Deliver after history selection so a fresh inbox cannot be filtered out or
+      // summarized away before the receiving model has seen it once.
+      commsObservation = this._drainCommsObservation()
+      if (commsObservation) {
+        prompt += "\n" + commsObservation
+        runtime.context.push(commsObservation)
+        markContextDirty()
+      }
+      if (this._supervised) prompt += "\n[ACTIVE CONTRACT] " + this._supervised.boundInstructions + "\n[REQUIRED CHECKS] " + stringify(this._supervised.contract.checks, __, "")
+      prompt = this._maybeInjectPlanReminder(prompt, runtime.currentStepNumber, maxSteps)
+      prompt = this._injectSimplePlanStepContext(prompt)
+      prompt = this._maybeInjectRepeatedActionWarning(prompt, runtime)
+      var promptBuildMs = now() - promptBuildStart
+      if (promptBuildMs > 0) global.__mini_a_metrics.step_prompt_build_ms.getAdd(promptBuildMs)
+
       // Inform about escalation
       if (modelLock === "auto" && this._use_lc && shouldEscalate && step > 0) {
         var escalationDisplay
@@ -23324,6 +23614,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       // mirroring the non-streaming promptWithStats fallback.
       var currentModelConfig = useLowCost ? this._oaf_lc_model : this._oaf_model
       var currentModelRole = useLowCost ? "lc" : "main"
+      var actionModelRole = currentModelRole
       var isOllamaToolJsonConflict = this._shouldDisableStreamingForOllamaToolCallTurn(
         currentModelConfig,
         this._useToolsActual === true,
@@ -23791,6 +24082,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           this._recordConversationContextUsage(fallbackStats, this.llm)
 
           rmsg = fallbackResponseWithStats.response
+          actionModelRole = "main"
           if (args.showthinking) {
             // Use raw field if available (promptJSONWithStatsRaw), else fall back to response (rawPromptWithStats)
             var fallbackRawForThinking = isDef(fallbackResponseWithStats.raw) ? fallbackResponseWithStats.raw : fallbackResponseWithStats.response
@@ -23835,6 +24127,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             recoveredToolPayload = this._recoverToolCallPayload(responseWithStats, this.mcpToolNames, {
               useshell: args.useshell
             })
+            if (isArray(recoveredToolPayload) && recoveredToolPayload.length > 0) actionModelRole = currentModelRole
             if (!(isArray(recoveredToolPayload) && recoveredToolPayload.length > 0)) {
               recoveredToolPayload = this._recoverToolCallPayload(rmsg, this.mcpToolNames, {
                 useshell: args.useshell
@@ -23844,6 +24137,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               recoveredToolPayload = this._recoverToolCallPayloadFromConversation(currentLLM, this.mcpToolNames, {
                 useshell: args.useshell
               })
+              if (isArray(recoveredToolPayload) && recoveredToolPayload.length > 0) actionModelRole = currentModelRole
             }
           }
           if (isArray(recoveredToolPayload) && recoveredToolPayload.length > 0) {
@@ -23956,6 +24250,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
 
       if (isMap(recoveredMsgFromEnvelope) || isArray(recoveredMsgFromEnvelope)) {
         msg = recoveredMsgFromEnvelope
+        actionModelRole = currentModelRole
         recoveredFromEnvelopeApplied = true
       }
 
@@ -24213,7 +24508,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           return
         }
         var toolExecStart = now()
-        var batchResults = this._executeParallelToolBatch(pendingToolActions)
+        var batchResults = this._executeParallelToolBatch(pendingToolActions, { model: actionModelRole })
         var toolExecMs = now() - toolExecStart
         if (toolExecMs > 0) global.__mini_a_metrics.step_tool_exec_ms.getAdd(toolExecMs)
         if (isArray(batchResults) && batchResults.some(r => isObject(r) && r.error === true)) {
@@ -25537,7 +25832,7 @@ MiniA.prototype._runChatbotMode = function(options) {
               handled = true
               break
             }
-            var execution = this._callMcpTool(actionName, paramsValue)
+            var execution = this._withTraceModel("main", () => this._callMcpTool(actionName, paramsValue))
             var observation = execution && execution.normalized && isString(execution.normalized.display)
               ? execution.normalized.display
               : "(no output)"

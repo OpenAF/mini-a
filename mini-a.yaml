@@ -242,6 +242,10 @@ help:
     desc     : Comma-separated list of additional OJob libraries to load (e.g., "lib1,lib2")
     example  : "lib1,lib2"
     mandatory: false
+  - name     : adaptivecontext
+    desc     : Size omitted tool result and progress limits using the receiving model's remaining input budget
+    mandatory: false
+    options  : ["true", "false"]
   - name     : maxcontextdiscovery
     desc     : Discover model limits for display and use them for request budgeting when maxcontext is unset or zero
     mandatory: false
@@ -260,11 +264,11 @@ help:
     example  : "32000"
     mandatory: false
   - name     : toolresultmaxinline
-    desc     : "Maximum bytes of tool/readresult output kept inline before spilling or truncating under contextguard"
+    desc     : "Explicit inline observation and result-page limit in bytes"
     example  : "4096"
     mandatory: false
   - name     : readresultmaxmatches
-    desc     : "Maximum matching regions returned by proxy-dispatch readresult op=grep under contextguard"
+    desc     : "Explicit maximum matching regions per spilled-result search page"
     example  : "20"
     mandatory: false
   - name     : compressgoal
@@ -396,7 +400,7 @@ help:
     mandatory: false
     options  : ["true", "false"]
   - name     : debugtrace
-    desc     : "Keep the console /debug trace for the previous goal in a temporary file (default: true)"
+    desc     : "Keep the console /debug trace for the latest goal or direct decision in a temporary file (default: true)"
     example  : "true"
     mandatory: false
     options  : ["true", "false"]
@@ -564,7 +568,7 @@ help:
     example  : "0"
     mandatory: false
   - name     : mcpproxytoon
-    desc     : When mcpproxythreshold > 0, serialize spilled proxy tool results in TOON format for easier search and lower token usage
+    desc     : Serialize proxy objects and arrays as TOON when adaptive or explicit spill thresholds are active
     example  : "false"
     mandatory: false
     options  : ["true", "false"]
@@ -1715,6 +1719,11 @@ jobs:
         runmaxtokens   : runmaxtokens
         runmaxtimems   : runmaxtimems
         maxtotalsteps  : maxtotalsteps
+        contextguard: contextguard
+        contextguardbudget: contextguardbudget
+        toolresultmaxinline: toolresultmaxinline
+        readresultmaxmatches: readresultmaxmatches
+        adaptivecontext: adaptivecontext
         maxcontextdiscovery: maxcontextdiscovery
         maxcontext     : maxcontext
         maxcontent     : maxcontent
@@ -2041,7 +2050,8 @@ jobs:
       runmaxtokens   : toNumber.isNumber.default(0)
       runmaxtimems   : toNumber.isNumber.default(0)
       maxtotalsteps  : toNumber.isNumber.default(0)
-      maxcontextdiscovery: toBoolean.isBoolean.default(false)
+      adaptivecontext: toBoolean.isBoolean.default(true)
+      maxcontextdiscovery: toBoolean.isBoolean.default(true)
       maxcontext     : toNumber.isNumber.default(__)
       contextguard   : toBoolean.isBoolean.default(false)
       contextguardbudget: toNumber.isNumber.default(0)

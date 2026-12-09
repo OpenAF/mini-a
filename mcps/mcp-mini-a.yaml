@@ -87,6 +87,12 @@ todo:
             planformat:
               type       : string
               description: Format of the provided plan file (markdown or json).
+            adaptivecontext:
+              type       : boolean
+              description: Use the receiving model's remaining input budget to size omitted tool limits.
+            maxcontextdiscovery:
+              type       : boolean
+              description: Discover model context limits when available.
             convertplan:
               type       : boolean
               description: Convert an existing plan to another format.
@@ -170,6 +176,8 @@ jobs:
       rtm            : toNumber.isNumber.default(__)
       tpm            : toNumber.isNumber.default(__)
       maxsteps       : toNumber.isNumber.default(15)
+      adaptivecontext: toBoolean.isBoolean.default(__)
+      maxcontextdiscovery: toBoolean.isBoolean.default(__)
       maxcontext     : toNumber.isNumber.default(0)
       contextguard   : toBoolean.isBoolean.default(false)
       contextguardbudget: toNumber.isNumber.default(0)
@@ -224,6 +232,8 @@ jobs:
       planmode    : true,
       planformat  : true,
       convertplan : true,
+      adaptivecontext: true,
+      maxcontextdiscovery: true,
       contextguard: true,
       contextguardbudget: true,
       toolresultmaxinline: true,
@@ -232,7 +242,7 @@ jobs:
 
     var mergedArgs = merge({}, baseArgs)
     Object.keys(incomingArgs).forEach(function(key) {
-      if (allowedRemoteKeys[key] === true) {
+      if (allowedRemoteKeys[key] === true && isDef(incomingArgs[key])) {
         mergedArgs[key] = incomingArgs[key]
       }
     })
@@ -242,7 +252,7 @@ jobs:
     var booleanKeys = [
       "usetools", "useutils", "mcpdynamic", "mcplazy", "useshell", "readwrite",
       "shellallowpipes", "shellbatch", "checkall", "verbose", "debug", "raw",
-      "chatbotmode", "useplanning", "forceupdates", "planmode", "convertplan", "resumefailed", "contextguard"
+      "chatbotmode", "useplanning", "forceupdates", "planmode", "convertplan", "resumefailed", "contextguard", "adaptivecontext", "maxcontextdiscovery"
     ]
     booleanKeys.forEach(function(key) {
       if (isDef(preparedArgs[key])) {

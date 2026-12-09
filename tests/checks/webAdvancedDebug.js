@@ -52,7 +52,7 @@ function setup() {
     body: frame.children[0].children[1], status: details.children[1], content: details.children[2]
   }
 }
-const item = (sequence, category = 'calls') => ({ sequence, category, kind: 'tool_call', summary: 'fixture ' + sequence, timestamp: '2026-10-02T10:00:00Z' })
+const item = (sequence, category = 'calls', model) => ({ sequence, category, model, kind: category === 'answers' ? 'tool_result' : 'tool_call', summary: 'fixture ' + sequence, timestamp: '2026-10-02T10:00:00Z' })
 const record = sequence => ({ sequence, timestamp: '2026-10-02T10:00:00Z', kind: 'tool_call', payload: { nested: [{ text: '<script>' + 'x'.repeat(16000) }] } })
 async function page(ui, entries = [item(1), item(2)], extra = {}) {
   ui.requests.at(-1).resolve({ events: entries, total: entries.length, filters, hasMore: false, ...extra })
@@ -61,13 +61,16 @@ async function page(ui, entries = [item(1), item(2)], extra = {}) {
 (async () => {
   const ui = setup()
   assert.equal(ui.requests[0].data.after, 0)
-  await page(ui, [item(1), item(2)], { hasMore: true })
+  await page(ui, [item(1, 'calls', 'lc'), item(2, 'answers', 'lc')], { hasMore: true })
   assert.equal(ui.category.children.length, 9)
   assert.equal(ui.category.children[1].textContent, 'MCP and tool calls')
   assert.equal(ui.category.children[8].textContent, 'Warnings and errors')
   assert.deepEqual(ui.body.children.map(row => row.children[0].children[0].textContent), ['#1', '#2'])
   assert.equal(ui.body.children[0].children[1].textContent, 'tool_call')
   assert.equal(ui.body.children[0].children[2].textContent, 'fixture 1')
+  assert.equal(ui.body.children[0].children[3].textContent, 'lc', 'call shows the originating model')
+  assert.equal(ui.body.children[1].children[3].textContent, 'lc', 'answer shows the originating model')
+  assert.match(ui.body.children[0].children[0].children[0].attributes['aria-label'], /\(lc\)/)
   assert.equal(ui.requests.at(-1).data.sequence, 1, 'first event selected automatically')
   const oldDetail = ui.requests.at(-1)
   ui.body.children[1].children[0].children[0].onclick()
@@ -94,6 +97,7 @@ async function page(ui, entries = [item(1), item(2)], extra = {}) {
   assert.equal(ui.requests.at(-1).data.after, 2)
   await page(ui, [item(3)], { total: 3 })
   assert.equal(ui.body.children.length, 3)
+  assert.equal(ui.body.children[2].children[3].textContent, '—', 'trace records can lack a model')
   assert.equal(ui.status.textContent, '#2 tool_call', 'pagination preserves details')
   assert.equal(ui.more.hidden, true)
   ui.body.children[2].listeners.click({ target: ui.body.children[2] })
@@ -127,7 +131,7 @@ async function page(ui, entries = [item(1), item(2)], extra = {}) {
   await page(ui, [])
   staleFilteredDetail.reject(new Error('Old error'))
   await flush()
-  assert.match(ui.notice.textContent, /No debug trace events/)
+  assert.match(ui.notice.textContent, /debugtrace=true/)
   assert.equal(ui.status.textContent, 'No record selected.')
   ui.refresh.onclick()
   ui.requests.at(-1).reject(new Error('Network'))

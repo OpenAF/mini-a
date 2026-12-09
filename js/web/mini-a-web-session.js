@@ -419,8 +419,7 @@ function MiniAWebPrompt(request) {
       if (isDef(advancedState)) {
         advancedState.runtime.attach(lma)
         advancedState.runtime.sync(lma, postData.prompt)
-        var traceSink = advancedState.runtime.beginTrace(postData.prompt)
-        lma.setTraceFn(function(kind, payload) { traceSink(kind, global.__advanced.safe(payload)) })
+        lma.setTraceFn(advancedState.runtime.beginTrace())
       }
       if (binaryAttachments.length) {
         postData.prompt = __normalizePromptInput(MiniAWebAttachments.process(binaryAttachments, postData.prompt, lma,

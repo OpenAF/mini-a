@@ -175,9 +175,21 @@ MiniAProgCallServer.prototype._getToolList = function(withSchema) {
   })
 }
 
-// Keep discovery and execution on the same catalog. Proxy tools are not keys in
-// mcpToolToConnection; dispatch through the registered proxy to retain its checks.
+// A generated program consumes bridge responses outside the model's tool-result batch.
+MiniAProgCallServer._calling = new java.lang.ThreadLocal()
 MiniAProgCallServer.prototype._callTool = function(toolName, params, connection) {
+  var previous = MiniAProgCallServer._calling.get()
+  MiniAProgCallServer._calling.set(true)
+  try {
+    return this._callRegisteredTool(toolName, params, connection)
+  } finally {
+    if (previous === null) MiniAProgCallServer._calling.remove()
+    else MiniAProgCallServer._calling.set(previous)
+  }
+}
+
+// Use the registered catalog and dispatch proxy tools through its policy checks.
+MiniAProgCallServer.prototype._callRegisteredTool = function(toolName, params, connection) {
   var mapping = this._agent.mcpToolToConnection || {}
   if (toolName === "proxy-dispatch" && isMap(params.params)) {
     var outer = merge({}, params)

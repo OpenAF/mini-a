@@ -66,7 +66,7 @@ Need starter files quickly? Use the built-in template printers:
 - `mini-a --command` — print a starter slash-command markdown template
 - `mini-a --hook` — print a starter hook YAML template
 
-Inside the console, use slash commands for quick configuration checks. `/show` prints every parameter, and `/show plan` (for example) narrows the list to options whose names start with `plan`. Use `/debug` after a goal to browse its full event trace (LLM prompts/responses, thoughts, and tool activity); its picker can filter MCP/tool calls and answers, memory, system prompts, LLM prompts/responses, thinking, and problems, or pass the filter directly (for example `/debug calls`). Set `debugtrace=false` to disable the temporary trace file. Use `/skills [prefix]` to list discovered skills and optionally filter by skill name prefix.
+Inside the console, use slash commands for quick configuration checks. `/show` prints every parameter, and `/show plan` (for example) narrows the list to options whose names start with `plan`. Use `/debug` in the console or **Debug** in Advanced to inspect the latest goal or direct decision. The **LLM prompts** and **LLM responses** filters include decision requests (shared state and typed questions) and their structured answers. **MCP and tool calls** and **MCP and tool answers** show the originating model role, such as `main` or `lc`, when available. The console accepts a filter directly, for example `/debug calls`. Use `/skills [prefix]` to list discovered skills and optionally filter by skill name prefix.
 
 For long prompts, start the console with `useeditor=true` (or run `/set useeditor true`). Each goal opens in the command from `editor=...`, then `$EDITOR`, then `vi`. Alternatively, run `/edit` (or `/editor`) to compose just the next goal externally; `/edit last` opens the previous goal for revision. The editor is launched directly rather than through a shell; quoted arguments such as `editor="vim -f"` are supported. Closing the editor without changing the text, including Vim's `:q!`, cancels that goal.
 
@@ -1025,7 +1025,7 @@ The `start()` method accepts various configuration options:
 - **`verbose`** (boolean, default: false): Enable verbose logging
 - **`debug`** (boolean, default: false): Enable debug mode with detailed logs
 - **`debugfile`** (string, optional): Redirect all debug output to a file as NDJSON instead of printing colored blocks on screen. Implies `debug=true`. Each line is a JSON object with a `ts` (ISO timestamp) and either `type:"event"` (with `event` and `message` fields, one per agent event) or `type:"block"` (with `label` and `content` fields, for raw LLM prompt/response payloads). Use `$from(io.readFileNDJSON("debug.log")).equals("label","STEP_PROMPT").select()` to filter specific block types.
-- **`debugtrace`** (boolean, default: true): For `mini-a-con`, capture the most recent goal's full diagnostic trace in a temporary NDJSON file for interactive `/debug` inspection. The file is deleted when the next goal starts or the console exits.
+- **`debugtrace`** (boolean, default: true): Capture the latest goal or direct decision in a temporary NDJSON file for console `/debug` and Advanced **Debug**. Each new trace replaces the previous one. Session shutdown removes the file.
 - **`debugch`** (string, optional): SLON/JSON definition of a debug channel for main LLM debugging (requires `$llm.setDebugCh` support). Example: `"(type: file, options: (file: '/tmp/mini-a-llm-debug.log'))"`.
 - **`debuglcch`** (string, optional): SLON/JSON definition of a debug channel for low-cost LLM debugging. Same format as `debugch`.
 - **`debugdecch`** (string, optional): SLON/JSON debug channel definition or native file path for the decision model (`OAF_DECIDE_MODEL` or `modeldec`). Same format as `debugch`; attached to each fresh decision client (requires `$llm.setDebugCh` support).
@@ -1211,7 +1211,7 @@ Default behavior note:
 - **`sandboxnonetwork`** (boolean, default: `false`): Disable network inside the built-in sandbox when supported. Linux/macOS enforce it through the sandbox backend; Windows applies best-effort proxy/network clamps only.
 - **`shellprefix`** (string): Override the shell prefix embedded inside stored plans or MCP executions so converted tasks run against the right environment
 - **`shelltimeout`** (number): Maximum shell command runtime in milliseconds before timeout
-- **`shellmaxbytes`** (number, optional): Cap shell output size in characters. When exceeded, Mini-A keeps a head/tail excerpt and inserts a truncation banner. Defaults to `8000` when unset.
+- **`shellmaxbytes`** (number, optional) caps shell output in characters. Mini-A keeps the head and tail when output exceeds the limit. The default is `8000`. With the default limit, known model capacity and a result reader enabled, adaptive sessions also save the full output for retrieval.
 - **`readwrite`** (boolean, default: false): Allow read/write operations on filesystem
 - **`checkall`** (boolean, default: false): Ask for confirmation before executing any shell command
 - **`shellallow`** (string): Comma-separated list of banned commands that should be explicitly allowed
@@ -1248,7 +1248,7 @@ Example: `useshell=true readwrite=true shellguard=auto shellguardask=medium shel
 - **`routerallow`** (string, optional): Comma-separated allowlist of route types the adaptive router may use.
 - **`routerdeny`** (string, optional): Comma-separated denylist of route types the adaptive router must not use.
 - **`routerproxythreshold`** (number, optional): Payload threshold in bytes where proxy-style handling is preferred (falls back to `mcpproxythreshold` when unset).
-- **`mcpproxytoon`** (boolean, default: false): When `mcpproxythreshold>0`, serialize proxy-spilled object/array results using `af.toTOON(...)` before size checks and previews. This makes `readresult` slices/grep easier to scan and can reduce token usage for partial reads.
+- **`mcpproxytoon`** (boolean, default `false`) uses TOON for proxy objects and arrays when an adaptive or positive explicit spill threshold is active. The size check, preview and saved file all use the same representation.
 - **`mcpprogcall`** (boolean, default: false): Start a per-session localhost HTTP bridge that lets generated scripts (bash/Python/JS) list/search/call MCP tools programmatically. The bridge prompt snippet is injected automatically. Requires `useshell=true` if you expect scripts to run.
 - **`mcpprogcallport`** (number, default: `0`): Port for the bridge server (`0` auto-selects a free local port).
 - **`mcpprogcallmaxbytes`** (number, default: `4096`): Max inline JSON response size. Larger results are stored and returned via `resultId`.
@@ -1352,7 +1352,10 @@ A valid empty LLM selection means no task-specific tools are needed; failed or i
 - **`compressgoaltokens`** (number, default: 250): Estimated token threshold above which goal compression is considered when `compressgoal=true`
 - **`compressgoalchars`** (number, default: 1000): Character threshold above which goal compression is considered when `compressgoal=true`
 - **`maxcontent`** (number): Alias for `maxcontext`
-- **`maxcontextdiscovery`** (boolean, default: false): Discover the selected model's context limits for display. Mini-A uses discovery for request budgeting when `maxcontext` is zero or omitted. An explicit positive limit takes precedence for request budgeting.
+- **`adaptivecontext`** (boolean, default `true`) sizes omitted tool-result, spill-reader and step-history limits for the receiving model. Mini-A reserves output space, estimates the pending request, and shares the remaining allowance across parallel results. With unknown capacity it uses the fixed defaults. Set `adaptivecontext=false` for fixed sizing or `maxcontextdiscovery=false` to skip model-limit lookups. A positive `maxcontext` works with discovery disabled.
+- A spilled result includes its size, a preview and a file handle. Read the preview first. Use `result_grep` or `result_slice` directly when more evidence is needed. With proxy-only tools use `proxy-dispatch` with `action="readresult"`. `/context details` and Advanced’s Context screen show the latest sizing estimates and limit sources. Debug traces include individual sizing decisions.
+- To compare fixed and adaptive sizing on your model, run `oaf -f tests/adaptiveContextEval.js` from the checkout with `OAF_MODEL` configured. It makes live requests using three synthetic ledgers and reports answer checks, spill reads, tool calls, input tokens and median elapsed time. The comparison pins a 64,000-token window so both variants use the same capacity.
+- **`maxcontextdiscovery`** (boolean, default: true): Discover the selected model's context limits for display. Mini-A uses discovery for request budgeting when `maxcontext` is zero or omitted. An explicit positive limit takes precedence for request budgeting.
 - **`rules`** (string): JSON/SLON array of additional numbered rules to append to the system prompt (can be text or file path)
 
 #### Visual Guidance
@@ -1483,7 +1486,7 @@ Extend or override these presets by editing the YAML file—Mini-A reloads it on
 #### Context Guard for Small Windows
 - **`contextguard`** (boolean, default: false): When `maxcontext=0`, enable a conservative small-window safety policy that proactively compresses oversized tool output and bounds proxy `readresult` extraction to avoid overflowing smaller model context windows.
 - **`contextguardbudget`** (number, default: 0): A positive value sets an explicit context ceiling when `maxcontext=0`. With `0`, the guard uses 32,000 estimated tokens as a compaction target, not a dispatch ceiling. If protected input still exceeds that target, Mini-A lets the provider decide and automatically attempts recovery on recognized context-overflow errors (up to three times per run). Explicit positive `maxcontext` or `contextguardbudget` limits remain enforced. Automatic mode retains a bounded window of fresh tool observations even when protected input exceeds the compaction target.
-- **`toolresultmaxinline`** (number, default: `4096` when `contextguard=true`): Maximum inline bytes kept from large tool or `readresult` outputs before Mini-A spills or truncates the content under `contextguard`.
+- **`toolresultmaxinline`** (optional number) sets an explicit byte limit for inline tool observations and spill-reader pages. Fixed sizing with `contextguard=true` uses 4,096 by default.
 - **`readresultmaxmatches`** (number, default: `20` when `contextguard=true`): Maximum distinct matching lines returned by `proxy-dispatch` `readresult` with `op='grep'` when `contextguard` is active.
 
 #### Rate Limiting
@@ -5201,7 +5204,8 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | --- | --- | --- | --- |
 | `contextvirtualization` | boolean | `false` | Enable experimental hierarchical context retrieval and active provider projection (requires historyvm) |
 | `contextvirtualizationshadow` | boolean | `false` | Measure Phase 2 projection while sending Phase 1 context (requires historyvm and contextvirtualization) |
-| `maxcontextdiscovery` | boolean | `false` | Discover model limits for display and use them for request budgeting when maxcontext is zero or omitted |
+| `adaptivecontext` | boolean | `true` | Size omitted tool results and progress history against available model input space |
+| `maxcontextdiscovery` | boolean | `true` | Discover model limits for display and use them for request budgeting when maxcontext is zero or omitted |
 | `historyvm` | boolean | `false` | Enable durable bounded virtual conversation history (requires conversation path) |
 | `historyvmmode` | string | `safe` | Virtual history policy mode |
 | `historyvmshadow` | boolean | `false` | Capture and measure virtual history without changing requests |
@@ -5280,7 +5284,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `mcpproxyallow` | string | unset | Comma-separated allowlist of downstream tool names exposed through proxy-dispatch |
 | `mcpproxydeny` | string | unset | Comma-separated denylist of downstream tool names hidden from proxy-dispatch |
 | `mcpproxynative` | boolean | `true` | Enable native function calling for proxy-dispatch (defaults to true; set to false for action-based JSON) |
-| `mcpproxythreshold` | number | `0` | Global byte threshold for proxy auto-spill to temporary files (0 disables) |
+| `mcpproxythreshold` | number | automatic | Explicit proxy spill threshold in bytes. Zero disables proxy auto-spill. |
 
 ### Tools and permissions — Skills and extensions
 

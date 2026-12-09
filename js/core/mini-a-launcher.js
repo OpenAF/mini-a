@@ -33,7 +33,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "verbose", "readwrite", "debug", "debugfile", "debugtrace", "raw", "showthinking", "useshell", "checkall", "shellallowpipes",
     "shellbatch", "usetools", "usetoolslc", "toolfallback", "useutils", "usediagrams", "usemermaid", "usecharts", "useascii", "usemaps",
     "usemath", "usesvg", "usevectors", "browsercontext", "chatbotmode", "useplanning", "planmode", "validateplan",
-    "convertplan", "resumefailed", "showexecs", "usestream", "format", "maxcontext", "maxcontextdiscovery", "compressgoal", "compressgoaltokens", "compressgoalchars", "maxpromptchars", "rules",
+    "convertplan", "resumefailed", "showexecs", "usestream", "format", "maxcontext", "maxcontextdiscovery", "adaptivecontext", "compressgoal", "compressgoaltokens", "compressgoalchars", "maxpromptchars", "rules",
     "state", "maxcontent", "earlystopthreshold", "orchestration", "orchestrationcontext", "adaptiverouting", "routerorder",
     "routerallow", "routerdeny", "routerproxythreshold", "usememory", "memoryscope", "memorysessionid", "memorych",
     "memorysessionch", "memoryuser", "memoryusersession", "memorymaxpersection", "memorymaxentries", "memorycompactevery", "memorydedup",
@@ -73,7 +73,7 @@ MiniALauncher._IGNORED_INTERNAL_ARGUMENT_NAMES = (function() {
   ;[
     "exec", "mini-a", "__id", "init", "objid", "execid", "agent",
     "__format", "__interaction_source", "__explicitargkeys", "__unknownargsreported",
-    "__modeapplied", "__modelstrategyrequested", "_agentbasedir", "_mcpdefaultdir", "_delegationdepth", "_workerhint", "_requiredskills",
+    "__modeapplied", "_mcpproxyfallback", "__modelstrategyrequested", "_agentbasedir", "_mcpdefaultdir", "_delegationdepth", "_workerhint", "_requiredskills",
     "_autodelegate", "_mcphandofftools", "_mcphandoffproxy",
     "knowledgeupdated"
   ].forEach(function(name) {
