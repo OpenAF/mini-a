@@ -152,9 +152,56 @@
     a._autoFinalCheck = { reason: "Required tasks: t5" }
     var answer = a._executionPartialAnswer("No verified progress", { format: "md" })
     assert(answer.indexOf("Useful complete answer") >= 0, true, "Draft survives stop")
-    assert(answer.indexOf("t5") >= 0, true, "Task blocker survives stop")
+    assert(answer.endsWith("Execution stopped: No verified progress. Required tasks: t5"), true, "Distinct stop and review reasons survive")
+    var sameReason = a._executionPartialAnswer(a._autoFinalCheck.reason, { format: "raw" })
+    assert(sameReason.split("Required tasks: t5").length, 2, "An identical stop and review reason appears once")
     assert(answer.indexOf("Unverified") >= 0, true, "Draft is not presented as accepted")
     assert(a._executionPartialAnswer("Stopped", { format: "json" }), "Useful complete answer", "Structured answer is not wrapped in prose")
+  }) }
+  // An automatic summary has its own acceptance check while the parent answers the user's goal.
+  exports.testAutoSummaryAcceptanceStaysWithChild = function() { fixture(function(a, m) {
+    var observation = "outcome: partial\nstopReasons: source-unavailable,candidate-budget,graph-budget"
+    var args = { goal: "Draw a comparison chart", acceptancereview: true }
+    var chart = "Comparison chart based on the subsequent web searches"
+    var summary = "The search was partial. Some sources were unavailable and two search budgets were reached."
+    var childAnswer = "Unsupported figures"
+    var parentReviews = 0
+    var historyResults = []
+    a._historyVm = {
+      contextVirtualization: true,
+      contextVirtualizationShadow: true,
+      upsertContextSource: function(kind, id, entry) { historyResults.push(entry.result) }
+    }
+    a._executionCheck = function(spec, answer) {
+      if (answer === chart) {
+        parentReviews++
+        assert(spec.criteria.length, 1, "The parent receives only its own criterion")
+        assert(spec.criteria[0].requirement.indexOf(args.goal) >= 0, true, "Parent review uses the chart goal")
+        assert(spec.criteria[0].requirement.indexOf("2-5 sentences"), -1, "Summary instructions stay with the child")
+      }
+      return spec.criteria.map(function(c) {
+        return { id: c.id, outcome: answer === chart || answer === summary ? "met" : "unmet" }
+      })
+    }
+    m.waitForActive = function(id) {
+      var child = m.subtasks[id]
+      assert(m._executionTask(child).required, false, "Automatic summaries are optional")
+      m._completeSubtask(child, "fixture", childAnswer, {}, { execution: { outcome: "succeeded" } })
+      return m.result(id)
+    }
+    assert(a._summarizeToolObservation(args, "proxy-dispatch", observation), observation, "A rejected summary preserves the original tool output")
+    a._executionStep(a._runtime, 1)
+    assert(a._runtime.context.join("\n").indexOf(childAnswer), -1, "Rejected summary is not republished as evidence")
+    a._runtime.partialEvidence = [observation]
+    assert(a._executionPartialAnswer("Stopped", { format: "md" }).indexOf(observation) >= 0, true, "Partial results preserve the original search evidence")
+    a._execution = new MiniAExecution({}, a._execution.snapshot())
+    assert(a._considerFinalCandidate(chart, args, a._runtime), true, "A rejected summary cannot block the chart")
+    assert(parentReviews, 1, "The parent's acceptance review still runs")
+    childAnswer = summary
+    assert(a._summarizeToolObservation(args, "proxy-dispatch", observation), "[auto-delegated summary] " + summary, "An accepted summary replaces the tool observation")
+    assert(historyResults, [summary], "Only the accepted summary enters retrievable history")
+    var explicit = m.submit("Return a required report", {}, { task: { required: false } })
+    assert(m._executionTask(m.subtasks[explicit]).required, true, "Explicit delegation still enforces the deliverable")
   }) }
   // Completion candidates never publish acceptance before authoritative finalization.
   exports.testCompletionCandidateAcceptance = function() { fixture(function(a) {

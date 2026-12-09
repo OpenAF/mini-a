@@ -2199,7 +2199,7 @@ MiniA.prototype._executionReconcileFinished = function() {
     visited[id] = true
     var task = self._execution.state.tasks[id]
     task.dependencies.forEach(visit)
-    if (task.status !== "finished" || task.acceptance === "accepted" || !isString(task.answer) || task.outcome === "failed") return
+    if (task.required === false || task.status !== "finished" || task.acceptance === "accepted" || !isString(task.answer) || task.outcome === "failed") return
     if (!task.dependencies.every(function(dep) { return self._execution.state.tasks[dep].acceptance === "accepted" })) return
     var evidence = self._executionEvidence(task.answer, task.criteria)
     var fingerprint = function() {
@@ -2235,7 +2235,7 @@ MiniA.prototype._executionTakeover = function() {
   var parent = this, args = this._executionPreparedArgs || this._lastStartArgs || {}
   Object.keys(this._execution.state.tasks).forEach(function(id) {
     var task = parent._execution.state.tasks[id]
-    if (task.mode !== "research" || task.resources.writes.length || task.status !== "finished" || task.acceptance === "accepted" || task.takeoverAttempted) return
+    if (task.required === false || task.mode !== "research" || task.resources.writes.length || task.status !== "finished" || task.acceptance === "accepted" || task.takeoverAttempted) return
     if (parent._subtaskManager && parent._subtaskManager.runningCount > 0) return
     if (!task.dependencies.every(function(dep) { return parent._execution.state.tasks[dep].acceptance === "accepted" })) return
     if ((task.checks || []).length && task.checks.every(function(check) { return /invalid review|reviewer recovery|exceeds review context budget/i.test(String(check.reason || "")) })) return
@@ -2369,7 +2369,7 @@ MiniA.prototype._answerAttemptStatus = function(status, reason) {
 // Preserve complete drafts when execution ends before acceptance.
 MiniA.prototype._executionPartialAnswer = function(reason, args) {
   var blocker = this._autoFinalCheck && this._autoFinalCheck.reason
-  var detail = reason + (blocker ? ". " + blocker : "")
+  var detail = reason + (blocker && blocker !== reason ? ". " + blocker : "")
   if (this._latestAnswerCandidate) {
     if (["md", "raw"].indexOf(args.format) >= 0) return "Unverified partial result.\n\n" + this._latestAnswerCandidate + "\n\nExecution stopped: " + detail
     return this._latestAnswerCandidate
@@ -2378,6 +2378,7 @@ MiniA.prototype._executionPartialAnswer = function(reason, args) {
   var evidence = []
   if (this._execution) Object.keys(this._execution.state.tasks).forEach(function(id) {
     var task = this._execution.state.tasks[id]
+    if (task.required === false && task.acceptance !== "accepted") return
     if (isString(task.answer) && task.answer.trim().length) evidence.push("Task " + id + " (" + task.acceptance + "):\n" + task.answer)
   }, this)
   if (!evidence.length && this._runtime && isArray(this._runtime.partialEvidence)) evidence = this._runtime.partialEvidence
@@ -2392,7 +2393,10 @@ MiniA.prototype._executionFinal = function(answer, args) {
   var e = this._execution, s = e.state
   if (["blocked", "partial", "failed", "cancelled", "unknown"].indexOf(s.outcome) >= 0) return false
   var evidenceForAnswer = function() {
-    var criteria = Object.keys(s.tasks).reduce(function(all, id) { return all.concat(s.tasks[id].criteria || []) }, [])
+    var criteria = Object.keys(s.tasks).reduce(function(all, id) {
+      var task = s.tasks[id]
+      return task.required === false ? all : all.concat(task.criteria || [])
+    }, [])
     return this._executionEvidence(answer, criteria)
   }.bind(this)
   var evidence = evidenceForAnswer()
@@ -2602,6 +2606,7 @@ MiniA.prototype._executionStep = function(runtime, step) {
     Object.keys(e.state.tasks).forEach(function(id) {
       var task = e.state.tasks[id]
       if (!task.owner || ["pending", "running"].indexOf(task.status) >= 0) return
+      if (task.required === false && task.acceptance !== "accepted") return
       var result = { task: id, subtask: task.owner, status: task.status, acceptance: task.acceptance, reason: task.reason, result: isString(task.answer) ? task.answer.substring(0, 8000) : task.answer }
       if (isString(task.answer) && task.answer.length > 8000) result.resultReference = { tool: "execution-task", action: "result", taskId: id, offset: 8000, totalChars: task.answer.length }
       var text = stringify(result, __, ""), signature = sha256(text)
@@ -19300,6 +19305,37 @@ MiniA._buildAutoDelegationSummaryGoal = function(goal, toolName, output) {
     "Tool: " + toolName + "\nOutput:\n" + raw
 }
 
+// Keep the original observation until the summary is ready and passes the active review.
+MiniA.prototype._summarizeToolObservation = function(args, toolName, observation, rawResult) {
+  try {
+    var output = isString(observation) ? observation : stringify(rawResult, __, "")
+    var goal = MiniA._buildAutoDelegationSummaryGoal(args.goal, toolName, output)
+    var deadline = isNumber(args.delegationtimeout) && args.delegationtimeout > 0 ? args.delegationtimeout : 300000
+    var waitMs = Math.min(deadline, 120000)
+    var options = { deadlineMs: deadline, maxAttempts: 1, _forkSelfContained: true, _automaticToolSummary: true }
+    if (isNumber(args.delegationstalltimeout) && args.delegationstalltimeout > 0) options.stallTimeoutMs = args.delegationstalltimeout
+    if (isNumber(args.delegationhardtimeout) && args.delegationhardtimeout > 0) options.hardTimeoutMs = args.delegationhardtimeout
+    var memory = this._agentState && this._agentState.workingMemory
+    if (args.forkpolicy === "legacy" && args.usememory === true && isObject(memory) && Object.keys(memory).length > 0) {
+      options.fork = true
+      options.forkState = this._buildForkState(["memory"])
+    }
+
+    var manager = this._subtaskManager
+    var id = manager.submitAndRun(goal, { maxsteps: 5 }, options)
+    global.__mini_a_metrics.autodelegation_triggered.inc()
+    var result = isFunction(manager.waitForActive) ? manager.waitForActive(id, { waitMs: waitMs }) : manager.waitFor(id, waitMs)
+    if (isMap(result) && !result.error && isString(result.answer) && result.answer.trim().length > 0 &&
+        (!this._execution || result.acceptance === "accepted")) {
+      return "[auto-delegated summary] " + result.answer.trim()
+    }
+    this.fnI("info", "[auto-delegation] Summary unavailable or awaiting acceptance. Using original tool output.")
+  } catch(err) {
+    this.fnI("warn", "[auto-delegation] Using original tool output for '" + toolName + "': " + __miniAErrMsg(err))
+  }
+  return observation
+}
+
 MiniA._normalizeArgName = MiniALauncher._normalizeArgName
 
 MiniA._argLevenshteinDistance = MiniALauncher._argLevenshteinDistance
@@ -23007,40 +23043,8 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             if (_summaryDecision && _summaryDecision.useful.value === false) {
               this._trace("orchestration_decision", { decision: "summary_delegation", selected: "skip", reason: "decision_low_value" })
             } else {
-            runtime._autoDelegationThisStep = (runtime._autoDelegationThisStep || 0) + 1
-            try {
-              var _rawForSummary = isString(observation) ? observation : stringify(rawResult, __, "")
-              var _summaryGoal = MiniA._buildAutoDelegationSummaryGoal(args.goal, toolName, _rawForSummary)
-              // Bound the foreground wait, but let the sub-agent keep running
-              // as long as it continues to report activity.
-              var _summaryWaitMs = isNumber(args.delegationtimeout) && args.delegationtimeout > 0
-                ? Math.min(args.delegationtimeout, 120000) : 120000
-              var _summaryDeadlineMs = isNumber(args.delegationtimeout) && args.delegationtimeout > 0 ? args.delegationtimeout : 300000
-              var _summaryOpts = { deadlineMs: _summaryDeadlineMs, maxAttempts: 1, _forkSelfContained: true }
-              if (isNumber(args.delegationstalltimeout) && args.delegationstalltimeout > 0) _summaryOpts.stallTimeoutMs = args.delegationstalltimeout
-              if (isNumber(args.delegationhardtimeout) && args.delegationhardtimeout > 0) _summaryOpts.hardTimeoutMs = args.delegationhardtimeout
-              var _memoryMap = isObject(this._agentState) ? this._agentState.workingMemory : __
-              if (args.forkpolicy === "legacy" && args.usememory === true && isObject(_memoryMap) && Object.keys(_memoryMap).length > 0) {
-                _summaryOpts.fork = true
-                _summaryOpts.forkState = this._buildForkState(["memory"])
-              }
-              var _summaryId = this._subtaskManager.submitAndRun(_summaryGoal, { maxsteps: 5 }, _summaryOpts)
-              global.__mini_a_metrics.autodelegation_triggered.inc()
-              try {
-                var _summaryResult = isFunction(this._subtaskManager.waitForActive)
-                  ? this._subtaskManager.waitForActive(_summaryId, { waitMs: _summaryWaitMs })
-                  : this._subtaskManager.waitFor(_summaryId, _summaryWaitMs)
-                if (isString(_summaryResult.answer) && _summaryResult.answer.trim().length > 0) {
-                  observation = "[auto-delegated summary] " + _summaryResult.answer.trim()
-                } else if (isMap(_summaryResult) && _summaryResult.pending === true) {
-                  this.fnI("info", "[auto-delegation] Summary sub-agent still active after foreground wait; using original tool output.")
-                }
-              } catch(summaryWaitErr) {
-                this.fnI("warn", "[auto-delegation] Summary sub-agent timeout or error: " + __miniAErrMsg(summaryWaitErr))
-              }
-            } catch(autoDelegErr) {
-              this.fnI("warn", "[auto-delegation] Failed to spawn summary agent for tool '" + toolName + "': " + __miniAErrMsg(autoDelegErr))
-            }
+              runtime._autoDelegationThisStep = (runtime._autoDelegationThisStep || 0) + 1
+              observation = this._summarizeToolObservation(args, toolName, observation, rawResult)
             }
           }
         }
