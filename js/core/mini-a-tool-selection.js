@@ -288,16 +288,17 @@ MiniA.prototype._describeMcpConnection = function(config) {
   return summary
 }
 
-MiniA.prototype._selectConnectionAndToolsByLLM = function(goal, allTools, llmInstance) {
+MiniA.prototype._selectConnectionAndToolsByLLM = function(goal, allTools, llmInstance, proxyTargets) {
   if (!isString(goal) || goal.trim().length === 0 || !isArray(allTools) || allTools.length === 0 || isUnDef(llmInstance)) return { success: false, names: [] }
 
   try {
     var parent = this
-    var groupedByConnection = {}
+    var groupedByConnection = Object.create(null)
     var connectionOrder = []
 
     allTools.forEach(function(tool) {
-      var connectionId = parent.mcpToolToConnection[tool.name]
+      var route = proxyTargets && proxyTargets[tool.name]
+      var connectionId = route ? route.connection : parent.mcpToolToConnection[tool.name]
       if (!isString(connectionId) || connectionId.length === 0) return
       if (isUnDef(groupedByConnection[connectionId])) {
         groupedByConnection[connectionId] = []
@@ -309,7 +310,7 @@ MiniA.prototype._selectConnectionAndToolsByLLM = function(goal, allTools, llmIns
     if (connectionOrder.length === 0) return { success: false, names: [] }
 
     var connectionSummaries = connectionOrder.map(function(connectionId, idx) {
-      var info = isObject(parent._mcpConnectionInfo) ? parent._mcpConnectionInfo[connectionId] : {}
+      var info = (parent._mcpConnectionInfo || {})[connectionId] || {}
       var alias = isString(info.alias) && info.alias.length > 0
         ? info.alias
         : (isObject(parent._mcpConnectionAliases) && isString(parent._mcpConnectionAliases[connectionId]) ? parent._mcpConnectionAliases[connectionId] : connectionId.substring(0, 8))
@@ -358,8 +359,8 @@ MiniA.prototype._selectConnectionAndToolsByLLM = function(goal, allTools, llmIns
 
     if (isString(selectedConnectionKey) && selectedConnectionKey.trim().length > 0) {
       var normalized = selectedConnectionKey.trim()
-      if (isObject(this._mcpConnectionAliasToId) && isString(this._mcpConnectionAliasToId[normalized])) selectedConnectionId = this._mcpConnectionAliasToId[normalized]
-      if (isUnDef(selectedConnectionId) && isDef(groupedByConnection[normalized])) selectedConnectionId = normalized
+      if (isDef(groupedByConnection[normalized])) selectedConnectionId = normalized
+      else if (isObject(this._mcpConnectionAliasToId) && isString(this._mcpConnectionAliasToId[normalized])) selectedConnectionId = this._mcpConnectionAliasToId[normalized]
 
       if (isUnDef(selectedConnectionId)) {
         normalized = normalized.toLowerCase()
@@ -369,7 +370,7 @@ MiniA.prototype._selectConnectionAndToolsByLLM = function(goal, allTools, llmIns
             selectedConnectionId = connectionId
             return true
           }
-          var info = isObject(parent._mcpConnectionInfo) ? parent._mcpConnectionInfo[connectionId] : {}
+          var info = (parent._mcpConnectionInfo || {})[connectionId] || {}
           if (isString(info.alias) && info.alias.toLowerCase() === normalized) {
             selectedConnectionId = connectionId
             return true
@@ -395,7 +396,56 @@ MiniA.prototype._selectConnectionAndToolsByLLM = function(goal, allTools, llmIns
   }
 }
 
-MiniA.prototype._selectMcpToolsDynamically = function(goal, allTools) {
+// Rank catalog tools behind the active dispatcher alongside any directly callable tools.
+MiniA.prototype._mcpSelectionCandidates = function(args) {
+  var catalog = { tools: this.mcpTools || [], proxyTargets: Object.create(null) }
+  if (toBoolean(args.mcpproxy) !== true || !catalog.tools.some(tool => tool.name === "proxy-dispatch")) return catalog
+
+  catalog.tools = catalog.tools.filter(tool => tool.name !== "proxy-dispatch")
+  var state = this._mcpProxyState
+  if (!isObject(state) || !isArray(state.catalog)) return catalog
+
+  var counts = Object.create(null)
+  catalog.tools.forEach(function(tool) { counts[tool.name] = 1 })
+  var shell = args.useshell === true ? this._shellMcpToolName(args) : __
+  var allow = this._parseListOption(args.mcpproxyallow)
+  var deny = this._parseListOption(args.mcpproxydeny)
+  var routes = state.catalog.filter(function(entry) {
+    if (!isMap(entry) || !isMap(entry.tool) || !isString(entry.tool.name)) return false
+    var name = entry.tool.name
+    if (!name.length || name === "proxy-dispatch" || name === shell) return false
+    if (!this._isMcpHandoffToolAllowed("proxy-dispatch", { tool: name })) return false
+    if ((allow.length > 0 && allow.indexOf(name.toLowerCase()) < 0) || deny.indexOf(name.toLowerCase()) >= 0) return false
+    counts[name] = (counts[name] || 0) + 1
+    return true
+  }, this)
+
+  // A qualified selection identifies the right connection when several tools share a name.
+  routes.forEach(function(entry) {
+    var tool = entry.tool
+    var connection = entry.connectionAlias || entry.connectionId
+    var name = counts[tool.name] > 1 ? connection + "/" + tool.name : tool.name
+    catalog.tools.push({ name: name, description: tool.description || "", inputSchema: tool.inputSchema })
+    catalog.proxyTargets[name] = { tool: tool.name, connection: connection, description: tool.description, inputSchema: tool.inputSchema }
+  })
+  return catalog
+}
+
+// Give the executor compact discovery results for this goal, with small schemas inline.
+MiniA.prototype._proxySelectionHint = function(selected) {
+  if (selected.length === 0) return ""
+  var matches = selected.slice(0, 8).map(function(route) {
+    var match = { tool: route.tool, connection: route.connection }
+    if (isString(route.description)) match.description = route.description.substring(0, 240)
+    if (isMap(route.inputSchema) && stringify(route.inputSchema, __, "").length <= 1024) match.inputSchema = route.inputSchema
+    return match
+  })
+  this.fnI("mcp", "Suggested proxy tools for this goal: " + matches.map(match => match.tool + " (" + match.connection + ")").join(", "))
+  return "Suggested tools for this goal. Call via proxy-dispatch with action=call, tool, connection and arguments. Use action=search with format=detail and includeInputSchema=true for a missing schema.\n" +
+    this._buildUntrustedPromptBlock("MCP_TOOL_CATALOG", stringify(matches, __, ""))
+}
+
+MiniA.prototype._selectMcpToolsDynamically = function(goal, allTools, proxyTargets) {
   if (!isArray(allTools) || allTools.length === 0) return []
 
   this.fnI("mcp", "Analyzing goal to dynamically select relevant tools from " + allTools.length + " available...")
@@ -445,7 +495,7 @@ MiniA.prototype._selectMcpToolsDynamically = function(goal, allTools) {
   if (this._use_lc && isDef(this.lc_llm)) {
     try {
       this.fnI("mcp", "Requesting low-cost LLM to choose the best MCP connection and tools...")
-      connectionFallbackSelection = this._selectConnectionAndToolsByLLM(goal, allTools, this.lc_llm)
+      connectionFallbackSelection = this._selectConnectionAndToolsByLLM(goal, allTools, this.lc_llm, proxyTargets)
       if (connectionFallbackSelection.success === true) {
         if (isObject(global.__mini_a_metrics) && isObject(global.__mini_a_metrics.tool_selection_connection_chooser_lc)) global.__mini_a_metrics.tool_selection_connection_chooser_lc.inc()
         this.fnI("done", "Selected " + connectionFallbackSelection.names.length + " tool(s) via low-cost connection chooser: " + connectionFallbackSelection.names.join(", "))
@@ -459,7 +509,7 @@ MiniA.prototype._selectMcpToolsDynamically = function(goal, allTools) {
   if (isDef(this.llm)) {
     try {
       this.fnI("mcp", "Requesting primary LLM to choose the best MCP connection and tools...")
-      connectionFallbackSelection = this._selectConnectionAndToolsByLLM(goal, allTools, this.llm)
+      connectionFallbackSelection = this._selectConnectionAndToolsByLLM(goal, allTools, this.llm, proxyTargets)
       if (connectionFallbackSelection.success === true) {
         if (isObject(global.__mini_a_metrics) && isObject(global.__mini_a_metrics.tool_selection_connection_chooser_main)) global.__mini_a_metrics.tool_selection_connection_chooser_main.inc()
         this.fnI("done", "Selected " + connectionFallbackSelection.names.length + " tool(s) via connection chooser: " + connectionFallbackSelection.names.join(", "))

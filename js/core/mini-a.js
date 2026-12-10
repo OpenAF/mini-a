@@ -18641,17 +18641,31 @@ MiniA.prototype._registerMcpToolsForGoal = function(args) {
   var useCapabilitySelection = toBoolean(args.capabilityselection) === true
   var useDynamicSelection = toBoolean(args.mcpdynamic) || useCapabilitySelection
   var selectedToolNames = []
+  var proxyHint = ""
   var selectionResolved = false
   this._useToolsActualMain = false
   this._useToolsActualLC = false
 
   if (this._useTools && isArray(this.mcpTools) && this.mcpTools.length > 0) {
     if (useDynamicSelection && isString(args.goal) && args.goal.length > 0) {
+      var catalog = this._mcpSelectionCandidates(args)
       if (useCapabilitySelection) {
-        selectedToolNames = this._selectCapabilities(args.goal, args).selected.filter(function(item) { return item.type === "mcp-tool" }).map(function(item) { return item.name })
+        selectedToolNames = this._selectCapabilities(args.goal, args, catalog).selected
+                                .filter(item => item.type === "mcp-tool")
+                                .map(item => item.name)
       } else {
-        selectedToolNames = this._selectMcpToolsDynamically(args.goal, this.mcpTools)
+        selectedToolNames = this._selectMcpToolsDynamically(args.goal, catalog.tools, catalog.proxyTargets)
       }
+
+      // Pass proxy discoveries to the executor and register the directly callable names.
+      var selectedProxy = []
+      selectedToolNames = selectedToolNames.filter(function(name) {
+        var route = catalog.proxyTargets[name]
+        if (!route) return true
+        if (selectedProxy.indexOf(route) < 0) selectedProxy.push(route)
+        return false
+      })
+      proxyHint = this._proxySelectionHint(selectedProxy)
       selectionResolved = true
     }
 
@@ -18813,6 +18827,7 @@ MiniA.prototype._registerMcpToolsForGoal = function(args) {
 
   this._setActiveToolMode(this._activeConversationModel === "lc" ? "lc" : "main")
   this._applySystemInstructions(args)
+  return proxyHint
 }
 
 MiniA.prototype._toAgentList = function(value) {
@@ -22224,7 +22239,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       return this._processFinalAnswer(blockedAnswer, args)
     }
 
-    this._timeStartup("goal_tools", function() { this._registerMcpToolsForGoal(args) }.bind(this))
+    var proxySelectionHint = this._timeStartup("goal_tools", function() { return this._registerMcpToolsForGoal(args) }.bind(this))
     var recoveredMcpTasks = this._recoverMcpTasks(args)
     var skillBlocked = this._timeStartup("skills", function() {
       return this._consultSkillsForRun(args, { beforeCall: addCall, afterCall: registerCallUsage })
@@ -22311,6 +22326,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
 
     if (args.chatbotmode) {
       return this._runChatbotMode({
+        proxySelectionHint: proxySelectionHint,
         args            : args,
         beforeCall      : addCall,
         afterCall       : registerCallUsage,
@@ -22389,6 +22405,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       delete this._agentState.forkedContext
     }
 
+    if (proxySelectionHint) runtime.context.push(proxySelectionHint)
     var carryoverContext = this._buildConversationCarryoverContext(args.goal)
     if (isString(carryoverContext) && carryoverContext.length > 0) {
       runtime.context.push(carryoverContext)
@@ -25545,6 +25562,7 @@ MiniA.prototype._runChatbotMode = function(options) {
 
     var maxSteps = Math.max(1, args.maxsteps || 10)
     var pendingPrompt = this._buildChatbotUserPrompt(args.goal, args.hookcontext)
+    if (opts.proxySelectionHint) pendingPrompt += "\n\n" + opts.proxySelectionHint
     var finalAnswer
     var toolNames = this.mcpToolNames.filter(name => !(args.useshell === true && this._useTools === true && name === "shell"))
 

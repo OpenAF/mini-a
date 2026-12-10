@@ -151,7 +151,7 @@
      * Updates body classes, code blocks, divs, and form elements
      */
     function __refreshDarkMode() {
-        // Only redraw existing diagrams when the effective theme changes.
+        // Track the palette used by existing visuals.
         var previousDarkMode = document.body.classList.contains('markdown-body-dark')
 
         // Determine current dark mode state
@@ -236,11 +236,6 @@
                 historyBtn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.35)';
                 historyBtn.style.border = '1px solid rgba(255,255,255,0.08)';
             }
-
-            // Re-render mermaid diagrams with dark theme
-            if (previousDarkMode !== Boolean(_isD) && typeof reRenderMermaidDiagrams === 'function') {
-                reRenderMermaidDiagrams().catch(err => console.error('Failed to re-render mermaid diagrams:', err));
-            }
         } else {
             // Apply light mode styles
             document.body.classList.remove('markdown-body-dark', 'hljs_dark', 'njsmap_dark');
@@ -315,11 +310,22 @@
                 historyBtn.style.border = 'none';
                 historyBtn.style.boxShadow = '0 2px 6px rgba(13,71,161,0.15)';
             }
+        }
 
-            // Re-render mermaid diagrams with light theme
-            if (previousDarkMode !== Boolean(_isD) && typeof reRenderMermaidDiagrams === 'function') {
-                reRenderMermaidDiagrams().catch(err => console.error('Failed to re-render mermaid diagrams:', err));
-            }
+        // Redraw existing visuals once when their palette changes.
+        if (previousDarkMode === Boolean(_isD)) return
+        if (typeof reRenderMermaidDiagrams === 'function') {
+            reRenderMermaidDiagrams().catch(err => console.error('Failed to re-render mermaid diagrams:', err))
+        }
+        if (typeof renderChartBlocks === 'function') {
+            resetRenderedChartsForTheme()
+            setTimeout(() => renderChartBlocks(), 120)
+        }
+        if (typeof reRenderLeafletMaps === 'function') {
+            setTimeout(() => reRenderLeafletMaps(), 140)
+        }
+        if (typeof renderSvgBlocks === 'function') {
+            setTimeout(() => renderSvgBlocks(), 140)
         }
     }
 </script>
@@ -336,6 +342,19 @@
         --preview-1: #e3e6ea;
         --preview-2: #f5f7f9;
         --preview-highlight: rgba(255,255,255,0.6);
+    }
+
+    body.markdown-body-dark {
+        --bg: #0b0d11;
+        --panel-bg: #0f1115;
+        --border: #242629;
+        --accent: #3390ff;
+        --accent-disabled: #6b6f73;
+        --danger: #d9534f;
+        --text: #e6e6e6;
+        --preview-1: #1a1c20;
+        --preview-2: #111215;
+        --preview-highlight: rgba(255,255,255,0.06);
     }
 
     /* ========== BASE LAYOUT ========== */
@@ -6728,76 +6747,28 @@
 <script src="js/mdcodeclip.js"></script>
 <script>
     /* ========== DARK MODE INTEGRATION ========== */
-    function __syncAttachmentModalTheme() {
-        try {
-            const codeEl = document.getElementById('attachmentModalCode');
-            if (!codeEl) return;
-            const isDark = document.body.classList.contains('markdown-body-dark') || (typeof _isD !== 'undefined' && _isD === true) || (typeof __isDark !== 'undefined' && __isDark);
-            if (isDark) {
-                codeEl.classList.add('hljs_dark');
-            } else {
-                codeEl.classList.remove('hljs_dark');
+    document.addEventListener('DOMContentLoaded', __refreshDarkMode)
+
+    // OpenAF supplies __isDark only for automatic themes.
+    if (typeof __isDark !== 'undefined' && window.matchMedia) {
+        var themePreference = window.matchMedia('(prefers-color-scheme: dark)')
+
+        // Safari can resume without delivering a color-scheme change event.
+        var syncSystemTheme = function() {
+            if (document.hidden) return
+            __isDark = themePreference.matches
+            if (_isD !== __isDark || document.body.classList.contains('markdown-body-dark') !== __isDark) {
+                __refreshDarkMode()
             }
-        } catch (e) { /* ignore */ }
-    }
-
-    function __applyDarkModeIfNeeded() {
-        if (typeof _isD === 'undefined' || !_isD) return;
-
-        const root = document.documentElement;
-        const darkVars = {
-            '--bg': '#0b0d11',
-            '--panel-bg': '#0f1115',
-            '--border': '#242629',
-            '--accent': '#3390ff',
-            '--accent-disabled': '#6b6f73',
-            '--danger': '#d9534f',
-            '--text': '#e6e6e6',
-            '--preview-1': '#1a1c20',
-            '--preview-2': '#111215',
-            '--preview-highlight': 'rgba(255,255,255,0.06)'
-        };
-
-        Object.entries(darkVars).forEach(([k, v]) => root.style.setProperty(k, v));
-    }
-
-    // Initialize dark mode and listen for system preference changes
-    document.addEventListener('DOMContentLoaded', function() {
-        __refreshDarkMode();
-        __applyDarkModeIfNeeded();
-        __syncAttachmentModalTheme();
-    });
-
-    function handleSystemThemeChange() {
-        __refreshDarkMode();
-        __applyDarkModeIfNeeded();
-        __syncAttachmentModalTheme();
-
-
-        if (typeof renderChartBlocks === 'function') {
-            resetRenderedChartsForTheme();
-            setTimeout(() => renderChartBlocks(), 120);
         }
 
-        if (typeof reRenderLeafletMaps === 'function') {
-            setTimeout(() => reRenderLeafletMaps(), 140);
-        }
-
-        if (typeof renderSvgBlocks === 'function') {
-            setTimeout(() => renderSvgBlocks(), 140);
-        }
-    }
-
-    function bindThemeListener(mediaQuery) {
-        if (!mediaQuery) return;
-        if (typeof mediaQuery.addEventListener === 'function') {
-            mediaQuery.addEventListener('change', handleSystemThemeChange);
-        } else if (typeof mediaQuery.addListener === 'function') {
-            mediaQuery.addListener(handleSystemThemeChange);
+        document.addEventListener('visibilitychange', syncSystemTheme)
+        window.addEventListener('pageshow', syncSystemTheme)
+        if (typeof themePreference.addEventListener === 'function') {
+            themePreference.addEventListener('change', syncSystemTheme)
+        } else if (typeof themePreference.addListener === 'function') {
+            themePreference.addListener(syncSystemTheme)
         }
     }
-
-    bindThemeListener(window.matchMedia('(prefers-color-scheme: dark)'));
-    bindThemeListener(window.matchMedia('(prefers-color-scheme: light)'));
 </script>
 <script src="js/mdtablesort.js"></script>

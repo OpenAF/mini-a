@@ -124,6 +124,58 @@
     ow.test.assert(a._decisionMetrics.calls, before, "Disabled tools do not invoke selection")
   }
 
+  // Exercise goal registration with two connections offering different tools under the same name.
+  exports.testDecisionSelectsProxyTargetForGoal = function() {
+    var seen, chosen = "c2/find"
+    var a = agent(function(state, questions) {
+      seen = state.candidates.map(item => item.name)
+      var levels = seen.map(name => name === chosen ? 2 : 0)
+      return ranked(levels)(state, questions)
+    })
+    var schema = { type: "object", properties: { city: { type: "string" } }, required: ["city"] }
+    a._mcpProxyState = { catalog: [
+      { connectionAlias: "c1", tool: { name: "find", description: "Find an invoice" } },
+      { connectionAlias: "c2", tool: { name: "find", description: "Find a forecast", inputSchema: schema } },
+      { connectionAlias: "c2", tool: { name: "calendar", description: "Read a calendar" } },
+      { connectionAlias: "c2", tool: { name: "hidden" } }
+    ] }
+    a._useTools = a._useToolsMain = true
+    a._use_lc = false
+    a.mcpTools = [{ name: "proxy-dispatch" }, { name: "result_head" }]
+    var connection = md5("mini-a-mcp-proxy")
+    a.mcpToolToConnection = { "proxy-dispatch": connection, result_head: connection }
+    a._mcpConnections = {}
+    a._mcpConnections[connection] = {}
+    var registered
+    a.llm = { withMcpTools: function(client, names) { registered = names } }
+    a._prepareLlmForToolRegistration = function(llm, model, debug, channel, label, register) {
+      delete llm.__miniAProxyDispatchRegistered
+      return { working: register(llm) }
+    }
+    var options = { goal: "Forecast for Porto", mcpproxy: true, mcpproxynative: true, mcpproxydeny: "hidden" }
+    ;["mcpdynamic", "capabilityselection"].forEach(function(mode) {
+      var args = merge({}, options)
+      args[mode] = true
+      var hint = a._registerMcpToolsForGoal(args)
+      ow.test.assert(seen, ["result_head", "c1/find", "c2/find", "calendar"], "Rank visible downstream routes and direct tools")
+      ow.test.assert(registered.sort(), ["proxy-dispatch", "result_head"], "Register the transport and configured reader")
+      var rows = jsonParse(hint.split("BEGIN_MCP_TOOL_CATALOG\n")[1].split("\nEND_MCP_TOOL_CATALOG")[0])
+      ow.test.assert(rows, [{ tool: "find", connection: "c2", description: "Find a forecast", inputSchema: schema }], "Give the executor the selected route and schema")
+    })
+    a._initPolicyRuntime({ policy: { deniedTools: ["find"] } })
+    ow.test.assert(a._registerMcpToolsForGoal(merge(options, { capabilityselection: true })), "", "Policy checks the real tool name across aliases")
+    a._mcpHandoffTools = ["calendar"]
+    chosen = "calendar"
+    var followup = a._registerMcpToolsForGoal(merge(options, { mcpdynamic: true, mcpproxynative: false }))
+    ow.test.assert(seen, ["result_head", "calendar"], "Borrowed proxy candidates respect the handoff")
+    ow.test.assert(followup.indexOf("calendar") >= 0 && followup.indexOf("forecast") < 0, true, "Action-based follow-up receives its own selection")
+    var before = a._decisionMetrics.calls
+    a._mcpProxyState.catalog = []
+    a.mcpTools = [{ name: "proxy-dispatch" }]
+    ow.test.assert(a._registerMcpToolsForGoal(merge(options, { mcpdynamic: true })), "", "An empty catalog produces no hints")
+    ow.test.assert(a._decisionMetrics.calls, before, "Never spend a decision on the dispatcher alone")
+  }
+
   exports.testFallbacksAndBudgets = function() {
     var a = agent(ranked([0, 0, 0]))
     a._selectToolsByKeywordMatch = function() { return ["first"] }

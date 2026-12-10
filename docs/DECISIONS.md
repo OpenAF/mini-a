@@ -41,7 +41,7 @@ Internal callers use one of four helpers:
 
 | Use | Code | Questions | Enabled when | Effect |
 |-----|------|-----------|--------------|--------|
-| Dynamic MCP tool selection | `_selectByDecision` from `js/core/mini-a-tool-selection.js` | One `score` per tool: irrelevant / potentially useful / directly relevant | `mcpdynamic=true` | Picks the tools to register. Falls back to the LC/main selector on an empty answer, an error, more than 64 candidates or more than 48 KiB |
+| Dynamic MCP tool selection | `_selectByDecision` from `js/core/mini-a-tool-selection.js` | One `score` per tool: irrelevant / potentially useful / directly relevant | `mcpdynamic=true` | Selects direct tools for registration and downstream proxy tools to suggest to the executor. Falls back to keyword matching and the LC/main selector on an empty answer, an error, more than 64 candidates or more than 48 KiB |
 | Capability selection | `_selectByDecision` from `_selectCapabilities` (`js/core/mini-a-capabilities.js`) | Same ordinal score per registry entry | `capabilityselection=true` | Ranks registry entries within `capabilitylimit`. Policy filtering still applies, and ranking never activates workers or skills |
 | Child-agent tool handoff | `_selectByDecision` from `_selectChildMcpHandoffTools` (`js/core/mini-a.js`) | Same ordinal score per available tool, up to 4 | Delegation with tool handoff | Replaces only the lexical keyword fallback. Explicit tools, tool names mentioned in the goal and skill matches still win first |
 | Relevant-memory injection | `_selectByDecision` from `_buildRelevantMemoryBlock` | Same ordinal score per lexically matched memory, up to 64 | explicit `usedecide=true` | Reorders entries by relevance and drops irrelevant ones |

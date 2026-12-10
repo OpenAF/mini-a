@@ -17,3 +17,59 @@ for (const dark of [true, false, true, false]) {
   advanced.forEach(div => assert.deepEqual(div.style, {}, 'Advanced colors stay owned by CSS across refreshes'))
 }
 print('Theme refresh checks passed for light/dark transitions and all Advanced component roots.')
+
+// A suspended tab may miss the media change between hiding and showing the page.
+const lifecycle = page.indexOf('/* ========== DARK MODE INTEGRATION ========== */')
+const handlers = {}
+const preference = { matches: false, addEventListener: (type, listener) => { handlers.mediaChange = listener } }
+context.document.addEventListener = (type, listener) => { handlers[type] = listener }
+context.window = {
+  addEventListener: (type, listener) => { handlers[type] = listener },
+  matchMedia: () => preference
+}
+let chartResets = 0
+context.resetRenderedChartsForTheme = () => { chartResets++ }
+context.renderChartBlocks = () => {}
+context.setTimeout = () => {}
+const integration = page.slice(lifecycle, page.indexOf('</script>', lifecycle))
+isolated.run(integration, context)
+handlers.DOMContentLoaded()
+
+// Model OpenAF delivering dark mode before Mini-A receives the same media event.
+preference.matches = true
+context.__isDark = true
+context.__refreshDarkMode()
+handlers.mediaChange()
+assert.equal(chartResets, 1)
+context.document.hidden = true
+preference.matches = false
+handlers.visibilitychange()
+assert.equal(classes.has('markdown-body-dark'), true)
+context.document.hidden = false
+handlers.visibilitychange()
+assert.equal(context.__isDark, false)
+assert.equal(ordinary.style.color, '#000000')
+handlers.pageshow()
+assert.equal(chartResets, 2, 'Showing the same theme twice keeps rendered charts')
+
+// Page-cache restoration can be the first event that sees the new preference.
+preference.matches = true
+handlers.pageshow()
+assert.equal(context.__isDark, true)
+assert.equal(ordinary.style.color, '#e6e6e6')
+
+// Fixed host themes have no __isDark flag and keep their body class on load.
+for (const fixedDark of [false, true]) {
+  const fixed = isolated.create({
+    document: context.document,
+    getComputedStyle: context.getComputedStyle,
+    window: { matchMedia: () => { throw new Error('Fixed theme queried the system preference') } }
+  })
+  if (fixedDark) classes.add('markdown-body-dark')
+  else classes.delete('markdown-body-dark')
+  isolated.run(source, fixed)
+  isolated.run(integration, fixed)
+  handlers.DOMContentLoaded()
+  assert.equal(classes.has('markdown-body-dark'), fixedDark)
+}
+print('Automatic theme resume, page restoration and fixed host themes passed.')

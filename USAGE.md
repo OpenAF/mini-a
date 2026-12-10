@@ -1334,7 +1334,9 @@ Tools advertise determinism via MCP metadata (e.g., `annotations.readOnlyHint`, 
 
 ##### Dynamic MCP tool selection
 
-Set `usetools=true mcpdynamic=true` when you want Mini-A to narrow the registered MCP tools to only those that look useful for the current goal. The agent evaluates the candidate list in stages:
+Set `usetools=true mcpdynamic=true` when you want Mini-A to narrow the registered MCP tools to only those that look useful for the current goal. When a decide model is configured, it first scores the candidates against the goal. In proxy mode, both `mcpdynamic` and `capabilityselection` consider downstream tools. The executing model receives a shortlist with tool names, connection aliases and small input schemas. It can call a match through `proxy-dispatch` or search for further details.
+
+When decision ranking is unavailable or returns no relevant tools, dynamic selection proceeds in stages:
 
 1. **Keyword heuristics**: advanced matching on tool names, descriptions, and goal keywords using stemming (word root extraction), synonym matching (semantic equivalents), n-gram extraction (multi-word phrases), and fuzzy matching (typo tolerance via Levenshtein distance).
 2. **Low-cost model inference**: if `OAF_LC_MODEL` is configured, the cheaper model proposes a shortlist.

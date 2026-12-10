@@ -30,10 +30,11 @@ MiniACapabilityRegistry.prototype.select = function(goal, options) {
   return { selected: selected.map(function(item) { return { name: item.entry.name, type: item.entry.type, score: item.score, scoreComponents: item.components } }), total: this._entries.length }
 }
 
-MiniA.prototype._refreshCapabilityRegistry = function() {
+MiniA.prototype._refreshCapabilityRegistry = function(tools) {
   var registry = new MiniACapabilityRegistry()
   var parent = this
-  ;(isArray(this.mcpTools) ? this.mcpTools : []).forEach(function(tool) {
+  var candidates = isArray(tools) ? tools : this.mcpTools || []
+  candidates.forEach(function(tool) {
     var text = (tool.name + " " + (tool.description || "")).toLowerCase()
     var isPlugin = isObject(parent._pluginToolNames) && parent._pluginToolNames[tool.name] === true
     registry.add({
@@ -69,14 +70,16 @@ MiniA.prototype.getCapabilities = function() {
   return isDef(this._capabilityRegistry) && isFunction(this._capabilityRegistry.list) ? this._capabilityRegistry.list() : []
 }
 
-MiniA.prototype._selectCapabilities = function(goal, args) {
-  var registry = this._refreshCapabilityRegistry()
+MiniA.prototype._selectCapabilities = function(goal, args, catalog) {
+  catalog = catalog || this._mcpSelectionCandidates(args)
+  var registry = this._refreshCapabilityRegistry(catalog.tools)
   var limit = isNumber(args.capabilitylimit) ? args.capabilitylimit : 8
   var decisionSelected = this._selectByDecision(goal, registry.list(), limit)
   var selected = isDef(decisionSelected) ? { selected: decisionSelected, total: registry.list().length } : registry.select(goal, { limit: limit })
   if (isFunction(this._policyDecision)) {
     selected.selected = selected.selected.filter(function(item) {
-      var decision = this._policyDecision({ type: "capability", name: item.name })
+      var route = item.type === "mcp-tool" && catalog.proxyTargets[item.name]
+      var decision = this._policyDecision({ type: "capability", name: route ? route.tool : item.name })
       return decision.decision === "allow"
     }.bind(this))
   }
