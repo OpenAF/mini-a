@@ -225,6 +225,10 @@ WikiStudioServer.prototype.handle = function(ex) {
       })
       var req = { method: method, path: path, query: query, headers: headers, requestId: id, role: role }
       if (this.streamUpload && path === "/api/v1/uploads" && method === "POST") { this.audit(id,role,"POST /api/v1/uploads"); result = this.streamUpload(req, ex.getRequestBody()) }
+      else if (this.streamResult && method === "GET" && path === "/api/v1/tester/result") {
+        this.streamResult(req, ex)
+        return
+      }
       else if (this.streamOfficePreview && method === "GET" && /^\/api\/v1\/wikis\/[^/]+\/office-preview\/[a-f0-9-]{36}$/.test(path)) {
         this.streamOfficePreview(req, ex, role)
         return
@@ -266,7 +270,13 @@ WikiStudioServer.prototype.handle = function(ex) {
   }
   try {
     var bytes = WikiStudio.bytes(mime.indexOf("application/json") === 0 ? JSON.stringify(result) : result)
-    if (bytes.length > 8388608) { status = 413; mime = "application/json"; bytes = WikiStudio.bytes('{"error":{"code":"result_limit","message":"Result exceeds byte limit"}}') }
+    // A listener can allow larger responses on individual routes.
+    var limit = c.responseLimits && Object.prototype.hasOwnProperty.call(c.responseLimits, path) ? c.responseLimits[path] : 8388608
+    if (bytes.length > limit) {
+      status = 413
+      mime = "application/json"
+      bytes = WikiStudio.bytes('{"error":{"code":"result_limit","message":"Result exceeds byte limit"}}')
+    }
     response.set("Content-Type", mime); ex.sendResponseHeaders(status, bytes.length); ex.getResponseBody().write(bytes)
   } finally { ex.close() }
 }

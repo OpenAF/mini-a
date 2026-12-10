@@ -2477,6 +2477,10 @@ You can inspect the connection with `mini-a mcptest=true mcp="..."` using the sa
 
 Run `mini-a mcptest=true onport=8888` or `opack exec mini-a mcptest=true onport=8888`. From a checkout, use `opack exec . mcptest=true onport=8888`. A browser opens on the loopback listener. Use `openbrowser=false` to open it yourself and enter the printed access token. To supply the token at launch, set `MCPTEST_TOKEN` to a secret of at least 32 characters.
 
+The inspector captures responses up to 6 MiB, measured as UTF-8 JSON. Add `mcptestmaxresultmib=32` at launch to capture responses up to 32 MiB, or `mcptestmaxresultmib=0` to disable the capture limit for testing. Restart the tester and rerun the request to capture a previously omitted response.
+
+For tool responses of 1 MiB or more, the tester streams the captured JSON from a temporary file to the browser. The browser parses the complete response, so **Tree** can display large JSON even when it arrives as tool text. In **Raw**, click **Show more** once to reveal the rest of the source. **Download result** includes the whole response body in the selected format even before expansion. The temporary file is released after the next operation or when the session closes, once active downloads finish. Format conversion, token analysis and virtual sessions have their own limits.
+
 The request sidebar starts on the left on desktop and above the workspace on narrow screens. Drag the divider or focus it and use the arrow keys to resize. Use the pane-position button in the header to move the sidebar to any edge. The browser remembers the side and size for the tester.
 
 1. Choose a connection from the launch configuration or enabled plugins, or enter an HTTP MCP URL. Browser-entered connections support bearer and OAuth authentication. Local commands and embedded jobs come from the operator's launch configuration.
@@ -5275,6 +5279,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
 | `mcptest` | boolean | `false` | Start the MCP tester. Supply `onport=<port>` for the browser interface. |
+| `mcptestmaxresultmib` | number | `6` | Maximum serialized response size in MiB for the MCP browser tester. Use 0 for unlimited. |
 | `mcptestreport` | boolean | `false` | With `mcptest=true mcp=...`, print a non-interactive MCP feature report and exit non-zero on failure. |
 
 ### Tools and permissions — MCP proxy and programmatic calls

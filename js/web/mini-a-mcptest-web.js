@@ -17,6 +17,14 @@ function MiniAMcpWeb(args, base) {
   c.base = base
   c.graphNonce = WikiStudio.id()
   c.maxBodyBytes = 8 * 1024 * 1024
+  // Reserve room for run metadata when delivering a captured response to the browser.
+  var limit = isDef(args.mcptestmaxresultmib) ? args.mcptestmaxresultmib : 6
+  var mib = 1024 * 1024
+  WikiStudio.assert(/^\d+$/.test(String(limit)) && Number.isSafeInteger((Number(limit) + 2) * mib),
+    400, "invalid_result_limit", "mcptestmaxresultmib must be a non-negative whole number of MiB")
+  c.maxResultMiB = Number(limit)
+  c.responseLimits = { "/api/v1/tester/state": c.maxResultMiB === 0 ? Infinity : Math.max(8, c.maxResultMiB + 2) * mib }
+
   c.allowRemoteMcp = true
   c.openBrowser = String(args.openbrowser) !== "false"
   c.mcpOptions = args
@@ -77,11 +85,83 @@ MiniAMcpWeb.prototype.start = function() {
   }, 1, 1, java.util.concurrent.TimeUnit.MINUTES)
 }
 
+// Enforce the UTF-8 capture limit and spool large browser results without a second full-size byte array.
+function mcpWebPrepareResult(value, maxBytes, stream) {
+  var json = JSON.stringify(value)
+  if (maxBytes > 0 && json.length > maxBytes) return { omitted: true }
+  if (!stream || json.length < 1024 * 1024) {
+    var size = WikiStudio.bytes(json).length
+    if (maxBytes > 0 && size > maxBytes) return { omitted: true }
+    if (!stream || size < 1024 * 1024) return {}
+  }
+
+  var files = java.nio.file.Files
+  var modes = java.nio.file.StandardOpenOption
+  var path = files.createTempFile("mini-a-mcptest-", ".json")
+  var channel
+  try {
+    channel = java.nio.channels.FileChannel.open(path, modes.READ, modes.WRITE, modes.DELETE_ON_CLOSE)
+    var offset = 0
+    while (offset < json.length) {
+      var end = Math.min(offset + 65536, json.length)
+      if (end < json.length && /[\uD800-\uDBFF]/.test(json.charAt(end - 1))) end--
+      var bytes = WikiStudio.bytes(json.slice(offset, end))
+      if (maxBytes > 0 && channel.position() + bytes.length > maxBytes) {
+        channel.close()
+        return { omitted: true }
+      }
+      var buffer = java.nio.ByteBuffer.wrap(bytes)
+      while (buffer.hasRemaining()) channel.write(buffer)
+      offset = end
+    }
+    return { capture: { channel: channel, references: new java.util.concurrent.atomic.AtomicInteger(1) } }
+  } catch (error) {
+    if (channel) channel.close()
+    files.deleteIfExists(path)
+    throw error
+  }
+}
+
+// A download may still be reading when the operator starts the next call or closes the tab.
+function mcpWebRelease(capture) {
+  if (capture && capture.references.decrementAndGet() === 0) capture.channel.close()
+}
+
+// Stream only the authenticated tab's current run, independently of status polling.
+MiniAMcpWeb.prototype.streamResult = function(req, ex) {
+  var s = this.sessions.get(String(req.headers["x-tester-session"] || ""))
+  WikiStudio.assert(s, 410, "expired", "This tester session has expired")
+  var capture = mcpWebLocked(s, function() {
+    WikiStudio.assert(!s.closed && s.capture && s.run.id === req.query.id, 404, "result", "This result is no longer available")
+    s.touched = now()
+    s.capture.references.incrementAndGet()
+    return s.capture
+  })
+  try {
+    ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8")
+    ex.getResponseHeaders().set("Content-Disposition", "attachment")
+    var size = capture.channel.size()
+    ex.sendResponseHeaders(200, size)
+    var output = java.nio.channels.Channels.newChannel(ex.getResponseBody())
+    var offset = 0
+    while (offset < size) {
+      var sent = capture.channel.transferTo(offset, size - offset, output)
+      if (sent <= 0) throw new Error("Result transfer interrupted")
+      offset += sent
+    }
+  } finally {
+    mcpWebRelease(capture)
+    ex.close()
+  }
+}
+
 // Release inbound waiters and owned transports on disconnect, expiry and shutdown.
 MiniAMcpWeb.prototype.closeSession = function(session) {
   if (!this.sessions.remove(session.id)) return
   var client = mcpWebLocked(session, function() {
     session.closed = true
+    mcpWebRelease(session.capture)
+    session.capture = null
     if (session.prompt) session.prompt.latch.countDown()
     return session.client
   })
@@ -306,8 +386,15 @@ MiniAMcpWeb.prototype.execute = function(s, run, body) {
 }
 
 // Advance aggregates when a dispatched tool reaches a terminal state.
-function mcpWebFinish(s, run, value, error) {
+function mcpWebFinish(s, run, value, error, capture) {
   mcpWebLocked(s, function() {
+    if (capture) {
+      if (s.closed) mcpWebRelease(capture)
+      else {
+        s.capture = capture
+        run.resultBytes = Number(capture.channel.size())
+      }
+    }
     run.end = now()
     run.loginURL = null
     run.value = value
@@ -339,6 +426,8 @@ MiniAMcpWeb.prototype.begin = function(s, body) {
     WikiStudio.assert(!s.seen.contains(body.id), 409, "duplicate", "This operation was already submitted")
     WikiStudio.assert(body.action === "connect" ? !s.info : !!s.info, 409, "connection", "Check the selected connection")
     WikiStudio.assert(s.seen.size() < 10000, 429, "history", "Reconnect to begin another 10,000 operations")
+    mcpWebRelease(s.capture)
+    s.capture = null
     s.seen.add(body.id)
     var next = { id: body.id, action: body.action, state: "running", start: now(), waitMs: 0 }
     s.run = next
@@ -346,7 +435,7 @@ MiniAMcpWeb.prototype.begin = function(s, body) {
   })
   if (!run) return { id: body.id }
   this.pool.submit(new java.lang.Runnable({ run: function() {
-    var value, failure, locked = false
+    var value, failure, capture, locked = false
     try {
       var configured = self.mcpConnections[body.connection]
       if (s.embedded || (run.action === "connect" && configured && __miniAMcpType(configured.config) === "ojob")) {
@@ -354,14 +443,19 @@ MiniAMcpWeb.prototype.begin = function(s, body) {
         if (!locked) throw new Error("Another embedded job is running")
       }
       value = self.execute(s, run, body)
-      if (isDef(value) && WikiStudio.bytes(JSON.stringify(value)).length > 6 * 1024 * 1024) {
-        if (run.action !== "call") {
+      var limit = self.config.maxResultMiB
+      var stream = body.streamResult === true && run.action === "call"
+      if ((stream || limit > 0) && isDef(value)) {
+        var result = mcpWebPrepareResult(value, limit * 1024 * 1024, stream)
+        if (result.omitted || result.capture) {
+          run.toolError = !!(value && (value.isError || value.error))
           value = __
-          throw new Error("The response exceeds the 6 MiB inspector limit")
+          capture = result.capture
+          if (result.omitted) {
+            if (run.action !== "call") throw new Error("The response exceeds the " + limit + " MiB inspector limit")
+            run.omitted = "The result exceeded the " + limit + " MiB inspector limit."
+          }
         }
-        run.toolError = !!(value && (value.isError || value.error))
-        run.omitted = "The result exceeded the 6 MiB inspector limit."
-        value = __
       }
     } catch (error) {
       if (run.action === "connect") {
@@ -376,7 +470,7 @@ MiniAMcpWeb.prototype.begin = function(s, body) {
     } finally {
       if (locked) self.mcpJobLock.unlock()
       mcpWebEvent(s, run, failure ? "Error" : "Response", "reply")
-      mcpWebFinish(s, run, value, failure)
+      mcpWebFinish(s, run, value, failure, capture)
     }
   } }))
   return { id: run.id }

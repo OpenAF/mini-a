@@ -49,7 +49,15 @@ class CountingMcp(BaseHTTPRequestHandler):
             result = {"structuredContent": {"tickets": tickets}, "content": [{"type": "text", "text": "fallback"},
                                                                             {"type": "image", "data": "AA==", "mimeType": "image/png"}]}
             if mode in ("text", "json", "error", "large", "unsupported"):
-                texts = {"text": "# Raw Markdown\n\nText", "json": json.dumps(tickets), "error": "Error text", "large": "x" * 100000}
+                texts = {"text": "# Raw Markdown\n\nText", "json": json.dumps(tickets), "error": "Error text"}
+                if mode == "large":
+                    count = min(args.get("count", 100000), 10 * 1024 * 1024)
+                    texts["large"] = "x" * count
+                    if args.get("query", {}).get("nested") == "unicode":
+                        prefix = '{"content":[{"type":"text","text":"'
+                        texts["large"] = "x" * (65535 - len(prefix)) + "🌱" + "é" * count
+                    elif args.get("query", {}).get("nested") == "json":
+                        texts["large"] = '{"first":1,' + ' ' * count + '"last":"終🌱"}'
                 result = {"content": [{"type": "text", "text": texts[mode]}]} if mode in texts else {"content": [{"type": "audio"}]}
                 if mode == "error":
                     result["isError"] = True

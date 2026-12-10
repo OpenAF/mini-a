@@ -55,7 +55,7 @@ class ProtectedCounter(CountingMcp):
             super().do_POST()
 
 
-def run(base, tmp, browser):
+def run(base, tmp, browser, result_limit=None, inspector_only=False):
     remote = ThreadingHTTPServer(("127.0.0.1", 0), ProtectedCounter)
     Thread(target=remote.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{remote.server_port}/test"
@@ -78,6 +78,8 @@ def run(base, tmp, browser):
         helper = tmp / "local-tokenizer.js"
         helper.write_text("af.externalAddClasspath(" + json.dumps(Path(tokenizer).resolve().as_uri()) + ")")
         extras = ["libs=" + str(helper)]
+    if result_limit is not None:
+        extras.append(f"mcptestmaxresultmib={result_limit}")
     proc = subprocess.Popen(["opack", "exec", str(base), "mcptest=true", f"onport={port}", "mcp=" + config,
                              "openbrowser=false", f"homedir={tmp}", *extras], cwd=tmp, env=env, stdout=log.open("w"),
                             stderr=subprocess.STDOUT, start_new_session=True)
@@ -184,6 +186,50 @@ def run(base, tmp, browser):
         sim = api("simulate", {"system": "Help me", "calls": [call, dict(call, parallel=True, format="slon"), dict(call, payload=json.dumps(raw), format="document-slon")]})
         assert len(sim["rows"]) == 3 and sim["next"] == sim["rows"][-1]["total"]
         assert sim["cumulative"] == sum(row["total"] for row in sim["rows"])
+        # Exact serialized boundary and a response larger than the HTTP listener's usual 8 MiB.
+        mib = 1024 * 1024
+        overhead = len('{"content":[{"type":"text","text":""}]}')
+        limit = 6 if result_limit is None else result_limit
+        for size in (6 * mib, 6 * mib + 1, 9 * mib):
+            count = size - overhead
+            large = operation("call", name="report", arguments={"label": "size", "mode": "large", "count": count})["run"]
+            assert large["state"] == "completed", (size, large.get("error"))
+            if limit and size > limit * mib:
+                assert large["omitted"] == f"The result exceeded the {limit} MiB inspector limit."
+                assert "value" not in large
+            else:
+                assert large["value"]["content"][0]["text"] == "x" * count
+        # Browser clients retrieve large captures separately and can retry the same download.
+        capture = operation("call", name="report", arguments={"label": "stream", "mode": "large", "count": mib}, streamResult=True)["run"]
+        if limit == 0 or limit * mib >= mib + overhead:
+            route = "result?id=" + capture["id"]
+            assert "value" not in capture and capture["resultBytes"] == mib + overhead
+            api(route, status=404, owner=other)
+            api(route, status=401, credential="")
+            for _ in range(2):
+                assert len(api(route)["content"][0]["text"]) == mib
+            small = operation("call", name="report", arguments={"label": "small"}, streamResult=True)["run"]
+            assert "value" in small and "resultBytes" not in small
+            api(route, status=404)
+        # Cross an encoder chunk boundary with a surrogate pair and enforce the cap in UTF-8 bytes.
+        count = 4 * mib
+        capture = operation("call", name="report", arguments={"label": "unicode", "mode": "large", "count": count,
+                            "query": {"nested": "unicode"}}, streamResult=True)["run"]
+        if limit and limit * mib < 65535 + 4 + 2 * count + len('"}]}'):
+            assert capture["omitted"] and "resultBytes" not in capture
+        else:
+            result = api("result?id=" + capture["id"])
+            source = result["content"][0]["text"]
+            assert source == "x" * (65535 - len('{"content":[{"type":"text","text":"')) + "🌱" + "é" * count
+            assert capture["resultBytes"] == len(source.encode()) + overhead
+        print(f"PASS: browser inspector response delivery with {limit} MiB limit (0 = unlimited)")
+        if browser:
+            subprocess.run(
+                ["oaf", "-f", str(Path(__file__).with_name("run.js")), "--", "mcpTesterBrowser", origin, token, str(tmp),
+                 "--inspector", str(limit)], check=True, timeout=90,
+            )
+        if inspector_only:
+            return
         first = session
         session = other
         preview = next(i["id"] for i in opened["connections"] if i["label"] == "Preview")
@@ -389,8 +435,10 @@ if __name__ == "__main__":
     parser.add_argument("--base", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--chat", action="store_true")
     parser.add_argument("--browser", action="store_true")
+    parser.add_argument("--result-limit-mib", type=int, help="Override the browser inspector limit for this test run")
+    parser.add_argument("--inspector-only", action="store_true", help="Finish after checking result delivery")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="mcp-tester-") as directory:
-        run(args.base.resolve(), Path(directory), args.browser)
+        run(args.base.resolve(), Path(directory), args.browser, args.result_limit_mib, args.inspector_only)
         if args.chat:
             chat_boundary(args.base.resolve(), Path(directory), args.browser)

@@ -228,30 +228,38 @@ function resultActions(parent, selected, response) {
   })
 }
 
-// Render source as text nodes before highlighting. Large documents are highlighted in
-// bounded chunks on demand; copying always uses the complete, original serialization.
+// Highlight the initial preview. Reveal the remaining source without tokenizing a multi-MiB document on the UI thread.
 function sourceBlock(parent, source, format, ownActions) {
   var language = sourceLanguage(format)
   var box = el("div", undefined, parent)
   box.className = "tester-source"
   var pre = el("pre", undefined, box)
-  var more = button(box, "Show more", appendChunk)
-  var offset = 0
-  function appendChunk() {
-    var end = Math.min(source.length, offset + 32768)
-    if (end < source.length) {
-      var line = source.lastIndexOf("\n", end - 1)
-      if (line > offset) end = line + 1
-      else if (/[\uD800-\uDBFF]/.test(source.charAt(end - 1))) end--
-    }
-    var code = el("code", source.slice(offset, end), pre)
-    code.className = "language-" + language
-    if (window.hljs?.getLanguage(language)) window.hljs.highlightElement(code)
-    code.classList.toggle("hljs_dark", isDark())
-    offset = end
-    more.hidden = offset >= source.length
+  var end = Math.min(source.length, 32768)
+  if (end < source.length) {
+    var line = source.lastIndexOf("\n", end - 1)
+    if (line >= 0) end = line + 1
+    else if (/[\uD800-\uDBFF]/.test(source.charAt(end - 1))) end--
   }
-  appendChunk()
+  var code = el("code", source.slice(0, end), pre)
+  code.className = "language-" + language
+  if (window.hljs?.getLanguage(language)) window.hljs.highlightElement(code)
+  code.classList.toggle("hljs_dark", isDark())
+
+  // Keep the scroll position at the start of the newly revealed text.
+  if (end < source.length) {
+    pre.classList.add("large-source")
+    var more = button(box, "Show more", function() {
+      var tail = document.createTextNode(source.slice(end))
+      pre.append(tail)
+      more.remove()
+      pre.tabIndex = 0
+      pre.focus({ preventScroll: true })
+      var start = document.createRange()
+      start.setStart(tail, 0)
+      start.setEnd(tail, 1)
+      pre.scrollTop += start.getBoundingClientRect().top - pre.getBoundingClientRect().top
+    })
+  }
   if (ownActions !== false) resultActions(box, () => ({ text: source, format: language }))
   return box
 }
@@ -323,6 +331,19 @@ function markdown(parent, text, openRelative) {
   })
 }
 
+// Parse large JSON text locally so the result does not have to fit in a second HTTP request.
+function inspectDocument(source) {
+  if (source.length >= 1024 * 1024) {
+    try {
+      var fence = /^\s*(`{3,}|~{3,})json[ \t]*\r?\n([\s\S]*?)\r?\n\1\s*$/i.exec(source)
+      return { format: "json", value: JSON.parse(fence ? fence[2] : source) }
+    } catch (invalidJson) {
+      if (source.length >= 8 * 1024 * 1024) return { format: "raw" }
+    }
+  }
+  return api("detect", { source: source }).catch(() => ({ format: "raw" }))
+}
+
 // Normalize a tool document only for presentation. The capture remains the source for replay and accounting.
 function inspector(parent, result, envelope) {
   var controls = el("div", undefined, parent)
@@ -338,10 +359,12 @@ function inspector(parent, result, envelope) {
   async function render(reset) {
     var version = ++generation
     var value = full?.checked ? result : payload
-    var rawText = typeof value === "string" ? value : JSON.stringify(value, null, 2)
+    function rawSource() {
+      return typeof value === "string" ? value : JSON.stringify(value, null, 2)
+    }
     var doc = { format: "json", value: value }
     if (typeof value === "string") {
-      if (!detection) detection = api("detect", { source: value }).catch(() => ({ format: "raw" }))
+      if (!detection) detection = inspectDocument(value)
       doc = await detection
     }
     if (version !== generation) return
@@ -357,6 +380,7 @@ function inspector(parent, result, envelope) {
     var selected
     if (format === "Raw") {
       var language = doc.format === "raw" ? "txt" : doc.format
+      var rawText = rawSource()
       sourceBlock(output, rawText, language, false)
       selected = () => ({ text: rawText, format: language })
     } else if (format === "Tree") {
@@ -364,13 +388,15 @@ function inspector(parent, result, envelope) {
       selected = () => ({ text: JSON.stringify(doc.value, null, 2), format: "json" })
     } else {
       try {
-        var converted = await api("convert", { value: doc.value, textOnly: true, to: format === "JSON" ? "pretty" : format.toLowerCase() })
+        var converted = format === "JSON" ? { text: JSON.stringify(doc.value, null, 2) } :
+          await api("convert", { value: doc.value, textOnly: true, to: format.toLowerCase() })
         if (version !== generation) return
         sourceBlock(output, converted.text, format.toLowerCase(), false)
         selected = () => ({ text: converted.text, format: format.toLowerCase() })
       } catch (error) {
         if (version !== generation) return
         formats.value = "Raw"
+        rawText = rawSource()
         sourceBlock(output, rawText, "txt", false)
         selected = () => ({ text: rawText, format: "txt" })
       }

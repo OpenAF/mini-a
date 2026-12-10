@@ -90,6 +90,7 @@ body:is([data-advanced-dock=top],[data-advanced-dock=bottom]) #body > .advanced-
 /* Match OpenAF Markdown's code tokens while keeping source whitespace and scroll local. */
 .tester-source { min-width: 0; }
 #app .tester-source pre { white-space: pre; overflow-wrap: normal; padding: .8rem; }
+#app .tester-source pre.large-source { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tester-source code.hljs { display: inline; padding: 0; background: transparent; font: inherit; }
 .tester-source .hljs-number { color: var(--value); }
 

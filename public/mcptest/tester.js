@@ -153,6 +153,11 @@ async function operate(action, body) {
       tester.events = state.events
       tester.stats = state.stats
       if (run.state !== "running") {
+        if (run.resultBytes > 0) {
+          progress.textContent = "Loading result…"
+          run.value = await api("result?id=" + encodeURIComponent(id))
+          if (session !== tester.session) throw Error("Connection changed")
+        }
         tester.lastRun = run
         if (tester.page === "Stats") {
           tester.pendingTool = null
@@ -651,7 +656,7 @@ function openTool(tool, args, label, saved) {
       tester.lastRun = null
       var result
       try {
-        result = await operate("call", { name: tool.name, arguments: args })
+        result = await operate("call", { name: tool.name, arguments: args, streamResult: true })
       } catch (error) {
         if (owner !== tester.session) return
         if (!tester.lastRun?.tool) throw error

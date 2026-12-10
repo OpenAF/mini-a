@@ -1,14 +1,15 @@
 const [origin, token, temp] = testArgs
-const { cdp, evaluate, wait, click, select, viewport, close } = openChrome(temp, 'tester-chrome')
-function test() {
-  viewport('light', 1180)
-  cdp('Page.navigate', { url: origin + '/#token=' + token })
-  wait('document.querySelector("#body")?.hidden === false')
-  const helpers = `window.btn = t => [...document.querySelectorAll("button")].find(b => b.getClientRects().length && (b.textContent.trim() === t || b.getAttribute("aria-label") === t))
+const { cdp, evaluate, wait, click, select, viewport, close } = openChrome(temp, testArgs.includes('--inspector') ? 'inspector-chrome' : 'tester-chrome')
+const helpers = `window.btn = t => [...document.querySelectorAll("button")].find(b => b.getClientRects().length && (b.textContent.trim() === t || b.getAttribute("aria-label") === t))
     window.editor = () => document.querySelector(".request-panel:not([hidden])")
     window.response = () => editor()?.querySelector(".tab-result")
     window.input = t => [...document.querySelectorAll("label")].filter(l => !l.closest(".request-panel[hidden],#request-workspace[hidden],#secondary[hidden],#page-controls[hidden]")).find(l => [...l.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === t))?.querySelector("input,select,textarea")
     window.set = (node,value) => {node.value = value;node.dispatchEvent(new Event("input",{bubbles:true}));node.dispatchEvent(new Event("change",{bubbles:true}))}`
+
+function test() {
+  viewport('light', 1180)
+  cdp('Page.navigate', { url: origin + '/#token=' + token })
+  wait('document.querySelector("#body")?.hidden === false')
   evaluate(helpers)
   assert.equal(evaluate('location.hash'), '')
   // Use the real header picker, divider geometry and pointer capture on all four edges.
@@ -406,6 +407,54 @@ function test() {
   print('PASS: request explorer, editable tabs, history preview, independent replay, background completion, saved requests, file round-trip and connection scoping')
   print('PASS: Chrome four-way dock, pointer and keyboard resizing, SLON, tool form, tree, format bands, Mermaid fullscreen, virtual session, charts, converter and narrow dark layout')
 }
+// Check the full Send-to-inspector path for a result above the listener's default size.
+function inspectorLimit() {
+  const limit = Number(testArgs.at(-1))
+  viewport(limit === 0 ? 'light' : 'dark', limit === 0 ? 1180 : 390)
+  cdp('Page.navigate', { url: origin + '/#token=' + token })
+  wait('document.querySelector("#body")?.hidden === false')
+  evaluate(helpers)
+  select('Connection', 'Counter')
+  click('Connect')
+  wait('!!btn("Send request")')
+  evaluate(`var paste = [...editor().querySelectorAll("details")].find(d => d.firstChild.textContent === "Paste arguments")
+    paste.open = true
+    paste.querySelector("select").value = "json"
+    paste.querySelector("textarea").value = JSON.stringify({label: "size", mode: "large", count: 9 * 1024 * 1024})`)
+  click('Use arguments')
+  wait('[...document.querySelectorAll("input")].some(input => input.value === "size")')
+  click('Send request')
+  if (limit > 0 && limit <= 9) {
+    wait('document.querySelector(".tab-result")?.textContent.includes("The result exceeded the ' + limit + ' MiB inspector limit.")')
+  } else {
+    wait('response()?.querySelector("code")?.textContent.length === 32768 && !!btn("Download result")')
+    assert(evaluate('tester.lastRun.resultBytes > 9 * 1024 * 1024'))
+    click('Show more')
+    wait('response()?.querySelector("pre")?.textContent.length === 9 * 1024 * 1024 && !btn("Show more")')
+    assert(evaluate('document.activeElement === response().querySelector("pre") && document.activeElement.scrollTop > 0'))
+    cdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: temp })
+    click('Download result')
+    const file = new java.io.File(temp, "result.txt")
+    for (var attempt = 0; attempt < 100 && !file.exists(); attempt++) sleep(100, true)
+    assert.equal(Number(file.length()), 9 * 1024 * 1024)
+
+    // The complete JSON document is detected and parsed even above the POST body limit.
+    evaluate(`editor().querySelector("details").open = true
+      paste.open = true
+      paste.querySelector("textarea").value = JSON.stringify({label: "large-json", mode: "large", count: 9 * 1024 * 1024,
+        query: {nested: "json"}})`)
+    click('Use arguments')
+    wait('input("label (required)")?.value === "large-json"')
+    click('Send request')
+    wait('input("Display")?.value === "Tree" && response()?.textContent.includes("終🌱")')
+    select('Display', 'Raw')
+    wait('!!btn("Show more")')
+    click('Show more')
+    wait(`response()?.querySelector("pre")?.textContent.endsWith('"last":"終🌱"}')`)
+  }
+  print('PASS: Chrome displayed the expected response for the configured inspector limit')
+}
+
 // Exercise the second consumer through the regular authenticated chat launcher.
 function advanced() {
   // Use browser hit testing to catch overlays that intercept diagram actions.
@@ -525,7 +574,9 @@ function advanced() {
   print('PASS: authenticated Advanced call flow with real model and MCP measurements, Mermaid zoom and fullscreen in light and narrow dark panes, and live menu, zoom and export')
 }
 try {
-  if (testArgs.includes("--advanced"))
+  if (testArgs.includes("--inspector"))
+    inspectorLimit()
+  else if (testArgs.includes("--advanced"))
     advanced()
   else
     test()
