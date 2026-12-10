@@ -372,13 +372,13 @@ filesHash:
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 04f1538337e20d9c0e5ef0a0fa5a1fba24cfb63d
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: 0ea657d86e273bbd94b8b76d0a3afdab02a173a5
+  USAGE.md: d42b3cf95e6348021f64d59544506ca2ef50a0c4
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: 416ed537963b2de8678834c64215be5c99ee0565
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
   docs/AGENT-PLUGINS.md: 0f688e5ca9e292bf84a5dfb2f0432f07bf62e116
   docs/BACKEND-ENDPOINTS.md: 6e8e9693f28e24e8d8def4136901805e8bc864a8
-  docs/DECISIONS.md: 9f6e8c5e56bb73a8cc231af0140b932b355c1913
+  docs/DECISIONS.md: 5559ffed707c8b62fa6792f0fcd1b90925b64c74
   docs/DELEGATION.md: 17ada4a8b66c8bde9887c5e069e48e689776283d
   docs/EMBEDDINGS.md: 86106305ff5a4af3d3e1edf978bd21a275e1ddfa
   docs/ENTRY-POINT-PARITY.md: 8b4a71bc757cb79ce7cce6026d567d9d843cc212
@@ -452,7 +452,7 @@ filesHash:
   examples/wiki-studio/source/lesson.md: 5ad4f0d89460cccc8905e199ab8c5c9a501357d6
   js/artifacts/mini-a-artifact-policy.js: b9254c2f4769d054bee59f1073261bedb7484db2
   js/artifacts/mini-a-artifact-worker.js: a97f74429d1e0258158756ea81b69fc403ab31fa
-  js/core/mini-a-capabilities.js: 7627dbcf9cceb6cbc52178078ae54dec0cdd9665
+  js/core/mini-a-capabilities.js: a62eaaa95a5047dbb4460776aa9b9d6a294b1781
   js/core/mini-a-common.js: c259af36bb90b582342275208bb22311cdb62403
   js/core/mini-a-decision.js: babb64bd7f24a786d6737cd7d389d0662c1b5de2
   js/core/mini-a-eval.js: 1bc03d9f34a132cedd97a54fe152a6e60eac4759
@@ -468,9 +468,9 @@ filesHash:
   js/core/mini-a-sandbox.js: d2cb513e2bcde93fe9b9ba235e6fd5d7fb3743f5
   js/core/mini-a-subtask.js: e6476a3f0d63ad653181028a3bdc82e3c8e7b26b
   js/core/mini-a-supervised.js: 5a0d4dd421276b0d81d69d38dbfaea4ad641a21d
-  js/core/mini-a-tool-selection.js: d0f59644dfd87d5228eaa36902873121b667c537
+  js/core/mini-a-tool-selection.js: 48c0035c9b8d13a184c21b8c95682499f1661da3
   js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: 03ad957abe02804dd4599a4ded8451c689c69e7d
+  js/core/mini-a.js: c9dee69185ce95d46e4adcb73e182fc612f6244b
   js/memory/mini-a-dreams.js: 1232091b9b30ae7b895877c44ba339432eb06d6a
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a9b39aea8d288cae75f8c2045debb5fce6361980
@@ -608,7 +608,7 @@ filesHash:
   public/embed-context.js: 5a0be6f139672eabbbd12f28efe2e749dfa43c44
   public/embed.js: 7e81a9dcab2e516a9939bce26cae967505de31fa
   public/favicon.ico: 7d62af53ff8c43ba32d022107153e6877567ba75
-  public/index.md: dd89d041b70d42a36352f41ab1c4a6041e066d13
+  public/index.md: eb9ed6558a1dd2a333daa44ecbb77a3697c50c62
   public/mcp-arguments.js: f362a2b14d53ced215513f8f7b4cdacd7fd3767a
   public/mcptest/context.js: c5f83420da365b402323b12992c0aeaae5c48e4c
   public/mcptest/index.html: d1b86391e1b7a0d05fd790c0e2114f552ea6f430
