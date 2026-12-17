@@ -1,0 +1,18 @@
+{
+  "instance": {
+    "Lynx":"compiler", "Quartz":"library", "Flint":"library", "Cedar":"compiler",
+    "Moss":"package", "Larch":"decoder", "Saffron":"pigment", "Fresco":"mural",
+    "Viola":"instrument", "Marta":"musician", "Sonia":"musician", "Cello":"instrument",
+    "Astronomy":"planet", "Chemistry":"metal", "Orchid":"flower"
+  },
+  "subtype": {
+    "decoder":"processor", "processor":"component", "compiler":"component",
+    "library":"package", "mural":"artwork"
+  },
+  "relations": [
+    ["Lynx","requires","Quartz"], ["Quartz","depends on","Flint"],
+    ["Cedar","depends on","Moss"], ["Larch","requires","Flint"],
+    ["Saffron","is part of","Fresco"], ["Marta","plays","Viola"], ["Sonia","plays","Cello"]
+  ],
+  "aliases": [["depends on","requires"], ["requires","depends on"]]
+}

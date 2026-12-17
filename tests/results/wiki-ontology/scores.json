@@ -1,0 +1,1212 @@
+{
+  "lexical": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 14,
+    "answerableWithCompleteCitations": [
+      11,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      11,
+      14
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.755,
+    "sourceRanges": [
+      62,
+      62
+    ],
+    "unmatchedExcerptsMean": 2,
+    "contextTokensEstimatedMean": 68.55,
+    "retrievalMs": [
+      6,
+      18
+    ],
+    "endToEndMs": [
+      404,
+      437
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3346,
+      "completion": 272
+    },
+    "generationReuses": 5,
+    "unavailable": 0,
+    "paired": {
+      "gain": 1,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.05,
+      "approximate95": [
+        -0.193,
+        0.273
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.0,
+      0.22
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 258.4,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 258.43
+  },
+  "graph": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 72.55,
+    "retrievalMs": [
+      10,
+      20
+    ],
+    "endToEndMs": [
+      401,
+      438
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3439,
+      "completion": 223
+    },
+    "generationReuses": 5,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.0,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 281.7,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 281.69
+  },
+  "vectors": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 16,
+    "answerableWithCompleteCitations": [
+      13,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      13,
+      15
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.912,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3.15,
+    "contextTokensEstimatedMean": 87,
+    "retrievalMs": [
+      12,
+      23
+    ],
+    "endToEndMs": [
+      402,
+      436
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3798,
+      "completion": 262
+    },
+    "generationReuses": 6,
+    "unavailable": 0,
+    "paired": {
+      "gain": 3,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.15,
+      "approximate95": [
+        -0.155,
+        0.395
+      ],
+      "mcnemarExactP": 0.25
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.06,
+      0.31
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 304.9,
+    "amortizedEmbeddingTokensPerGrounded": 12.95,
+    "answerTokensPerGrounded": 253.75
+  },
+  "types": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 73.45,
+    "retrievalMs": [
+      7,
+      19
+    ],
+    "endToEndMs": [
+      403,
+      437
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3453,
+      "completion": 223
+    },
+    "generationReuses": 18,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.01,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 282.8,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 282.77
+  },
+  "predicates": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 72.75,
+    "retrievalMs": [
+      6,
+      17
+    ],
+    "endToEndMs": [
+      403,
+      435
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3430,
+      "completion": 223
+    },
+    "generationReuses": 18,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.0,
+      0.01
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 281.0,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 281.0
+  },
+  "taxonomy": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 15,
+    "answerableWithCompleteCitations": [
+      12,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      12,
+      14
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.725,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.25,
+    "contextTokensEstimatedMean": 71.4,
+    "retrievalMs": [
+      5,
+      19
+    ],
+    "endToEndMs": [
+      402,
+      457
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3388,
+      "completion": 285
+    },
+    "generationReuses": 10,
+    "unavailable": 0,
+    "paired": {
+      "gain": 3,
+      "loss": 1,
+      "n": 20,
+      "delta": 0.1,
+      "approximate95": [
+        -0.228,
+        0.388
+      ],
+      "mcnemarExactP": 0.625
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.12,
+      0.36
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 244.9,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 244.87
+  },
+  "records": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      71,
+      71
+    ],
+    "unmatchedExcerptsMean": 2.6,
+    "contextTokensEstimatedMean": 73.55,
+    "retrievalMs": [
+      6,
+      17
+    ],
+    "endToEndMs": [
+      403,
+      432
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3472,
+      "completion": 223
+    },
+    "generationReuses": 17,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.02,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 284.2,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 284.23
+  },
+  "combined": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 19,
+    "answerableWithCompleteCitations": [
+      16,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      16,
+      16
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.961,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3,
+    "contextTokensEstimatedMean": 85.75,
+    "retrievalMs": [
+      11,
+      21
+    ],
+    "endToEndMs": [
+      396,
+      458
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3746,
+      "completion": 290
+    },
+    "generationReuses": 13,
+    "unavailable": 0,
+    "paired": {
+      "gain": 6,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.3,
+      "approximate95": [
+        -0.07,
+        0.549
+      ],
+      "mcnemarExactP": 0.0312
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.05,
+      0.48
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 255.5,
+    "amortizedEmbeddingTokensPerGrounded": 10.9,
+    "answerTokensPerGrounded": 212.42
+  },
+  "catalog": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.676,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.5,
+    "contextTokensEstimatedMean": 74.25,
+    "retrievalMs": [
+      6,
+      21
+    ],
+    "endToEndMs": [
+      394,
+      430
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3478,
+      "completion": 223
+    },
+    "generationReuses": 18,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.02,
+      -0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 284.7,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 284.69
+  },
+  "without-vectors": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 16,
+    "answerableWithCompleteCitations": [
+      13,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      13,
+      15
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.784,
+    "sourceRanges": [
+      71,
+      71
+    ],
+    "unmatchedExcerptsMean": 2.35,
+    "contextTokensEstimatedMean": 72.85,
+    "retrievalMs": [
+      6,
+      18
+    ],
+    "endToEndMs": [
+      402,
+      458
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3437,
+      "completion": 289
+    },
+    "generationReuses": 19,
+    "unavailable": 0,
+    "paired": {
+      "gain": 3,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.15,
+      "approximate95": [
+        -0.155,
+        0.395
+      ],
+      "mcnemarExactP": 0.25
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.0,
+      0.38
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 232.9,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 232.88
+  },
+  "without-types": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 19,
+    "answerableWithCompleteCitations": [
+      16,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      16,
+      16
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.961,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3,
+    "contextTokensEstimatedMean": 85.35,
+    "retrievalMs": [
+      10,
+      18
+    ],
+    "endToEndMs": [
+      399,
+      456
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3740,
+      "completion": 290
+    },
+    "generationReuses": 17,
+    "unavailable": 0,
+    "paired": {
+      "gain": 6,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.3,
+      "approximate95": [
+        -0.07,
+        0.549
+      ],
+      "mcnemarExactP": 0.0312
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.05,
+      0.48
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 255.2,
+    "amortizedEmbeddingTokensPerGrounded": 10.9,
+    "answerTokensPerGrounded": 212.11
+  },
+  "without-predicates": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 19,
+    "answerableWithCompleteCitations": [
+      16,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      16,
+      16
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.961,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3,
+    "contextTokensEstimatedMean": 85.75,
+    "retrievalMs": [
+      11,
+      17
+    ],
+    "endToEndMs": [
+      395,
+      455
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3746,
+      "completion": 290
+    },
+    "generationReuses": 19,
+    "unavailable": 0,
+    "paired": {
+      "gain": 6,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.3,
+      "approximate95": [
+        -0.07,
+        0.549
+      ],
+      "mcnemarExactP": 0.0312
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.05,
+      0.48
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 255.5,
+    "amortizedEmbeddingTokensPerGrounded": 10.9,
+    "answerTokensPerGrounded": 212.42
+  },
+  "without-taxonomy": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 16,
+    "answerableWithCompleteCitations": [
+      13,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      13,
+      15
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.912,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3.15,
+    "contextTokensEstimatedMean": 87.4,
+    "retrievalMs": [
+      9,
+      17
+    ],
+    "endToEndMs": [
+      399,
+      437
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3801,
+      "completion": 262
+    },
+    "generationReuses": 18,
+    "unavailable": 0,
+    "paired": {
+      "gain": 3,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.15,
+      "approximate95": [
+        -0.155,
+        0.395
+      ],
+      "mcnemarExactP": 0.25
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.06,
+      0.31
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 305.1,
+    "amortizedEmbeddingTokensPerGrounded": 12.95,
+    "answerTokensPerGrounded": 253.94
+  },
+  "without-records": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 19,
+    "answerableWithCompleteCitations": [
+      16,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      16,
+      16
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.961,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3,
+    "contextTokensEstimatedMean": 85.75,
+    "retrievalMs": [
+      12,
+      18
+    ],
+    "endToEndMs": [
+      396,
+      457
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3746,
+      "completion": 290
+    },
+    "generationReuses": 20,
+    "unavailable": 0,
+    "paired": {
+      "gain": 6,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.3,
+      "approximate95": [
+        -0.07,
+        0.549
+      ],
+      "mcnemarExactP": 0.0312
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.05,
+      0.48
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 255.5,
+    "amortizedEmbeddingTokensPerGrounded": 10.9,
+    "answerTokensPerGrounded": 212.42
+  },
+  "dream-graph": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 72.55,
+    "retrievalMs": [
+      13,
+      39
+    ],
+    "endToEndMs": [
+      394,
+      477
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3439,
+      "completion": 223
+    },
+    "generationReuses": 0,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.0,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 281.7,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 281.69
+  },
+  "dream-preserve": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 72.55,
+    "retrievalMs": [
+      9,
+      37
+    ],
+    "endToEndMs": [
+      401,
+      441
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3439,
+      "completion": 223
+    },
+    "generationReuses": 0,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.0,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 281.7,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 281.69
+  },
+  "dream-manage": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 72.55,
+    "retrievalMs": [
+      16,
+      35
+    ],
+    "endToEndMs": [
+      407,
+      633
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3439,
+      "completion": 223
+    },
+    "generationReuses": 0,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.0,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 281.7,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 281.69
+  },
+  "reduced-lexical": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 14,
+    "answerableWithCompleteCitations": [
+      11,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      11,
+      14
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.755,
+    "sourceRanges": [
+      62,
+      62
+    ],
+    "unmatchedExcerptsMean": 2,
+    "contextTokensEstimatedMean": 68.55,
+    "retrievalMs": [
+      15,
+      32
+    ],
+    "endToEndMs": [
+      411,
+      541
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3346,
+      "completion": 272
+    },
+    "generationReuses": 5,
+    "unavailable": 0,
+    "paired": {
+      "gain": 1,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.05,
+      "approximate95": [
+        -0.193,
+        0.273
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.0,
+      0.22
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 258.4,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 258.43
+  },
+  "reduced-graph": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 13,
+    "answerableWithCompleteCitations": [
+      10,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      10,
+      12
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.696,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.45,
+    "contextTokensEstimatedMean": 72.55,
+    "retrievalMs": [
+      17,
+      46
+    ],
+    "endToEndMs": [
+      405,
+      461
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3439,
+      "completion": 223
+    },
+    "generationReuses": 5,
+    "unavailable": 0,
+    "paired": {
+      "gain": 0,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.0,
+      "approximate95": [
+        -0.201,
+        0.201
+      ],
+      "mcnemarExactP": 1
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.0,
+      0.0
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 281.7,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 281.69
+  },
+  "reduced-vectors": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 16,
+    "answerableWithCompleteCitations": [
+      13,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      13,
+      15
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.912,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3.15,
+    "contextTokensEstimatedMean": 87,
+    "retrievalMs": [
+      24,
+      44
+    ],
+    "endToEndMs": [
+      414,
+      887
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3798,
+      "completion": 262
+    },
+    "generationReuses": 6,
+    "unavailable": 0,
+    "paired": {
+      "gain": 3,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.15,
+      "approximate95": [
+        -0.155,
+        0.395
+      ],
+      "mcnemarExactP": 0.25
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.06,
+      0.31
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 304.9,
+    "amortizedEmbeddingTokensPerGrounded": 12.95,
+    "answerTokensPerGrounded": 253.75
+  },
+  "reduced-taxonomy": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 15,
+    "answerableWithCompleteCitations": [
+      12,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      12,
+      14
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.725,
+    "sourceRanges": [
+      68,
+      68
+    ],
+    "unmatchedExcerptsMean": 2.25,
+    "contextTokensEstimatedMean": 71.4,
+    "retrievalMs": [
+      14,
+      35
+    ],
+    "endToEndMs": [
+      395,
+      446
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3388,
+      "completion": 262
+    },
+    "generationReuses": 10,
+    "unavailable": 0,
+    "paired": {
+      "gain": 3,
+      "loss": 1,
+      "n": 20,
+      "delta": 0.1,
+      "approximate95": [
+        -0.228,
+        0.388
+      ],
+      "mcnemarExactP": 0.625
+    },
+    "answerTokenSavingsPerGrounded95": [
+      -0.12,
+      0.36
+    ],
+    "embeddingTokens": 0,
+    "tokensPerGrounded": 243.3,
+    "amortizedEmbeddingTokensPerGrounded": 0.0,
+    "answerTokensPerGrounded": 243.33
+  },
+  "reduced-pair": {
+    "n": 20,
+    "judged": 20,
+    "grounded": 19,
+    "answerableWithCompleteCitations": [
+      16,
+      17
+    ],
+    "answersWithCorrectCitations": [
+      16,
+      16
+    ],
+    "explicitAbstentions": 3,
+    "evidenceRecall": 0.961,
+    "sourceRanges": [
+      87,
+      87
+    ],
+    "unmatchedExcerptsMean": 3,
+    "contextTokensEstimatedMean": 85.35,
+    "retrievalMs": [
+      20,
+      43
+    ],
+    "endToEndMs": [
+      399,
+      466
+    ],
+    "reportedAnswerTokens": {
+      "reports": 20,
+      "prompt": 3740,
+      "completion": 268
+    },
+    "generationReuses": 13,
+    "unavailable": 0,
+    "paired": {
+      "gain": 6,
+      "loss": 0,
+      "n": 20,
+      "delta": 0.3,
+      "approximate95": [
+        -0.07,
+        0.549
+      ],
+      "mcnemarExactP": 0.0312
+    },
+    "answerTokenSavingsPerGrounded95": [
+      0.05,
+      0.48
+    ],
+    "embeddingTokens": 819,
+    "tokensPerGrounded": 254.1,
+    "amortizedEmbeddingTokensPerGrounded": 10.9,
+    "answerTokensPerGrounded": 210.95
+  }
+}

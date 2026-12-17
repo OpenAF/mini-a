@@ -8,6 +8,7 @@ function el(tag, text = '') {
     set value(value) { this._value = value },
     append(...children) { children.forEach(child => { child.parentNode = this; this.children.push(child) }) },
     replaceChildren(...children) { this.children = []; this.append(...children) },
+    addEventListener() {},
     remove() { this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1) },
     setAttribute(key, value) { this[key] = value },
     querySelectorAll(selector) { return all(this).slice(1).filter(node => selector.split(',').includes(node.tag)) },
@@ -21,65 +22,90 @@ function el(tag, text = '') {
 let uuid = 'first', submitted = []
 const ctx = isolated.create({
   el, input: text => el('input'), button: (text, onclick) => Object.assign(el('button', text), { onclick }),
-  bridge: { uuid: () => uuid }, resultGeneration: 1, activeScreen: 'decide', busy: false, snapshot: { closed: false }, screen: el('div'),
+  bridge: { uuid: () => uuid }, resultGeneration: 1, activeScreen: 'decide', busy: false, snapshot: { closed: false, settings: [{ name: 'modeldec', value: { model: 'test' } }] },
+  submittedView: null, workflowDrafts: {}, resultPanel() {}, window: { confirm: () => true }, viewParams: {},
+  navigator: { clipboard: { writeText: text => ctx.copied = text } }, download: text => ctx.saved = text, screen: el('div'),
   TextEncoder, structuredMap: value => el('div', JSON.stringify(value)), command: async (text) => submitted.push(text), settingsRefresh: null
 })
 isolated.run(source.slice(source.indexOf('  function decisionScreen('), source.indexOf('  function actions(')), ctx)
-ctx.decisionScreen()
-const forms = all(ctx.screen).filter(n => n.tag === 'form'), guided = forms[0], structured = forms[1]
-const field = (label, parent = guided) => all(parent).find(n => n['aria-label'] === label)
-const click = async (text) => all(ctx.screen).find(n => n.tag === 'button' && n.textContent === text).onclick()
-const submit = () => guided.onsubmit({ preventDefault() { } });
-(async () => {
-  field('Shared scope / instructions').value = 'Only supplied evidence'
-  field('Evidence').value = 'Double charge'
-  field('Question name').value = 'urgent'
-  field('Question instructions').value = 'Urgent?'
-  submit()
-  assert.equal(submitted.length, 0, 'review does not call provider')
-  await click('Submit decision')
-  const request = JSON.parse(submitted[0].slice('/decide '.length))
-  assert.equal(request.state.scope, 'Only supplied evidence')
+const field = label => all(ctx.screen).find(n => n['aria-label'] === label)
+const action = text => all(ctx.screen).find(n => n.tag === 'button' && n.textContent === text)
+function click(text) {
+  assert.ok(action(text), 'Missing button ' + text)
+  return action(text).onclick()
+}
+function edit(label, value) {
+  const node = field(label)
+  node.value = value
+  node.oninput()
+}
+function draw() {
+  ctx.screen.replaceChildren()
+  ctx.decisionScreen()
+}
+ctx.renderScreen = draw
+draw()
+;(async () => {
+  const examples = field('Load example')
+  examples.selectedIndex = 1
+  examples.value = 'Support triage'
+  examples.onchange()
+  await click('Preview JSON')
+  await click('Copy JSON')
+  await click('Download JSON')
+  assert.equal(submitted.length, 0)
+  assert.equal(ctx.copied, ctx.saved)
+  const request = JSON.parse(ctx.saved)
+  assert.equal(request.questions.team.criteria.billing, 'Payments and refunds')
+  assert.equal(request.questions.severity.criteria[0], 'Minor inconvenience')
   assert.equal(request.questions.urgent.type, 'boolean')
-  await click('Add question')
-  const rows = all(guided).filter(n => n.tag === 'fieldset')
-  field('Question name', rows[1]).value = 'urgent'
-  field('Question instructions', rows[1]).value = 'Duplicate'
-  submit()
-  assert.ok(all(guided).some(n => n.textContent === 'Question names must be nonempty and unique.'))
-  field('Question name', rows[1]).value = 'team'
-  field('Question type', rows[1]).value = 'choice'
-  field('Question type', rows[1]).onchange()
-  field('Criteria: choice uses key = description per line; score uses one level per line', rows[1]).value = 'billing = Payments\ntech = Software'
-  submit()
-  await click('Submit decision')
-  assert.deepEqual(JSON.parse(submitted[1].slice(8)).questions.team.criteria, { billing: 'Payments', tech: 'Software' })
-  field('Question type', rows[1]).value = 'score'
-  field('Question type', rows[1]).onchange()
-  field('Criteria: choice uses key = description per line; score uses one level per line', rows[1]).value = 'Routine\nUrgent'
-  submit()
-  await click('Submit decision')
-  assert.deepEqual(JSON.parse(submitted[2].slice(8)).questions.team.criteria, ['Routine', 'Urgent'])
-  guided.oninput()
-  const count = submitted.length
-  await click('Submit decision')
-  assert.equal(submitted.length, count, 'edits invalidate review')
+  edit('True when', 'Today')
+  await click('Run')
+  assert.equal(submitted.length, 0, 'partial boolean criteria rejected')
+  edit('False when', 'Later')
+  const run = action('Run')
+  await Promise.all([run.onclick(), run.onclick()])
+  assert.equal(submitted.length, 1, 'one submission while pending')
+  assert.equal(JSON.parse(submitted[0].slice(8)).questions.urgent.criteria.false, 'Later')
+  edit('Evidence', 'Changed')
+  draw()
+  assert.equal(field('Evidence').value, 'Changed')
+  assert.ok(all(ctx.screen).some(n => n.textContent.startsWith('Inputs changed') && !n.hidden))
+  await click('Duplicate')
+  const names = all(ctx.screen).filter(n => n['aria-label'] === 'Question name')
+  names[1].value = 'urgent'
+  names[1].oninput()
+  await click('Run')
+  assert.equal(submitted.length, 1, 'duplicate question names rejected')
+  await click('Remove question')
+  await field('Move level 1 down').onclick()
+  await click('Run')
+  assert.equal(JSON.parse(submitted[1].slice(8)).questions.severity.criteria[1], 'Minor inconvenience')
+  edit('Evidence', 'é'.repeat(25000))
+  await click('Run')
+  assert.equal(submitted.length, 2, 'byte limit')
+  edit('Request containing state and questions', '(state: Evidence, questions: ())')
   ctx.busy = true
   ctx.settingsRefresh()
-  assert.ok(guided.querySelectorAll('input,textarea,select,button').every(n => n.disabled))
-  field('Request containing state and questions', structured).value = '(state: Evidence, questions: ())'
-  await structured.onsubmit({ preventDefault() { } })
-  assert.equal(submitted.length, count, 'busy blocks submission')
+  await click('Run structured request')
+  assert.equal(submitted.length, 2)
   ctx.busy = false
   ctx.settingsRefresh()
-  await structured.onsubmit({ preventDefault() { } })
+  await click('Run structured request')
   assert.match(submitted.at(-1), /^\/decide \(state:/)
   uuid = 'second'
-  await structured.onsubmit({ preventDefault() { } })
-  assert.equal(submitted.length, count + 1, 'stale form cannot submit to another session')
-  uuid = 'first'
-  await click('Cancel')
-  assert.ok(all(guided).some(n => n.textContent === 'Decision cancelled.'))
+  await click('Run structured request')
+  assert.equal(submitted.length, 3, 'stale form cannot submit to another session')
+  draw()
+  assert.equal(field('Evidence').value, '')
+  ctx.snapshot.settings.push({ name: 'usedecide', value: false })
+  ctx.settingsRefresh()
+  assert.ok(action('Run').disabled)
+  ctx.snapshot.settings = []
+  ctx.settingsRefresh()
+  assert.ok(action('Run').disabled)
+  await click('Models')
+  assert.equal(ctx.viewParams.slot, 'modeldec')
   // Exercise the real guided-console function with queued answers and validation.
   const decision = readFixture('js/core/mini-a-decision.js')
   const queue = [], output = []

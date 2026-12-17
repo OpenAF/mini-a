@@ -277,11 +277,11 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     var reason = this.unavailable(spec)
     if (reason) throw new Error(reason)
     if (MiniAWikiOps.mutates(spec) && !(gates && toBoolean(gates.confirm) === true)) throw new Error("Mutation requires confirm=true")
-    if (id === "dream.reorg" && (!(gates && toBoolean(gates.backupconfirmed) === true) || toBoolean(this.args.dreamwikireorg) !== true || this.args.dreamwikiapproval !== "auto")) throw new Error("Reorg requires backupconfirmed=true, dreamwikireorg=true and dreamwikiapproval=auto")
+    if (id === "dream.reorg" && this.args.dreamwikipolicy !== "preserve" && (!(gates && toBoolean(gates.backupconfirmed) === true) || toBoolean(this.args.dreamwikireorg) !== true || this.args.dreamwikiapproval !== "auto")) throw new Error("Reorg requires backupconfirmed=true, dreamwikireorg=true and dreamwikiapproval=auto")
     if (id === "wiki.compact" && MiniAWikiOps.mutates(spec) && toBoolean(p.offline) !== true) throw new Error("Compaction requires params.offline=true after stopping other readers and writers")
     var a = merge({}, this.args), cfg = this.targetConfig(), group = id.split(".")[0], action = id.split(".")[1]
 
-    if (group === "graph" || id === "dream.rebuild") cfg.skipBootstrap = true
+    if (group === "graph" || id === "dream.rebuild" || id === "wiki.compact" && a.dreamwikipolicy === "preserve") cfg.skipBootstrap = true
     if (id.indexOf("wiki.folder") === 0) cfg.skipBootstrap = true
     if (id === "wiki.folderRestore") { cfg.folderRecovery = true; cfg.maintenanceSourceOnly = true }
     delete a.wikiman; delete a.wikitarget

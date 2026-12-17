@@ -873,7 +873,7 @@ MiniADreams.prototype._autoApplyProposal = function(wm, actions, evidence, owned
   })
   return { ok: true, count: prepared.length }
 }
-MiniADreams.prototype.dreamWikiAuto = function() {
+MiniADreams.prototype._manageWikiAuto = function() {
   var self = this, a = self._args, dry = toBoolean(a.dryrun) === true || toBoolean(a.dreamwikidryrun) === true
   var report = { ok: false, mode: "auto", run_id: String(java.util.UUID.randomUUID()), status: "blocked", dryrun: dry,
     diagnosed_issues: [], attempted_actions: [], verified_fixes: [], unresolved_issues: [], backup_location: null, verification: {}, llm_steps: 0, cycles: 0,
@@ -1176,7 +1176,99 @@ MiniADreams.prototype.dreamWikiAuto = function() {
   return report
 }
 
+// Route every public wiki entry through the same policy before creating tools.
+MiniADreams.prototype.dreamWikiAuto = function() {
+  return this._dispatchWiki("auto")
+}
+
 MiniADreams.prototype.dreamWiki = function(opts) {
+  return this._dispatchWiki(String(this._args.dreamwikimode || "apply").trim().toLowerCase(), opts)
+}
+
+MiniADreams.prototype._dispatchWiki = function(mode, opts) {
+  var policy
+  try {
+    policy = MiniAWikiManager.dreamPolicy(this._args)
+  } catch(e) {
+    return { ok: false, reason: __miniAErrMsg(e), policy: "blocked" }
+  }
+  this._log("[dreams:wiki] Write policy " + policy)
+  var result = policy === "preserve" ? this._preserveWiki(mode, opts || {}) :
+    mode === "auto" ? this._manageWikiAuto() : this._manageWiki(opts)
+  result.policy = policy
+  this._log("[dreams:wiki] " + (result.ok ? "Completed" : "Failed") + " with write policy " + policy)
+  return result
+}
+
+// No repair, journal replay, agent, shell, external tools or bootstrap. Only
+// scoped catalog writes and existing derived maintenance are reachable here.
+MiniADreams.prototype._preserveWiki = function(mode, opts) {
+  var a = this._args
+  var dry = mode === "plan" || toBoolean(a.dryrun) === true || toBoolean(a.dreamwikidryrun) === true
+  var result = { ok: true, mode: mode, dryrun: dry, pages_changed: 0, pages_deleted: 0, pages_moved: 0, indexes_updated: 0 }
+  var wm
+  try {
+    // A mounts-only catalog has no writable primary. Never fall back to cwd.
+    if (isDef(a.wikimounts) && __miniAWikiPrimaryConfig({}, this._argStr(a.wikiroot), a.wikimounts).__catalog) throw new Error("preserve-requires-primary-wiki")
+    var cfg = this._buildWikiConfig()
+    if (!cfg || cfg.backend !== "fs" || cfg.__catalog || !new java.io.File(String(cfg.root)).isDirectory()) throw new Error("preserve-requires-local-wiki")
+    if (!dry && (cfg.access !== "rw" || isDef(a.wikiaccess) && String(a.wikiaccess).toLowerCase() !== "rw")) throw new Error("wiki-read-only")
+    if (["plan", "apply", "auto", "reorg", "repair", "indexes", "rebuild", "graph", "reindex"].indexOf(mode) < 0) throw new Error("invalid-dreamwikimode")
+    cfg.skipBootstrap = true
+    cfg.dreamPreserve = true
+    if (dry) cfg.access = "ro"
+    if (mode === "rebuild") cfg.usegraph = true
+    if (mode === "graph" && !cfg.usegraph) throw new Error("graph-disabled")
+    this._autoBoundary()
+    wm = new MiniAWikiManager(cfg, function() {})
+    if (dry || mode === "repair") {
+      result.status = dry ? "planned" : "diagnosed"
+      result.lint = wm.lint().summary
+      result.action = "Preserve source pages and curated indexes. Skip repairs and reorganization."
+    } else if (mode === "indexes") {
+      result.indexes = wm.regenerateIndexes()
+      result.ok = result.indexes.ok
+      result.indexes_updated = (result.indexes.regenerated || []).length
+    } else if (mode === "reindex") {
+      result.publication = wm.reindex()
+      result.ok = result.publication.ok
+    } else if (mode === "graph" || mode === "rebuild") {
+      var semantic = this._effectiveWikiGraphSemantic("graph")
+      var options = merge({ semantic: semantic, onProgress: this._wikiGraphProgressFn(), isCancelled: a.isCancelled }, opts)
+      if (mode === "rebuild") {
+        options.confirmExpensive = true
+        if (isUnDef(options.modelHelp)) options.modelHelp = semantic ? "auto" : "off"
+        result = wm.fullRebuild(options)
+      } else {
+        result.graph_build = wm.graph("build", options)
+        result.ok = result.graph_build.ok
+        result.partial = result.graph_build.partial === true
+      }
+    } else {
+      result.finalize = this._finalizeWiki(wm, result, { appendLog: false, mode: mode })
+      result.ok = result.finalize.ok && !/^failed/.test(result.finalize.graph)
+      result.partial = !!(result.finalize.graph_build && result.finalize.graph_build.resumable)
+    }
+    return result
+  } catch(e) {
+    return { ok: false, mode: mode, reason: __miniAErrMsg(e) }
+  } finally {
+    if (wm) wm.close()
+  }
+}
+
+// Preserve reports are new JSON files outside the wiki. CREATE_NEW also
+// prevents following an existing symlink or truncating a hard-linked page.
+MiniADreams.prototype.writeReport = function(path, report) {
+  var target = new java.io.File(String(path)).getCanonicalFile()
+  if (report.wiki && report.wiki.policy !== "manage" || !report.wiki && isDef(this._args.dreamwikipolicy) && MiniAWikiManager.dreamPolicy(this._args) === "preserve") {
+    var root = new java.io.File(this._argStr(this._args.wikiroot) || ".").getCanonicalFile()
+    if (target.toPath().startsWith(root.toPath()) || !/\.json$/i.test(String(target))) throw new Error("Choose a new JSON report outside the preserved wiki")
+    java.nio.file.Files.write(target.toPath(), new java.lang.String(JSON.stringify(report)).getBytes("UTF-8"), java.nio.file.StandardOpenOption.CREATE_NEW)
+  } else io.writeFileString(path, stringify(report, __, ""))
+}
+
+MiniADreams.prototype._manageWiki = function(opts) {
   // Selecting rebuild explicitly opts into expensive reconstruction from existing Markdown.
   if (String(this._args.dreamwikimode || "").trim().toLowerCase() === "rebuild") {
     if (toBoolean(this._args.dreamwikidryrun) === true || toBoolean(this._args.dryrun) === true) return { ok: true, dryrun: true, operation: "full-rebuild", expensive: true }
@@ -1198,7 +1290,6 @@ MiniADreams.prototype.dreamWiki = function(opts) {
     }
   }
 
-  if (String(this._args.dreamwikimode || "").trim().toLowerCase() === "auto") return this.dreamWikiAuto()
   var self = this
   var organization = String(self._args.dreamwikiorganize || "none").toLowerCase()
   if (["none", "topics"].indexOf(organization) < 0) return { ok: false, reason: "invalid-dreamwikiorganize" }
@@ -2061,6 +2152,7 @@ MiniADreams.prototype._finalizeWiki = function(wm, result, options) {
   }
 
   try {
+    if (wm._config && wm._config.dreamPreserve === true) self._autoBoundary()
     var tRe = Date.now()
     var existingProof = isFunction(opts.verifyServing) ? opts.verifyServing() : __
     if (existingProof && !existingProof.ok && /unsupported|capability-unavailable|lucene-unavailable/.test(existingProof.code || "")) throw new Error(existingProof.error)
@@ -2081,7 +2173,12 @@ MiniADreams.prototype._finalizeWiki = function(wm, result, options) {
     try {
       var tG = Date.now()
       var semanticOn = self._effectiveWikiGraphSemantic(opts.mode)
-      var gr = wm.graph("build", { semantic: semanticOn, onProgress: semanticOn ? self._wikiGraphProgressFn() : __ })
+      var build = { semantic: semanticOn, onProgress: semanticOn ? self._wikiGraphProgressFn() : __ }
+      if (wm._config && wm._config.dreamPreserve === true) {
+        self._autoBoundary()
+        build.isCancelled = self._args.isCancelled
+      }
+      var gr = wm.graph("build", build)
       report.graph = isMap(gr) && gr.ok === false ? ("failed: " + gr.error) : "rebuilt"
       // Budget-stopped semantic builds resume from their completed sections on the next run.
       if (isMap(gr) && gr.ok !== false) report.graph_build = { status: gr.status, pending: gr.pending, resumable: gr.resumable === true, retryRequired: gr.retryRequired === true, sectionsTotal: gr.sectionsTotal, sectionsCompleted: gr.sectionsCompleted, deferredSections: gr.deferredSections, failedAttempts: gr.failedAttempts, relationshipsAccepted: gr.relationshipsAccepted, callsByRole: gr.callsByRole, calls: gr.calls, cached: gr.cached, reconciliation: gr.reconciliation }
@@ -2136,6 +2233,7 @@ MiniADreams.prototype._buildWikiConfig = function() {
   var backend = this._argStr(a.wikibackend).length > 0 ? this._argStr(a.wikibackend).toLowerCase() : "fs"
   if (backend === "https") backend = "http"
   var cfg = __miniAWikiConfigFromArgs(a, { access: "rw", backend: backend, usegraph: this._wikiGraphEnabled(), s3artifactbundle: toBoolean(a.s3artifactbundle) === true })
+  if (backend === "fs" && this._argStr(a.wikiroot).length) cfg.root = this._argStr(a.wikiroot)
   // carry graph settings so _finalizeWiki can rebuild the knowledge graph.
   // The user-facing arg is usewikigraph (usegraph is the wiki-manager config key).
   if (this._wikiGraphEnabled()) {
@@ -2184,6 +2282,8 @@ MiniADreams.prototype.run = function() {
   if (dreamMode !== "memory" && dreamMode !== "wiki" && dreamMode !== "both") dreamMode = ""
   var forceWiki = toBoolean(self._args.dreamwiki) === true
   var hasMemory = isString(self._args.memorych) && self._args.memorych.trim().length > 0
+  // An explicit preserve request also supports the wiki-only CLI shortcut.
+  if (String(self._args.dreamwikipolicy || "").trim().toLowerCase() === "preserve" && isUnDef(self._args.usewiki) && !hasMemory) self._args.usewiki = true
   var hasWiki   = toBoolean(self._args.usewiki) === true
   var runMemory = hasMemory && (dreamMode === "" || dreamMode === "memory" || dreamMode === "both")
   var runWiki   = hasWiki && (
@@ -2208,6 +2308,7 @@ MiniADreams.prototype.run = function() {
     self._log("  dreamwiki=true  Force wiki dream when memorych is also configured")
     self._log("  dreamwikimode=  Wiki mode: auto, plan, apply (default), reorg, repair, reindex, graph, indexes")
     self._log("  dreammemorymode=Memory mode: plan, apply")
+    self._log("  dreamwikipolicy=preserve|manage  Protect existing pages or allow conventional maintenance")
     self._log("  dreamwikidryrun=true  Propose without writing (opt-out of apply)")
     self._log("  dreamwikiorganize= Explicit reorg organization: none (default) or topics")
     self._log("  dreamwikiinstructions= Additional guidance for the wiki reorg objective")
@@ -2232,7 +2333,7 @@ MiniADreams.prototype.run = function() {
   }
   if (isString(self._args.dreamreport) && self._args.dreamreport.trim().length > 0) {
     try {
-      io.writeFileString(new MiniAFileAccess(self._args.fileallow).assert(self._args.dreamreport.trim()), stringify(overall, __, ""))
+      self.writeReport(new MiniAFileAccess(self._args.fileallow).assert(self._args.dreamreport.trim()), overall)
     } catch(reportErr) {
       overall.report_error = __miniAErrMsg(reportErr)
       overall.ok = false

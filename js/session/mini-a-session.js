@@ -1159,6 +1159,7 @@ function MiniAInteractiveSession(args, adapter) {
     dream          : { type: "boolean", default: false, description: "Run a dream (sleep) pass — LLM-powered memory and/or wiki consolidation — instead of the console." },
     dreammode      : { type: "string", description: "Dream mode selector for dream=true: memory, wiki, or both (default auto: memory when memory is configured, otherwise wiki)." },
     dreamwiki      : { type: "boolean", default: false, description: "Force wiki dream when dream=true and memory is also configured." },
+    dreamwikipolicy: { type: "string", description: "Wiki writes under Dream (preserve or manage, default manage)." },
     dreamwikimode  : { type: "string", description: "Wiki dream mode: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, or indexes." },
     dreammemorymode: { type: "string", description: "Memory dream mode: plan or apply." },
     dreamwikillm   : { type: "boolean", default: true, description: "Allow semantic wiki auto repairs, using configured decide for bounded link choices and the main model for remaining proposals." },
@@ -1289,7 +1290,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
     { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikireorg".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikipolicy dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
     { category: "Delegation and servers", subcategory: "Worker registry", names: "workerevictionttl workermode workerreg workerreginterval workerregtoken workerregurl workers workerskills workertags workerurl".split(" ") },
     { category: "Delegation and servers", subcategory: "Web interface", names: "browsercontext onport path ssequeuetimeout web webadvanced webadvancedpath webembed webembedorigins webembedfields webembedcontextrequired webembedprompt".split(" ") },
@@ -2909,7 +2910,7 @@ function MiniAInteractiveSession(args, adapter) {
           // Handle /dream command completions
           if (lookupName === "dream") {
             var dreamSubcmds = ["memory", "wiki", "dryrun", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes"]
-            var dreamWikiModes = ["auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "dryrun"]
+            var dreamWikiModes = ["preserve", "manage", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "dryrun"]
             var remainder = uptoCursor.substring(firstSpace + 1)
             var trimmedRemainder = remainder.replace(/^\s*/, "")
             var insertionPoint = cursor - trimmedRemainder.length
@@ -2932,7 +2933,7 @@ function MiniAInteractiveSession(args, adapter) {
 
             // /dream wiki <mode|dryrun>
             if (firstToken === "wiki") {
-              var secondToken = String(dreamParts[1] || "").toLowerCase()
+              var secondToken = String(dreamParts[dreamParts.length - 1] || "").toLowerCase()
               var secondTokenInsert = hasTrailingSpace ? cursor : (cursor - secondToken.length)
               var secondPartial = hasTrailingSpace ? "" : secondToken
               dreamWikiModes.forEach(function(opt) {
@@ -7060,10 +7061,12 @@ function MiniAInteractiveSession(args, adapter) {
       if (isDef(sessionOptions.usedecide) && toBoolean(sessionOptions.usedecide) === false) {
         printErr("Decision calls are disabled. Use /set usedecide true to enable them."); return
       }
+      var decisionDuration
       var client = new MiniADecision({ modeldec: sessionOptions.modeldec, callFlow: adapter && adapter.callFlow, configureClient: function(llm) {
         __miniAConfigureDebugChannel(llm, sessionOptions.debugdecch, "__mini_a_de_llm_debug", "Decision LLM",
           function(level, message) { if (level === "warn") printErr(message) }, {})
       }, observe: function(event) {
+        decisionDuration = event.duration_ms
         var metrics = directDecisionMetrics
         if (event.called) metrics.calls++
         metrics.duration_ms += event.duration_ms || 0
@@ -7104,7 +7107,15 @@ function MiniAInteractiveSession(args, adapter) {
         result = client.decide(request.state, request.questions)
       }
       finally { directDecisionLimiter.afterCall(MiniA.prototype._getTotalTokens(result && result.stats || {})) }
-      if (adapter) browserResult(result, "decision")
+      // Preserve score labels for historical answers without retaining the shared evidence.
+      if (adapter) {
+        var levels = Object.create(null)
+        Object.keys(request.questions).forEach(function(name) {
+          var question = request.questions[name]
+          if (question.type === "score") levels[name] = question.criteria
+        })
+        browserResult(result, "decision", { levels: levels, duration_ms: decisionDuration })
+      }
       else $o(result, { __format: "cyaml" })
     } catch(e) {
       if (e && e.cancelled) { print("Decision cancelled."); return }
@@ -7142,7 +7153,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/edit [last]", description: "Compose and submit one goal in the configured external editor (last pre-fills the previous goal; /editor also works)" },
       { command: "/wiki [op] [args]", description: "Interact with wiki; ops: context, list, tree, browse, read, search, backlinks, delete, lint, write, move, init, reindex, compact, mounts, attach, detach" },
       { command: "/graph [op] [args]", description: "Interact with wiki graph; ops: build, report, query, retrieve, answer (retrieval alias; no synthesis), neighbors, path, communities, surprise, export, stats, falkor, cross (requires usewikigraph=true)" },
-      { command: "/dream [memory|wiki] [mode]", description: "Consolidate memory/wiki in dream mode; modes: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, dryrun" },
+      { command: "/dream [memory|wiki] [mode] [preserve|manage]", description: "Consolidate memory/wiki in dream mode; modes: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, dryrun" },
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
       { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
@@ -8032,6 +8043,15 @@ function MiniAInteractiveSession(args, adapter) {
     }
 
     var dreamArgs = merge({}, dreamSessionOptions)
+    var policies = parts.filter(function(part) { return /^(preserve$|manage$|dreamwikipolicy=)/i.test(part) })
+    if (policies.length > 1) {
+      print(colorifyText("Choose one Dream write policy", errorColor))
+      return
+    }
+    if (policies.length) {
+      dreamArgs.dreamwikipolicy = policies[0].replace(/^dreamwikipolicy=/i, "")
+      if (mode === policies[0].toLowerCase()) mode = "wiki"
+    }
     if (parts.indexOf("topics") >= 0) dreamArgs.dreamwikiorganize = "topics"
     dreamArgs.dryrun = dryrun ? "true" : "false"
     // sessionOptions always carries wikigraphsemantic (schema default: false) whether or not the
@@ -8088,7 +8108,7 @@ function MiniAInteractiveSession(args, adapter) {
       var reportDream = function(label, res) {
         if (!isMap(res)) return
         if (res.mode === "auto" && isString(dreamArgs.dreamreport) && dreamArgs.dreamreport.trim().length) {
-          try { io.writeFileString(fileAccess.assert(dreamArgs.dreamreport.trim()), JSON.stringify({ ok: res.ok, wiki: res })) }
+          try { runner.writeReport(fileAccess.assert(dreamArgs.dreamreport.trim()), { ok: res.ok, wiki: res }) }
           catch(reportError) { res.report_error = __miniAErrMsg(reportError); res.ok = false }
         }
         if (adapter) { browserResult(res, "dream", { mode: label }); return }

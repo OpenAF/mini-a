@@ -264,6 +264,7 @@ MiniAWikiManager.prototype.createFolder = function(path, options) {
   } catch(e) { return { ok: false, error: __miniAErrMsg(e) } }
 }
 MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePrefix) {
+  if (this._config.dreamPreserve === true) return { ok: false, error: "dream-page-protected" }
   var opts = options || {}, lock, journal, root = this._backend && this._backend.root, priorBatch, priorOrigins, stateCaptured = false
   var from = entries[0].from, to = entries[0].to, prefix = codePrefix || "selection"
   try {

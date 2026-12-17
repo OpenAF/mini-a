@@ -25,6 +25,8 @@ help:
   - name: model
     desc: SLON/JSON model config (overrides the mode preset, then OAF_MODEL)
     mandatory: false
+  - name: dreamwikipolicy
+    desc: "Preserve existing pages or allow conventional maintenance (preserve, manage)"
   - name: dreamwikimode
     desc: "Wiki dream mode (default reorg): auto, plan, apply, reorg, repair, reindex, rebuild, graph, indexes"
     mandatory: false
@@ -82,6 +84,6 @@ jobs:
       wikiJobsFail("Dream succeeded, but compaction (check the output before reopening the wiki)", isMap(e) && isDef(e.result) ? e.result : String(e), dream.backup)
     }
 
-    logFn((dream.partial === true ? "⏸ Wiki dream incomplete; repeat to resume (" : "✅ Wiki dream complete (") + dreamArgs.dreamwikimode + "): " + prepared.root)
+    logFn((dream.partial === true ? "⏸ Wiki dream incomplete; repeat to resume (" : "✅ Wiki dream complete (") + dreamArgs.dreamwikimode + (dream.wiki && dream.wiki.policy ? ", " + dream.wiki.policy : "") + "): " + prepared.root)
     if (isDef(dream.backup)) logFn("🗄️  Pre-dream backup: " + dream.backup)
     wikiJobsReaderHint(prepared, logFn)

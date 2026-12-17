@@ -3488,6 +3488,35 @@ function dreamSuggestions(snapshot) {
 // Dream tasks: grouped task cards, data-driven suggestions and the selected task's options.
 // openTab, when given by the Maintenance view, switches to its Health or Recovery tab.
 async function dreamsView(content, openTab) {
+  // Only an explicit change overrides the server preference for this visit.
+  var policyBox = el("section", undefined, content)
+  policyBox.className = "dream-block"
+  var controls = row(policyBox)
+  var preserve = check(controls, "Preserve existing pages")
+  var policyOverride
+  var refreshPolicy
+  var selectedWiki = currentWiki
+  preserve.checked = selectedWiki.dreamwikipolicy === "preserve"
+  preserve.onchange = function() {
+    policyOverride = preserve.checked ? "preserve" : "manage"
+    if (refreshPolicy) refreshPolicy()
+  }
+  var savePolicy = button(controls, "Save as wiki default", async function() {
+    if (savePolicy.disabled || selectedWiki !== currentWiki) return
+    savePolicy.disabled = true
+    preserve.disabled = true
+    try {
+      var saved = await StudioApi.wiki("dreams/settings", "PUT", { dreamwikipolicy: preserve.checked ? "preserve" : "manage" })
+      selectedWiki.dreamwikipolicy = saved.policy
+      policyOverride = undefined
+      if (policyBox.isConnected) message("Dream write policy saved · " + saved.policy)
+    } finally {
+      savePolicy.disabled = false
+      preserve.disabled = false
+    }
+  })
+  disable(savePolicy, writeReason(false))
+  el("p", "Skip page edits, moves and repairs. Only managed catalogs and derived data can change. Applies to Dream tasks during this visit unless saved.", policyBox).className = "muted"
   var suggestionsHost = el("section", undefined, content)
   suggestionsHost.className = "dream-suggestions-panel"
   var layout = el("div", undefined, content)
@@ -3654,7 +3683,7 @@ async function dreamsView(content, openTab) {
         if (!acknowledge.checked || !stopped.checked) {
           throw new Error("Acknowledge the rebuild cost and stop external processes first")
         }
-        await queue("dreams", { mode: "rebuild", options: { rebuild: { modelHelp: modelHelp.value, retryFailed: retryFailed.checked, maxCalls: Number(maxCalls.value), maxTokens: Number(maxTokens.value), maxMinutes: Number(maxMinutes.value) } }, confirmation: { externalProcessesStopped: true } })
+        await queue("dreams", { mode: "rebuild", options: { dreamwikipolicy: policyOverride, rebuild: { modelHelp: modelHelp.value, retryFailed: retryFailed.checked, maxCalls: Number(maxCalls.value), maxTokens: Number(maxTokens.value), maxMinutes: Number(maxMinutes.value) } }, confirmation: { externalProcessesStopped: true } })
         retryFailed.checked = false
       }), writeReason())
       return
@@ -3697,6 +3726,7 @@ async function dreamsView(content, openTab) {
       return queue("dreams", {
         mode,
         options: {
+          dreamwikipolicy: preserve.checked ? "preserve" : policyOverride,
           semantic: semantic?.checked || false,
           organize: organize?.value || "none",
           instructions: instructions?.value || "",
@@ -3711,7 +3741,21 @@ async function dreamsView(content, openTab) {
       })
     }
     actions.classList.add("dream-actions")
-    disable(button(actions, (mode === "compact" ? "Start " : "Start Dream · ") + title.toLowerCase(), start), writeReason(mode === "reorg"))
+    var submit = button(actions, (mode === "compact" ? "Start " : "Start Dream · ") + title.toLowerCase(), start)
+    // Keep approval for structural changes separate from maintenance-only runs.
+    refreshPolicy = function() {
+      var safeReorg = mode === "reorg" && preserve.checked
+      if (structural) {
+        structural.disabled = safeReorg
+        if (safeReorg) structural.checked = false
+      }
+      var reason = writeReason(mode === "reorg" && !safeReorg)
+      var note = document.getElementById(submit.getAttribute("aria-describedby"))
+      if (note) note.remove()
+      submit.removeAttribute("aria-describedby")
+      disable(submit, reason)
+    }
+    refreshPolicy()
     technical({ engineMode: mode }, optionsPanel)
 
   }

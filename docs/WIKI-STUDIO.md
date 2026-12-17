@@ -377,7 +377,8 @@ lookup, so rebinding cannot swap it) while TLS still verifies the original host 
 redirects are followed manually (max 5) and re-validated per hop, responses are
 capped at 5 MiB, and the whole request has a 30 s deadline. Any public host is
 allowed; there is no operator host allowlist. Pages are converted with the installed
-`mdconvert` oPack (HTML only; text/Markdown pass through) into one Markdown file with
+`Tika` oPack (20261217 or newer) for HTML, with basic text conversion as a fallback.
+Text and Markdown pass through. Studio combines the result into one Markdown file with
 `Source:` and `Retrieved:` lines. YouTube retrieves existing captions only (manual
 preferred, then automatic; no speech-to-text) from fixed YouTube hosts, mirroring
 the `ytTranscript.yaml` recipe. Both are staged as a normal source revision
@@ -447,6 +448,12 @@ The job writes to `<studio home>/exports/<wiki>/<job>/` and the UI downloads it 
 | rebuild | Entire search index and graph from existing Markdown | Explicit cost acknowledgement; external processes stopped; verified snapshot; resumable graph checkpoints |
 | graph | Structural graph, optional semantics | Semantic off by default |
 | reorg | Live LLM structural changes | Admin confirmation; verified snapshot; all existing reorg gates |
+
+In **Maintenance → Dream tasks**, select **Preserve existing pages** to skip
+repairs and structural edits during this visit. **Save as wiki default** shares
+the preference with CLI and console Dream runs. Studio records the effective
+policy when queuing a job. See [Dream write policy](WIKI.md#dream-write-policy)
+for index ownership and scope.
 
 Choose **Maintenance → Dream tasks → Fully rebuild graph and index** for an expensive reconstruction from existing wiki pages. Model enrichment defaults off; select `auto` to permit model calls, with per-run call/time budgets. **Start / resume full rebuild** resumes pending graph work. Keep the same model-enrichment selection when resuming; choosing `off` completes only the deterministic graph. Interrupted index publication restarts atomically. Source edits invalidate the previous index checkpoint. Partial or cancelled runs remain visible in Activity; repeat the task to resume. Each Studio run first creates a verified snapshot. The same engine is available in `wikiman=true` and batch Dream with `dreamwikimode=rebuild`.
 

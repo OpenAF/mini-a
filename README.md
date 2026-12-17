@@ -186,6 +186,8 @@ For history/attachments and S3-backed history examples, see [USAGE.md](USAGE.md#
 
 Mini-A can run in Docker containers for isolated execution and portability.
 
+To run the entire agent inside a local Docker Sandbox, see [Run Mini-A in Docker Sandboxes (`sbx`)](USAGE.md#run-mini-a-in-docker-sandboxes-sbx). The guide covers the interactive console and a single goal with read-only project access.
+
 #### Simple Docker Usage (Recommended)
 
 The `openaf/mini-a` image comes with Mini-A pre-installed for immediate use:

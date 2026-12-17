@@ -1,0 +1,30 @@
+{
+  "v2-graph": {
+    "rssBytes": 681590784,
+    "diskKiB": 860
+  },
+  "v2-held-out": {
+    "rssBytes": 854818816,
+    "diskKiB": 2144
+  },
+  "v2-manage": {
+    "rssBytes": 1222836224,
+    "diskKiB": 1716
+  },
+  "v2-preserve": {
+    "rssBytes": 910458880,
+    "diskKiB": 1496
+  },
+  "v2-tuning": {
+    "rssBytes": 763330560,
+    "diskKiB": 1664
+  },
+  "docs-pair": {
+    "rssBytes": 1953644544,
+    "diskKiB": 23412
+  },
+  "reduced-pair": {
+    "rssBytes": 799080448,
+    "diskKiB": 2148
+  }
+}

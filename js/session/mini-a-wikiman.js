@@ -196,7 +196,30 @@ MiniAWikiMan.prototype.category = function(group) {
       return op.title + (runner.unavailable({operation: op.id, params: op.defaults}) ? " [unavailable]" : op.id === last ? " [last used]" : "")
     })
     var extras = ["Advanced options: " + (advanced ? "on" : "off"), "Show last result details", "Show last command line", "Back"]
+    // Keep the override local to this wiki and this visit to the Dream menu.
+    if (group === "Dream") {
+      var policy = MiniAWikiManager.dreamPolicy(runner.args)
+      labels.unshift("Preserve existing pages · " + (policy === "preserve" ? "on" : "off"))
+    }
     var selected = this.choose(group, labels.concat(extras))
+    if (group === "Dream" && selected === 0) {
+      var pick = this.choose("Preserve existing pages (skip edits and structural repairs)", ["On", "Off", "Use wiki default", "Back"])
+      if (pick === 2) delete this.args.dreamwikipolicy
+      if (pick === 0 || pick === 1) {
+        this.args.dreamwikipolicy = pick === 0 ? "preserve" : "manage"
+        var cfg = runner.targetConfig()
+        if (!runner.args.wikitarget && cfg.backend === "fs" && cfg.access === "rw" && this.yes("Save " + this.args.dreamwikipolicy + " as the default for this wiki?")) {
+          var manager = new MiniAWikiManager(merge(cfg, { skipBootstrap: true, maintenanceSourceOnly: true }), function() {})
+          try {
+            manager.saveDreamPolicy(this.args.dreamwikipolicy)
+          } finally {
+            manager.close()
+          }
+        }
+      }
+      continue
+    }
+    if (group === "Dream") selected--
     if (selected < 0 || selected === ops.length + 3) return
     if (selected === ops.length) { advanced = !advanced; continue }
     if (selected === ops.length + 1) {
@@ -263,10 +286,14 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
       runner = new MiniAWikiOps(merge(clone(this.args), tuning), runner.log)
     }
   }
-  if ((id === "dream.reorg" || id === "absorb.plan") && !runner.args.model && !getEnv("OAF_MODEL")) {
+  // Pin the reviewed policy in the replay command as well as this operation.
+  if (id.indexOf("dream.") === 0 && !runner.args.wikitarget) runner.args.dreamwikipolicy = MiniAWikiManager.dreamPolicy(runner.args)
+  var preserving = id.indexOf("dream.") === 0 && runner.args.dreamwikipolicy === "preserve"
+  if (preserving) this.show("Preserve existing pages is on. Dream skips edits, moves and repairs.")
+  if (!preserving && (id === "dream.reorg" || id === "absorb.plan") && !runner.args.model && !getEnv("OAF_MODEL")) {
     runner.args.model = this.input("Configured model alias (or set OAF_MODEL before starting)")
   }
-  if (id === "dream.reorg") {
+  if (id === "dream.reorg" && !preserving) {
     // Materialize the existing defaults so the review and replay show actual limits.
     var defaults = { dreammaxsteps: 40, maxcontext: 24000, contextguard: true, toolresultmaxinline: 4096, readresultmaxmatches: 20 }
     Object.keys(defaults).forEach(function(k) { if (isUnDef(runner.args[k])) runner.args[k] = defaults[k] })
@@ -274,7 +301,7 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   }
   var spec = runner.spec(id, params), gates = {}, reason = runner.unavailable(spec)
   if (reason) throw new Error(reason)
-  if (op.note) this.show(op.note)
+  if (op.note && !preserving) this.show(op.note)
   if (id === "wiki.compact") {
     var preview = runner.spec(id, merge(clone(params), { dryRun: true, offline: false }))
     var result = this.record(runner, preview, {})
@@ -295,9 +322,9 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   } else if (MiniAWikiOps.mutates(spec)) {
     this.show({ operation: id, target: runner.args.wikitarget || runner.args.wikiroot || runner.args.wikiurl || runner.args.wikibucket,
       access: runner.args.wikiaccess, params: spec.params, settings: runner.args })
-    if (!this.yes(id === "dream.reorg" ? "Run reorg on this wiki with this objective and limits?" : "Execute this operation?")) return
+    if (!this.yes(preserving ? "Maintain derived data and preserve existing pages?" : id === "dream.reorg" ? "Run reorg on this wiki with this objective and limits?" : "Execute this operation?")) return
     gates.confirm = true
-    if (id === "dream.reorg") {
+    if (id === "dream.reorg" && !preserving) {
       if (!this.yes("A backup/recovery point exists, and I authorize live changes to this wiki. Continue?")) return
       gates.backupconfirmed = true
       runner.args.dreamwikireorg = true; runner.args.dreamwikiapproval = "auto"
@@ -482,7 +509,14 @@ MiniAWikiMan.prototype.run = function() {
       try {
         if (groups[selected] === "Session") { this.session(); continue }
         if (groups[selected] === "Browse & organize") { this.organize(); continue }
-        this.category(groups[selected])
+        if (groups[selected] === "Dream") {
+          var previous = this.args.dreamwikipolicy
+          try {
+            this.category("Dream")
+          } finally {
+            this.args.dreamwikipolicy = previous
+          }
+        } else this.category(groups[selected])
       } catch(e) { if (String(e.message || e) !== "cancelled") this.ui.print(ansiColor("FG(196)", "❌ Operation failed: " + MiniAWikiOps.sanitize(String(e.message || e), this.args))) }
     }
   } finally {

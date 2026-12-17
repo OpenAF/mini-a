@@ -13,6 +13,17 @@ function requireThat(value, detail) {
   }
 }
 
+// Both conversions must retain relative links without loading a second PDFBox.
+var guide = __miniAIngestAsciiDoc("guide.adoc", "= Guide\n\nSee xref:other.adoc[Next].", function() {})
+requireThat(guide.markdown.indexOf("[Next](other.adoc)") >= 0, "AsciiDoc cross-reference lost: " + guide.markdown)
+var page = MiniAIngestOutbound.htmlToMarkdown('<meta charset="windows-1252"><h2>Café</h2><a href="other.adoc#intro">Next</a>')
+requireThat(page.indexOf("## Café") >= 0 && page.indexOf("[Next](other.adoc#intro)") >= 0, "Webpage Markdown lost UTF-8 or relative links: " + page)
+requireThat(typeof mdconvert === "undefined", "Ingestion loaded mdconvert")
+
+// Reproduce the original extraction order in the same JVM.
+var pdf = new Tika().extractFile("tests/fixtures/documents/sample.pdf")
+requireThat(pdf.text.indexOf("Hello OpenAF PDF") >= 0, "PDF extraction failed after Markdown conversion")
+
 var filters = __miniAIngestPatterns("['(^|/)drafts/' | '[.]bak$']")
 requireThat(__miniAIngestExcluded("guides/drafts/setup.adoc", filters.patterns), "SLON regex did not match a nested path")
 requireThat(!__miniAIngestExcluded("guides/release.adoc", filters.patterns), "Regex excluded an unrelated file")

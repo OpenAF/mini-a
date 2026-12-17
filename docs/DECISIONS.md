@@ -161,10 +161,27 @@ criteria, a menu asks whether to add another choice or score level. No JSON/SLON
 Blank required instructions/descriptions are requested again, and the Cancel menu entry or `/cancel` at a text prompt
 cancels before submission.
 
-In Advanced web, `/decide` opens the **Decisions** screen. Its guided form lets
-you add/remove questions and review before submitting. Choice criteria use one
-`key = description` per line; score criteria use one level per line, ordered
-from lowest to highest. The same screen also has a multiline JSON/SLON editor.
+In Advanced web, open **Decisions** or enter `/decide`. Choose **Examples → Support triage**
+to try all three question types together. Sentiment, document classification and
+prioritization examples are also editable. **Models** opens the decision model
+settings. If decisions are disabled, enable `usedecide` in Settings.
+
+1. Enter shared instructions and evidence. Give each question a unique name and instructions.
+2. For Boolean questions, optionally describe both true and false conditions. For Choice,
+   enter option IDs and descriptions. For Score, order the levels from lowest to highest
+   starting at zero. Use the arrows to reorder rows or duplicate a question and rename it.
+3. Choose **Run** to submit the form. **Preview JSON**, **Copy JSON** and **Download JSON**
+   use the same validated request without calling the model. The limit is 32 questions
+   and 48 KiB of compact JSON. To run a separate JSON or SLON request, expand
+   **JSON / SLON and step-by-step input** and use **Run structured request**.
+4. Review the selected answers, available probabilities and expected scores. Provider
+   confidence is shown separately. Open **Usage** for statistics or **Full response**
+   to copy or download the returned JSON. The previous results menu revisits earlier runs.
+
+Editing keeps the previous result visible until you run again. Drafts survive navigation
+within the current conversation in this tab. Reloading, resetting or switching conversations
+discards them. Download the request to keep it.
+
 `/decide help` displays syntax and an example without making a provider call.
 
 You can submit a complete request directly in either surface:

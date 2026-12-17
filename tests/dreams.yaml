@@ -2,6 +2,10 @@ include:
 - oJobTest.yaml
 
 jobs:
+- name: MiniA Dreams Tests::DreamPreserve
+  to: oJob Test
+  exec: args.func = require("tests/dreams.js").testDreamPreserve
+
 - name: MiniA Dreams Tests::AutoDecisionBoundsAndRepeat
   to: oJob Test
   exec: args.func = require("tests/dreamAuto.js").testAutoDecisionBoundsAndRepeat
@@ -304,6 +308,7 @@ jobs:
   exec: args.func = require("tests/dreams.js").testDreamWikiPlanPreviewsGraphWithoutPersisting
 
 todo:
+- MiniA Dreams Tests::DreamPreserve
 - MiniA Dreams Tests::AutoDecisionBoundsAndRepeat
 - MiniA Dreams Tests::DeterministicSemanticLogs
 - MiniA Dreams Tests::AutoDecisionAnchorAndFreshFallback

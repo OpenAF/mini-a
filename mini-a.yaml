@@ -1414,6 +1414,11 @@ help:
     example  : "true"
     mandatory: false
     options  : ["true", "false"]
+  - name     : dreamwikipolicy
+    desc     : Preserve existing pages or allow conventional wiki maintenance (default manage)
+    example  : "preserve"
+    mandatory: false
+    options  : ["preserve", "manage"]
   - name     : dreamwikimode
     desc     : Wiki dream mode (auto, plan, apply, reorg, repair, reindex, rebuild, graph, indexes) - defaults to apply
     example  : "plan"
@@ -2019,6 +2024,7 @@ jobs:
         dream          : dream
         dreammode      : dreammode
         dreamwiki      : dreamwiki
+        dreamwikipolicy: dreamwikipolicy
         dreamwikimode  : dreamwikimode
         dreammemorymode: dreammemorymode
         dreamwikillm   : dreamwikillm
@@ -2350,6 +2356,7 @@ jobs:
       dream          : toBoolean.isBoolean.default(false)
       dreammode      : isString.default(__)
       dreamwiki      : toBoolean.isBoolean.default(false)
+      dreamwikipolicy: isString.default(__)
       dreamwikimode  : isString.default(__)
       dreammemorymode: isString.default(__)
       dreamwikillm   : toBoolean.isBoolean.default(true)

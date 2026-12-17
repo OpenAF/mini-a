@@ -3107,10 +3107,16 @@ MiniAWikiManager.prototype.regenerateIndexes = function(options) {
       }
       // A changed catalog needs a fresh `updated`, while preserving its original `created`.
       content = makeContent(new Date().toISOString())
-      self._backend.write(indexPath, content)
+      if (self._config.dreamPreserve === true) {
+        if (self._backend.write(indexPath, content, __miniADreamIndexPermit) === false) {
+          out.skipped.push(indexPath)
+          return
+        }
+      } else self._backend.write(indexPath, content)
       self._updatePageIndexes(indexPath, content, self.parseFrontmatter(content))
       out.regenerated.push(indexPath)
     } catch(eWrite) {
+      if (self._config.dreamPreserve === true) throw eWrite
       self._logFn("warn", "Failed to regenerate " + indexPath + ": " + __miniAErrMsg(eWrite))
       out.skipped.push(indexPath)
     }
@@ -3287,6 +3293,63 @@ var __miniAWikiNormalizePath = function(path, options) {
 
 // ── Filesystem backend ───────────────────────────────────────────────────────
 
+// Resolve local Dream preferences independently of graph enablement or bootstrap.
+MiniAWikiManager.dreamPolicy = function(args) {
+  var value = args.dreamwikipolicy
+  if (isUnDef(value) && String(args.wikibackend || "fs").trim().toLowerCase() === "fs") {
+    var root = String(new java.io.File(String(args.wikiroot || ".").trim() || ".").getCanonicalPath())
+    var file = new java.io.File(root, ".mini-a-wiki-state/dream.json")
+    if (String(file.getCanonicalPath()) !== String(file.getAbsolutePath())) throw new Error("unsafe-dream-settings")
+    if (file.exists()) {
+      if (file.length() > 4096) throw new Error("invalid-dream-settings")
+      var saved = JSON.parse(io.readFileString(new MiniAFileAccess(args.fileallow).assert(String(file))))
+      if (!isMap(saved) || saved.version !== 1 || !isString(saved.policy)) throw new Error("invalid-dream-settings")
+      value = saved.policy
+    }
+  }
+  if (isUnDef(value)) return "manage"
+  var policy = String(value).trim().toLowerCase()
+  if (["manage", "preserve"].indexOf(policy) < 0) throw new Error("invalid-dreamwikipolicy")
+  return policy
+}
+
+// Saving a preference never opens a Dream job or transfers page ownership.
+MiniAWikiManager.prototype.saveDreamPolicy = function(value) {
+  if (this._access !== "rw" || this._backendType !== "fs" || this._catalog || !isString(value)) throw new Error("Writable local wiki and explicit policy required")
+  var policy = MiniAWikiManager.dreamPolicy({ dreamwikipolicy: value })
+  var file = this._backend.root + "/.mini-a-wiki-state/dream.json"
+  this._fileAccess.assert(file)
+  __miniAWikiMaintenanceJson(file, { version: 1, policy: policy })
+  return policy
+}
+
+// Only the catalog renderer can authorize an index replacement. Journal both
+// fingerprints before atomic rename so interruption leaves either version usable.
+var __miniADreamIndexPermit = {}
+var __miniADreamIndexWrite = function(manager, root, path, full, content, permit) {
+  if (permit !== __miniADreamIndexPermit || !/(^|\/)index\.md$/.test(path) || full !== root + java.io.File.separator + path.split("/").join(String(java.io.File.separator))) throw new Error("dream-page-protected")
+  var state = root + "/.mini-a-wiki-state/dream-indexes.json"
+  manager._fileAccess.assert(state)
+  var file = new java.io.File(state)
+  if (String(file.getCanonicalPath()) !== String(file.getAbsolutePath())) throw new Error("unsafe-index-registry")
+  var registry = file.exists() ? JSON.parse(io.readFileString(state)) : { version: 1, indexes: {} }
+  if (!isMap(registry) || registry.version !== 1 || !isMap(registry.indexes)) throw new Error("invalid-index-registry")
+  var prior = registry.indexes[path]
+  var before = io.fileExists(full) ? sha256(io.readFileBytes(full)) : null
+  if (before !== null && (!isMap(prior) || before !== prior.after && before !== prior.pending)) return false
+  registry.indexes[path] = { after: before, pending: sha256(content) }
+  __miniAWikiMaintenanceJson(state, registry)
+  return function(check) {
+    if (check) {
+      var current = io.fileExists(full) ? sha256(io.readFileBytes(full)) : null
+      if (current !== before) throw new Error("dream-index-changed")
+      return
+    }
+    registry.indexes[path] = { after: sha256(content) }
+    __miniAWikiMaintenanceJson(state, registry)
+  }
+}
+
 MiniAWikiManager.prototype._makeFsBackend = function(cfg) {
   var manager = this
   var sep  = String(java.io.File.separator)
@@ -3366,8 +3429,13 @@ MiniAWikiManager.prototype._makeFsBackend = function(cfg) {
         return { status: (e.javaException || e) instanceof java.nio.file.NoSuchFileException ? "missing" : "unavailable" }
       }
     },
-    write: function(path, content) {
+    write: function(path, content, permit) {
       var full = resolvePath(path, true)
+      var commit
+      if (cfg.dreamPreserve === true) {
+        commit = __miniADreamIndexWrite(manager, canonicalRoot, path, full, content, permit)
+        if (commit === false) return false
+      }
       var parent = new java.io.File(full).getParentFile()
       if (isDef(parent) && !io.fileExists(String(parent.getCanonicalPath()))) io.mkdir(String(parent.getCanonicalPath()))
       var temporary = full + ".tmp-" + java.util.UUID.randomUUID(), channel
@@ -3377,13 +3445,17 @@ MiniAWikiManager.prototype._makeFsBackend = function(cfg) {
           java.nio.file.Files.setPosixFilePermissions(new java.io.File(temporary).toPath(), java.nio.file.Files.getPosixFilePermissions(new java.io.File(full).toPath()))
         }
         channel = java.nio.channels.FileChannel.open(new java.io.File(temporary).toPath(), java.nio.file.StandardOpenOption.WRITE)
-        channel.force(true); channel.close(); channel = null
+        channel.force(true)
+        channel.close()
+        channel = null
+        if (commit) commit(true)
         java.nio.file.Files.move(new java.io.File(temporary).toPath(), new java.io.File(full).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         if (String(java.lang.System.getProperty("os.name")).toLowerCase().indexOf("windows") < 0) {
           channel = java.nio.channels.FileChannel.open(parent.toPath(), java.nio.file.StandardOpenOption.READ)
           channel.force(true)
         }
       } finally { if (channel) channel.close(); java.nio.file.Files.deleteIfExists(new java.io.File(temporary).toPath()) }
+      if (commit) commit()
     },
     exists: function(path) {
       var started = Number(java.lang.System.nanoTime()), identifier = path
@@ -3394,6 +3466,7 @@ MiniAWikiManager.prototype._makeFsBackend = function(cfg) {
       } catch(e) { manager._auditRetrieval("fs", identifier, path, false, 0, { operation: "exists", protocol: "file", totalMillis: __miniAWikiAuditMillis(started) }); return false }
     },
     delete: function(path) {
+      if (cfg.dreamPreserve === true) throw new Error("dream-page-protected")
       var full = resolvePath(path, false)
       var file = new java.io.File(full)
       if (!file.exists()) throw "file not found"
@@ -6174,10 +6247,14 @@ MiniAWikiManager.prototype._autoReconcileGraph = function(force) {
 
 // Hold one shared lock across complete operations, including link rewrites and
 // publication. Nested manager operations and journal recovery are reentrant.
-;["configure", "write", "delete", "move", "init", "regenerateIndexes", "reindex", "compact", "appendLog", "upgradeAgents", "_bootstrapWiki", "graph"].forEach(function(name) {
+;["saveDreamPolicy", "configure", "write", "delete", "move", "init", "regenerateIndexes", "reindex", "compact", "appendLog", "upgradeAgents", "_bootstrapWiki", "graph"].forEach(function(name) {
   var original = MiniAWikiManager.prototype[name]
   if (!isFunction(original)) return
   MiniAWikiManager.prototype[name] = function() {
+    // Refuse source operations before opening any move journal or touching metadata.
+    if (this._config && this._config.dreamPreserve === true && ["write", "delete", "move", "init", "appendLog", "upgradeAgents"].indexOf(name) >= 0) {
+      return { ok: false, error: "dream-page-protected" }
+    }
     var writesGraph = name !== "graph" || ["build", "reconcile", "upgrade", "resume", "rollback", "embeddings", "report", "falkor"].indexOf(String(arguments[0])) >= 0 && !(arguments[1] && arguments[1].preview === true)
     var pendingMove = function(manager) {
       return writesGraph && name !== "configure" && name !== "move" && manager._knowledgeRecoveringMove !== true &&

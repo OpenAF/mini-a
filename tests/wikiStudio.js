@@ -198,6 +198,13 @@
     s.jobs = new WikiStudioJobs(s.config)
     var w = add(s, t)
     io.writeFileString(w.root + "/page.md", "# Existing\nReconstruct derived artifacts from this page.")
+    var before = sha256(io.readFileBytes(w.root + "/page.md"))
+    var save = { method: "PUT", headers: {}, body: { dreamwikipolicy: "preserve" } }
+    assert(s.jobWikiRoute(save, w, ["dreams", "settings"], "admin").policy, "preserve", "Save per-wiki policy")
+    assert(s.publicWiki(w, "admin").dreamwikipolicy, "preserve", "Read saved policy")
+    rejects(function() {
+      s.jobWikiRoute({ method: "POST", headers: {}, body: { mode: "plan", options: { dreamwikipolicy: "other" } } }, w, ["dreams"], "admin")
+    }, "invalid_options")
     rejects(function() {
       s.jobWikiRoute({ method: "POST", headers: {}, body: { mode: "rebuild" } }, w, ["dreams"], "admin")
     }, "offline_required")
@@ -206,10 +213,12 @@
     } }, w, ["dreams"], "admin")
     assert(job.operation, "dream.rebuild", "Studio queues shared Dream mode")
     assert(job.params.rebuild.maxCalls, 2, "Budget is retained")
+    assert(job.params.dreamwikipolicy, "preserve", "Queued job carries saved policy")
     s.jobs.update(job.id, { status: "acquiring-lock" })
     wikiStudioRunWorker(s.config, job.id)
     var finished = s.jobs.get(job.id)
     assert(finished.status, "completed", "Full rebuild worker succeeds")
+    assert(sha256(io.readFileBytes(w.root + "/page.md")), before, "Preserve rebuild leaves original bytes")
     assert(!!finished.backupId, true, "Verified snapshot precedes full rebuild")
     var result = WikiStudio.json(s.jobs.dir(job.id) + "/result.json")
     assert(result.complete, true, "Worker reports complete reconstruction")

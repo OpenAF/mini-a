@@ -11,7 +11,7 @@ try {
   var advancedFixture = isolated.evaluate(readFixture("tests/lib/advancedFixture.js") + "\nadvancedFixture")
   load(repoRoot + "/tests/lib/chromeFixture.js")
   var checksDir = repoRoot + "/tests/checks"
-  var browserChecks = ["mcpTesterBrowser", "wikiStudioMcpBrowser"]
+  var browserChecks = ["decideBrowser", "mcpTesterBrowser", "wikiStudioMcpBrowser"]
   var checks = io.listFiles(checksDir).files
     .filter(file => file.isFile && file.filename.endsWith(".js"))
     .map(file => file.filename.slice(0, -3))

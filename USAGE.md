@@ -743,6 +743,42 @@ docker run --rm -ti \
   usetools=true mcpproxy=true
 ```
 
+### Run Mini-A in Docker Sandboxes (`sbx`)
+
+Use Docker's [shell sandbox](https://docs.docker.com/ai/sandboxes/agents/shell/) to run the `openaf/mini-a` image inside a local sandbox. This puts the whole agent inside the sandbox. Mini-A's `shell=` option only redirects shell commands.
+
+**On the host**, install [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) and sign in with `sbx login`. If `sbx` reports that the global network policy is uninitialized, choose a policy once. Docker recommends `sbx policy init balanced`. The policy must allow Docker Hub and your model provider.
+
+From the project directory, start a temporary sandbox. Use a directory that contains only files you want the agent to read, including hidden files.
+
+```bash
+sbx run --rm --name "mini-a-$(date +%s)" shell "${PWD}:ro"
+```
+
+**Inside the sandbox**, configure the model and start the interactive console. This Bash example reads an OpenAI key without putting it in your command history. The key is available to processes that can read the model environment variable.
+
+```bash
+read -rsp 'OpenAI API key: ' api_key
+echo
+export OAF_MODEL="(type: openai, model: gpt-5-mini, key: '$api_key', timeout: 900000)"
+unset api_key
+
+docker run --rm -it -e OAF_MODEL \
+  -v "${PWD}:/work:ro" -w /work \
+  openaf/mini-a
+```
+
+For a **single goal**, run this in the same sandbox shell after setting `OAF_MODEL`. Here `useshell=true` lets Mini-A inspect the mounted files with shell commands.
+
+```bash
+docker run --rm -it -e OAF_MODEL \
+  -v "${PWD}:/work:ro" -w /work \
+  openaf/mini-a useshell=true \
+  goal="List the top-level files in /work and summarize the project structure."
+```
+
+To let Mini-A edit the project, remove `:ro` from **both** the `sbx run` workspace and the Docker volume when starting a new session. Writes then affect the host project. Type `exit` at the sandbox shell prompt when finished. The outer `--rm` removes the sandbox and its cached images. Changes to a writable host directory persist.
+
 ### Advanced Docker Usage (Custom oPack Combinations)
 
 For advanced scenarios requiring custom OpenAF installations or specific oPack combinations beyond mini-a, use the `openaf/oaf:edge` base image with the `OPACKS` environment variable.

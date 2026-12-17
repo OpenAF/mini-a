@@ -146,8 +146,30 @@ MiniAIngestOutbound.ok = function(res, stage) {
   MiniAIngestAdapter.assert(res.status >= 200 && res.status < 300, 502, "upstream_error", stage + " returned HTTP " + res.status + (res.status === 429 ? " (rate limited; retry later)" : ""))
   return res
 }
+// Use Tika for both HTML sources so ingestion never loads mdconvert's PDFBox.
+MiniAIngestOutbound.tikaMarkdown = function(html) {
+  if (typeof Tika !== "function") {
+    if (isUnDef(getOPackPath("Tika"))) throw new Error("Install the Tika oPack (20261217 or newer) for Markdown conversion")
+    loadLib("tika.js")
+  }
+  var extractor = new Tika({ output: "markdown", maxChars: -1 })
+  if (extractor.output !== "markdown") throw new Error("Update the Tika oPack to 20261217 or newer for Markdown conversion")
+
+  // The caller already decoded the source. Replace stale charset hints before re-encoding.
+  var doc = Packages.org.jsoup.Jsoup.parse(String(html))
+  doc.select("script,style,iframe,object,embed,meta[charset],meta[http-equiv]").remove()
+  doc.head().prependElement("meta").attr("charset", "UTF-8")
+  doc.outputSettings().prettyPrint(false)
+  var bytes = new java.lang.String(String(doc.outerHtml())).getBytes("UTF-8")
+  return extractor.extractBytes(bytes, "page.html").text
+}
+
+// Keep the basic webpage fallback for installations without Markdown support.
 MiniAIngestOutbound.htmlToMarkdown = function(html) {
-  try { loadLib("mdconvert.js"); var md = mdconvert.html2md(html); if (isString(md) && md.trim().length) return md } catch(e) {}
+  try {
+    var md = MiniAIngestOutbound.tikaMarkdown(html)
+    if (isString(md) && md.trim().length > 0) return md
+  } catch (e) {}
   return String(html).replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, " ").replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, function(_, l, t) { return "\n" + new Array(Number(l) + 1).join("#") + " " + t.replace(/<[^>]+>/g, "").trim() + "\n" })
     .replace(/<li[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div)[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim()
 }

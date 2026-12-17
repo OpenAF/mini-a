@@ -45,7 +45,9 @@ try {
   check(command('/decide help').status==='completed' && calls.length===0, 'help makes no call')
   check(command('/decide').blocks[0].value.compose===true && calls.length===0, 'bare web command opens form')
   runtime.sync(__,'Prior goal','Prior answer')
+  payload.questions.severity = { type: 'score', instructions: 'Severity?', criteria: ['Low', 'High'] }
   var result = command('/decide '+stringify(payload))
+  check(result.blocks[0].meta.levels.severity[0] === 'Low' && result.blocks[0].meta.duration_ms >= 0, 'historical score labels and timing')
   check(result.status==='completed' && result.blocks[0].value.response.answers.urgent.value===false, 'typed answer')
   check(calls.length===1 && calls[0].config.model==='env-decision' && !runtime.agent(), 'environment model without agent initialization')
   var traceRequest = runtime.tracePage(0, 100, 'all', 1)

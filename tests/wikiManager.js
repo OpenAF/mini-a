@@ -387,6 +387,24 @@
     })
   }
   exports.testCategoryUX = function() {
+    fixture(function(root, runner) {
+      var answers = [0, 0, 1, -1]
+      var manager = new MiniAWikiMan(runner.args, {
+        print: function() {},
+        choose: function(prompt, labels) {
+          if (answers.length === 1) assert(labels[0].indexOf("Preserve existing pages · on") >= 0, true, "Effective Dream toggle")
+          return answers.shift()
+        }
+      })
+      manager.category("Dream")
+      assert(MiniAWikiManager.dreamPolicy({ wikiroot: root }), "preserve", "Manager saves per-wiki preference")
+      assert(io.fileExists(root + "/index.md"), false, "Saving defaults creates no Markdown")
+      io.writeFileString(root + "/manual.md", "# Manual\n")
+      var guarded = new MiniAWikiOps({ wikiroot: root, wikiaccess: "rw", dreamwikipolicy: "preserve" })
+      var preserved = run(guarded, "dream.reorg", { instructions: "Delete manual.md" }, true)
+      assert(preserved.policy, "preserve", "Derived-only pass never needs structural approval")
+      assert(io.readFileString(root + "/manual.md"), "# Manual\n", "No page edits through WikiOps")
+    })
     var step = 0, calls = [], printed = [], full = {ok:true, rows:[1,2,3,4,5]}
     var man = new MiniAWikiMan({wikiroot:"/tmp/wiki"}, {
       print:function(v) { printed.push(v) },

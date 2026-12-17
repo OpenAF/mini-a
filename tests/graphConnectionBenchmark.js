@@ -15,5 +15,30 @@ try {
   metrics.baseline.recall/=fixture.topics.length;metrics.enhanced.recall/=fixture.topics.length;metrics.baseline.precision/=queries.length;metrics.enhanced.precision/=queries.length
   var relative=(metrics.enhanced.recall-metrics.baseline.recall)/metrics.baseline.recall, regression=metrics.baseline.precision-metrics.enhanced.precision
   if(relative<0.1||regression>0.02||maxEdges>fixture.budgets.maxEdges||build.calls>fixture.budgets.maxCalls||build.estimatedTokens>fixture.budgets.maxTokens)throw new Error("Benchmark acceptance failed")
-  print(JSON.stringify({ok:true,fixture:"graph-connections-v1",pages:pages.length,queries:queries.length,metrics:metrics,relativeRecallImprovement:relative,precisionRegression:regression,maxRetrievalEdges:maxEdges,modelCalls:build.calls,estimatedTokens:build.estimatedTokens,pending:build.pending,elapsedMs:Date.now()-started,rows:rows}))
+  var elapsed = Date.now() - started
+
+  // Complete a separate small workload under the same budget before measuring
+  // a warm replay. The large graph intentionally has pending work.
+  var sample = pages.slice(0, fixture.budgets.maxCalls)
+  var calls = 0
+  var cachedGraph = new MiniAWikiGraph({
+    graphDir: root + "/replay",
+    modelExtractors: [{ role: "lc", fingerprint: "replay-v1", extract: function() {
+      calls++
+      return { relationships: [] }
+    } }]
+  })
+  var options = merge({ extraction: "semantic", modelHelp: "auto" }, fixture.budgets)
+  var cold = cachedGraph.build(sample, options)
+  var firstCalls = calls
+  var warmStart = Date.now()
+  var warm = cachedGraph.build(sample, options)
+  if (cold.pending || warm.pending || !firstCalls || calls !== firstCalls || warm.calls) throw new Error("Unchanged graph repeated extraction")
+  var replay = { pages: sample.length, coldCalls: firstCalls, warmCalls: warm.calls, warmMs: Date.now() - warmStart }
+  print(JSON.stringify({
+    ok: true, fixture: "graph-connections-v1", pages: pages.length, queries: queries.length,
+    metrics: metrics, relativeRecallImprovement: relative, precisionRegression: regression,
+    maxRetrievalEdges: maxEdges, modelCalls: build.calls, estimatedTokens: build.estimatedTokens,
+    pending: build.pending, elapsedMs: elapsed, rows: rows, replay: replay
+  }))
 } finally {io.rm(root)}

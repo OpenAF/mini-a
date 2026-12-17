@@ -57,10 +57,20 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const decisionValue = { response: { answers: { urgent: { type: 'boolean', value: false, selectedProbability: 0.8 } } }, stats: { total_tokens: 9 } }
   const decision = context.renderBlock({ type: 'decision', value: decisionValue })
   assert.ok(all(decision).some(n => n.textContent === 'Answers'))
-  assert.ok(all(decision).some(n => n.textContent.includes('selectedProbability')), 'typed answers retain available probabilities')
+  assert.ok(all(decision).some(n => n.textContent === 'No · 80%'), 'typed answers retain available probabilities')
   assert.ok(all(decision).some(n => n.textContent === 'Full response'))
   find(decision, 'Download').onclick()
   assert.deepEqual(JSON.parse(downloads.at(-1).text), decisionValue, 'download preserves full response')
+  const scored = context.renderBlock({
+    type: 'decision', meta: { levels: { rating: ['Low', 'High'] }, duration_ms: 0 },
+    value: { response: { answers: {
+      rating: { type: 'score', level: 0, expectedScore: 0, probabilities: [1, 0] },
+      team: { type: 'choice', value: 'billing', probabilities: { billing: 0.9, sales: 0.1 } },
+      plain: { type: 'boolean', value: false, probabilities: null }
+    } }, stats: { tokens: { total: 0 } } }
+  })
+  for (const text of ['✓ 0 · Low', '1 · High', '100%', '0%', '✓ billing', '90%', 'No', 'Expected score · 0', '0 ms · 0 tokens'])
+    assert.ok(all(scored).some(n => n.textContent === text), text)
   const decisionError = context.renderBlock({ type: 'decision', value: { error: 'LLM_DECISION_PROVIDER_ERROR' } })
   assert.ok(all(decisionError).some(n => n.textContent === 'LLM_DECISION_PROVIDER_ERROR'))
   const history = context.renderBlock({ type: 'history', value: { goals: ['multi\nline'] } })

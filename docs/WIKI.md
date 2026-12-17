@@ -321,7 +321,50 @@ all.
 
 With mounts and no `wikiroot`, `/graph stats` reports `scope: mounts`, the number of available graphs, per-mount results, and totals across available graphs. Shared nodes and communities count separately in each mount. Missing or disabled graphs appear with an error per mount and do not contribute to totals; stats never build or write a graph. `usewikigraph=true` remains required. Other primary graph operations require an explicit `wikiroot`; an enabled read-only wiki with no existing graph reports that the graph is missing rather than asking you to enable it again.
 
-### `/dream [memory|wiki|mode] [dryrun]`
+### Dream write policy
+
+Use `dreamwikipolicy=preserve` on a local filesystem wiki to maintain search and
+graph data while protecting existing Markdown. The default is `manage`, which
+keeps conventional Dream behavior. A run override takes priority over the
+saved wiki preference. Unknown values stop the wiki run.
+
+```sh
+mini-a dream=true dreamwikipolicy=preserve wikiroot=/path/wiki wikiaccess=rw
+ojob utils/wikiDream.yaml wikiroot=/path/wiki dreamwikipolicy=preserve
+ojob utils/wikiOps.yaml operation=dream.plan wikiroot=/path/wiki dreamwikipolicy=preserve
+```
+
+In a wiki-enabled session use `/dream wiki plan preserve`, then
+`/dream wiki apply preserve`. Use `/dream wiki apply manage` for one conventional
+pass. Wiki Manager offers **Dream → Preserve existing pages**. Studio offers the
+same control under **Maintenance → Dream tasks**. You can save the selection
+for that wiki. Changing the setting alone never changes Markdown.
+
+Programmatic callers can pass `dreamwikipolicy` to `MiniADreams`. A writable
+local manager can call `wm.saveDreamPolicy("preserve")`. When opening a manager
+only to save preferences set `skipBootstrap: true`. The preference lives in
+`.mini-a-wiki-state/dream.json`. Treat hidden wiki state as trusted writer data.
+The effective policy appears in progress and the wiki result's `policy` field.
+
+With preservation enabled, `plan` and dry runs report diagnostics, `repair` only
+diagnoses, and `apply`, `auto` and `reorg` run derived maintenance without a
+repair agent, source refresh, structural edits or journal replay. Graph model
+settings still apply. The isolated `graph`, `reindex`, `rebuild` and `indexes`
+operations keep their scopes. Explicit read-only access blocks writes. Use a
+new JSON file outside the wiki for `dreamreport`.
+
+Dream can create missing navigation indexes. It updates only indexes created
+under this policy whose bytes still match a publication receipt in
+`.mini-a-wiki-state/dream-indexes.json`. Untracked legacy catalogs, imported
+landing pages, edited catalogs, `log.md`, `AGENTS.md` and user pages under
+`_dream/` remain protected. Keep external editors stopped during publication.
+The policy covers Dream only. Interactive wiki commands, ingestion, recovery
+and conventional Dream remain separate operations. No generated summaries
+or ontology assertions are published. See the [experiment](WIKI-ONTOLOGY-SCREEN.md).
+
+### `/dream [memory|wiki|mode] [dryrun] [preserve|manage]`
+
+The following table describes the default `manage` policy.
 
 | Mode | Functionality | Equivalent to / overlaps |
 | --- | --- | --- |
@@ -805,7 +848,7 @@ raw links use the S3 browser's `?raw=true` behavior.
 
 ### AsciiDoc and relative includes
 
-Install the Asciidoc and mdconvert oPacks to import `.adoc`, `.asciidoc`, or
+Install the Asciidoc and Tika (20261217 or newer) oPacks to import `.adoc`, `.asciidoc`, or
 `.asc` as Markdown. For an extensionless document URL use
 `ingestformat=asciidoc` or select **AsciiDoc** as the Studio webpage format.
 Relative `include::` directives resolve from the including file within the

@@ -21,6 +21,13 @@ WikiStudioServer.prototype.auth = function(headers, method) {
 WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
+  if (role === "admin" && w.root) {
+    try {
+      result.dreamwikipolicy = MiniAWikiManager.dreamPolicy({ wikiroot: w.root })
+    } catch(e) {
+      result.dreamwikipolicy = "blocked"
+    }
+  }
   result.capabilities = WikiStudioRegistry.capabilities(w); return result
 }
 WikiStudioServer.prototype.audit = function(id, role, action, wikiId) {

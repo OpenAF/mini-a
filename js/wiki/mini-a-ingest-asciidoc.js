@@ -1,8 +1,7 @@
 // Convert AsciiDoc with an include processor whose only reader is the caller.
 function __miniAIngestAsciiDoc(path, text, read) {
-  if (isUnDef(getOPackPath("Asciidoc")) || isUnDef(getOPackPath("mdconvert"))) throw new Error("Install the Asciidoc and mdconvert oPacks to ingest AsciiDoc")
+  if (isUnDef(getOPackPath("Asciidoc"))) throw new Error("Install the Asciidoc oPack to ingest AsciiDoc")
   if (typeof asciidoctor === "undefined") loadLib("asciidoc.js")
-  if (typeof mdconvert === "undefined") loadLib("mdconvert.js")
   var registry = asciidoctor.Extensions.create(), dependencies = Object.create(null), visits = 0, bytes = 0
 
   registry.includeProcessor(function() {
@@ -64,10 +63,7 @@ function __miniAIngestAsciiDoc(path, text, read) {
 
   var html = asciidoctor.convert(text, { safe: "secure", standalone: false, extension_registry: registry,
     attributes: { showtitle: true, relfilesuffix: path.replace(/^.*(\.[^.]+)$/, "$1"), maxIncludeDepth: 17 } })
-  // Drop active content from passthrough blocks before conversion.
-  var fragment = Packages.org.jsoup.Jsoup.parseBodyFragment(String(html))
-  fragment.select("script,style,iframe,object,embed").remove()
-  var md = mdconvert.html2md(String(fragment.body().html()))
+  var md = MiniAIngestOutbound.tikaMarkdown(html)
   if (!isString(md) || !md.trim()) throw new Error("AsciiDoc produced no Markdown")
   return { markdown: md, dependencies: dependencies }
 }

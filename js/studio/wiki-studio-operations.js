@@ -27,6 +27,18 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     WikiStudio.fields(body, MiniAGraphBuild.fields)
     return this.manager(w, false, function(wm) { return wm.graph("upgrade", merge(body, { preview: true })) }, { skipBootstrap: true })
   }
+  if (route === "dreams/settings") {
+    WikiStudio.authorize(role, "admin", w)
+    WikiStudio.assert(req.method === "PUT", 405, "method_not_allowed", "Use PUT for Dream settings")
+    WikiStudio.fields(body, ["dreamwikipolicy"])
+    WikiStudio.assert(["manage", "preserve"].indexOf(body.dreamwikipolicy) >= 0, 400, "invalid_options", "Choose preserve or manage")
+    return WikiStudio.wikiLock(this.config.home, w.id, function() {
+      if (self.assertIdle) self.assertIdle(w.id)
+      return self.manager(w, true, function(wm) {
+        return { policy: wm.saveDreamPolicy(body.dreamwikipolicy) }
+      }, { skipBootstrap: true })
+    })
+  }
   if (route === "graph/settings") {
     if (req.method !== "GET") WikiStudio.authorize(role, "admin", w)
     WikiStudio.assert(req.method === "GET" || req.method === "PUT", 405, "method_not_allowed", "Use GET or PUT for graph settings")
@@ -116,19 +128,22 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   } else if (route === "dreams") {
     WikiStudio.fields(body, ["mode", "options", "confirmation"])
     WikiStudio.assert(["plan", "apply", "repair", "reindex", "rebuild", "graph", "indexes", "reorg", "auto"].indexOf(body.mode) >= 0, 400, "invalid_mode", "Unsupported dream mode")
-    var o = body.options || {}; WikiStudio.fields(o, ["semantic", "organize", "instructions", "dreammaxsteps", "backup", "compact", "dryrun", "tuning", "rebuild"])
+    var o = body.options || {}
+    WikiStudio.fields(o, ["dreamwikipolicy", "semantic", "organize", "instructions", "dreammaxsteps", "backup", "compact", "dryrun", "tuning", "rebuild"])
+    WikiStudio.assert(isUnDef(o.dreamwikipolicy) || ["manage", "preserve"].indexOf(o.dreamwikipolicy) >= 0, 400, "invalid_options", "Choose preserve or manage")
     WikiStudio.assert(body.mode!=="plan"||o.semantic!==true,400,"plan_model_free","Plan is model-free maintenance diagnostics; semantic extraction is unavailable in plan mode")
     ;["semantic", "backup", "compact", "dryrun"].forEach(function(k) { if (isDef(o[k])) WikiStudio.assert(isBoolean(o[k]), 400, "invalid_options", "Expected boolean: " + k) })
     WikiStudio.assert(!isDef(o.organize) || ["none", "topics"].indexOf(o.organize) >= 0, 400, "invalid_options", "Organization must be none or topics")
     WikiStudio.assert(!isDef(o.instructions) || isString(o.instructions) && o.instructions.length <= 8000, 400, "invalid_options", "Instructions exceed limit")
     WikiStudio.assert(!isDef(o.dreammaxsteps) || isNumber(o.dreammaxsteps) && o.dreammaxsteps >= 1 && o.dreammaxsteps <= 100 && Math.floor(o.dreammaxsteps) === o.dreammaxsteps, 400, "invalid_options", "Step budget must be 1–100")
     params = { semantic: o.semantic === true, organize: o.organize || "none", instructions: o.instructions || "", dreammaxsteps: o.dreammaxsteps || 40, compact: o.compact === true, dryrun: body.mode === "plan" || body.mode === "auto" && o.dryrun !== false, backup: true }
+    params.dreamwikipolicy = MiniAWikiManager.dreamPolicy({ wikiroot: w.root, dreamwikipolicy: o.dreamwikipolicy })
     if (["reorg", "auto"].indexOf(body.mode) >= 0) {
       params.tuning = this.resolveTuning(w, body.mode, o.tuning || {})
       if (isDef(o.dreammaxsteps)) params.tuning.dreammaxsteps = o.dreammaxsteps
       params.dreammaxsteps = params.tuning.dreammaxsteps
     }
-    if (body.mode === "reorg") WikiStudio.assert(body.confirmation && body.confirmation.acknowledgeStructuralChanges === true, 400, "confirmation_required", "Reorg is a live structural edit, not a frozen plan. Explicit structural-change confirmation is required")
+    if (body.mode === "reorg" && params.dreamwikipolicy !== "preserve") WikiStudio.assert(body.confirmation && body.confirmation.acknowledgeStructuralChanges === true, 400, "confirmation_required", "Reorg is a live structural edit, not a frozen plan. Explicit structural-change confirmation is required")
     if (o.compact === true) WikiStudio.assert(body.confirmation && body.confirmation.externalProcessesStopped === true, 400, "offline_required", "Stop external readers/writers and confirm before offline compaction")
     if (body.mode === "rebuild") {
       WikiStudio.fields(o.rebuild || {}, MiniAGraphBuild.fields)
@@ -235,16 +250,17 @@ var wikiStudioRunWorker = function(config, id) {
       var serialized = JSON.stringify(result)
       if (serialized.length > 1048576) {
         var summary = {warning:"Engine result exceeded retention limit; inspect local engine artifacts", truncated:true, terminalStatus:status}
-        ;["ok", "status", "partial", "sync_complete", "recovery_pending", "cancelled", "outcome"].forEach(function(key) { if (isDef(result[key])) summary[key] = result[key] })
+        ;["ok", "policy", "status", "partial", "sync_complete", "recovery_pending", "cancelled", "outcome"].forEach(function(key) { if (isDef(result[key])) summary[key] = result[key] })
         if (isMap(result.result)) {
           summary.result = {}
-          ;["ok", "status", "partial", "sync_complete", "recovery_pending", "cancelled", "outcome"].forEach(function(key) { if (isDef(result.result[key])) summary.result[key] = result.result[key] })
+          ;["ok", "policy", "status", "partial", "sync_complete", "recovery_pending", "cancelled", "outcome"].forEach(function(key) { if (isDef(result.result[key])) summary.result[key] = result.result[key] })
         }
         result = summary
       }
       WikiStudio.atomic(jobs.dir(id) + "/result.json", result)
       // Report the engine outcome separately from changes to authoritative Markdown.
       var finalMessage = "Operation " + status
+      if (params.dreamwikipolicy) finalMessage += " · Write policy " + params.dreamwikipolicy
       var graphResult = isNumber(result.sectionsTotal) ? result : result.graph_build || result.graph || (isMap(result.result) ? result.result.graph_build || result.result.graph : __)
       if (isMap(graphResult)) {
         if (isString(graphResult.status)) finalMessage += "; graph status: " + graphResult.status
@@ -269,6 +285,7 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
   var p = job.params, operation = job.operation
   if (operation === "collection.draft") return WikiStudio.collectionDraft(config, w, job, logFn)
   var a = { wikiroot: w.root, wikiaccess: "rw", wikiretrievalv2: true, usewikigraph: w.graph.enabled, wikigraphsemantic: isDef(p.semantic) ? p.semantic === true : __, dreammaxsteps: p.dreammaxsteps || 40 }
+  if (isDef(p.dreamwikipolicy)) a.dreamwikipolicy = p.dreamwikipolicy
   Object.keys(p.tuning || {}).forEach(function(key) { a[key] = p.tuning[key] })
   // A writable manager may bootstrap an empty registered directory even for a
   // preview. Plan must open a reader and must never bootstrap Markdown/state.

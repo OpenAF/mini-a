@@ -334,7 +334,7 @@ try:
     request("wikis/a/page?path=AGENTS.md", status=400)
     request("wikis/a/search?q=First")
     aggregate = request("search?q=wiki")
-    assert len(aggregate["coverage"]) == 2
+    assert sorted(item["wikiId"] for item in aggregate["coverage"]) == ["a", "b", "large"]
     request("wikis/a/backlinks?path=first.md")
     children = request("wikis/a/children?limit=1")
     assert children["items"] and children["total"] >= 1
@@ -380,10 +380,15 @@ try:
     diagnostics = request("wikis/a/graph/stats?detailed=true")
     assert "connectivity" in diagnostics["stats"]
     job("wikis/a/graph/reconcile", {"reconcile": "lexical"})
+    settings = request("wikis/a/dreams/settings", "PUT", {"dreamwikipolicy": "preserve"})
+    assert settings["policy"] == "preserve"
+    assert request("wikis/a")["dreamwikipolicy"] == "preserve"
+    assert request("wikis/b")["dreamwikipolicy"] == "manage"
     before = {p.relative_to(root / "a"): p.read_bytes() for p in (root / "a").rglob("*") if p.is_file()}
     job("wikis/a/dreams", {"mode": "plan", "options": {"semantic": False}})
     after = {p.relative_to(root / "a"): p.read_bytes() for p in (root / "a").rglob("*") if p.is_file()}
     assert before == after, "Plan changed the wiki"
+    request("wikis/a/dreams/settings", "PUT", {"dreamwikipolicy": "manage"})
     request("wikis/a/dreams", "POST", {"mode": "reorg", "options": {}}, status=400, headers={"Idempotency-Key": uuid.uuid4().hex})
     upload_id = str(uuid.uuid4())
     request("uploads", "POST", headers={"X-Upload-ID": upload_id, "X-Upload-Path": "nested%2Fsource.md"}, raw=b"# Imported\n\nA deterministic source.\n")

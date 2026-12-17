@@ -232,7 +232,7 @@ var wikiJobsRunDream = function(dreamArgs, logFn) {
 
 var wikiJobsCompact = function(root, a, logFn) {
   wikiJobsLoadLibs(["js/core/mini-a-common.js", "js/wiki/mini-a-wiki.js"])
-  var wm = new MiniAWikiManager({ backend: "fs", root: root, access: "rw", wikiretrievalv2: true, wikilexical: a.wikilexical, wikiretrievalconfig: a.wikiretrievalconfig })
+  var wm = new MiniAWikiManager({ skipBootstrap: a.dreamwikipolicy === "preserve", backend: "fs", root: root, access: "rw", wikiretrievalv2: true, wikilexical: a.wikilexical, wikiretrievalconfig: a.wikiretrievalconfig })
   try {
     return wm.compact({ dryRun: false, offline: true })
   } finally {
@@ -243,6 +243,7 @@ var wikiJobsCompact = function(root, a, logFn) {
 // Run an optional backup, the dream and report. Returns the dream result.
 var wikiJobsDreamStage = function(prepared, dreamArgs, logFn) {
   var mode = dreamArgs.dreamwikimode
+  if (wikiJobsBool(dreamArgs.dreamwikidryrun, false)) prepared.dryrun = true
   if (prepared.backup && !prepared.dryrun && WIKI_JOBS_MUTATING_DREAMS[mode] === true) {
     dreamArgs.__backup = wikiJobsBackup(prepared.root, logFn)
   }
@@ -250,6 +251,7 @@ var wikiJobsDreamStage = function(prepared, dreamArgs, logFn) {
   var backupPath = dreamArgs.__backup
   delete dreamArgs.__backup
   var res = wikiJobsRunDream(dreamArgs, logFn)
+  if (res.wiki && res.wiki.policy === "preserve") prepared.args.dreamwikipolicy = "preserve"
   if (isDef(backupPath)) res.backup = backupPath
   if (mode === "rebuild" && res.partial === true) {
     prepared.compact = false

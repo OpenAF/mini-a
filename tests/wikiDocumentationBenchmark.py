@@ -77,6 +77,32 @@ def token_interval(candidate, control):
     return [percentile(ratios, 0.025), percentile(ratios, 0.975)]
 
 
+def paired_usage_interval(candidate, control, judgments, iterations=5000):
+    """Bootstrap answer-token savings per grounded answer on complete matched reports."""
+    indexed = {row["id"]: row for row in control}
+    pairs = []
+    for row in candidate:
+        other = indexed.get(row["id"])
+        if not other:
+            raise ValueError("unpaired token rows")
+        measurements = []
+        for sample in (row, other):
+            answer = sample.get("answer") or {}
+            tokens = (answer.get("tokens") or {}).get("total")
+            verdict = judgments.get(judgment_key(sample))
+            if answer.get("error") or tokens is None or verdict is None:
+                return None
+            measurements.extend([tokens, int(verdict["grounded"])])
+        pairs.append(measurements)
+    rng = random.Random(26)
+    savings = []
+    for _ in range(iterations):
+        a, correct_a, b, correct_b = map(sum, zip(*rng.choices(pairs, k=len(pairs))))
+        if correct_a and correct_b and b:
+            savings.append(1 - (a / correct_a) / (b / correct_b))
+    return [percentile(savings, 0.025), percentile(savings, 0.975)] if savings else None
+
+
 def summarize(rows, judgments):
     usable = [row for row in rows if row["expected"]]
     supported = [row for row in rows if row.get("answer") and not row["answer"]["error"]]
@@ -161,6 +187,9 @@ def main():
                                for a, b in keys if a in judgments and b in judgments]
                 category_pairs[category] = {
                     "grounded": paired_interval(differences) if differences else None,
+                    "answerTokenSavingsPerGrounded95": paired_usage_interval(
+                        [a for a, _ in pairs], [b for _, b in pairs], judgments
+                    ) if pairs else None,
                     "contextReductionBootstrap95": token_interval(
                         [a["contextSize"] for a, _ in pairs], [b["contextSize"] for _, b in pairs]
                     ) if pairs else None,

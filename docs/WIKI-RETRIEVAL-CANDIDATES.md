@@ -39,6 +39,8 @@ model inputs, and any unmeasured hard gates. This corpus is a screening workload
 for technical documentation. A small or inconclusive result does not qualify a
 runtime change.
 
+See also the [ontology and Dream follow-up](WIKI-ONTOLOGY-SCREEN.md).
+
 ## Decision
 
 | Candidate | Decision | Held-out evidence |
