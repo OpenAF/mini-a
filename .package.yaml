@@ -508,7 +508,7 @@ filesHash:
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: 35fae39aa105e9f48941f3eaf3287edb11fe551e
   js/studio/wiki-studio-usage.js: 56d283af554adf93b757182f5e1c68c581a8de98
-  js/web/mini-a-advanced.js: 3e8d3bf59050ab1417e494ebf114b08b12d8741b
+  js/web/mini-a-advanced.js: 2de8b4c1cf41428292606af6fc842bd46b661766
   js/web/mini-a-call-flow.js: 8a4827e59f7017df235ba5e96e30cfbe44f238b9
   js/web/mini-a-mcp-context.js: aa0b3fb4b4c9f745954e65ef0be4173d3add3c8c
   js/web/mini-a-mcptest-web.js: 9d22cf27b531361dcf32a09fb34909666b1f762d
@@ -591,7 +591,7 @@ filesHash:
   mini-a-modelman.js: 048b7bbed05207e058db130693e800c64ebaa486
   mini-a-modes.yaml: a537306635568f8d6a2f8aebd4eecd4b9d13aef6
   mini-a-web.sh: 31c3f5a5b5cf0b6795f2079ed5821091c48b4184
-  mini-a-web.yaml: 6894731aac2be5c76a9b6bd33477a874635c2366
+  mini-a-web.yaml: 582202f51f6b681a4650a225a067fe7a08c7dc1e
   mini-a-wiki-studio-worker.yaml: e4b133e40d9a04c2115a1a90f9a06a81e76d3158
   mini-a-wiki-studio.yaml: c708699086e5a24be3674df8bba3aee9002e9603
   mini-a-wikiman.js: 91add17fe98d8120835e3d1698790f97cd733923
@@ -599,18 +599,18 @@ filesHash:
   mini-a.js: 8553dc16398d24eeb2c6942075b7abb5c1ffc4a3
   mini-a.sh: 0b8991af4014610f24260d0db202a2cd9f6e9f33
   mini-a.yaml: 74399c7fc14036671d71fb2ea3dc245513888fc5
-  public/advanced.css: efc608fb4a9000e5a34506b50bb28a263de11d2d
-  public/advanced.js: cb4d7b45d3bfb786237b3cc9ea0da5d1068a308a
+  public/advanced.css: f9b86f5be61454c70d11913a8b526031b0d2e6ef
+  public/advanced.js: 02a0bb4df37d92c1582bf055290f50229a6e6cbb
   public/apple-touch-icon.png: 5e22ed6b303b377787779423b97c22f7b20b56ed
   public/call-views.css: 4c50368e3e7dd9b5cfb7d0a5ee206153399ca82b
   public/call-views.js: 046e7adb44e6ccc8a477c8b862871f14bc1507d4
-  public/data-editor.js: 2ddd4528b23b65ae4dff4d392eaa931d9257d757
+  public/data-editor.js: 2337d16aa31e58cce9c44ff1e802a501dccb6838
   public/diagram-preview.css: d6aea3105f2bee1145e9e4b08b11aad342818b05
   public/diagram-preview.js: 6efb3212b4446373f44e6910145c11310365a9a7
   public/embed-context.js: 5a0be6f139672eabbbd12f28efe2e749dfa43c44
   public/embed.js: 7e81a9dcab2e516a9939bce26cae967505de31fa
   public/favicon.ico: 7d62af53ff8c43ba32d022107153e6877567ba75
-  public/index.md: eb9ed6558a1dd2a333daa44ecbb77a3697c50c62
+  public/index.md: 59f7c03bd1d89554aef3ca8a954da4deb7b3997f
   public/mcp-arguments.js: f362a2b14d53ced215513f8f7b4cdacd7fd3767a
   public/mcptest/context.js: c5f83420da365b402323b12992c0aeaae5c48e4c
   public/mcptest/index.html: d1b86391e1b7a0d05fd790c0e2114f552ea6f430
