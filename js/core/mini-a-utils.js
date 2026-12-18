@@ -1570,8 +1570,7 @@ MiniUtilsTool.prototype.skills = function(params) {
       var budget = this._skillRuntime
       if (budget) {
         var denied = budget.reserve(skillRef)
-        if (denied) return denied
-        if (budget.limit(params.maxChars || 8000) <= 0) return { error: "skills-max-chars-exceeded", limit: budget.maxChars }
+        if (denied) return merge(denied, { remainingChars: budget.maxChars - budget.chars, maxChars: budget.maxChars })
       }
       var referenced = this._preprocessSkillTemplateReferences(processedContent, selected, loadedDoc, params.progressive === true || !!budget)
       var referencedFiles = isMap(referenced) && isArray(referenced.references) ? referenced.references : []
@@ -1587,17 +1586,17 @@ MiniUtilsTool.prototype.skills = function(params) {
           if (!known) return { error: "skill-reference-not-declared" }
           referenceContent = io.readFileString(this._fileAccess.assert(sourcePath))
         }
-        var referencePage = __miniASkillPage(referenceContent, budget.limit(params.maxChars || 4000), params.section)
-        if (referencePage.error) return referencePage
-        budget.consume(skillRef, referencePage.chars)
+        var referencePage = budget.localPage(skillRef, referenceContent, params.maxChars > 0 ? Math.floor(params.maxChars) : 4000, params.section, {
+          name: selected.name, fingerprint: sha256(content), reference: sourcePath, referenceRevision: sha256(referenceContent), displayReference: reference
+        })
+        if (referencePage.error || referencePage.alreadyLoaded) return referencePage
         return merge(referencePage, { name: selected.name, fingerprint: sha256(content), reference: sourcePath, referenceRevision: sha256(referenceContent) })
       }
       if (op === "read" && budget) {
         var activeArgs = budget.records[skillRef] && budget.records[skillRef].args
         var readTemplate = this._renderSkillTemplate(processedContent, activeArgs || this._parseSkillArgs(params.args || ""))
-        var page = __miniASkillPage(readTemplate, budget.limit(params.maxChars || 8000), params.section)
-        if (page.error) return page
-        budget.consume(skillRef, page.chars)
+        var page = budget.localPage(skillRef, readTemplate, params.maxChars > 0 ? Math.floor(params.maxChars) : 8000, params.section, { name: selected.name, fingerprint: sha256(content) })
+        if (page.error || page.alreadyLoaded) return page
         return merge(page, { name: selected.name, templatePath: selected.templatePath, fingerprint: sha256(content), referencedFiles: referencedFiles })
       }
       if (op === "read") {
@@ -1646,9 +1645,8 @@ MiniUtilsTool.prototype.skills = function(params) {
         var ceiling = isNumber(params.maxChars) && params.maxChars > 0 ? params.maxChars : 8000
         var authored = Number(skillMeta["max-context-chars"] || skillMeta.maxContextChars || skillMeta.max_context_chars)
         if (authored > 0) ceiling = Math.min(ceiling, authored)
-        var renderedPage = __miniASkillPage(rendered, budget.limit(ceiling), params.section)
-        if (renderedPage.error) return renderedPage
-        budget.consume(skillRef, renderedPage.chars)
+        var renderedPage = budget.localPage(skillRef, rendered, Math.floor(ceiling), params.section, { name: selected.name, fingerprint: sha256(content) })
+        if (renderedPage.error || renderedPage.alreadyLoaded) return renderedPage
         return merge(renderedPage, { name: selected.name, templatePath: selected.templatePath, fingerprint: sha256(content), referencedFiles: referencedFiles, rendered: renderedPage.body, args: parsedArgs, invocation: "$" + selected.name, slashCommand: "/" + selected.name })
       }
       var invocationSuffix = isString(parsedArgs.raw) && parsedArgs.raw.length > 0 ? " " + parsedArgs.raw : ""
@@ -4954,7 +4952,7 @@ MiniUtilsTool._metadataByFn = (function() {
           },
           name         : { type: "string", description: "Skill name for read/render/invoke operations." },
           query        : { type: "string", description: "Search query for operation=search." },
-          section      : { type: "string", description: "Complete section to load for read/render/invoke." },
+          section      : { type: "string", description: "Exact heading in the selected document, matched case-insensitively. Already-loaded guidance returns a compact notice." },
           reference    : { type: "string", description: "Declared supporting file, relative to the skill, for operation=read." },
           maxChars     : { type: "number", description: "Requested content ceiling, capped by the run budget." },
           args         : { type: "string", description: "Raw argument string for render/invoke operations." },

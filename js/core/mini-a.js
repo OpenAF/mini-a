@@ -618,6 +618,7 @@ Arguments: { "query": "CNN" }{{/if}}
 {{#each availableSkillsList}}
 • {{name}}{{#if includeDescription}}: {{{description}}}{{/if}}
 {{/each}}
+Use exact headings from the selected skill document or reference. An already-loaded notice means the guidance is in active context. If a read fails, use the available headings and remaining budget to retry, and skip any procedure whose required instructions remain unavailable.
 Load selected skills before applying their procedures. Use the exposed \`skills\` tool (operation="render" or "invoke"), or the \`skill\` alias when that is the exposed interface.
 {{/if}}
 {{#if knowledge}}
@@ -14408,11 +14409,25 @@ MiniA.prototype._createUtilsMcpConfig = function(args) {
           if (name === "skillwiki" && isMap(result) && !result.error) {
             parent._recordSkillContent(payload.ref || payload.path, result)
           }
+          if (skillTool && !remoteSkill && isMap(result)) {
+            delete result.localPageKey
+            delete result.localPageSections
+          }
           var response = formatResponse(result, name, meta.inputSchema, payload)
           if (isUnDef(response.error)) parent._captureContextToolResult(name, payload, result)
           if ((name === "skills" || name === "skill" || name === "skillwiki") && isMap(response) && response.error) {
             var requestedRef = name === "skillwiki" ? payload.ref || payload.path : "local:" + String(payload.name || "").replace(/^local:/, "")
-            if (parent._skillRuntime.records[requestedRef] && /source|revision|budget|max.chars|max.loaded|denied|not.found|exceeds/.test(String(response.error))) parent._skillRuntime.block(requestedRef, String(response.error))
+            var skillError = isMap(result) ? result.error : result
+            if (skillTool && !remoteSkill) {
+              if (isMap(result) && result.recoverable === true) {
+                parent._skillRuntime.event("recoverable_error", { ref: requestedRef, reason: skillError, remainingChars: result.remainingChars })
+              } else if (parent._skillRuntime.records[requestedRef] && (
+                ["skill-source-revision-changed", "skill-reference-revision-changed", "skill-required-guidance-exceeds-budget"].indexOf(skillError) >= 0 ||
+                /^\[ERROR\] (Skill not found:|Failed to parse skill template:)/.test(String(skillError))
+              )) parent._skillRuntime.block(requestedRef, String(skillError))
+            } else if (parent._skillRuntime.records[requestedRef] && /source|revision|budget|max.chars|max.loaded|denied|not.found|exceeds/.test(String(response.error))) {
+              parent._skillRuntime.block(requestedRef, String(response.error))
+            }
           }
           if (isMap(response) && isString(response.error) && isMap(meta.inputSchema)) {
             var enriched = MiniA._utilsValidationFeedback(response.error, meta.inputSchema, payload)
@@ -14420,6 +14435,9 @@ MiniA.prototype._createUtilsMcpConfig = function(args) {
               response.error = enriched
               response.content = [{ type: "text", text: enriched }]
             }
+          }
+          if (skillTool && !remoteSkill && isMap(result) && result.error && isDef(result.remainingChars)) {
+            response.content = [{ type: "text", text: stringify(result, __, "") }]
           }
           parent._trace("tool_result", { name: name, params: payload, result: response, error: isMap(response) && isDef(response.error), source: "mini-utils" })
           return response

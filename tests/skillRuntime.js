@@ -293,6 +293,18 @@
     ow.test.assert(agent._skillGuidanceContext().indexOf("Pending sections (load before performing their steps): Second") >= 0, true, "Unread procedure remains visible in model guidance")
     record(__miniASkillPage(text, 200, "Second"))
     ow.test.assert(agent._skillRuntime.records["local:report"].pendingSections.length, 0, "All deferred sections clear only after both reads")
+
+    // A wider read should add only guidance missing from the active context.
+    agent._resetSkillRuntime({ skillsmaxchars: text.length })
+    var source = { name: "report", fingerprint: "stable" }
+    var first = agent._skillRuntime.localPage("local:report", text, 60, __, source)
+    record(first)
+    var rest = agent._skillRuntime.localPage("local:report", text, text.length, __, source)
+    record(rest)
+    ow.test.assert(rest.sections, ["First", "Second"], "Wider read returns only the missing sections")
+    ow.test.assert(agent._skillRuntime.records["local:report"].pendingSections, [], "Wider read completes deferred guidance")
+    ow.test.assert(agent._skillRuntime.localPage("local:report", text, 60, __, source).alreadyLoaded, true, "Whole document is already active")
+    ow.test.assert(agent._skillRuntime.localPage("local:report", text, 60, __, { fingerprint: "changed" }).error, "skill-source-revision-changed", "Revision is checked before duplicate lookup")
   }
 
   exports.testSkillContextContinuityRevisionAndCompletion = function() {
@@ -462,6 +474,13 @@
     fixture(function(root) {
       writeSkill(root, "report", "Include VERIFIED_REPORT in your final response.")
       var agent = new MiniA(), selections = 0, turns = 0
+      var skillTool
+      var createUtilsConfig = agent._createUtilsMcpConfig
+      agent._createUtilsMcpConfig = function(options) {
+        var config = createUtilsConfig.call(agent, options)
+        if (config) skillTool = config.options.fns.skills || config.options.fns.skill
+        return config
+      }
       agent.fnI = function() {}
       agent._selectSkillCandidates = function(candidates, options, controls) {
         return agent._withRateLimitedCall(function() { selections++; return [candidates[0]] }, controls, "main")
@@ -476,6 +495,9 @@
           agent._use_lc = false
           agent.llm.promptJSONWithStatsRaw = agent.llm.rawPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
             turns++
+            var lookup = skillTool({ operation: "read", name: "report", section: "Missing heading" })
+            ow.test.assert(jsonParse(lookup.content[0].text).recoverable, true, "Execution tool reports a recoverable lookup error")
+            ow.test.assert(agent._skillRuntime.blocked.length, 0, "Lookup failure does not block final completion")
             ow.test.assert(agent._skillGuidanceContext().indexOf("VERIFIED_REPORT") >= 0, true, "Instructions active before first execution call")
             ow.test.assert(prompt.indexOf("VERIFIED_REPORT") >= 0 || stringify(agent.llm.getGPT().getConversation()).indexOf("VERIFIED_REPORT") >= 0, true, "Actual model request includes skill guidance")
             return { response: { action: "final", answer: "VERIFIED_REPORT" }, stats: {} }
@@ -690,6 +712,31 @@
         ow.test.assert(record.state, "active", "Visual instructions active")
         ow.test.assert(agent._skillRuntime.metrics.selection_calls, 0, "No automatic selection request")
         ow.test.assert(record.content.indexOf('"North"'), -1, "Reference examples are not preloaded")
+        // Exercise the same tool formatter that the execution model sees.
+        var cfg = agent._createUtilsMcpConfig(merge({ utilsroot: root }, options))
+        var skillTool = cfg.options.fns.skills || cfg.options.fns.skill
+        var read = function(file, section) {
+          var args = { operation: "read", name: "mini-a-visual-output", reference: "references/" + file }
+          if (isDef(section)) args.section = section
+          return jsonParse(skillTool(args).content[0].text)
+        }
+        read("mermaid.md")
+        read("mermaid-basics.md")
+        read("chartjs.md")
+        var spent = agent._skillRuntime.chars
+        var repeated = read("mermaid.md")
+        ow.test.assert(repeated.alreadyLoaded, true, "Repeated index is already in active context")
+        ow.test.assert(repeated.chars, 0, "Repeated index costs no characters")
+        ow.test.assert(repeated.remainingChars, 12000 - spent, "The model sees remaining shared capacity")
+        var wrong = read("mermaid.md", "Flowchart")
+        ow.test.assert(wrong.recoverable, true, "Incorrect reference heading can be retried")
+        ow.test.assert(wrong.availableSections, ["Mermaid version and capability index"], "Formatter preserves valid headings")
+        ow.test.assert(agent._skillRuntime.blocked, [], "Recoverable errors leave the goal unblocked")
+        agent._skillRuntime.maxChars = spent
+        ow.test.assert(read("mermaid-basics.md", "Flowchart").alreadyLoaded, true, "A loaded section can be retrieved at zero remaining budget")
+        ow.test.assert(read("leaflet.md").recoverable, true, "An unfunded reference leaves active guidance in place")
+        ow.test.assert(agent._skillRuntime.records["local:mini-a-visual-output"].state, "active", "Guidance stays active after optional errors")
+
         var names = ["chartjs.md", "latex-math.md", "leaflet.md", "mermaid.md", "mermaid-basics.md", "mermaid-structure.md", "mermaid-planning.md", "mermaid-data.md", "mermaid-analysis.md", "mermaid-grammars.md"]
         names.forEach(function(name) {
           // Each request loads only its visual family within the shared budget.

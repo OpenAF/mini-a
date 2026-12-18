@@ -116,7 +116,7 @@ function __miniASkillPage(text, maxChars, section) {
     return { body: selected[0].text, chars: selected[0].text.length, truncated: false, sections: [section], pendingSections: [] }
   }
   if (text.length <= maxChars) return { body: text, chars: text.length, truncated: false, sections: sections.map(function(item) { return item.title }), pendingSections: [] }
-  var mandatory = sections.filter(function(item, i) { return i === 0 || /safety|permission|mandatory|prerequisite|constraint|before|when to use/i.test(item.title) })
+  var mandatory = __miniASkillRequiredSections(sections)
   var picked = [], used = 0
   for (var i = 0; i < mandatory.length; i++) {
     if (used + mandatory[i].text.length + (picked.length ? 2 : 0) > maxChars) return { error: "skill-required-guidance-exceeds-budget" }
@@ -127,6 +127,50 @@ function __miniASkillPage(text, maxChars, section) {
   })
   var body = sections.filter(function(item) { return picked.indexOf(item) >= 0 }).map(function(item) { return item.text }).join("\n\n")
   return { body: body, chars: body.length, truncated: true, sections: picked.map(function(item) { return item.title }), pendingSections: sections.filter(function(item) { return picked.indexOf(item) < 0 }).map(function(item) { return item.title }) }
+}
+
+// Page local guidance against the remaining budget after excluding active sections.
+MiniASkillRuntime.prototype.localPage = function(ref, text, ceiling, section, source) {
+  var record = this.records[ref]
+  var sections = __miniASkillSections(text)
+  var headings = sections.map(function(item) { return item.title })
+  var selected = isString(section) && section.length > 0
+  var requested = selected ? sections.filter(function(item) { return item.title.toLowerCase() === section.toLowerCase() }) : sections
+  var remaining = this.maxChars - this.chars
+  var details = { name: source.name, remainingChars: remaining, maxChars: this.maxChars, reference: source.displayReference }
+  if (record && record.revision && record.revision !== source.fingerprint) return merge(details, { error: "skill-source-revision-changed" })
+  if (record && source.reference && (record.referenceRevisions || {})[source.reference] && (record.referenceRevisions || {})[source.reference] !== source.referenceRevision) return merge(details, { error: "skill-reference-revision-changed" })
+  if (selected && requested.length !== 1) return merge(details, { error: "skill-section-not-found-or-ambiguous", section: section, availableSections: headings, recoverable: true })
+
+  var key = stringify([source.fingerprint, source.reference || "", source.referenceRevision || "", sha256(text)])
+  var loaded = record && record.state === "active" && record.localPages && record.localPages[key] || []
+  var fresh = requested.filter(function(item) { return loaded.indexOf(item.title) < 0 || headings.indexOf(item.title) !== headings.lastIndexOf(item.title) })
+  if (requested.length && (loaded.indexOf(null) >= 0 || !fresh.length)) {
+    this.event("already_loaded", { ref: ref, sections: selected ? [requested[0].title] : headings })
+    return merge(details, { name: source.name, alreadyLoaded: true, chars: 0, sections: selected ? [requested[0].title] : headings, message: "Already loaded in active skill context." })
+  }
+
+  var available = Math.min(ceiling, remaining)
+  var candidate = fresh.length === requested.length ? text : fresh.map(function(item) { return item.text }).join("\n\n")
+  var page = __miniASkillPage(candidate, available, section)
+  if (page.error) {
+    var required = selected ? requested[0].text.length :
+      __miniASkillRequiredSections(__miniASkillSections(candidate)).map(function(item) { return item.text }).join("\n\n").length
+    return merge(details, merge(page, { requiredChars: required, recoverable: !!source.reference || selected || loaded.length > 0 }))
+  }
+
+  if (selected) page.sections = [requested[0].title]
+  this.consume(ref, page.chars)
+  page.remainingChars = this.maxChars - this.chars
+  page.maxChars = this.maxChars
+  page.localPageKey = key
+  page.localPageSections = !selected && !page.truncated ? [null] : page.sections.slice()
+  return page
+}
+
+// Keep the opening guidance and explicitly mandatory sections together.
+function __miniASkillRequiredSections(sections) {
+  return sections.filter(function(item, i) { return i === 0 || /safety|permission|mandatory|prerequisite|constraint|before|when to use/i.test(item.title) })
 }
 
 function __miniAInstallSkillRuntime() {
@@ -172,6 +216,7 @@ function __miniAInstallSkillRuntime() {
     if (result.truncated === true && result.progressive !== true && !isArray(result.pendingSections)) { this._skillRuntime.event("incomplete", { ref: ref }); return }
     if (isArray(result.referencedFiles) && result.referencedFiles.length) content += "\nSupporting references (load with skills operation=read, name=" + ref + " and reference): " + result.referencedFiles.map(function(item) { return item.relativePath || item.path }).join(", ")
     var old = this._skillRuntime.records[ref]
+    if (old && old.state === "blocked") return
     var revision = result.revision || result.fingerprint || ""
     if (old && revision && old.revision && revision !== old.revision) {
       this._skillRuntime.block(ref, "skill-source-revision-changed")
@@ -186,11 +231,13 @@ function __miniAInstallSkillRuntime() {
     ;(result.pendingSections || []).forEach(function(title) { if (pending.indexOf(title) < 0) pending.push(title) })
     // A supporting reference has its own headings; it cannot complete main skill sections.
     if (!result.reference && isArray(result.sections)) pending = pending.filter(function(title) { return result.sections.indexOf(title) < 0 })
+    var localPages = old && old.localPages || {}
+    if (result.localPageKey) localPages[result.localPageKey] = (localPages[result.localPageKey] || []).concat(result.localPageSections)
     this._skillRuntime.records[ref] = {
       ref: ref, state: "active", name: candidate && candidate.name || result.name || ref,
       content: old && old.content.indexOf(content) >= 0 ? old.content : (old ? old.content + "\n\n" : "") + content,
       revision: revision || old && old.revision || "",
-      userSelected: candidate && candidate.userSelected === true || old && old.userSelected === true, args: result.args || old && old.args, referenceRevisions: references, pendingSections: pending, candidate: candidate || old && old.candidate
+      userSelected: candidate && candidate.userSelected === true || old && old.userSelected === true, args: result.args || old && old.args, referenceRevisions: references, localPages: localPages, pendingSections: pending, candidate: candidate || old && old.candidate
     }
     if ((!candidate || candidate.source !== "mcp") && this._historyVm && this._historyVm.contextVirtualization && !this._historyVm.degraded) this._historyVm.upsertContextSource("skill", ref, this._skillRuntime.records[ref].content, { type: "active_skill", explicitPin: true, provenance: { source: ref, revision: revision } })
     this._skillRuntime.event("active", { ref: ref, partial: result.truncated === true, revision: revision, sections: result.sections || [], pendingSections: pending, references: (result.referencedFiles || []).map(function(item) { return item.relativePath || item.path }) })

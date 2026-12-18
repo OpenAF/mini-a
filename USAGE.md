@@ -142,7 +142,13 @@ explicit loading.
 selection. `skillsmaxloaded=3` and `skillsmaxchars=12000` bound all local/wiki
 consultation in the run. `skillcontextchars=8000` limits the initial local page.
 Long procedures expose pending complete sections and supporting references for
-on-demand loading. Missing explicit skills, incomplete required instructions,
+on-demand loading. Local reference reads default to 4,000 characters per call.
+Local guidance already in active context returns a compact notice and uses no
+additional skill budget. Read results report the remaining shared budget.
+If a local section lookup fails, use the returned headings to retry against
+the correct document. A failed supporting reference read leaves prior guidance
+active. Skip procedures whose required instructions are still unavailable.
+Missing explicit skills, incomplete required instructions,
 and changed source revisions block affected work with a reported reason.
 Activity records show discovery, selection, activation and blocking; loading
 alone does not prove compliance. See [Virtual Skills](docs/VIRTUAL-SKILLS.md).
