@@ -52,7 +52,7 @@ name: mini-a
 main: mini-a-con.js
 mainJob: ''
 license: Apache 2.0 license
-version: '20261217'
+version: '20261218'
 dependencies:
   openaf: '>=20250915'
 files:
@@ -373,7 +373,7 @@ filesHash:
   METRICS.md: 7dd872f40105f3c2156a64f15bdf0bfa8ac5661b
   README.md: 65a1a1ffb698e704fcc739d4bf0356921125b814
   RELEASE_NOTES.md: fabd2aca0502fdae5b84d3180310daf74c27f2e6
-  USAGE.md: 373aff103c17cf09a70405e49d7cc5dfb0615cad
+  USAGE.md: e7b64bc4ff3dfd9ef07d8655d6e71342ed348b8b
   clean.yaml: c19639b07dfe6ae22032aff24c8997ab9860ad33
   docs/ABSORB.md: 416ed537963b2de8678834c64215be5c99ee0565
   docs/ADAPTIVE-ROUTER.md: c453ee985ce8c633a5af892393970d4b9c003bef
@@ -471,8 +471,8 @@ filesHash:
   js/core/mini-a-subtask.js: e6476a3f0d63ad653181028a3bdc82e3c8e7b26b
   js/core/mini-a-supervised.js: 5a0d4dd421276b0d81d69d38dbfaea4ad641a21d
   js/core/mini-a-tool-selection.js: 48c0035c9b8d13a184c21b8c95682499f1661da3
-  js/core/mini-a-utils.js: c62230f4e3a4d5edb84529bd2ab75d350e237e9a
-  js/core/mini-a.js: c9dee69185ce95d46e4adcb73e182fc612f6244b
+  js/core/mini-a-utils.js: 70f9163780b34b5354887946f0e018ced0132d2e
+  js/core/mini-a.js: beaa471f776faec98a4ddec59fe38280665ee556
   js/memory/mini-a-dreams.js: 278e6e317c79abe451aa4d0f4f7460b2687285be
   js/memory/mini-a-embeddings.js: b2ae391628a2afd4305ccea473cd35158cdaae7e
   js/memory/mini-a-history-vm.js: a9b39aea8d288cae75f8c2045debb5fce6361980
@@ -490,7 +490,7 @@ filesHash:
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
   js/skills/mini-a-plugin-manager.js: 75f8731758fe933e424665622b5356bf07005cda
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
-  js/skills/mini-a-skill-runtime.js: 8514075c83a34159d4109d2af34641e22f1dc707
+  js/skills/mini-a-skill-runtime.js: 8ed79ce62ff503eb9b14cd106b849f5aced6cfc8
   js/skills/mini-a-skills.js: 496abeceec1f68fd37888ee7b6f229b7a5c15046
   js/studio/wiki-studio-api.js: 19772ce778f6d6a0e633d3ee9efc6a08d41c3595
   js/studio/wiki-studio-backups.js: 42cd6f51cd87a8049e65f6cd1c5cee727d5e0b1d
