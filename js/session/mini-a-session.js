@@ -834,6 +834,9 @@ function MiniAInteractiveSession(args, adapter) {
     durable        : { type: "boolean", default: false, description: "Persist a resumable run state and redacted JSONL trace" },
     runid          : { type: "string", description: "Stable identifier for a durable run" },
     resumerun      : { type: "string", description: "Resume an interrupted durable run by ID" },
+    hitl           : { type: "string", default: "off", description: "Human review mode (off, policy, auto or strict)" },
+    hitlcheckpoints: { type: "string", default: "action", description: "Comma-separated review points (clarification, plan, action, result)" },
+    hitltimeout    : { type: "number", default: 300000, description: "Human review validity in milliseconds" },
     runroot        : { type: "string", description: "Optional durable-run storage root" },
     raw            : { type: "boolean", default: false, description: "Return raw LLM output without formatting adjustments" },
     showthinking   : { type: "boolean", default: false, description: "Surface XML-tagged model thinking blocks as thought logs (uses raw prompt calls)" },
@@ -1270,7 +1273,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Session", subcategory: "Goals and prompts", names: "agentcomms agent agentfile chatbotmode chatyouare goal goalprefix knowledge noagentsmd rules state youare".split(" ") },
     { category: "Session", subcategory: "History and attachments", names: "conversation historykeep historykeepcount historykeepperiod historypath historyretention historys3accesskey historys3bucket historys3ignorecertcheck historys3prefix historys3region historys3secret historys3url historys3useversion1 resume useattach usehistory".split(" ") },
     { category: "Session", subcategory: "Context management", names: "adaptivecontext contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },
-    { category: "Session", subcategory: "Durable runs", names: "runstatus durable resumerun runid runroot".split(" ") },
+    { category: "Session", subcategory: "Durable runs", names: "hitl hitlcheckpoints hitltimeout runstatus durable resumerun runid runroot".split(" ") },
     { category: "Session", subcategory: "Console and editor", names: "editor homedir libs mode modelman showseparator useeditor".split(" ") },
     { category: "Models and execution", subcategory: "Model selection", names: "model modeldec modellc modellock modelstrategy contractfile contractargs savecontract reusecontract modelval modelvisual secpass".split(" ") },
     { category: "Models and execution", subcategory: "Decisions and advisors", names: "advisorbudgetratio advisorcooldownsteps advisorenable advisormaxuses advisoronambiguity advisoronharddecision advisoronrisk emergencyreserve evidencegate evidencegatestrictness harddecision lcbudget lcescalatedefer lcjsonretries lcreplytool llmcomplexity usedecide".split(" ") },
@@ -6074,6 +6077,11 @@ function MiniAInteractiveSession(args, adapter) {
         print(colorifyText("Mini-A stopped by user (Esc).", hintColor))
         return false
       }
+      if (agent._hitl && agent._hitl.status) {
+        if (isObject(lastDebugTrace)) lastDebugTrace.status = agent._hitl.status
+        print(colorifyText("Human review " + agent._hitl.status, hintColor))
+        return false
+      }
       lastResult = agentResult
       lastOrigResult = agentOrigResult
       // `$o(..., __format:"md")` may return undefined in an oJob console
@@ -8800,7 +8808,9 @@ function MiniAInteractiveSession(args, adapter) {
           return adapter.ask("input", "Input requested", request.fields)
         })
         agent.setHookFn(function(event, vars) { return runHooks(event, vars) })
-        agent.setConfirmFn(function(label, choices) { return adapter.ask("choice", label, choices) })
+        agent.setConfirmFn(function(label, choices, expires) {
+          return adapter.ask("choice", label, choices, isNumber(expires) ? { expires: expires } : __, isNumber(expires))
+        })
       },
       saveConversation: function() { return persistConversationSnapshot(activeAgent) },
       pruneHistory: pruneConversationHistory,

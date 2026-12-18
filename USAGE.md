@@ -1785,6 +1785,54 @@ mini-a runstatus=review-20260905
 
 State records run status, safe agent/plan snapshots, checkpoints, task-DAG-compatible task records, result metadata, and metrics. The trace records run start/end, planning, validation, replan, orchestration decisions, LLM/tool/shell/wiki activity, and checkpoints with timestamps and run IDs. Durable traces redact secret-like fields, shell commands, tool arguments, and full LLM prompts/responses; they are intended for operational reconstruction, not credential storage.
 
+## Human review
+
+Mini-A starts with `hitl=off`. In the console or TUI, use `/set hitl auto` or `/set hitl off` for subsequent goals. In the web UI, open Settings and search for `hitl`. Simple and Advanced prompts use the same session and input dialog. Review works with `useutils=false` and with supervised execution.
+
+| Mode | When Mini-A asks |
+| --- | --- |
+| `off` | Existing shell confirmation, input tools and MCP elicitation keep their own rules. |
+| `policy` | A matching policy requires approval or a selected non-action checkpoint is reached. |
+| `auto` | Review writes and unknown effects. Skip recognized reads and filter clarification requests using requirement signals and the Decision API. |
+| `strict` | Review writes and unknown effects even if the checkpoint list omits `action`. Always ask at selected non-action checkpoints. |
+
+`hitlcheckpoints=action` is the default. Add `clarification` to check the goal, `plan` to inspect the initial plan or contract (the goal when no plan exists), and `result` to review the answer before final acceptance. Result review disables answer streaming. Explicit policy approvals and shell guards apply regardless of the list. A rejection stops the run. Requesting an alternative on an interactive action lets the agent try a different operation. Repeating the rejected action stops it. A checkpoint alternative or a durable alternative ends the attempt for revision.
+
+```bash
+ojob mini-a.yaml goal="Review the release draft" hitl=auto hitlcheckpoints=clarification,action,result
+ojob mini-a.yaml goal="Inspect the project" hitl=policy policy='(tools: (approval: [publish]), filesystem: (write: approval), shell: deny)'
+ojob mini-a.yaml goal="Inspect the project" hitl=policy policy='{"tools":{"approval":["publish"]},"filesystem":{"write":"approval"},"shell":"deny"}'
+```
+
+Deny rules take precedence, including across inherited policies. Use inline proxy arguments for reviewed requests. Review neither enables tools nor grants filesystem access. Inspect the target and impact before approving. Previews can be shortened or withheld. Reject an operation if you cannot verify its effects.
+
+### Library and asynchronous review
+
+Use `agent.setHitlFn(review, notify)` to install trusted callbacks. The first receives a request with `id`, `label`, `checkpoint`, `choices` and `expires` (epoch milliseconds). Return `"approve"`, `"reject"`, `"alternative"`, `"cancel"` or, for clarification, `{ decision: "clarify", text: "Use the staging account" }`. Clarification text becomes part of the goal. Keep credentials out of it. The optional notification callback receives only the run ID, request ID, checkpoint and expiry. Without a review callback Mini-A uses its confirmation adapter or terminal.
+
+For unattended work use `durable=true shellbatch=true runid=release-1` with a private `runroot`. A required review returns `{ ok: false, status: "waiting_for_human", ... }` when there is no interactive adapter. The one-shot job exits with code 2 for waiting and 1 for a blocked review. Inspect with `ojob mini-a.yaml runstatus=release-1`. The same OS account can submit a decision from a separate OpenAF process.
+
+```javascript
+load("mini-a.js")
+var agent = new MiniA()
+var options = { runroot: "/private/path/to/runs" }
+var pending = agent.getRunStatus("release-1", options).state.hitl.pending
+sprint(pending)
+if (askChoose("Approve the verified operation?", ["No", "Approve once"]) === 1) {
+  agent.submitHitl("release-1", pending.id, "approve", options)
+}
+```
+
+Rerun the same goal and settings with `resumerun=release-1`. Resume re-enters normal execution from the durable snapshot. It may regenerate a proposal. A changed proposal cannot consume the old approval. Unanswered, expired or rejected requests stop before the execution loop. A prior dispatch recorded for the same operation blocks replay on restart. Reconcile uncertain external outcomes yourself before starting another run. Local file checks cover recognized path fields and patch headers. They cannot establish remote resource versions or arbitrary shell effects. Use service-side preconditions for those resources.
+
+Treat the run directory and all processes running as its owner as trusted. Keep it outside agent-writable roots and away from untrusted shell access. Approval records are versioned and atomically replaced. HITL trace payloads omit operation details. Existing conversation files, debug sinks and run snapshots can contain task content.
+
+### Worker approvals
+
+An authenticated worker started with an explicit `runroot` can also handle paused local runs in that directory. POST `{"runid":"release-1"}` to `/hitl` with the worker bearer token to inspect the pending request. Include its `id` and your `decision` to submit. Resume separately as the original run owner. Keep this option unset if worker token holders should not approve local runs.
+
+Start a worker with `apitoken` and a review mode. Use a protected transport. Remote parents require the authenticated `hitl-v1` capability. The worker combines inherited restrictions with its own. Local children use parent review callbacks. For an active worker task, POST JSON to `/hitl` with the worker bearer token and `{"taskId":"…"}` to retrieve a pending request. POST `{"taskId":"…","id":"…","decision":"approve"}` to answer it. The endpoint also accepts `reject`, `alternative` and `cancel`. It returns 409 for stale or duplicate requests. A worker waits in its task thread without a model call. Its task deadline still applies. Worker requests are in memory and use the worker token as the approval authority. They do not survive a worker restart.
+
 ## Capability selection and policy runtime
 
 Set `capabilityselection=true` to build a normalized registry from current MCP tools, skills, plugins, and available workers, then expose only the deterministic, bounded subset relevant to the goal. `capabilitylimit` defaults to `8`; existing `mcpdynamic=true` behavior remains available unchanged.
@@ -5691,6 +5739,9 @@ Wiki graph extraction, model budgets, saved defaults and resume controls are doc
 | `wikihydrate` | boolean | `false` | Console shortcut: create/update a wiki from `source=<folder>` using `utils/wikiHydrate.yaml`. |
 | `wikidream` | boolean | `false` | Console shortcut: run wiki Dream maintenance. |
 | `wikiquery` | boolean | `false` | Console shortcut: query an existing wiki. |
+| `hitl` | string | `off` | Human review mode. Choose `off`, `policy`, `auto` or `strict`. |
+| `hitlcheckpoints` | string | `action` | Comma-separated `clarification`, `plan`, `action` and `result`. |
+| `hitltimeout` | number | `300000` | Approval lifetime in milliseconds, from 1 to 86400000. |
 | `shellguard` | string | `auto` | Shell decision guard: auto, off, or decide (required decision model). |
 | `shellguardask` | string | `medium` | Minimum shell risk requiring approval: low, medium, high, critical. |
 | `shellguarddeny` | string | `critical` | Minimum shell risk denied without approval. |

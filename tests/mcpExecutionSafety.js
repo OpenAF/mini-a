@@ -187,6 +187,22 @@ function proxy(label) {
   p.mcpToolToConnection["proxy-dispatch"] = "proxy"
   return { agent: p, counts: count, config: cfg }
 }
+// Normalize the proxy envelope before policy and review only the actual call.
+var reviewed = proxy("review")
+reviewed.agent._initHitl({ hitl: "strict" })
+reviewed.agent._initPolicyRuntime({ policy: { tool: "approval", deniedTools: ["write"] } })
+reviewed.agent.setHitlFn(function() { return "approve" })
+invoke(reviewed.agent, "proxy", "proxy-dispatch", { params: { action: "run", tool: "write" } })
+equal(reviewed.counts.write, 0, "Proxy alias respects deterministic deny")
+equal(reviewed.agent._hitl.metrics.requests, 0, "No approval for denied target")
+reviewed = proxy("approved")
+reviewed.agent._initHitl({ hitl: "strict" })
+reviewed.agent.setHitlFn(function() { return "approve" })
+reviewed.agent._initPolicyRuntime({ policy: { tool: "approval" } })
+proxyCall(reviewed, "write", { id: 1 })
+equal(reviewed.counts.write, 1, "Approved proxy dispatch")
+equal(reviewed.agent._hitl.metrics.approvals, 1, "Single proxy review")
+
 var p1 = proxy("one"), p2 = proxy("two")
 function proxyCall(p, name, params, extra) { return invoke(p.agent, "proxy", "proxy-dispatch", merge({ action: "call", tool: name, arguments: params || {} }, extra || {})) }
 function proxyData(result) { return jsonParse(result.content[0].text) }

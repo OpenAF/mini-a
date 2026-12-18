@@ -37,6 +37,21 @@
     a._alwaysExec = true
     return { a: a, seen: seen }
   }
+  // Hard denials precede HITL and a rejected command cannot be retried.
+  exports.humanReview = function() {
+    var denied = fixture("critical")
+    denied.a._initHitl({ hitl: "strict" })
+    denied.a._runCommand({ command: "echo fixture", readwrite: true })
+    check(denied.seen.prompts, 0, "Guard denial never prompts")
+    var guarded = fixture("unknown")
+    guarded.a._initHitl({ hitl: "auto" })
+    guarded.a._runHook = function() { return {} }
+    guarded.a._runCommand({ command: "echo fixture", readwrite: true })
+    guarded.a._runCommand({ command: "echo fixture", readwrite: true })
+    check(guarded.seen.prompts, 1, "Unknown effects reviewed once")
+    check(guarded.a._hitl.status, "rejected", "Rejection blocks shell")
+  }
+
   exports.riskThresholds = function() {
     ;["low", "medium", "high", "critical", "unknown", "bogus", "failure"].forEach(function(risk) {
       var f = fixture(risk)

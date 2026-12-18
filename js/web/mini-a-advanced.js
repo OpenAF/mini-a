@@ -212,7 +212,13 @@ MiniAAdvanced.prototype._get = function(uuid) {
           state.pending = pending
           if (privatePrompt !== true) emit("interaction", pending)
         } finally { state.lock.unlock() }
-        while (state.pending === pending && active()) sleep(100)
+        while (state.pending === pending && active()) {
+          if (privatePrompt && value && value.expires && now() >= value.expires) {
+            state.pending = null
+            throw new Error("Review expired")
+          }
+          sleep(100)
+        }
         if (!active()) { if (state.pending === pending) state.pending = null; throw new Error("Command cancelled") }
         return state._pendingAnswer
       } finally { delete state._pendingAnswer; state.askLock.unlock() }

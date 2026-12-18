@@ -2459,6 +2459,13 @@ See the [wiki guide](docs/WIKI.md), [delegation guide](docs/DELEGATION.md), and 
 
 Wiki graph extraction, model budgets, saved defaults and resume controls are documented in [Graph builds](docs/GRAPH-BUILDS.md).
 
+### Human review
+
+Use `/set hitl auto` or `/set hitl off` between goals. For a one-shot review, run
+`ojob mini-a.yaml goal="Review this draft" hitl=strict hitlcheckpoints=action,result`.
+For unattended work, add `durable=true runid=review-1 shellbatch=true`. Inspect with
+`ojob mini-a.yaml runstatus=review-1` and follow the [approval and resume instructions](USAGE.md#human-review).
+
 ### Additional runtime and launcher options
 
 | Parameter | Type | Default | Description |
@@ -2471,6 +2478,9 @@ Wiki graph extraction, model budgets, saved defaults and resume controls are doc
 | `wikihydrate` | boolean | `false` | Console shortcut: create/update a wiki from `source=<folder>` using `utils/wikiHydrate.yaml`. |
 | `wikidream` | boolean | `false` | Console shortcut: run wiki Dream maintenance. |
 | `wikiquery` | boolean | `false` | Console shortcut: query an existing wiki. |
+| `hitl` | string | `off` | Human review mode. Choose `off`, `policy`, `auto` or `strict`. |
+| `hitlcheckpoints` | string | `action` | Comma-separated `clarification`, `plan`, `action` and `result`. |
+| `hitltimeout` | number | `300000` | Approval lifetime in milliseconds, from 1 to 86400000. |
 | `shellguard` | string | `auto` | Shell decision guard: auto, off, or decide (required decision model). |
 | `shellguardask` | string | `medium` | Minimum shell risk requiring approval: low, medium, high, critical. |
 | `shellguarddeny` | string | `critical` | Minimum shell risk denied without approval. |

@@ -249,7 +249,20 @@
       assert(repairTurns, 2, "LC gets a bounded repair turn")
       assert(a._supervised.metrics.lc_repair_calls, 1, "Actual repair dispatch counted")
       assert(a._supervised.metrics.planning_calls, 0, "Transient execution failure keeps reusable contract")
-      var stoppedArgs = merge({}, warmArgs); stoppedArgs.maxtotalsteps = 1
+      // Human acceptance remains independent of the supervised contract.
+      var beforeReview = global.__mini_a_metrics.goals_achieved.get()
+      var points = []
+      a.setHitlFn(function(p) {
+        points.push(p.checkpoint)
+        return p.checkpoint === "result" ? "reject" : "approve"
+      })
+      var reviewed = a.start(merge(warmArgs, { hitl: "strict", hitlcheckpoints: "plan,result", runid: "review" }))
+      assert(reviewed.status, "rejected", "Human rejection stops supervised publication")
+      assert(points.join(","), "plan,result", "Plan and result reviewed once")
+      assert(global.__mini_a_metrics.goals_achieved.get(), beforeReview, "No success for rejected output")
+
+      var stoppedArgs = merge({}, warmArgs)
+      stoppedArgs.maxtotalsteps = 1
       io.writeFileString(root + "/report.json", '{"ok":false}')
       a.lc_llm.promptJSONWithStats = a.lc_llm.promptWithStats = function() { return { response: { action: "final", answer: "done" }, stats: {} } }
       var beforeStopped = global.__mini_a_metrics.goals_achieved.get()
