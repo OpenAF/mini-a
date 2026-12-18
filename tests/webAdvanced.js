@@ -397,5 +397,22 @@ try {
   restoredProgress = advanced.get('progress-restart')
   check(advanced.snapshot(restoredProgress, 0).subagents[0].status === 'accepted', 'accepted progress survives server restart')
   restoredProgress.runtime.dispose()
+  // Decision history reuses saved commands without consulting the configured model.
+  var decisionHistory = advanced.get('decision-history')
+  var requests = [
+    ['/decide {"state":{"scope":"Use the evidence","evidence":"Sample"},"questions":{"urgent":{"type":"boolean","instructions":"Is it urgent?","criteria":{"true":"Today","false":"Later"}}}}', 'urgent'],
+    ['/decide (state: (evidence: "Sample"), questions: (team: (type: choice, instructions: "Who?", criteria: (billing: "Refunds", support: "Help"))))', 'team'],
+    ['/decide interactive', null],
+    ['/decide {invalid}', null]
+  ]
+  requests.forEach(function(entry) {
+    advanced.emit(decisionHistory, 'command-result', { command: entry[0], view: 'decide', status: 'completed', blocks: [] })
+    var params = { uuid: decisionHistory.uuid, action: 'result', sequence: decisionHistory.sequence }
+    check(isUnDef(advanced.request(params).decisionRequest), 'ordinary results do not decode saved decision inputs')
+    params.restoreDecision = true
+    var restored = advanced.request(params).decisionRequest
+    check(entry[1] ? restored && restored.questions[entry[1]] : isUnDef(restored), 'restore only reusable decision requests: ' + entry[0])
+  })
+  decisionHistory.runtime.dispose()
   print('Advanced OpenAF integration checks passed')
 } catch(e) { printErr(e); exit(1) } finally { __gHDir = originalHome; io.rm(testRoot) }

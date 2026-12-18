@@ -240,6 +240,12 @@ window.MiniAAdvancedUI = function(bridge) {
     reset: 'M3 5v5h5M3 10a9 9 0 1 1 1 7',
     save: 'M4 3h13l3 3v15H4V3ZM8 3v6h8V3M8 21v-8h8v8',
     load: 'M12 3v12m-4-4 4 4 4-4M4 15v6h16v-6',
+    play: 'M8 4l12 8-12 8Z',
+    add: 'M5 12h14M12 5v14',
+    up: 'm6 11 6-6 6 6M12 5v14',
+    down: 'm6 13 6 6 6-6M12 5v14',
+    copy: 'M8 8h12v12H8ZM16 4H4v12',
+    preview: 'M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6Zm7 0a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
     decide: 'M9 3h6v6H9ZM3 15h6v6H3Zm12 0h6v6h-6ZM12 9v3m-6 0h12M6 12v3m12-3v3',
     models: 'M8 8h8v8H8zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3',
     history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
@@ -1055,7 +1061,7 @@ window.MiniAAdvancedUI = function(bridge) {
     form.onsubmit = e => { e.preventDefault(); command(build(...nodes.map(n=>n.value))).catch(showError); };
     screen.append(form);
   }
-  // Keep the editor independent of result selection and screen redraws.
+  // Keep the editor independent of automatic result refreshes.
   function decisionScreen() {
     var uuid = bridge.uuid()
     var generation = resultGeneration
@@ -1071,7 +1077,7 @@ window.MiniAAdvancedUI = function(bridge) {
 
     // Create fresh sample data on every load.
     function sample(index) {
-      var draft = { uuid, scope: 'Use only the supplied evidence.', evidence: '', rows: [], raw: '', dirty: true }
+      var draft = { uuid, scope: 'Use only the supplied evidence.', evidence: '', evidenceFormat: 'text', rows: [], raw: '', requestFormat: 'json', dirty: true }
       switch (index) {
         case 'Support triage':
           draft.evidence = 'One customer was charged twice. Other payments work and the customer needs a refund today.'
@@ -1108,6 +1114,8 @@ window.MiniAAdvancedUI = function(bridge) {
     var header = el('div', undefined, 'decision-toolbar')
     var model = el('span')
     var config = el('p', '', 'advanced-warning')
+    var historyPicker = el('div', undefined, 'decision-history-picker')
+    historyPicker.hidden = true
     var layout = el('div', undefined, 'decision-layout')
     var form = el('section', undefined, 'advanced-form advanced-decision-form')
     var output = el('section', undefined, 'decision-output')
@@ -1130,12 +1138,13 @@ window.MiniAAdvancedUI = function(bridge) {
     }
 
     // Discard outdated previews without discarding the last result.
-    function changed() {
+    function changed(fromText = false) {
       draft.dirty = true
       preview.hidden = true
       preview.textContent = ''
       feedback.textContent = ''
       stale.hidden = !draft.submitted
+      if (!fromText) syncText()
     }
 
     // Bind changes immediately so polling and navigation cannot lose edits.
@@ -1145,11 +1154,29 @@ window.MiniAAdvancedUI = function(bridge) {
       node.value = object[key]
       node.oninput = () => {
         object[key] = node.value
+        if (key === 'scope') {
+          if (draft.stateFields) draft.restoredState = { ...draft.restoredState, scope: node.value }
+          else delete draft.restoredState
+        }
         changed()
       }
       wrap.append(node)
       parent.append(wrap)
       return node
+    }
+
+    // Keep labels accessible when a compact control shows only its icon.
+    function decisionButton(label, icon, action, iconOnly = false) {
+      var control = button('', action)
+      control.classList.add('decision-button')
+      control.append(tabIcon(icon))
+      if (iconOnly) {
+        control.setAttribute('aria-label', label)
+        control.title = label
+      } else {
+        control.append(el('span', label))
+      }
+      return control
     }
 
     // Reorder with keyboard-accessible buttons as well as pointer input.
@@ -1160,13 +1187,10 @@ window.MiniAAdvancedUI = function(bridge) {
         items.splice(index + delta, 0, items.splice(index, 1)[0])
         draw()
       }
-      if (index > 0) group.append(button('↑', () => move(-1)))
-      if (index < items.length - 1) group.append(button('↓', () => move(1)))
-      for (var arrow of group.children) {
-        arrow.setAttribute('aria-label', 'Move ' + noun + ' ' + (index + 1) + (arrow.textContent === '↑' ? ' up' : ' down'))
-      }
+      if (index > 0) group.append(decisionButton('Move ' + noun + ' ' + (index + 1) + ' up', 'up', () => move(-1), true))
+      if (index < items.length - 1) group.append(decisionButton('Move ' + noun + ' ' + (index + 1) + ' down', 'down', () => move(1), true))
       if (items === draft.rows || items.length > 2) {
-        group.append(button('Remove ' + noun, () => {
+        group.append(decisionButton('Remove ' + noun, 'discard', () => {
           if (locked()) return
           items.splice(index, 1)
           draw()
@@ -1201,7 +1225,7 @@ window.MiniAAdvancedUI = function(bridge) {
         row.append(controls(list, index, noun))
         card.append(row)
       })
-      card.append(button('Add ' + noun, () => {
+      card.append(decisionButton('Add ' + noun, 'add', () => {
         if (locked()) return
         list.push(choice ? ['', ''] : '')
         draw()
@@ -1241,7 +1265,7 @@ window.MiniAAdvancedUI = function(bridge) {
         field(card, 'Question instructions', el('textarea'), item, 'instructions')
         criteria(card, item)
         var group = controls(draft.rows, index, 'question')
-        if (draft.rows.length < 32) group.append(button('Duplicate', () => {
+        if (draft.rows.length < 32) group.append(decisionButton('Duplicate', 'copy', () => {
           if (locked()) return
           var copy = JSON.parse(JSON.stringify(item))
           copy.name = ''
@@ -1255,41 +1279,155 @@ window.MiniAAdvancedUI = function(bridge) {
       settingsRefresh()
     }
 
+    // Keep formatting separate from the JSON-compatible values sent to the model.
+    function serialize(value, format) {
+      if (format === 'slon') return miniAEncodeSlon(value)
+      if (format === 'yaml') {
+        if (!window.jsyaml) throw new Error('YAML is unavailable. Reload the page or choose JSON or SLON.')
+        return window.jsyaml.dump(value, { noRefs: true, lineWidth: -1 })
+      }
+      return JSON.stringify(value, null, 2)
+    }
+
+    // Wrap scalar SLON evidence because the shared data editor expects a container.
+    function readEvidence() {
+      if (draft.evidenceFormat === 'text' || !draft.evidence.trim()) return draft.evidence
+      if (draft.evidenceFormat === 'yaml') return window.MiniADataEditor.parseYaml(draft.evidence)
+      if (draft.evidenceFormat === 'json') return JSON.parse(draft.evidence)
+      var values = window.MiniADataEditor.parse('[' + draft.evidence + ']').value
+      if (values.length !== 1) throw new Error('Enter one SLON value.')
+      return values[0]
+    }
+
+    // Place a compact format selector beside each persistent field label.
+    function formatSelector(node, title, formats, current) {
+      var label = node.parentElement
+      var heading = el('div', undefined, 'decision-format')
+      var caption = el('label', label.firstChild.textContent)
+      node.id = 'decision-' + title.toLowerCase()
+      caption.htmlFor = node.id
+      var select = el('select')
+      select.setAttribute('aria-label', title + ' format')
+      for (var format of formats) {
+        var option = el('option', format === 'text' ? 'Text' : format.toUpperCase())
+        option.value = format
+        select.append(option)
+      }
+      select.value = current
+      heading.append(caption, select)
+      label.replaceWith(heading, node)
+      return select
+    }
+
+    // A structured value stays typed across format changes. Text keeps its literal spelling.
+    function switchEvidence() {
+      var next = evidenceFormat.value
+      try {
+        if (next !== 'text' && draft.evidence.trim()) {
+          var value = readEvidence()
+          if (draft.evidenceFormat === 'text') {
+            try {
+              value = window.MiniADataEditor.parse(draft.evidence).value
+            } catch (error) {
+              // Keep ordinary prose literal, including numeric and boolean-looking strings.
+              if (next === 'yaml') {
+                try {
+                  var parsed = window.MiniADataEditor.parseYaml(draft.evidence)
+                  if (parsed !== null && typeof parsed === 'object') value = parsed
+                } catch (ignorePlainText) {
+                  // The YAML writer will quote text that contains reserved syntax.
+                }
+              }
+            }
+          }
+          evidence.value = serialize(value, next)
+        }
+        draft.evidenceFormat = next
+        evidence.oninput()
+      } catch (error) {
+        evidenceFormat.value = draft.evidenceFormat
+        evidenceStatus.textContent = error.message
+      }
+    }
+
     // Use the same validated request for Run, preview, copy and download.
-    function requestJSON() {
-      var request = { state: { scope: draft.scope, evidence: draft.evidence }, questions: Object.create(null) }
-      if (!draft.rows.length) throw new Error('Add at least one question.')
+    function requestJSON(validate = true) {
+      var state = draft.restoredState
+      if (state === undefined || draft.evidenceEdited) {
+        var value = readEvidence()
+        if (draft.stateFields) state = { ...state, evidence: value }
+        else if (state !== undefined && !draft.scope && value !== null && ['object', 'string'].includes(typeof value)) state = value
+        else state = { scope: draft.scope, evidence: value }
+      }
+      var request = { state, questions: Object.create(null) }
+      if (validate && !draft.rows.length) throw new Error('Add at least one question.')
       draft.rows.forEach((item, index) => {
         var name = item.name.trim()
         var q = { type: item.type, instructions: item.instructions }
         function invalid(reason) {
+          if (!validate) throw new Error(reason)
           var card = questions.children[index]
           card.open = true
           card.scrollIntoView?.({ block: 'center' })
           throw new Error('Question ' + (index + 1) + ' — ' + reason)
         }
-        if (!name || Object.hasOwn(request.questions, name) || ['__proto__', 'constructor', 'prototype'].includes(name)) invalid('Enter a unique question name.')
-        if (!item.instructions.trim()) invalid('Enter instructions.')
+        if ((validate && !name) || Object.hasOwn(request.questions, name) || ['__proto__', 'constructor', 'prototype'].includes(name)) invalid('Enter a unique question name.')
+        if (validate && !item.instructions.trim()) invalid('Enter instructions.')
         if (item.type === 'boolean' && (item.yes || item.no)) {
-          if (!item.yes.trim() || !item.no.trim()) invalid('Describe both true and false conditions.')
+          if (validate && (!item.yes.trim() || !item.no.trim())) invalid('Describe both true and false conditions.')
           q.criteria = { true: item.yes, false: item.no }
         }
         if (item.type === 'score') {
           q.criteria = item.score.map(level => level.trim())
-          if (q.criteria.some(level => !level)) invalid('Describe every score level.')
+          if (validate && q.criteria.some(level => !level)) invalid('Describe every score level.')
         }
         if (item.type === 'choice') {
           q.criteria = Object.create(null)
           for (var [id, description] of item.choice) {
             id = id.trim()
-            if (!id || !description.trim() || Object.hasOwn(q.criteria, id)) invalid('Provide unique option IDs and descriptions.')
+            if ((validate && (!id || !description.trim())) || Object.hasOwn(q.criteria, id)) invalid('Provide unique option IDs and descriptions.')
             q.criteria[id] = description.trim()
           }
         }
         request.questions[name] = q
       })
-      if (new TextEncoder().encode(JSON.stringify(request)).length > 48 * 1024) throw new Error('Request exceeds 48 KiB.')
+      if (validate && new TextEncoder().encode(JSON.stringify(request)).length > 48 * 1024) throw new Error('Request exceeds 48 KiB.')
       return request
+    }
+
+    // Keep incomplete drafts editable without moving focus or scrolling to invalid fields.
+    function syncText() {
+      draft.textError = ''
+      try {
+        draft.raw = serialize(requestJSON(false), draft.requestFormat)
+      } catch (error) {
+        // Duplicate keys cannot be represented in a JSON object.
+        draft.raw = ''
+        draft.textError = error.message
+      }
+      raw.value = draft.raw
+      syncStatus.textContent = draft.textError
+    }
+
+    // Parse locally so pasted evidence stays in the browser until submission.
+    function editText() {
+      draft.raw = raw.value
+      changed(true)
+      try {
+        var parsed
+        try {
+          parsed = window.MiniADataEditor.parse(draft.raw)
+        } catch (error) {
+          if (draft.raw.trim().startsWith('(')) throw error
+          parsed = { value: window.MiniADataEditor.parseYaml(draft.raw), format: 'yaml' }
+        }
+        populate(parsed.value)
+        draft.requestFormat = requestFormat.value = parsed.format
+        draft.textError = ''
+      } catch (error) {
+        draft.textError = 'Form not updated. ' + error.message
+      }
+      syncStatus.textContent = draft.textError
     }
 
     // Route all execution through the shared command dispatcher.
@@ -1297,8 +1435,16 @@ window.MiniAAdvancedUI = function(bridge) {
       if (locked()) return
       feedback.textContent = ''
       try {
-        if (action === 'raw' && !draft.raw.trim()) throw new Error('Enter a JSON or SLON request.')
-        var request = action === 'raw' || action === 'interactive' ? null : requestJSON()
+        if (action !== 'interactive' && draft.evidenceError) {
+          evidence.focus()
+          throw new Error(draft.evidenceError)
+        }
+        if (action !== 'interactive' && draft.textError) {
+          advanced.open = true
+          raw.focus()
+          throw new Error(draft.textError)
+        }
+        var request = action === 'interactive' ? null : requestJSON()
         if (action === 'preview') {
           preview.textContent = JSON.stringify(request, null, 2)
           preview.hidden = false
@@ -1316,7 +1462,7 @@ window.MiniAAdvancedUI = function(bridge) {
           draft.submitted = action
           draft.dirty = false
           try {
-            await command('/decide ' + (request ? JSON.stringify(request) : action === 'raw' ? draft.raw : 'interactive'))
+            await command('/decide ' + (request ? JSON.stringify(request) : 'interactive'))
           } catch (error) {
             draft.submitted = previous
             draft.dirty = true
@@ -1334,10 +1480,17 @@ window.MiniAAdvancedUI = function(bridge) {
     // Replace a draft only after confirming the loss of existing inputs.
     function replace(index) {
       examples.selectedIndex = 0
-      if (locked() || ((draft.dirty || draft.submitted) && !window.confirm('Replace current decision inputs?'))) return
+      var message = index ? 'Replace current decision inputs?' : 'Reset the inputs and displayed result?'
+      if (locked() || (draft.dirty && !window.confirm(message))) return
       var next = sample(index)
-      next.submitted = draft.submitted
-      next.dirty = next.dirty || next.submitted
+      if (index) {
+        next.submitted = draft.submitted
+        next.expanded = advanced.open
+        next.optionsOpen = options.open
+      } else {
+        // Suppress automatic selection until a new run or an explicit history choice.
+        previousSelections.decide = 0
+      }
       workflowDrafts.decide = next
       renderScreen()
     }
@@ -1345,45 +1498,159 @@ window.MiniAAdvancedUI = function(bridge) {
     examples.onchange = () => {
       if (examples.selectedIndex > 0) replace(examples.value)
     }
-    var models = button('Models', () => {
+    var models = decisionButton('Models', 'models', () => {
       if (locked()) return
       activeScreen = 'models'
       viewParams = { slot: 'modeldec' }
       renderScreen()
     })
-    var run = button('Run', () => perform('run'))
-    run.className = 'decision-run'
-    header.append(model, models, examples, button('Clear', () => replace('')), run)
-    playground.append(header, config, layout)
+    var run = decisionButton('Run', 'play', () => perform('run'))
+    run.classList.add('decision-run')
+    header.append(model, models, decisionButton('Reset', 'reset', () => replace('')), run)
+    playground.append(header, config, historyPicker, layout)
     layout.append(form, output)
     screen.append(playground)
     form.append(el('h4', 'Input'))
-    field(form, 'Shared scope / instructions', el('textarea'), draft, 'scope')
-    field(form, 'Evidence', el('textarea'), draft, 'evidence').rows = 5
-    var add = button('Add question', () => {
+    var scope = field(form, 'Shared scope / instructions', el('textarea'), draft, 'scope')
+    var evidence = field(form, 'Evidence', el('textarea'), draft, 'evidence')
+    evidence.rows = 5
+    var evidenceFormat = formatSelector(evidence, 'Evidence', ['text', 'json', 'slon', 'yaml'], draft.evidenceFormat)
+    var evidenceStatus = el('small', draft.evidenceError || '', 'advanced-warning')
+    evidenceStatus.setAttribute('role', 'status')
+    evidence.after(evidenceStatus)
+    evidenceFormat.onchange = switchEvidence
+    evidence.oninput = () => {
+      draft.evidence = evidence.value
+      draft.evidenceEdited = true
+      try {
+        readEvidence()
+        draft.evidenceError = ''
+      } catch (error) {
+        draft.evidenceError = error.message
+      }
+      evidenceStatus.textContent = draft.evidenceError
+      changed()
+    }
+    var add = decisionButton('Add question', 'add', () => {
       if (locked() || draft.rows.length >= 32) return
       draft.rows.push(question())
       draw()
     })
     var tools = el('div', undefined, 'advanced-actions')
-    tools.append(button('Preview JSON', () => perform('preview')), button('Copy JSON', () => perform('copy')), button('Download JSON', () => perform('download')))
+    tools.append(
+      decisionButton('Preview JSON', 'preview', () => perform('preview')),
+      decisionButton('Copy JSON', 'copy', () => perform('copy')),
+      decisionButton('Download JSON', 'load', () => perform('download'))
+    )
+    var options = el('details')
+    options.open = draft.optionsOpen === true
+    options.ontoggle = () => draft.optionsOpen = options.open
+    var optionsSummary = el('summary')
+    optionsSummary.append(tabIcon('settings'), document.createTextNode('Options'))
+    var templates = el('div', undefined, 'advanced-actions')
+    templates.append(examples)
     preview.hidden = true
-    form.append(count, questions, add, tools, el('small', 'Request limit · 48 KiB'), preview)
+    options.append(optionsSummary, templates, tools, el('small', 'Request limit · 48 KiB'), preview)
+    form.append(count, questions, add, options)
     var advanced = el('details')
     advanced.open = draft.expanded === true
     advanced.ontoggle = () => draft.expanded = advanced.open
-    advanced.append(el('summary', 'JSON / SLON and step-by-step input'))
-    field(advanced, 'Request containing state and questions', el('textarea'), draft, 'raw')
-    var rawRun = button('Run structured request', () => perform('raw'))
-    var wizard = button('Ask inputs step by step', () => perform('interactive'))
-    advanced.append(rawRun, wizard)
+    advanced.append(el('summary', 'JSON / SLON / YAML and step-by-step input'))
+    var raw = field(advanced, 'Request containing state and questions', el('textarea'), draft, 'raw')
+    var requestFormat = formatSelector(raw, 'Request', ['json', 'slon', 'yaml'], draft.requestFormat)
+    requestFormat.onchange = () => {
+      try {
+        if (draft.textError) throw new Error(draft.textError)
+        if (draft.raw.trim()) draft.raw = raw.value = serialize(requestJSON(false), requestFormat.value)
+        draft.requestFormat = requestFormat.value
+        syncStatus.textContent = ''
+      } catch (error) {
+        requestFormat.value = draft.requestFormat
+        syncStatus.textContent = error.message
+      }
+    }
+    raw.rows = 10
+    raw.spellcheck = false
+    raw.className = 'decision-source'
+    raw.oninput = editText
+    var syncStatus = el('small', draft.textError || '', 'advanced-warning')
+    syncStatus.setAttribute('role', 'status')
+    advanced.append(syncStatus)
+    var rawRun = decisionButton('Run structured request', 'play', () => perform('raw'))
+    var wizard = decisionButton('Ask inputs step by step', 'decide', () => perform('interactive'))
+    var rawActions = el('div', undefined, 'advanced-actions')
+    rawActions.append(rawRun, wizard)
+    advanced.append(rawActions)
     form.append(advanced)
     header.append(feedback)
     output.append(el('h4', 'Results'), stale)
     stale.hidden = !draft.submitted || !draft.dirty
-    if (draft.submitted === 'raw') output.append(el('small', 'Last submission · JSON / SLON'))
+    if (draft.submitted === 'raw') output.append(el('small', 'Last submission · Structured request'))
     if (draft.submitted === 'interactive') output.append(el('small', 'Last submission · Step by step'))
-    resultPanel(output)
+    // Restore only on an explicit picker selection, keeping results and inputs independent.
+    function restoreRequest(request) {
+      if (locked()) return
+      if (!request) {
+        feedback.textContent = 'This entry has no reusable structured request.'
+        return
+      }
+      if (draft.dirty && !window.confirm('Replace current decision inputs?')) return
+      populate(request)
+      draft.raw = raw.value = serialize(request, draft.requestFormat)
+      draft.textError = syncStatus.textContent = ''
+      preview.hidden = true
+      draft.dirty = false
+      draft.submitted = 'run'
+      stale.hidden = true
+      feedback.textContent = 'Previous request loaded.'
+    }
+
+    // Build the complete replacement before changing any fields.
+    function populate(request) {
+      var state = request?.state
+      if ((!state || typeof state !== 'object') && typeof state !== 'string') throw new Error('Provide state as text, an object or an array.')
+      if (!request.questions || typeof request.questions !== 'object' || Array.isArray(request.questions) ||
+          Object.keys(request).some(key => !['state', 'questions'].includes(key))) throw new Error('Use state and a questions object.')
+      var entries = Object.entries(request.questions)
+      if (entries.length > 32) throw new Error('Use at most 32 questions.')
+      var rows = entries.map(([name, item], index) => {
+        if (!['boolean', 'score', 'choice'].includes(item?.type) || typeof item.instructions !== 'string' ||
+            Object.keys(item).some(key => !['type', 'instructions', 'criteria'].includes(key))) {
+          throw new Error('Check the type and instructions for question ' + (index + 1) + '.')
+        }
+        var values = item.criteria
+        if (item.type !== 'boolean' || values !== undefined) {
+          if (!values || typeof values !== 'object' || Array.isArray(values) !== (item.type === 'score') ||
+              Object.keys(values).length < 2 || Object.values(values).some(value => typeof value !== 'string') ||
+              (item.type === 'boolean' && (Object.keys(values).length !== 2 || !Object.hasOwn(values, 'true') || !Object.hasOwn(values, 'false')))) {
+            throw new Error('Check the criteria for question ' + (index + 1) + '.')
+          }
+        }
+        var row = question(name, item.instructions, item.type, item.type === 'choice' ? Object.entries(values) : values)
+        row.open = index === 0
+        if (item.type === 'boolean' && values) {
+          row.yes = values.true
+          row.no = values.false
+        }
+        return row
+      })
+      draft.stateFields = state !== null && typeof state === 'object' && !Array.isArray(state) &&
+        (Object.hasOwn(state, 'scope') || Object.hasOwn(state, 'evidence') || !Object.keys(state).length) &&
+        (!Object.hasOwn(state, 'scope') || typeof state.scope === 'string')
+      draft.scope = scope.value = draft.stateFields ? state.scope ?? '' : ''
+      var value = draft.stateFields ? (Object.hasOwn(state, 'evidence') ? state.evidence : '') : state
+      if (typeof value === 'string') draft.evidenceFormat = 'text'
+      else if (draft.evidenceFormat === 'text') draft.evidenceFormat = 'json'
+      evidenceFormat.value = draft.evidenceFormat
+      draft.evidence = evidence.value = draft.evidenceFormat === 'text' ? value : serialize(value, draft.evidenceFormat)
+      draft.evidenceEdited = false
+      draft.evidenceError = evidenceStatus.textContent = ''
+      draft.restoredState = state
+      draft.rows = rows
+      draw(false)
+    }
+
+    resultPanel(output, restoreRequest, historyPicker)
 
     // Read only display fields from the sanitized settings snapshot.
     settingsRefresh = function() {
@@ -1398,9 +1665,10 @@ window.MiniAAdvancedUI = function(bridge) {
       for (var control of form.querySelectorAll('input,textarea,select,button')) control.disabled = waiting
       add.disabled = waiting || draft.rows.length >= 32
       run.disabled = rawRun.disabled = wizard.disabled = waiting || disabled || !selected
-      run.textContent = draft.pending || (busy && submittedView?.name === 'decide') ? 'Running…' : 'Run'
+      run.lastElementChild.textContent = draft.pending || (busy && submittedView?.name === 'decide') ? 'Running…' : 'Run'
     }
     draw(false)
+    if (draft.dirty && !draft.raw && !draft.textError) syncText()
   }
 
   function actions(items) { const group=el('div',undefined,'advanced-actions'); items.forEach(([name,cmd])=>group.append(button(name,()=>command(cmd)))); screen.append(group); }
@@ -1859,25 +2127,29 @@ window.MiniAAdvancedUI = function(bridge) {
     const nav = el('nav'); nav.setAttribute('aria-label','Wiki path'); nav.append(button('/',()=>command('/wiki browse')));
     const parts = path.split('/').filter(Boolean); parts.forEach((part,index)=>nav.append(button(part,()=>command('/wiki browse '+quote(parts.slice(0,index+1).join('/'))))));return nav;
   }
-  function resultPanel(host = screen) {
+  function resultPanel(host = screen, restoreRequest, pickerHost) {
     const generation = resultGeneration, uuid = bridge.uuid(), view = activeScreen;
     const panel = el('section',undefined,'advanced-result-panel'); panel.setAttribute('aria-label','Command results'); panel.tabIndex = -1;
     let focusRequest = screen.dataset.focusResult;
-    const select = el('select'); select.setAttribute('aria-label','Previous results');
+    const select = el('select'); select.setAttribute('aria-label', restoreRequest ? 'Previous requests' : 'Previous results');
     const notice = el('p','Loading results…'); notice.setAttribute('role','status');
     const content = el('div'), progress = el('details'); progress.append(el('summary','Operation progress'));
     const progressContent = el('div'); progress.append(progressContent);
-    let cursor = 0, loading = false, refreshAgain = false, selected = null, selectionRequest = 0;
+    let cursor = 0, loading = false, refreshAgain = false, selected = null, selectionRequest = 0, restoring = false;
     const current = () => generation === resultGeneration && uuid === bridge.uuid() && view === activeScreen;
     const more = button('Older results',()=>load(false)); more.hidden=true;
-    panel.append(notice,select,more,content,progress);host.append(panel);
+    panel.append(notice)
+    var picker = pickerHost || panel
+    picker.append(select, more)
+    panel.append(content, progress)
+    host.append(panel)
     // Keep evidence and instructions out of the result picker and status line.
     function commandLabel(result) {
       return view === 'decide' ? 'Decision' : result.command || ''
     }
-    async function choose(sequence) {
+    async function choose(sequence, restore = false) {
       const request = ++selectionRequest;
-      const record = await api({action:'result',sequence});
+      const record = await api({action:'result',sequence, ...(restore ? {restoreDecision:true} : {})});
       if(!current() || request !== selectionRequest)return;
       selected=sequence; const result=record.value || {}; content.replaceChildren();
       notice.textContent = view === 'decide'
@@ -1888,6 +2160,7 @@ window.MiniAAdvancedUI = function(bridge) {
         const messages = el('details'); messages.open = !result.blocks?.length || result.status !== 'completed'; messages.append(el('summary', result.legacy ? 'Legacy command output' : 'Messages'));
         for(const message of result.messages)messages.append(structuredOutput(message.value));content.append(messages);
       }
+      if (restore) restoreRequest(record.decisionRequest)
       if (focusRequest && record.runId === focusRequest && result.status !== 'running') {
         focusRequest = null;
         if (document.activeElement === screen) {
@@ -1902,7 +2175,15 @@ window.MiniAAdvancedUI = function(bridge) {
       if(loading){refreshAgain=true;return;}loading=true;
       try {
         const page=await api({action:'results',view,before:reset?0:cursor}); if(!current())return;
-        if(reset){select.replaceChildren();cursor=0;}
+        if(reset){
+          select.replaceChildren()
+          cursor=0
+          if (restoreRequest) {
+            var placeholder = el('option', 'Load a previous request…')
+            placeholder.value = ''
+            select.append(placeholder)
+          }
+        }
         for (var result of page.results || []) {
           var option = el('option', [result.timestamp, commandLabel(result), result.status].join(' · '))
           option.value = String(result.sequence)
@@ -1912,12 +2193,14 @@ window.MiniAAdvancedUI = function(bridge) {
         const preferred=previousSelections[view];
         if(preferred && [...select.children].some(n=>Number(n.value)===preferred))select.value=String(preferred);
         else if(preferred) {const option=el('option','Selected previous result #'+preferred);option.value=String(preferred);select.append(option);select.value=String(preferred);}
-        const next=Number(select.value);
-        if(next && next!==selected)await choose(next);
-        if (!next) {
+        const next=Number(select.value || (restoreRequest && select.options[1]?.value));
+        if (restoreRequest) select.value = ''
+        var reset = restoreRequest && preferred === 0
+        if (next && next !== selected && !restoring && !reset) await choose(next)
+        if (!next || reset) {
           notice.textContent = view === 'decide' ? 'Choose an example or add a question, then select Run.' : 'No previous results. Run a command to see its result here.'
         }
-        if (view === 'decide') select.hidden = !next
+        if (pickerHost) pickerHost.hidden = !next && !page.hasMore
         progress.hidden=!(snapshot?.busy && submittedView?.name===view);
         if(!progress.hidden) {
           progress.open = view !== 'decide'
@@ -1928,7 +2211,22 @@ window.MiniAAdvancedUI = function(bridge) {
       } catch(error){if(current())notice.textContent=error.message || String(error);}
       finally{loading=false;if(refreshAgain && current()){refreshAgain=false;load();}}
     }
-    select.onchange=()=>{previousSelections[view]=Number(select.value);choose(Number(select.value)).catch(showError);};
+    select.onchange=()=>{
+      const sequence = Number(select.value)
+      if (!sequence) return
+      previousSelections[view]=sequence
+      if (restoreRequest) {
+        select.value = ''
+        restoring = true
+        const pending = choose(sequence, true)
+        const request = selectionRequest
+        pending.catch(showError).finally(() => {
+          if (request === selectionRequest) restoring = false
+        })
+      } else {
+        choose(sequence).catch(showError)
+      }
+    };
     resultRefresh=()=>load();load();
   }
   function subtaskScreen() {

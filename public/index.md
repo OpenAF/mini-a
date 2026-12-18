@@ -4975,6 +4975,13 @@
                 if (!loaded) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('js/' + name); script.onload = resolve; script.onerror = reject; document.head.append(script); });
             }
         } catch (_) { /* Structured statistics retain a plain-text fallback. */ }
+        // Keep the remaining Advanced views available on servers without the YAML codec.
+        if (!window.jsyaml) await new Promise(resolve => {
+            var script = document.createElement('script')
+            script.src = resolveAppUrl('js/js-yaml.js')
+            script.onload = script.onerror = resolve
+            document.head.append(script)
+        })
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('slon.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('data-editor.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });
         await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = resolveAppUrl('pane-dock.js?raw=true'); script.onload = resolve; script.onerror = reject; document.head.append(script); });

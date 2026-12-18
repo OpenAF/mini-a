@@ -1486,6 +1486,11 @@ todo:
 - (httpdMetrics   ): "${onport:-8888}"
 - Static content
 - Apply embedding headers
+# Serve the YAML codec bundled with OpenAF alongside the other browser libraries.
+- (httpdService   ): "${onport:-8888}"
+  ((uri          )): /js/js-yaml.js
+  ((execURI      )): | #js
+    return server.reply(ow.server.httpd.getFromOpenAF("js/js-yaml.js"), ow.server.httpd.mimes.JS, 200, ow.server.httpd.cache.public)
 - (httpdService   ): "${onport:-8888}"
   ((uri          )): /ping
   ((execURI      )): | #js

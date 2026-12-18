@@ -316,6 +316,14 @@
     if (pos !== text.length) fail('Unexpected trailing input');
     return {value:validate(result), format:'slon'};
   }
+  // Apply the same depth and size limits to YAML, including expanded aliases.
+  function parseYaml(text) {
+    if (!window.jsyaml) throw new Error('YAML is unavailable. Reload the page or choose JSON or SLON.')
+    if (text.length > 200000) throw new Error('Input is limited to 200,000 characters.')
+    var value = window.jsyaml.load(text, { schema: window.jsyaml.JSON_SCHEMA })
+    return validate([value])[0]
+  }
+
   function openEditor(field, options) {
     options = options || {};
     if (field.disabled || field.readOnly) return;
@@ -391,6 +399,6 @@
     wrapper.append(field, button);
     return button;
   }
-  window.MiniADataEditor = {parse:parse, open:openEditor, bind:bind};
+  window.MiniADataEditor = {parse:parse, parseYaml:parseYaml, open:openEditor, bind:bind};
   if (!customElements.get('mini-a-data-editor')) customElements.define('mini-a-data-editor', MiniADataEditor);
 })();

@@ -444,7 +444,20 @@ MiniAAdvanced.prototype.request = function(data) {
   }
   if (data.action === "result") {
     if (!isNumber(data.sequence) || data.sequence < 1 || data.sequence % 1) throw new Error("Invalid result sequence")
-    return this.result(state, data.sequence)
+    var result = this.result(state, data.sequence)
+    // Decode the saved command only when the user explicitly recalls its inputs.
+    if (data.restoreDecision === true && result.value && result.value.view === "decide") {
+      var decision = String(result.value.command || "").match(/^\s*\/\s*decide\s+([\s\S]+)$/i)
+      if (decision && /^[({]/.test(decision[1].trim())) {
+        try {
+          var savedRequest = af.fromJSSLON(decision[1])
+          result.decisionRequest = MiniADecision.validateConsultation(savedRequest)
+        } catch(ignoreUnavailableDecision) {
+          // Redacted or invalid commands can still be viewed as historical results.
+        }
+      }
+    }
+    return result
   }
   if (data.action === "call-flow") return state.callFlow.snapshot()
   if (data.action === "stats") {
