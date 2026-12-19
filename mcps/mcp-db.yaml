@@ -1,6 +1,6 @@
 # Author: Nuno Aguiar
 help:
-  text   : A STDIO MCP database server 
+  text   : JDBC database MCP over STDIO or HTTP with optional restricted catalog access
   expects: 
   - name     : jdbc
     desc     : JDBC connection string
@@ -15,8 +15,20 @@ help:
     example  : aPassword
     mandatory: false
   - name     : rw
-    desc     : Allow read/write operations (default is read-only)
+    desc     : Enable the DML tool (default false). The regular query tool still accepts arbitrary SQL.
     example  : "true"
+    mandatory: false
+  - name     : metadataonly
+    desc     : Expose only fixed JDBC metadata reads. Requires metadataschema and metadatatables, incompatible with rw=true.
+    example  : "true"
+    mandatory: false
+  - name     : metadataschema
+    desc     : Exact case-sensitive schema in the current catalog for metadataonly=true
+    example  : shop
+    mandatory: false
+  - name     : metadatatables
+    desc     : Approved comma-separated table names (1 to 32, exact case, no wildcards)
+    example  : "customers,orders,order_lines"
     mandatory: false
   - name     : libs
     desc     : Optional comma separated libraries or @oPack/library.js references to preload
@@ -28,69 +40,120 @@ help:
     mandatory: false
 
 todo:
+- Validate database mode
 - Connect to database
 - Close database on exit
-- (if    ): "isDef(args.onport)"
+- (if): "global._dbMetadataOnly === true"
   ((then)):
-  - (httpdStart   ): "${onport:-8080}"
-  - (httpdHealthz ): "${onport:-8080}"
-  - (httpdMetrics ): "${onport:-8080}"
-  - (httpdMCP     ): "${onport:-8080}"
-    ((description)): &MCPSERVER
-      serverInfo:
-        name   : mini-a-db
-        title  : OpenAF mini-a MCP database server
-        version: 1.0.0
-    ((fnsMeta)): &MCPFNSMETA
-      do-sql-query:
-        name       : do-sql-query
-        description: Executes a SQL query against a database using JDBC.
-        inputSchema:
-          type      : object
-          properties:
-            sql:
-              type        : string
-              description : SQL query to execute.
-          required: [ sql ]
-        annotations:
-          title         : do-sql-query
-          readOnlyHint  : true
-          idempotentHint: true
-
-      do-dml-statement:
-        name       : do-dml-statement
-        description: Executes a SQL DML statement (CREATE, INSERT, UPDATE, DELETE, DROP) against a database using JDBC.
-        inputSchema:
-          type      : object
-          properties:
-            sql:
-              type        : string
-              description : SQL DML statement to execute.
-          required: [ sql ]
-        annotations:
-          title         : do-dml-statement
-          readOnlyHint  : false
-          idempotentHint: false
-
-      do-get-client-info:
-        name       : do-get-client-info
-        description: Retrieves information about the database client and metadata.
-        inputSchema:
-          type      : object
-          properties: {}
-        annotations:
-          title         : do-get-client-info
-          readOnlyHint  : true
-          idempotentHint: true
-
-    ((fns    )): &MCPFNS
-      do-sql-query      : Execute SQL query
-      do-dml-statement  : Execute DML statement
-      do-get-client-info: Get client info
+  - Bind database metadata
+  - (if): "isDef(args.onport)"
+    ((then)):
+    - (httpdStart): "${onport}"
+      ((host)): 127.0.0.1
+    - (httpdMCP): "${onport}"
+      ((description)): &CATALOG
+        protocolVersion: "2025-03-26"
+        serverInfo:
+          name: mini-a-db-metadata
+          version: 1.0.0
+      ((fnsMeta)): &READS
+        db-tables:
+          name: db-tables
+          description: Approved base table names and their Table type.
+          inputSchema: &EMPTY
+            type: object
+            properties: {}
+            additionalProperties: false
+          annotations: &READ
+            readOnlyHint: true
+            idempotentHint: true
+        db-columns:
+          name: db-columns
+          description: Column identifiers and their containing table.
+          inputSchema: *EMPTY
+          annotations: *READ
+        db-foreign-keys:
+          name: db-foreign-keys
+          description: Referencing table to referenced table within the approved scope.
+          inputSchema: *EMPTY
+          annotations: *READ
+        db-column-links:
+          name: db-column-links
+          description: Foreign key column to referenced column within the approved scope.
+          inputSchema: *EMPTY
+          annotations: *READ
+      ((fns)):
+        db-tables: Read database tables
+        db-columns: Read database columns
+        db-foreign-keys: Read database keys
+        db-column-links: Read database links
+    ((else)):
+    - name: Database metadata STDIO
+      args:
+        description: *CATALOG
+        fnsMeta: *READS
   ((else)):
-  - (stdioMCP ): *MCPSERVER
-    ((fnsMeta)): *MCPFNSMETA
-    ((fns    )): *MCPFNS
+  - (if    ): "isDef(args.onport)"
+    ((then)):
+    - (httpdStart   ): "${onport:-8080}"
+    - (httpdHealthz ): "${onport:-8080}"
+    - (httpdMetrics ): "${onport:-8080}"
+    - (httpdMCP     ): "${onport:-8080}"
+      ((description)): &MCPSERVER
+        serverInfo:
+          name   : mini-a-db
+          title  : OpenAF mini-a MCP database server
+          version: 1.0.0
+      ((fnsMeta)): &MCPFNSMETA
+        do-sql-query:
+          name       : do-sql-query
+          description: Executes a SQL query against a database using JDBC.
+          inputSchema:
+            type      : object
+            properties:
+              sql:
+                type        : string
+                description : SQL query to execute.
+            required: [ sql ]
+          annotations:
+            title         : do-sql-query
+            readOnlyHint  : true
+            idempotentHint: true
+
+        do-dml-statement:
+          name       : do-dml-statement
+          description: Executes a SQL DML statement (CREATE, INSERT, UPDATE, DELETE, DROP) against a database using JDBC.
+          inputSchema:
+            type      : object
+            properties:
+              sql:
+                type        : string
+                description : SQL DML statement to execute.
+            required: [ sql ]
+          annotations:
+            title         : do-dml-statement
+            readOnlyHint  : false
+            idempotentHint: false
+
+        do-get-client-info:
+          name       : do-get-client-info
+          description: Retrieves information about the database client and metadata.
+          inputSchema:
+            type      : object
+            properties: {}
+          annotations:
+            title         : do-get-client-info
+            readOnlyHint  : true
+            idempotentHint: true
+
+      ((fns    )): &MCPFNS
+        do-sql-query      : Execute SQL query
+        do-dml-statement  : Execute DML statement
+        do-get-client-info: Get client info
+    ((else)):
+    - (stdioMCP ): *MCPSERVER
+      ((fnsMeta)): *MCPFNSMETA
+      ((fns    )): *MCPFNS
 
 ojob:
   opacks      :
@@ -108,6 +171,35 @@ include:
 - oJobMCP.yaml
 
 jobs:
+- name: Validate database mode
+  exec: | #js
+    // Fail before connecting or starting a listener. Never fall back to SQL on invalid scope.
+    function reject(message) {
+      printErr("[mcp-db] " + message)
+      exit(1)
+    }
+
+    var mode = isDef(args.metadataonly) ? String(args.metadataonly) : "false"
+    if (mode !== "true" && mode !== "false") reject("metadataonly must be true or false")
+    global._dbMetadataOnly = mode === "true"
+    if (global._dbMetadataOnly) {
+      if (isDef(args.rw) && String(args.rw) !== "false") reject("metadataonly requires rw=false")
+      if (isDef(args.readonly) && String(args.readonly) !== "true") reject("metadataonly conflicts with readonly=false")
+      var tables = isString(args.metadatatables) ? args.metadatatables.split(",").map(t => t.trim()) : []
+      // Scope identifiers deliberately exclude JDBC wildcards and column separators.
+      function valid(name) {
+        return isString(name) && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) && !/^(constructor|prototype)$/i.test(name)
+      }
+
+      if (!valid(args.metadataschema) || tables.length < 1 || tables.length > 32 ||
+          tables.some((t, i) => !valid(t) || tables.indexOf(t) !== i)) {
+        reject("Supply metadataschema and 1 to 32 distinct metadatatables using exact identifiers")
+      }
+      global._dbScope = { schema: args.metadataschema, tables: tables }
+    } else if (isDef(args.metadataschema) || isDef(args.metadatatables)) {
+      reject("Metadata scope requires metadataonly=true")
+    }
+
 # --------------------------
 - name : Connect to database
   check:
@@ -146,8 +238,14 @@ jobs:
           }
         })
     }
-    global.db = new DB(args.jdbc, args.user, args.pass)
-    global._dbrw = args.rw
+    try {
+      global.db = new DB(args.jdbc, args.user, args.pass)
+      global._dbrw = args.rw
+    } catch (error) {
+      if (!global._dbMetadataOnly) throw error
+      printErr("[mcp-db] Metadata connection failed")
+      exit(1)
+    }
 
 # -----------------------------
 - name : Close database on exit
@@ -168,6 +266,7 @@ jobs:
     in:
       sql: isString.default(__)
   exec : | #js
+    if (global._dbMetadataOnly === true) return "[ERROR] SQL disabled"
     if (isUnDef(args.sql)) return "[ERROR] No SQL query provided in 'sql' argument"
     if (!global.db) {
       return "[ERROR] Database not connected"
@@ -186,6 +285,7 @@ jobs:
 # ----------------------
 - name : Get client info
   exec : | #js
+    if (global._dbMetadataOnly === true) return "[ERROR] Client information disabled"
     if (!global.db) {
       return "[ERROR] Database not connected"
     } else {
@@ -231,6 +331,7 @@ jobs:
     in:
       sql: isString.default(__)
   exec : | #js
+    if (global._dbMetadataOnly === true) return "[ERROR] SQL disabled"
     if (isUnDef(args.sql)) return "[ERROR] No SQL query provided in 'sql' argument"
     if (!global._dbrw) {
       return "[ERROR] Read-only mode. Set rw=true to allow write operations"
@@ -248,3 +349,137 @@ jobs:
         return "[ERROR] " + e.message
       }
     } 
+
+- name: Bind database metadata
+  exec: | #js
+    // Capture the process grant once. Tool arguments never select a database or scope.
+    var scope = global._dbScope
+    var lock = new java.util.concurrent.locks.ReentrantLock()
+    var connection
+    var catalog
+    try {
+      connection = global.db.getConnect()
+      connection.setReadOnly(true)
+      catalog = connection.getCatalog()
+      if (!connection.isReadOnly() || isNull(catalog) || !String(catalog).length) throw "unsupported"
+      catalog = String(catalog)
+    } catch (error) {
+      printErr("[mcp-db] Metadata mode requires a read-only JDBC connection with a current catalog")
+      exit(1)
+    }
+
+    // A dash cannot occur in an allowed table or column name, so the pair is unambiguous.
+    function column(table, name) {
+      if (isNull(name) || !/^[A-Za-z][A-Za-z0-9_]*$/.test(String(name))) throw "invalid_column"
+      var value = table + "-" + String(name)
+      if (value.length > 64) throw "invalid_column"
+      return value
+    }
+
+    // Only JDBC metadata methods are reachable here. Close each cursor before opening another.
+    function read(kind) {
+      if (!connection.isReadOnly() || !matches(connection.getCatalog(), catalog)) throw "scope_changed"
+      var meta = connection.getMetaData()
+      var escape = String(meta.getSearchStringEscape())
+      var deadline = now() + 2000
+      var rows = []
+      var inspected = 0
+
+      // getTables and getColumns use patterns. getImportedKeys takes literal identifiers.
+      function pattern(name) {
+        if (name.indexOf("_") < 0) return name
+        if (escape.length !== 1 || /[A-Za-z0-9_%]/.test(escape)) throw "invalid_escape"
+        return name.split("_").join(escape + "_")
+      }
+
+      // A missing JDBC name cannot match an identifier spelled "null".
+      function matches(value, expected) {
+        return !isNull(value) && String(value) === expected
+      }
+
+      // Check both ends of a key against the same grant, including catalog and schema.
+      function approved(cursor, prefix, table) {
+        return matches(cursor.getString(prefix + "TABLE_CAT"), catalog) &&
+          matches(cursor.getString(prefix + "TABLE_SCHEM"), scope.schema) &&
+          matches(cursor.getString(prefix + "TABLE_NAME"), table)
+      }
+
+      var keys = kind === "db-foreign-keys" || kind === "db-column-links"
+      scope.tables.forEach(function(table) {
+        if (now() >= deadline) throw "timeout"
+        var cursor
+        if (keys) cursor = meta.getImportedKeys(catalog, scope.schema, table)
+        else if (kind === "db-tables") cursor = meta.getTables(catalog, pattern(scope.schema), pattern(table), null)
+        else if (kind === "db-columns") cursor = meta.getColumns(catalog, pattern(scope.schema), pattern(table), null)
+        else throw "unsupported"
+        try {
+          while (cursor.next()) {
+            if (++inspected > 100 || now() >= deadline) throw "limit"
+            if (!approved(cursor, keys ? "FK" : "", table)) continue
+            if (keys) {
+              var target = String(cursor.getString("PKTABLE_NAME"))
+              if (!scope.tables.includes(target) || !approved(cursor, "PK", target)) continue
+              if (kind === "db-column-links") {
+                rows.push({ subject: column(table, cursor.getString("FKCOLUMN_NAME")), object: column(target, cursor.getString("PKCOLUMN_NAME")) })
+              } else if (!rows.some(r => r.subject === table && r.object === target)) {
+                rows.push({ subject: table, object: target })
+              }
+            } else if (kind === "db-columns") {
+              rows.push({ subject: column(table, cursor.getString("COLUMN_NAME")), object: table })
+            } else if (["TABLE", "BASE TABLE"].includes(String(cursor.getString("TABLE_TYPE")))) {
+              rows.push({ subject: table, object: "Table" })
+            }
+          }
+        } finally {
+          cursor.close()
+        }
+      })
+      if (now() >= deadline) throw "timeout"
+      return { rows: rows }
+    }
+
+    // Serialize the shared connection and never send driver errors or incomplete data.
+    global._dbMetadata = function(kind, input, http) {
+      var internal = http ? ["objId", "execid", "__id", "_httprequest", "_mcpauth"] : []
+      var denied = { isError: true, content: [{ type: "text", text: "Metadata read unavailable" }] }
+      if (!isMap(input) || Object.keys(input).some(k => !internal.includes(k)) || !lock.tryLock()) return denied
+      try {
+        var data
+        try {
+          data = read(kind)
+        } finally {
+          connection.rollback()
+        }
+        return { structuredContent: data, content: [{ type: "text", text: JSON.stringify(data) }] }
+      } catch (error) {
+        return denied
+      } finally {
+        lock.unlock()
+      }
+    }
+
+- name: Database metadata STDIO
+  exec: | #js
+    // Preserve structured results over STDIO as well as HTTP.
+    ow.loadServer()
+    var handlers = {}
+    Object.keys(args.fnsMeta).forEach(function(name) {
+      handlers[name] = function(input) {
+        return global._dbMetadata(name, input, false)
+      }
+    })
+    ow.server.mcpStdio(args.description, args.fnsMeta, handlers, __, { rawToolResults: true })
+
+# HTTP MCP passes result envelopes through without reformatting their fields.
+- name: Read database tables
+  exec: | #js
+    return { result: global._dbMetadata("db-tables", args, true) }
+- name: Read database columns
+  exec: | #js
+    return { result: global._dbMetadata("db-columns", args, true) }
+- name: Read database keys
+  exec: | #js
+    return { result: global._dbMetadata("db-foreign-keys", args, true) }
+- name: Read database links
+  exec: | #js
+    return { result: global._dbMetadata("db-column-links", args, true) }

@@ -497,12 +497,145 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 
 .discovery-result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 
-/* Long evidence identifiers must wrap inside narrow workspace columns. */
+/* Keep the active run visible across Discovery views. */
 .discovery-panel { min-width: 0; overflow-wrap: anywhere; }
-.discovery-panel label, .discovery-panel input, .discovery-panel select { min-width: 0; max-width: 100%; }
+.discovery-panel :is(label, input, select) { min-width: 0; max-width: 100%; }
+.discovery-panel .row:empty, .discovery-panel p:empty { display: none; }
+.discovery-panel .studio-disclosure { margin: 0; }
+.discovery-panel .disclosure-toggle { min-height: 36px; padding: 8px 0; font-size: 13px; }
+.discovery-panel .row:first-child { margin-top: 0; }
+.discovery-panel .row:last-child { margin-bottom: 0; }
+.discovery-toolbar > .row { margin: 0 auto 0 0; }
+.discovery-toolbar > label { flex: 0 1 auto; flex-direction: row; align-items: center; font-size: 13px; }
+.discovery-toolbar input { width: 14em; }
+.discovery-toolbar select { width: 13em; }
+.discovery-panel .discovery-compact { padding: 0; margin: 12px 0; border: 0; background: none; }
+.discovery-compact > .row:last-child { margin: 0; }
+.discovery-compact:not(:has([data-open=true])) { display: flex; align-items: center; gap: 16px; }
+.discovery-panel input[type=checkbox] { accent-color: var(--green); }
+.discovery-panel .muted { font-size: 13px; }
 
-/* Keep directed evidence readable in Graph and Discovery at phone widths. */
-.discovery-edge { margin: 8px 0; padding: 10px; background: var(--field); border: 1px solid var(--border); border-radius: 6px; }
-.discovery-edge summary { cursor: pointer; line-height: 1.7; }
-.discovery-edge summary:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
-.discovery-edge strong { color: var(--accent); }
+/* Source selection and review use the same local field and status colours. */
+.discovery-sources { background: var(--field); border: 1px solid var(--border); border-radius: 6px; }
+.discovery-sources > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; }
+.discovery-sources > div + div { border-top: 1px solid var(--line); }
+.discovery-sources .check-field { margin: 0; font-weight: 600; cursor: pointer; }
+.discovery-sources .badge { margin: 0 0 0 auto; text-transform: none; }
+.discovery-estimate p { margin: 0; color: var(--ink); }
+.discovery-review > .row:first-child { justify-content: space-between; }
+.discovery-review h4 { margin: 0; }
+.discovery-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 18px 0; border-block: 1px solid var(--line); }
+.discovery-columns pre { background: var(--field); margin-bottom: 4px; }
+.discovery-columns .check-field { cursor: pointer; }
+.discovery-columns .check-field:has(:checked) { color: var(--green); }
+.discovery-note { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+/* Keep source citations readable and collapse the underlying identifiers. */
+.discovery-panel .discovery-edge { margin: 8px 0; padding: 4px 16px; background: var(--field); border: 1px solid var(--border); border-radius: 6px; }
+.discovery-edge > .disclosure-toggle { font-size: 15px; color: var(--ink); font-weight: 600; }
+.discovery-edge > .disclosure-toggle .badge { margin: 0 0 0 auto; font-weight: 500; }
+.discovery-edge > div { padding: 0 0 12px 22px; }
+.discovery-edge strong { color: var(--accent); font-weight: 500; }
+.discovery-edge p { margin: 0 0 8px; }
+.discovery-edge .studio-icon { vertical-align: middle; margin-right: 4px; }
+.discovery-edge .row { margin-top: 4px; }
+.discovery-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.discovery-gap { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.discovery-gap strong { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.discovery-gap span { flex: 1 1 240px; }
+.discovery-panel .disclosure-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+@media (max-width: 800px) {
+  .discovery-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .discovery-toolbar > .row { grid-column: 1 / -1; margin: 0; }
+  .discovery-toolbar > label { display: grid; gap: 4px; }
+  .discovery-toolbar :is(input, select) { width: 100%; }
+  .discovery-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .discovery-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .discovery-metrics section { padding: 12px; }
+  .discovery-metrics strong { font-size: 22px; }
+  .discovery-edge > div { padding-left: 0; }
+}
+@media (max-width: 530px) {
+  .discovery-toolbar > .row:not(:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .discovery-panel .discovery-edge { padding-inline: 10px; }
+  .discovery-sources .badge { margin-left: 0; }
+}
+
+/* A run's logical structure shares selection across the three ontology panes. */
+.ontology { overflow-wrap: anywhere; }
+.ontology :is(label, select, input, div, section) { min-width: 0; }
+.ontology .onto-controls { align-items: end; gap: 12px; }
+.onto-controls > label { flex: 1 1 134px; font-size: 13px; }
+.onto-controls > label:nth-child(2) { flex-grow: 1.4; }
+.ontology [role=status]:empty, .ontology .onto-switch { display: none; }
+.ontology [role=status] button { margin-left: 12px; }
+.onto-workspace { display: grid; grid-template-columns: minmax(210px, 20%) minmax(0, 1fr) minmax(286px, 25%); gap: 14px; align-items: start; }
+.onto-workspace > section { margin: 0; padding: 16px; }
+.onto-workspace > section > h4 { border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.onto-workspace [role=tree] { min-width: 0; max-height: 55vh; overflow: auto; margin: 0 -6px; padding: 0 4px; }
+.onto-workspace .tree-label { min-height: 34px; padding: 3px; white-space: normal; gap: 2px; font-size: 13px; }
+.onto-workspace .tree-label > span:last-child { gap: 6px; }
+.onto-workspace .tree-label svg { flex: none; }
+.onto-workspace .tree-label > span:last-child > span { min-width: 0; }
+.onto-tree [role=group] { padding-left: 12px; margin-left: 10px; border-left: 1px solid var(--line); }
+.onto-workspace [data-panel=Explorer] label { font-size: 13px; margin-bottom: 10px; }
+.onto-workspace .studio-disclosure { margin: 4px 0 0; }
+.onto-workspace .disclosure-toggle { min-height: 36px; padding: 6px 0; font-size: 13px; }
+.onto-workspace .row { margin: 10px 0 0; }
+.onto-workspace .row:first-child { margin: 0 0 10px; justify-content: space-between; }
+.onto-workspace .row button { min-height: 32px; padding: 6px 9px; }
+.onto-workspace .row span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.onto-workspace .row span:last-child { margin-right: 0; }
+.onto-workspace .onto-inspector { max-height: 66vh; overflow-y: auto; padding: 2px; font-size: 13px; }
+.onto-inspector h3 { margin-bottom: 4px; font-size: 16px; }
+.onto-inspector h3 svg { flex: none; }
+.onto-inspector h4 { margin: 16px 0 8px; }
+.onto-inspector p { margin: 4px 0 10px; }
+.onto-inspector > button { margin: 8px 6px 0 0; }
+.onto-inspector small { display: block; color: var(--muted); font-size: 12px; margin: 3px 0 6px; }
+.onto-citation, .onto-related { padding: 10px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--field); margin-bottom: 6px; line-height: 1.55; }
+.onto-related { width: 100%; text-align: left; display: grid; grid-template-columns: auto 1fr; gap: 0 8px; }
+.onto-related small { grid-column: 2; margin: 2px 0 0; }
+.onto-citation small { margin-bottom: 0; }
+
+/* All graph colours follow the active Studio theme and SVG scaling. */
+.onto-canvas { background: radial-gradient(var(--line) 0.9px, transparent 1px) 0 0 / 16px 16px var(--field); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.onto-canvas > svg { width: 100%; height: clamp(390px, 54vh, 710px); display: block; cursor: grab; touch-action: none; user-select: none; }
+.onto-canvas [role=button] { cursor: pointer; outline: none; }
+.onto-node rect { fill: var(--field); stroke: var(--control); stroke-width: 1.5; }
+.onto-node text { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.onto-node .onto-origin { font-size: 11px; fill: var(--muted); font-weight: 400; }
+.onto-node[aria-pressed=true] rect { fill: var(--panel); stroke: var(--green); stroke-width: 2.6; }
+.onto-edge > path { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.onto-edge[data-kind=hierarchy] > path { stroke: var(--green); stroke-width: 2; }
+.onto-edge[data-kind=aliasOf] > path { stroke: var(--accent); }
+.onto-edge[data-state=candidate] > path { stroke-dasharray: 6 4; stroke: var(--warning); }
+.onto-edge[data-state=disputed] > path { stroke: var(--error); stroke-width: 2.2; }
+.onto-edge:is([data-state=rejected], [data-state=withdrawn], [data-state=stale]) > path { stroke-dasharray: 2 4; }
+.onto-edge rect { fill: var(--field); stroke: var(--line); }
+.onto-edge text { fill: var(--muted); font-size: 11px; font-weight: 500; }
+.onto-edge[data-state=disputed] text { fill: var(--error); }
+.onto-edge[aria-pressed=true] rect { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
+.onto-canvas [role=button]:is(:focus-visible, :hover) rect { stroke: var(--accent); stroke-width: 2.5; }
+.onto-wide .onto-workspace { grid-template-columns: 1fr; }
+.onto-wide [data-panel=Explorer], .onto-wide [data-panel=Evidence] { display: none; }
+.onto-wide .onto-canvas > svg { height: 72vh; }
+@media (max-width: 1000px) {
+  .onto-workspace { display: block; }
+  .ontology .onto-switch { display: flex; }
+  .onto-workspace > section { display: none; }
+  .ontology .onto-workspace[data-view=Explorer] [data-panel=Explorer],
+  .ontology .onto-workspace[data-view=Graph] [data-panel=Graph],
+  .ontology .onto-workspace[data-view=Evidence] [data-panel=Evidence] { display: block; }
+  .onto-controls > label { flex-basis: 135px; }
+  .onto-workspace .onto-inspector, .onto-workspace [role=tree] { max-height: none; }
+}
+@media (max-width: 600px) {
+  .ontology .onto-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ontology .onto-switch { gap: 5px; }
+  .onto-switch > button { flex: 1; justify-content: center; padding-inline: 5px; }
+  .onto-workspace > section { padding: 12px; }
+  .onto-canvas > svg { height: auto; aspect-ratio: 458 / 610; }
+  .onto-edge text, .onto-node .onto-origin { font-size: 13px; }
+  .onto-node text { font-size: 14px; }
+}

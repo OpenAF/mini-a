@@ -632,6 +632,54 @@ Maintenance separates health findings, engine tasks, backups and recovery.
 Technical records remain available in expandable details. Local Chart.js renders
 category comparisons with equivalent data tables when charts are unavailable.
 
+### Discovery
+
+With a [matching public profile](WIKI-DISCOVERY.md#configure-an-isolated-pilot),
+administrators can open **Discovery → Sources**. Choose a new run ID, select
+sources and preview the permitted reads. Confirm **Start discovery** to
+collect evidence. **Run overview** shows progress and unresolved questions.
+Use **Findings** to inspect citations, **History** to review corrections and
+**Actions** to manage runs or download results. See the
+[operator guide](WIKI-DISCOVERY.md#operator-interfaces) for limits and controls.
+
+### Ontology
+
+When Discovery is enabled, open **Ontology** beside **Discovery**. Enter a saved
+run ID and choose **Load run**, or use **Open in ontology** on a relationship in
+**Discovery → Findings**. **Snapshot** switches between the current assessment
+and retained generations of the same run. Source, relationship and status filters
+apply to the tree and graph. A source filter includes links in either direction.
+
+- **Explorer** groups concepts by domain and source. Expand a class or search for
+  an instance or alias. Only documented parent relationships form branches.
+  A class with two parents appears under both with the same identity. The arrow
+  keys navigate the tree and Enter selects a concept. Expand an owner to see
+  its members. For example, expanding `orders` reveals `customer_id` alongside
+  its other columns.
+- **Semantic graph** centres on the selection. Choose another node to explore its
+  neighbours, or select an arrow label to inspect the claim. Drag nodes or the
+  background, zoom, fit or expand. **Graph key** explains the shapes, source
+  colours and line styles. Nodes grow or wrap to show their full names and
+  sources. Equal names from different sources remain separate.
+- **Evidence** lists the selected concept’s claims. Open a claim for its status,
+  citations, counterevidence, constraints, dependencies and recorded changes.
+  Following a related claim outside the current filters clears the filters.
+  For a current claim, **Review in Discovery** opens the existing History
+  workflow where you can propose or review a correction.
+
+Studio groups members when a documented `partOf`, `memberOf`, `fieldOf`,
+`attributeOf`, `propertyOf`, `componentOf` or `columnOf` relationship identifies
+one owner in the same source and domain. Ambiguous or cyclic relationships
+stay available for inspection without creating branches. When the member's
+identifier starts with the owner's name and a hyphen, the graph and evidence
+use a dotted label such as `orders.customer_id`. Search accepts both this label
+and the original `orders-customer_id`. **Technical details** retains the original
+values and IDs. A hyphen alone never establishes ownership.
+
+On narrow screens use **Explorer**, **Graph** and **Evidence** to switch panels.
+Browsing is read-only and uses [retained evidence](WIKI-DISCOVERY.md#query-the-typed-ontology).
+It does not run source tools or change the Pages tree, graph or Markdown.
+
 ### Import workflow
 
 ```mermaid
@@ -662,6 +710,12 @@ options invalidates the preview. Application checks that the source revision is
 still current. Advanced options retain modes, layout, filters, pruning and
 semantic extraction. Import from another wiki retains saved Absorb plans and
 all their lifecycle controls.
+
+With a [Discovery grant for a retained source](WIKI-DISCOVERY.md#review-a-studio-import),
+choose **Review for Discovery** in the source library or completed import.
+Select statements on an unchanged page or propose a tentative relationship
+from a numbered line. Approve the selection, then preview and start the run
+in Discovery. This uses the imported copy without fetching the source again.
 
 Submissions show background progress without replacing the current form. Open
 activity details to inspect results, changed pages and processing logs. Import

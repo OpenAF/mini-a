@@ -311,13 +311,60 @@ mini-a goal="what time is it in Tokyo and what is my public IP?" \
 
 - `jdbc` (required): JDBC connection string.
 - `user` / `pass` (optional): credentials to authenticate with the database.
-- `rw` (optional): set to `true` to allow write operations; defaults to read-only.
+- `rw` (optional, default `false`) enables the DML tool. The regular query tool still accepts caller-supplied SQL. Enforce database permissions independently. `readonly=` does not select a restricted tool set.
+- `metadataonly=true` replaces **all** regular tools with four fixed JDBC catalog reads. Set both `metadataschema` and `metadatatables` at startup. Conflicting `rw=true`, incomplete grants and wildcards are rejected.
 - `libs` (optional): comma-separated libraries or `@oPack/library.js` references to preload before creating the connection (useful for helper functions or vendor drivers already available on disk).
 - `onport` (optional): start an HTTP MCP server on the specified port.
 
+##### Metadata-only access for Wiki Discovery
+
+Use an isolated machine and a least-privileged database account. Supply the
+password through the process environment (`pass`) or your existing secret
+runner. With the PostgreSQL driver available, start the server from its own
+working directory (the descriptor uses a per-directory PID file).
+
+```bash
+ojob mcps/mcp-db.yaml metadataonly=true onport=8123 \
+  jdbc='jdbc:postgresql://127.0.0.1:5432/harbor?readOnly=true&readOnlyMode=always&socketTimeout=3' \
+  user=explorer metadataschema=shop \
+  metadatatables=customers,products,orders,order_lines,payments,shipments
+```
+
+The metadata listener binds to `127.0.0.1`. Local processes with access to
+that port can read the approved identifiers. Omit `onport` for STDIO.
+Use the [Discovery source example](../docs/WIKI-DISCOVERY.md#jdbc-metadata)
+to authorize individual reads in the wiki profile. Preview inventories tools
+without reading the catalog. The four tools take an empty object and return
+`structuredContent.rows` with `subject` and `object`.
+
+| Tool | Directed result |
+|---|---|
+| `db-tables` | Base table → `Table` |
+| `db-columns` | `table-column` → containing table |
+| `db-foreign-keys` | Referencing table → referenced table, deduplicated |
+| `db-column-links` | Referencing column → referenced column, one pair per key component |
+
+The grant covers column names for 1–32 exact table names in one schema
+of the current catalog. Both ends of every key must be in scope. Names
+start with an ASCII letter and contain only letters, digits and underscores.
+Identifiers, including `table-column`, must fit 64 characters. Use the
+driver's exact case. Row values, comments, SQL, connection details and
+aggregates are excluded. The endpoint requires a driver reporting a
+read-only connection and catalog. Missing catalog or schema information
+on a metadata row excludes that row.
+
+One read at a time scans at most 32 JDBC cursors. Results exceeding 100
+metadata rows or the two-second processing deadline are withheld in full.
+Configure database-side timeouts and driver I/O limits before authorizing
+Discovery. The processing check cannot interrupt a blocked JDBC call.
+To return to normal operation, stop the server, remove its Discovery grant
+and restart without the three metadata options.
+
+##### Regular SQL access
+
 ```bash
 ojob mini-a.yaml goal="create a 'test' table with all union european countries and cities" \
-  mcp="(cmd: 'ojob mcps/mcp-db.yaml jdbc=jdbc:h2:./data user=sa pass=sa libs=db/helpers.js', timeout: 5000)" \
+  mcp="(cmd: 'ojob mcps/mcp-db.yaml jdbc=jdbc:h2:./data user=sa pass=sa rw=true libs=db/helpers.js', timeout: 5000)" \
   knowledge="- generate H2 compatible SQL"
 ```
 

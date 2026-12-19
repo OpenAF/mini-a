@@ -122,6 +122,136 @@ Wall time can exceed the deadline during I/O and cleanup. No client-side
 guarantee can terminate a remote workload. Failed calls consume reservations.
 There is no automatic replay of a source call. Keep one stable store per wiki.
 
+### Review a Studio import
+
+Studio can use an existing imported Markdown page as evidence without
+contacting the original provider again. Use a writable local wiki, an admin
+session and the public profile above with `control` enabled. For a local-only
+pilot, replace the example gateway entry in `sources` with this entry.
+
+```json
+{
+  "id": "manual",
+  "domain": "billing",
+  "inventory": true,
+  "publicRelease": true,
+  "studioImport": {
+    "home": "/data/operator/studio",
+    "wikiId": "fixture",
+    "sourceId": "guide"
+  }
+}
+```
+
+Use the canonical absolute `studiohome` outside the wiki, the registered wiki
+ID and the retained source ID from **Import → Source library**. Keep the
+Discovery store separate from Studio state. This grant uses inline profiles.
+The optional `MINIA_DISCOVERY_CONNECTIONS` catalog accepts remote connections
+only. Changing a profile invalidates previous run scopes. Restart Studio if
+you changed its environment and reopen the wiki after editing the profile.
+
+1. Choose **Review for Discovery** on the source or its completed import.
+   Pick one page from the current revision. Studio checks the original import
+   job, wiki identity, inventory checksum and page hash. A preview, a discarded
+   ad-hoc source or an import without a retained write receipt cannot qualify.
+2. Read the numbered text. Select only statements the page explicitly supports,
+   such as `Invoice maps to Orders.` or `Review precedes Payment.` These
+   document what the imported page says. They cannot establish runtime
+   behaviour. For prose such as “Payment may require verification”, choose
+   **Add a tentative relationship** and enter its line, `Payment`, `requires`
+   and `Verification`. This remains a candidate. Nothing is preselected.
+3. Enter a self-reported reviewer ID and a fresh run ID. **Approve for
+   Discovery** saves a local receipt. Studio opens Discovery with that run
+   and source selected. Choose **Preview sources** and check for
+   `manual/document` under **Available reads and exclusions**.
+   Choose **Start discovery** and confirm to collect evidence.
+   Keep the source selection to avoid contacting other configured sources.
+4. Choose **View evidence** on the run overview. Each finding shows its
+   line and reviewer. Expand **Evidence details** for the revision and
+   **Inspect import job**. If publication
+   is enabled, documented claims can appear on a separate page linking back
+   to the import. The imported page stays unchanged.
+
+The same flow applies to retained imports from uploads, ZIPs, server
+directories, webpages, captions, S3, oJob Browse and MCP results that wrote
+Markdown through `ingest.run`. Cross-wiki Absorb jobs are outside this flow.
+Limits are one page per source per run, 64 KiB per page including frontmatter,
+100 selected lines including at most one tentative annotation and 4 MiB per
+Studio registration. A profile can lower the page and line limits through
+`maxResponseBytes` and `maxRows`. A document read consumes one call.
+
+Use permanently public identifiers, page paths and reviewer IDs only. The
+receipt pins the selection to its source, revision, page bytes and profile.
+Changing those bytes, replacing the source or deleting the registration
+blocks subsequent Discovery reads of the run. Review a fresh import under
+a new run ID. Remove the profile grant to disable this integration. Existing
+Markdown, backups and exports persist after revocation.
+
+Run `DISCOVERY_IMPORT_TEST=1 python3 -B tests/wikiDiscoveryStudio.py` from
+the checkout with OpenAF, Node, Playwright and local Chrome available.
+The test uses disposable files and a local Studio server. Set
+`DISCOVERY_SHOTS` to an existing directory to save browser captures.
+
+### JDBC metadata
+
+The [database MCP](../mcps/README.md#mcp-db) can serve as the local
+gateway itself. Start it with `metadataonly=true`, one literal schema
+and an explicit list of tables. The server and Discovery grants are
+independent. Never point Discovery at the regular SQL endpoint.
+
+For example, after reviewing the database account, timeouts, table
+scope and publication audience, replace the example entry in the
+profile's `sources` array with the following object. This example assumes
+an isolated machine and permanently public demo identifiers. Use a distinct
+source ID for each database and schema. Keep `calls` at four or above for
+all four reads. Remove any unwanted rules to narrow the investigation.
+
+```json
+{
+  "id": "harbor",
+  "domain": "commerce",
+  "url": "http://127.0.0.1:8123/mcp",
+  "inventory": true,
+  "readOnly": true,
+  "enforcedLimits": true,
+  "publicRelease": true,
+  "maxRows": 100,
+  "allow": [
+    {
+      "name": "db-tables", "predicate": "type", "lineage": "jdbc",
+      "kind": "metadata", "effect": "read", "support": "documented", "args": {},
+      "schema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "db-columns", "predicate": "columnOf", "lineage": "jdbc",
+      "kind": "metadata", "effect": "read", "support": "documented", "args": {},
+      "schema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "db-foreign-keys", "predicate": "references", "lineage": "jdbc",
+      "kind": "metadata", "effect": "read", "support": "documented", "args": {},
+      "schema": {"type": "object", "properties": {}, "additionalProperties": false}
+    },
+    {
+      "name": "db-column-links", "predicate": "mapsTo", "lineage": "jdbc",
+      "kind": "metadata", "effect": "read", "support": "documented", "args": {},
+      "schema": {"type": "object", "properties": {}, "additionalProperties": false}
+    }
+  ]
+}
+```
+
+In Studio choose **Discovery → Preview sources** and check for four eligible
+tools. Start the run and open **Findings → Advanced options**. Enter
+`references` under **Predicate** and choose **Search findings**. All four tools
+share the same catalog lineage. A foreign key documents a schema relationship.
+It cannot establish application use, workflow order or actual row values.
+These live reads have no revision feed. Refresh after schema changes.
+
+Run `python3 -B tests/mcpDbDiscovery.py` from the repository root for a
+disposable H2 example using this contract, both MCP transports and the real
+Discovery service. No model or external database is needed.
+
 ### Enforce a single-use read at the gateway
 
 Keep `enforcedLimits: true` only for an independently reviewed gateway
@@ -523,19 +653,31 @@ invalidates the old scope. Preview again and start with a fresh ID.
 Redirect ranks remaining tasks. Refresh accepts new context. Resume checks
 the queue and ceilings before increasing an eligible call budget.
 
-In Studio, open Discovery on a matching public wiki with an administrator
-session. Enter the run ID and choose Sources, then start. While the request
-runs, status polling shows progress. Pause or cancel the displayed
+In Studio, open **Discovery** on a matching public wiki with an administrator
+session. Use a fresh **Run ID** for a new investigation. Reusing an existing
+ID with the same scope returns the saved run.
+
+- **Sources** lists the local profile. Select sources, optionally enter a goal
+  and choose **Preview sources**. Review eligible reads, exclusions and limits.
+  Choose **Start discovery** and confirm. Changing the selection clears the preview.
+- **Run overview** shows progress, findings and calls used. Answer or defer
+  pending questions here. Expand **Investigations and provisional gains** for
+  changes by round. Calls per current fact includes failed calls. Reused
+  evidence may contribute facts without new calls. Prices are unknown.
+- **Findings** lets you browse claims or ask a question. Choose the **Evidence**
+  layer for citations or **Uncertain claims** for hypotheses and disputes.
+  **Advanced options** holds filters, workflow lookup and JSON parameters.
+- **History** lets you inspect earlier generations, expand a claim to propose
+  a correction or review a pending one.
+
+Use **Actions** to manage the run, check permissions or download documented
+results to the browser. During a run you can pause or cancel the displayed
 generation. Switching views stops polling and leaves server work running.
-Return to Run overview with the same ID. Cancel the run explicitly to
+Return to **Run overview** with the same ID. Cancel the run explicitly to
 discard an outstanding reply. Closing the HTTP request cannot retract
 a dispatched call. Avoid overlapping Studio maintenance.
 
-Use Investigations for provisional gains and losses. Calls per current fact
-is a ratio for this generation and includes failed calls. Reused evidence
-may contribute facts without new calls. Prices are unknown. Use Questions
-to answer or defer. From Run history expand a claim, propose a correction
-or review a pending one. The `revision` from history is checked under the
+The `revision` from history is checked under the
 writer lock. On conflict reload history before deciding. Older API callers
 can omit this field. By default reviewer names are self-reported. For a dedicated operator
 process, have the trusted launcher set `MINIA_DISCOVERY_REVIEWER` to that
@@ -544,7 +686,7 @@ are marked bound in history. Do not share that process among operators.
 The binding identifies the process principal and does not authenticate
 the human holding a shared Studio token. Published pages retain their bytes.
 
-In Graph choose Explore discovery evidence, or use Ontology in Discovery.
+In Graph choose **Explore discovery evidence**, or use **Findings** in Discovery.
 Filter before paging with `view=ontology` and `layer` set to `conceptual`,
 `technical`, `functional`, `cross-source`, `uncertainty` or `evidence`.
 Omit layer for all predicates. Evidence expands observation details.
@@ -787,6 +929,36 @@ one observation pass its ID in `evidence`. Use `discovery.history` with
 An optional `asOf` uses epoch milliseconds. Current access and corrections
 apply even when reading old evidence. Retrieval has no planner, network,
 index build or embedding step.
+
+The [Studio Ontology tab](WIKI-STUDIO.md#ontology) uses two optional forms of
+`discovery.query`. Both require `view: "ontology"` and accept the same run ID
+and optional `asOf`. Existing queries without `browse` keep their response shape.
+
+- `{"runId":"orders","view":"ontology","browse":"index","offset":0,"limit":500}`
+  returns compact directed edges with typed endpoints, claim IDs, states and the
+  retained generation dates. Increment the offset by the number of returned
+  edges while `more` is true. The page limit defaults to 500 and cannot exceed it.
+- `{"runId":"orders","view":"ontology","browse":"detail","id":"<claim ID>"}`
+  returns the claim, supporting and opposing observations, recorded transitions,
+  current corrections and verified page links. Use the `claim` field of an edge
+  for the ID. A withdrawn claim needs a recorded withdrawal and a retained
+  earlier assertion. Missing evidence alone cannot establish withdrawal.
+
+Discard responses with different `snapshot` values before combining pages or
+attaching evidence. Studio loads the compact index in memory for the active view,
+then requests details on selection. It starts with eight neighbours and displays
+up to 80 edges. The relationship list provides access beyond that limit.
+Reopen or reload the run after an access or evidence change. There is no
+ontology migration or separate graph store to roll back.
+
+Run the disposable Studio example with local Chrome, Playwright available to
+Node.js and OpenAF on the path. Set `DISCOVERY_SHOTS` to an output directory to
+save browser captures. The 15,000-node test uses a separate simulated HTTP
+response to measure rendering independently of the discovery service.
+
+```sh
+DISCOVERY_ONTOLOGY_TEST=1 python3 -B tests/wikiDiscoveryStudio.py
+```
 
 An administrator can review the following lines as local evidence. Include
 the full file digest and approved line numbers as described above.

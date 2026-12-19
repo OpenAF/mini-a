@@ -766,3 +766,68 @@ preserved. The checkout still contains the prior phase work.
   report's command key gives each test path and reproduction command.
   No runtime dependency was added. Verify deployment-specific controls
   separately before considering real data. No UI workflow changed.
+
+## Studio Ontology · 19 December 2026
+
+Working tree based on f02e1907bed4e72a390580b0140ba29b22e88e88 with
+existing Discovery, import and database work preserved. Decisions 1, 14,
+19, 38, 39, 43 and 46 now have a dedicated read-only Studio view.
+`js/wiki/mini-a-discovery.js` serves optional compact index and claim detail
+queries. `public/studio/studio-ontology.js` renders the hierarchy, directed SVG
+graph and evidence inspector through Studio's existing authenticated client.
+The Studio asset route, navigation, styles, help and package list include the
+new view. No new dependency, stored ontology copy or migration is required.
+
+- `DISCOVERY_ONTOLOGY_TEST=1 python3 -B tests/wikiDiscoveryStudio.py` passed
+  with local Chrome and Playwright. The disposable fixture in
+  `tests/wikiStudioOntology.py` acquires two generations from one synthetic
+  document and two loopback sources. `tests/wikiStudioOntology.js` verifies
+  multiple inheritance, typed identity, counterevidence, constraints, rejected
+  cycles, historical withdrawal, filters, keyboard navigation, review handoff,
+  snapshot mismatch and invalidation on document change. Browsing made zero
+  MCP requests and preserved all Markdown bytes. Desktop light and dark plus
+  390-pixel dark layouts were exercised. No paid inference.
+- A separate 15,000-node HTTP replay loaded 30 index pages and the initial
+  selection in 336 ms. Expansion from 9 to 17 nodes took 29 ms. This single
+  browser measurement includes test automation and excludes backend assessment.
+  Large real run latency remains unmeasured.
+- `python3 -B tests/wikiDiscoveryStudio.py` and the same command with
+  `DISCOVERY_IMPORT_TEST=1` passed in light and dark modes.
+  `python3 -B tests/wikiDiscoveryOntology.py` and
+  `python3 -B tests/wikiDiscoveryHypotheses.py` passed, retaining three
+  prior graph IDs and scoring 4/4 on both retrieval paths.
+- Roll back by restoring matching Studio assets and server code together.
+  Existing clients can keep using ordinary ontology queries and Discovery
+  History. No wiki or evidence files need modification.
+- `python3 -B tests/wikiStudioHttp.py` passed 1,007 HTTP assertions,
+  including the new JavaScript asset. The named test outcomes matched the
+  baseline exactly for `ojob tests/wiki.yaml` (248 passed, 22 failed) and
+  `ojob tests/wikiStudio.yaml` (34 passed, one lexical reindex failure).
+  Those existing failures remain open.
+
+### Ontology member display · 19 December 2026
+
+`public/studio/studio-ontology.js` groups documented members by owner, uses
+qualified display names and measures SVG labels before positioning arrows.
+These are view changes only. See [Studio usage](WIKI-STUDIO.md#ontology).
+
+- `DISCOVERY_ONTOLOGY_TEST=1 python3 -B tests/wikiDiscoveryStudio.py`
+  passed with a non-database `fieldOf` fixture in `tests/wikiStudioOntology.py`.
+  The browser checks in `tests/wikiStudioOntology.js` cover ambiguous, cyclic
+  and tentative containment, both search forms, original IDs, long text bounds,
+  history and access invalidation. The separate 15,000-node replay took 212 ms
+  to load and 29 ms to expand in one run.
+- Recreated Harbor Supply on disposable local PostgreSQL 16.16 in Docker.
+  The [metadata-only profile](WIKI-DISCOVERY.md#jdbc-metadata) used
+  `mcps/mcp-db.yaml` on loopback with schema `shop` and an explicit allowlist
+  of customers, products, orders, order_lines, payments and shipments.
+  PostgreSQL reported zero readable application tables for the discovery role.
+  Four reads took 805 ms in the final run with no failures. All 33 typed edges
+  matched the earlier run, including 24 distinct node IDs and 33 claim IDs.
+  Chrome captured light, dark and mobile views. Browsing preserved Markdown
+  and the call count. Database insert, update and delete counters stayed at
+  540, 0 and 0. The demo container and both servers were stopped.
+- `python3 -B tests/mcpDbDiscovery.py` and `python3 -B tests/wikiDiscoveryStudio.py`
+  passed. The final `ojob tests/wiki.yaml` and `ojob tests/wikiStudio.yaml`
+  matched every named baseline outcome (248 and 34 passes, 22 and 1 existing
+  failures respectively).

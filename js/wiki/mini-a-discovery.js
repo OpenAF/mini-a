@@ -129,11 +129,12 @@ var MiniADiscovery = (function() {
     resolveConnections(policy, access)
     var seen = []
     policy.sources.forEach(function(source) {
-      var allowed = ["id", "domain", "url", "protocol", "inventory", "readOnly", "enforcedLimits", "publicRelease", "ownerRelease", "maskedAtSource", "minimumGroup", "perMinute", "allow", "deny", "planningModel", "planningProviders", "recheckSeconds", "allowedFields", "maxRows", "maxResponseBytes", "retention", "planningUrl", "inventoryNames", "document", "worker"]
+      var allowed = ["id", "domain", "url", "protocol", "inventory", "readOnly", "enforcedLimits", "publicRelease", "ownerRelease", "maskedAtSource", "minimumGroup", "perMinute", "allow", "deny", "planningModel", "planningProviders", "recheckSeconds", "allowedFields", "maxRows", "maxResponseBytes", "retention", "planningUrl", "inventoryNames", "document", "studioImport", "worker"]
       requireSafe(isMap(source) && Object.keys(source).every(k => allowed.indexOf(k) >= 0), "unsupported_policy")
       requireSafe(identifier(source.id) && identifier(source.domain) && seen.indexOf(source.id) < 0, "invalid_source")
       seen.push(source.id)
       if (Object.prototype.hasOwnProperty.call(source, "document")) acquisition.validate(source, cfg, policy)
+      if (Object.prototype.hasOwnProperty.call(source, "studioImport")) acquisition.validateImport(source, cfg, policy)
       if (isDef(source.protocol)) {
         requireSafe(["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"].includes(source.protocol), "unsupported")
       }
@@ -319,7 +320,7 @@ var MiniADiscovery = (function() {
   }
 
   // Inventory is bounded independently of investigation and never calls tools.
-  function inventory(cfg, policy, deadline, preview, sources) {
+  function inventory(cfg, policy, deadline, preview, sources, runId) {
     if (isDef(sources)) {
       requireSafe(isArray(sources) && sources.length > 0 && sources.length <= policy.sources.length &&
         sources.every((id, i) => sources.indexOf(id) === i && policy.sources.some(source => source.id === id)), "invalid_sources")
@@ -360,6 +361,13 @@ var MiniADiscovery = (function() {
       // Inventory a reviewed document without opening it, including in preview.
       if (source.document) {
         var denied = MiniADiscoveryPolicy.restriction(source)
+        if (!denied && source.studioImport) {
+          try {
+            if (!runId || !acquisition.bindImport(policy, source, runId, cfg)) denied = "import_review_required"
+          } catch (e) {
+            denied = "import_changed"
+          }
+        }
         requireSafe(plan.inspected < 4096, "inventory_limit")
         plan.inspected++
         summary.inspected++
@@ -835,6 +843,65 @@ var MiniADiscovery = (function() {
     return links
   }
 
+  // Use one projection for Findings and the Studio explorer.
+  function typedEdge(claim) {
+    var ends = ontology.endpoints(claim)
+    return { claim: claim.id, subject: ends[0], predicate: claim.predicate, object: ends[1], state: claim.state }
+  }
+
+  // Page compact typed edges independently of the observations in a focused inspection.
+  function browseOntology(state, versions, selected, claims, p, cfg) {
+    var rows = claims.slice()
+    var present = Object.create(null)
+    var withdrawn = Object.create(null)
+    claims.forEach(c => present[c.id] = true)
+    var timeline = []
+    var cutoff = p.asOf || now()
+
+    // Only recorded withdrawals can add former relationships. Absence is not a denial.
+    versions.forEach(function(v) {
+      ;(v.changes || []).forEach(function(change) {
+        if (change.recorded > cutoff) return
+        if (change.id === p.id) timeline.push(change)
+        if (!present[change.id] && change.state === "withdrawn") withdrawn[change.id] = change
+      })
+    })
+    var previous = Object.create(null)
+    versions.slice(0, -1).reverse().forEach(function(v) {
+      ;(v.assertions || []).forEach(function(c) {
+        if (!withdrawn[c.id] || present[c.id]) return
+        present[c.id] = true
+        previous[c.id] = v
+        rows.push(Object.assign({}, c, { state: "withdrawn", reason: withdrawn[c.id].reason }))
+      })
+    })
+
+    // Invalidate joins across refresh, correction, retention or a freshness transition.
+    var result = {
+      ok: true, snapshot: sha256(JSON.stringify([reviewRevision(state), selected.started, versions.map(v => v.started),
+        rows.map(c => [c.id, c.state, c.reason, c.evidence, c.counterevidence])])),
+      generations: versions.filter(v => v.completed && v.completed <= cutoff).map(v => ({ started: v.started, completed: v.completed }))
+    }
+    if (p.browse === "index") {
+      var start = p.offset || 0
+      var page = rows.slice(start, start + Math.min(p.limit || 500, 500))
+      result.more = start + page.length < rows.length
+      result.edges = page.map(typedEdge)
+      return result
+    }
+
+    var claim = rows.filter(c => c.id === p.id)[0]
+    requireSafe(claim, "claim_missing")
+    var origin = previous[p.id] || selected
+    var references = claim.evidence.concat(claim.counterevidence || [])
+    result.claim = claim
+    result.changes = timeline
+    result.corrections = (state.corrections || []).filter(r => r.claim === p.id)
+    result.evidence = origin.observations.filter(o => o.observed <= cutoff && references.includes(o.id))
+    result.links = graphLinks(state, origin, result.evidence, [claim], cfg)
+    return result
+  }
+
   // Query the requested generation with current corrections.
   function consult(state, action, p, cfg) {
     var versions = (state.previous || []).concat([state])
@@ -846,6 +913,7 @@ var MiniADiscovery = (function() {
     var selected = versions[versions.length - 1]
     var snapshot = { observations: selected.observations.filter(o => o.observed <= (p.asOf || now())), corrections: state.corrections }
     var claims = assess(selected, snapshot, p.asOf, state.freshSeconds)
+    if (p.browse) return browseOntology(state, versions, selected, claims, p, cfg)
     if (action === "history") {
       var changes = []
       versions.forEach(function(v) {
@@ -906,10 +974,7 @@ var MiniADiscovery = (function() {
     var result = { ok: true, answer: answer, claims: page, evidence: snapshot.observations.filter(o => refs[o.id]) }
     if (p.view === "ontology") {
       result.more = matches.length > (p.offset || 0) + page.length
-      result.edges = page.map(function(c) {
-        var endpoints = ontology.endpoints(c)
-        return { claim: c.id, subject: endpoints[0], predicate: c.predicate, object: endpoints[1], state: c.state }
-      })
+      result.edges = page.map(typedEdge)
       result.links = graphLinks(state, selected, result.evidence, page, cfg)
     }
     return result
@@ -1093,6 +1158,12 @@ var MiniADiscovery = (function() {
       if (o.line) {
         var doc = policy.sources.filter(source => source.id === o.source)[0].document
         body += "Line " + o.line + " at revision " + o.revision + "\n"
+        if (o.imported) {
+          body += "Studio revision " + o.imported.revision + " · reviewed by " + o.imported.reviewer + "\n"
+          var importedPage = doc.path.slice(policy.root.length + 1)
+          body += "[Reviewed import](" + importedPage.split("/").map(part => encodeURIComponent(part).replace(/\(/g, "%28").replace(/\)/g, "%29")).join("/") + ")\n"
+          companions.push({ source: o.source, page: importedPage, revision: doc.sha256, reviewer: o.imported.reviewer, line: o.line })
+        }
         if (doc.reviewer) {
           var page = doc.path.slice(policy.root.length + 1)
           body += "[Reviewed page](" + page + ")\n"
@@ -1138,7 +1209,7 @@ var MiniADiscovery = (function() {
       try {
         io.writeFileString(String(temp), body)
         requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
-        checkDocuments(policy, state)
+        checkDocuments(policy, state, cfg)
         requireSafe(sha256(io.readFileBytes(String(temp))) === state.publication.hash, "stage_changed")
         try {
           java.nio.file.Files.createLink(file.toPath(), temp.toPath())
@@ -1366,10 +1437,15 @@ var MiniADiscovery = (function() {
   }
 
   // Revalidate all cited documents before releasing a generation.
-  function checkDocuments(policy, state) {
+  function checkDocuments(policy, state, cfg) {
     checkEnrichment(policy)
     policy.sources.forEach(function(source) {
       if (!source.document || !(state.previous || []).concat([state]).some(v => v.observations.some(o => o.source === source.id))) return
+      if (source.studioImport) {
+        requireSafe(acquisition.bindImport(policy, source, state.runId, cfg), "import_review_required")
+        requireSafe((state.previous || []).concat([state]).every(v => v.observations.every(o =>
+          o.source !== source.id || o.imported && o.imported.receipt === source.document.importId)), "import_changed")
+      }
       var doc = source.document
       requireSafe(sha256(acquisition.bytes(doc.path, source.maxResponseBytes || 65536)) === doc.sha256, "document_changed")
     })
@@ -1413,7 +1489,7 @@ var MiniADiscovery = (function() {
             var state = read(path, policy)
             requireSafe(state.status === "completed" && !state.publishPending &&
               !(state.publication && state.publication.pending), "maintenance_busy")
-            checkDocuments(policy, state)
+            checkDocuments(policy, state, cfg)
             checkpoint(state)
             gaps(state)
             records.forEach(function(r) {
@@ -1473,12 +1549,19 @@ var MiniADiscovery = (function() {
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse"].indexOf(k) >= 0), "invalid_parameters")
     if (isDef(p.generation)) requireSafe(["pause", "cancel"].includes(action) && isNumber(p.generation), "invalid_generation")
     if (Object.prototype.hasOwnProperty.call(p, "sources")) {
       requireSafe(["start", "refresh"].includes(action) && isArray(p.sources), "invalid_sources")
     }
     if (isDef(p.revision)) requireSafe(["correct", "review"].includes(action) && isString(p.revision), "invalid_revision")
+    if (Object.prototype.hasOwnProperty.call(p, "browse")) {
+      if (isDef(p.limit)) limit(p.limit, 500)
+      if (isDef(p.offset)) requireSafe(isNumber(p.offset) && p.offset >= 0 && p.offset <= 2147483647 && Math.floor(p.offset) === p.offset, "invalid_offset")
+      requireSafe(action === "query" && p.view === "ontology" && ["index", "detail"].includes(p.browse) &&
+        Object.keys(p).every(k => ["runId", "asOf", "view", "browse", "id", "offset", "limit"].includes(k)) &&
+        (p.browse === "detail" ? identifier(p.id) && isUnDef(p.offset) && isUnDef(p.limit) : isUnDef(p.id)), "invalid_view")
+    }
     if (isDef(p.layer)) requireSafe(action === "query" && p.view === "ontology" &&
       ["conceptual", "technical", "functional", "cross-source", "uncertainty", "evidence"].includes(p.layer), "invalid_layer")
     if (isDef(p.view)) requireSafe(["query", "export"].includes(action) && p.view === "ontology" && isUnDef(p.workflow) && isUnDef(p.instanceOf), "invalid_view")
@@ -1510,7 +1593,7 @@ var MiniADiscovery = (function() {
         retainUntil = saved.retainUntil
         deadline = Math.min(deadline, retainUntil)
       }
-      checkDocuments(policy, saved)
+      checkDocuments(policy, saved, cfg)
       return saved
     }
     if (policy.audience !== "public") requireSafe(action !== "export", "scope_denied")
@@ -1646,7 +1729,7 @@ var MiniADiscovery = (function() {
     }
     var sources = p.sources || (prior && prior.sources) || (base && base.sources)
     if (policy.retentionSeconds) deadline = Math.min(deadline, retainUntil)
-    var plan = inventory(cfg, policy, deadline, false, sources)
+    var plan = inventory(cfg, policy, deadline, false, sources, id)
     var key = function(t) { return t.source.id + "/" + t.rule.name }
     var goal = acquisition.focus(policy, isDef(p.goal) ? p.goal : (base && base.goal) || (prior && prior.goal) || "")
     var focus = acquisition.focus(policy, goal + " " + (p.introduction || ""))
@@ -1924,7 +2007,7 @@ var MiniADiscovery = (function() {
     var state = read(path, policy)
     requireSafe(state.status === "completed" && !state.publishPending && !(state.publication && state.publication.pending) &&
       state.observations.length <= 512, "assist_unavailable")
-    checkDocuments(policy, state)
+    checkDocuments(policy, state, cfg)
     return { cfg: cfg, policy: policy, state: state }
   }
 
@@ -1975,6 +2058,61 @@ var MiniADiscovery = (function() {
     }
   }
 
+  // Studio supplies the verified job and page binding. Clients can select lines only.
+  function reviewImport(cfg, binding, selection) {
+    try {
+      var policy = profile(cfg)
+      var source = policy.sources.filter(s => s.id === binding.id)[0]
+      var grant = source && source.studioImport
+      requireSafe(grant && grant.home === binding.home && grant.wikiId === binding.wikiId &&
+        grant.sourceId === binding.sourceId && cfg.access === "rw" && policy.control === true, "scope_denied")
+      var page = acquisition.importPath(policy, source, binding, cfg)
+      var data = acquisition.bytes(page, source.maxResponseBytes || 65536)
+      requireSafe(sha256(data) === binding.hash, "document_changed")
+      var review = acquisition.reviewLines(data)
+      var limit = source.maxRows || 100
+      if (!selection) return {
+        ok: true, text: review.text, firstLine: review.firstLine, choices: review.choices, hash: binding.hash,
+        maxRows: limit, publish: policy.publish === true
+      }
+
+      var lines = selection.lines
+      var id = selection.runId
+      requireSafe(identifier(id) && identifier(selection.reviewer) && isArray(lines) &&
+        lines.length <= limit && lines.every((n, i) => lines.indexOf(n) === i && review.choices.some(item => item.line === n)), "invalid_review")
+      var note = selection.note
+      if (isDef(note)) {
+        requireSafe(isMap(note) && Object.keys(note).length === 4 && Number.isSafeInteger(note.line) &&
+          note.line >= review.firstLine && !lines.includes(note.line) &&
+          !!String(review.text.split("\n")[note.line - review.firstLine] || "").trim() &&
+          identifier(note.subject) && identifier(note.object) &&
+          ["mapsTo", "references", "nextStep", "requires", "type", "onFailure", "outcome"].includes(note.predicate), "invalid_annotation")
+        lines = lines.concat([note.line])
+      }
+      requireSafe(lines.length > 0 && lines.length <= limit, "invalid_lines")
+      var path = acquisition.receiptPath(policy, source, id)
+      var receipt = {
+        version: 1, scope: policy.fingerprint, source: source.id, runId: id, reviewer: selection.reviewer,
+        page: binding.page, hash: binding.hash, revision: binding.revision, inventory: binding.inventory,
+        job: binding.job, lines: lines, note: note
+      }
+      return locked(policy, function() {
+        requireSafe(profile(cfg).fingerprint === policy.fingerprint &&
+          sha256(acquisition.bytes(page, source.maxResponseBytes || 65536)) === binding.hash, "document_changed")
+        requireSafe(String(new java.io.File(path).getCanonicalPath()) === path, "store_denied")
+        if (io.fileExists(path)) {
+          requireSafe(JSON.stringify(JSON.parse(io.readFileString(path))) === JSON.stringify(receipt), "revision_conflict")
+        } else {
+          requireSafe(!io.fileExists(policy.store + "/" + sha256(policy.root + "/" + id) + ".json"), "revision_conflict")
+          save(path, receipt)
+        }
+        return { ok: true, runId: id, source: source.id, count: lines.length }
+      })
+    } catch (e) {
+      return { ok: false, error: e.discoveryCode || "import_review_failed" }
+    }
+  }
+
   // Public results never contain endpoint configuration or raw schemas.
   function execute(cfg, action, params) {
     try {
@@ -1992,7 +2130,7 @@ var MiniADiscovery = (function() {
           requireSafe(isUnDef(p.sources), "invalid_sources")
           return settings
         }
-        var plan = inventory(cfg, policy, deadline, true, p.sources)
+        var plan = inventory(cfg, policy, deadline, true, p.sources, p.runId || "default")
         requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
         settings.inspected = plan.inspected
         settings.pages = plan.pages
@@ -2015,5 +2153,5 @@ var MiniADiscovery = (function() {
     }
   }
 
-  return { execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask }
+  return { execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask, reviewImport: reviewImport }
 })()

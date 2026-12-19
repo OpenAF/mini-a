@@ -39,8 +39,104 @@ var MiniADiscoveryAcquisition = (function() {
     }
   }
 
-  // Only explicitly reviewed lines can establish statements. Reject quoted
-  // commands, qualified language and examples outside the exact grammar.
+  // Review and collection share the same exact statement grammar.
+  function statement(text) {
+    var match = /^(?:[-*] )?(?:manual: )?([A-Za-z0-9_-]+) (maps to|does not map to|precedes|requires|is a|is an alias of|is a subtype of|has maximum cardinality|on failure|has outcome|when) ([A-Za-z0-9_-]+)\.?$/.exec(text.trim())
+    if (!match || !identifier(match[1]) || !identifier(match[3])) return
+    var predicate = {
+      "maps to": "mapsTo", "does not map to": "notMapsTo", precedes: "nextStep",
+      requires: "requires", "is a": "type", "is an alias of": "aliasOf",
+      "is a subtype of": "subClassOf", "has maximum cardinality": "maxCardinality",
+      "on failure": "onFailure", "has outcome": "outcome", when: "condition"
+    }[match[2]]
+    return { subject: match[1], predicate: predicate, object: match[3] }
+  }
+
+  // Never offer frontmatter, fenced examples or indented code as documented facts.
+  function reviewLines(data) {
+    var text = String(java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)))
+    var lines = text.split(/\r?\n/)
+    var header = lines[0].trim() === "---"
+    var firstLine = 1
+    var fence
+    var choices = []
+    lines.forEach(function(value, i) {
+      if (header) {
+        if (i && value.trim() === "---") {
+          header = false
+          firstLine = i + 2
+        }
+        return
+      }
+      var marker = /^ {0,3}(`{3,}|~{3,})/.exec(value)
+      if (fence) {
+        if (marker && marker[1].startsWith(fence) && value.trim() === marker[1]) fence = __
+        return
+      }
+      if (marker) {
+        fence = marker[1]
+        return
+      }
+      if (/^(?: {4}|\t)/.test(value)) return
+      var claim = statement(value)
+      if (claim) choices.push({ line: i + 1, claim: claim })
+    })
+    check(!header, "invalid_frontmatter")
+    return { text: lines.slice(firstLine - 1).join("\n"), firstLine: firstLine, choices: choices }
+  }
+
+  // Only a profile can nominate a Studio registration. It cannot double as an MCP.
+  function validateImport(source, cfg, policy) {
+    var grant = source.studioImport
+    check(policy.audience === "public" && source.publicRelease === true && source.inventory === true &&
+      Object.keys(source).every(k => ["id", "domain", "studioImport", "inventory", "publicRelease", "maxRows", "maxResponseBytes", "perMinute"].includes(k)) &&
+      isMap(grant) && Object.keys(grant).length === 3 && identifier(grant.wikiId) && identifier(grant.sourceId) &&
+      isString(grant.home) && grant.home.startsWith("/") && grant.home !== policy.root &&
+      !grant.home.startsWith(policy.root + "/") && String(new java.io.File(grant.home).getCanonicalPath()) === grant.home &&
+      new MiniAFileAccess(cfg.fileallow).allows(recordPath(grant)), "invalid_import_grant")
+    source.document = {}
+  }
+
+  // The registration remains authoritative after approval, including for CLI reads.
+  function recordPath(grant) {
+    return grant.home + "/sources/records/" + grant.wikiId + "/" + grant.sourceId + ".json"
+  }
+
+  // Keep the approval separate from both the page and the mutable run state.
+  function receiptPath(policy, source, runId) {
+    return policy.store + "/" + sha256(JSON.stringify([policy.root, source.id, runId])) + ".import"
+  }
+
+  // Apply the same registration and page checks at approval and on later reads.
+  function importPath(policy, source, receipt, cfg) {
+    var grant = source.studioImport
+    var path = policy.root + "/" + receipt.page
+    check(isString(receipt.page) && receipt.page.length <= 512 && new MiniAFileAccess(cfg.fileallow).allows(path) &&
+      receipt.page.split("/").every(p => p.length && p[0] !== ".") && /\.md$/i.test(receipt.page) &&
+      !/\\|(?:^|\/)(?:AGENTS|discovery-[a-f0-9]{20})\.md$/i.test(receipt.page), "import_review_required")
+    var record = JSON.parse(String(new java.lang.String(bytes(recordPath(grant), 4194304), "UTF-8")))
+    check(!record.adhoc && record.wikiId === grant.wikiId && record.id === grant.sourceId &&
+      record.revision === receipt.revision && record.inventoryChecksum === receipt.inventory, "import_changed")
+    return path
+  }
+
+  // Resolve only the approved page. Replacing or deleting the source revokes the receipt.
+  function bindImport(policy, source, runId, cfg) {
+    var file = receiptPath(policy, source, runId)
+    if (!io.fileExists(file)) return false
+    var receipt = JSON.parse(String(new java.lang.String(bytes(file, 16384), "UTF-8")))
+    check(receipt.version === 1 && receipt.scope === policy.fingerprint && receipt.source === source.id &&
+      receipt.runId === runId, "import_review_required")
+    source.document = {
+      path: importPath(policy, source, receipt, cfg), sha256: receipt.hash,
+      lines: receipt.lines, note: receipt.note, lineage: source.studioImport.sourceId,
+      job: receipt.job, reviewedBy: receipt.reviewer, importRevision: receipt.revision,
+      importId: sha256(JSON.stringify(receipt))
+    }
+    return true
+  }
+
+  // Only reviewed line numbers and typed annotations survive the review step.
   function read(source) {
     var doc = source.document
     var data = bytes(doc.path, source.maxResponseBytes || 65536)
@@ -50,21 +146,21 @@ var MiniADiscoveryAcquisition = (function() {
     var observations = []
     doc.lines.forEach(function(line) {
       check(line <= lines.length, "invalid_lines")
-      var match = /^(?:[-*] )?(?:manual: )?([A-Za-z0-9_-]+) (maps to|does not map to|precedes|requires|is a|is an alias of|is a subtype of|has maximum cardinality|on failure|has outcome|when) ([A-Za-z0-9_-]+)\.?$/.exec(lines[line - 1].trim())
-      if (!match || !identifier(match[1]) || !identifier(match[3])) return
-      var predicate = {
-        "maps to": "mapsTo", "does not map to": "notMapsTo", precedes: "nextStep",
-        requires: "requires", "is a": "type", "is an alias of": "aliasOf",
-        "is a subtype of": "subClassOf", "has maximum cardinality": "maxCardinality",
-        "on failure": "onFailure", "has outcome": "outcome", when: "condition"
-      }[match[2]]
-      var selector = sha256(JSON.stringify([doc.sha256, line]))
+      var note = doc.note && doc.note.line === line ? doc.note : null
+      var claim = note || statement(lines[line - 1])
+      if (!claim) return
+      var selector = sha256(JSON.stringify(doc.importId ? [doc.importId, doc.sha256, line, claim] : [doc.sha256, line]))
       observations.push({
-        id: sha256(JSON.stringify([source.id, source.domain, doc.lineage, selector, predicate])),
+        id: sha256(JSON.stringify([source.id, source.domain, doc.lineage, selector, claim.predicate])),
         source: source.id, domain: source.domain, lineage: doc.lineage, tool: "document",
         schema: "document-v1", selector: selector, revision: doc.sha256, line: line, observed: now(),
-        subject: match[1], predicate: predicate, object: match[3], method: "metadata", support: "documented"
+        subject: claim.subject, predicate: claim.predicate, object: claim.object, method: "metadata", support: note ? "candidate" : "documented"
       })
+      if (doc.importId) {
+        observations[observations.length - 1].imported = {
+          revision: doc.importRevision, job: doc.job, reviewer: doc.reviewedBy, receipt: doc.importId
+        }
+      }
     })
     return observations
   }
@@ -113,5 +209,8 @@ var MiniADiscoveryAcquisition = (function() {
       state.rounds.slice(-window).every(r => r.ok && r.gained === 0)
   }
 
-  return { validate: validate, bytes: bytes, read: read, focus: focus, order: order, stalled: stalled }
+  return {
+    validate: validate, bytes: bytes, reviewLines: reviewLines, read: read, focus: focus, order: order, stalled: stalled,
+    validateImport: validateImport, bindImport: bindImport, receiptPath: receiptPath, importPath: importPath
+  }
 })()

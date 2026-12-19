@@ -114,6 +114,7 @@ var MiniADiscoveryPolicy = (function() {
       sources: policy.sources.map(function(source) {
         return {
           id: source.id, domain: source.domain, inventory: source.inventory === true, inventoryNames: source.inventoryNames === true,
+          importSource: source.studioImport ? source.studioImport.sourceId : __,
           restriction: restriction(source), templates: source.document ? 1 : (source.allow || []).length, document: !!source.document,
           perMinute: source.perMinute || 64, maxRows: source.maxRows || 100,
           maxResponseBytes: source.maxResponseBytes || 65536,

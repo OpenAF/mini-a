@@ -208,6 +208,55 @@ WikiStudioServer.prototype.sourceUpdateRun = function(w, job, result) {
   })
 }
 
+// Resolve actual writes from the current retained revision, never a browser-supplied path.
+WikiStudioServer.prototype.discoveryImport = function(w, runner, body) {
+  var server = this
+  var p = body.params
+  WikiStudio.fields(p, ["sourceId", "revision", "id", "job", "page", "hash", "selection"])
+  var policy = runner.execute(runner.spec("discovery.policy", {}))
+  WikiStudio.assert(policy.ok && policy.control && policy.sources.some(s => s.id === p.id && s.importSource === p.sourceId && s.importSource),
+    403, "scope_denied", "Enable this source in the Discovery profile first.")
+  var home = this.config.home
+  return WikiStudio.wikiReadLock(home, w.id, function() {
+    server.registry.verify(w)
+    return WikiStudio.sourceLock(home, w.id, p.sourceId, function() {
+      var source = server.sourceGet(w, p.sourceId)
+      WikiStudio.assert(source && !source.adhoc && source.revision === p.revision, 409, "source_changed", "Reload the source library and review the current revision.")
+      var pages = []
+      var seen = Object.create(null)
+      var jobs = server.jobs
+      jobs.list().forEach(function(job) {
+        if (job.wikiId !== w.id || job.root !== w.root || job.rootIdentity !== w.identity ||
+            job.operation !== "ingest.run" || job.status !== "completed" || !isMap(job.params) || job.params.dryrun !== false ||
+            job.params.sourceId !== source.id || job.params.revision !== source.revision ||
+            job.params.inventoryChecksum !== source.inventoryChecksum) return
+        var dir = jobs.dir(job.id)
+        var result = WikiStudio.json(dir + "/result.json", {})
+        if (!result.ok || !isArray(result.written) || !result.written.length) return
+        var after = WikiStudio.json(dir + "/after.json", {})
+        result.written.forEach(function(page) {
+          if (seen[page] || !after[page] || !after[page].hash || /(^|\/)discovery-[a-f0-9]{20}\.md$/i.test(page)) return
+          WikiStudio.pagePath(page)
+          seen[page] = true
+          pages.push({ page: page, job: job.id, hash: after[page].hash })
+        })
+      })
+      if (isUnDef(p.page) && isUnDef(p.selection)) return { ok: true, pages: pages }
+      var item = pages.filter(entry => entry.page === p.page && entry.job === p.job && entry.hash === p.hash)[0]
+      WikiStudio.assert(item, 409, "revision_conflict", "This page has no matching import receipt. Review the current import.")
+      WikiStudio.safeFile(w.root, item.page, true)
+      if (isDef(p.selection)) {
+        WikiStudio.assert(body.confirm === true, 400, "confirmation_required", "Confirm the selected evidence.")
+        WikiStudio.fields(p.selection, ["runId", "reviewer", "lines", "note"])
+      }
+      return MiniADiscovery.reviewImport(runner.targetConfig(), {
+        id: p.id, home: home, wikiId: w.id, sourceId: source.id, revision: source.revision,
+        inventory: source.inventoryChecksum, page: item.page, hash: item.hash, job: item.job
+      }, p.selection)
+    })
+  })
+}
+
 // Download only the rendered artifact belonging to this wiki's current source revision.
 WikiStudioServer.prototype.streamOfficePreview = function(req, ex, role) {
   WikiStudio.authorize(role, "admin")

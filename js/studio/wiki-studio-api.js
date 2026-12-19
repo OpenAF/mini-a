@@ -26,7 +26,12 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
     if (getEnv("MINIA_DISCOVERY_PROFILE")) {
       try {
         var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access })
-        if (runner.execute(runner.spec("discovery.policy", {})).ok) result.discovery = true
+        var policy = runner.execute(runner.spec("discovery.policy", {}))
+        if (policy.ok) {
+          result.discovery = true
+          var imports = policy.sources.filter(s => s.importSource)
+          if (policy.control && imports.length) result.discoveryImports = imports.map(s => ({ id: s.id, sourceId: s.importSource }))
+        }
       } catch (ignored) {
         delete result.discovery
       }
@@ -156,6 +161,11 @@ WikiStudioServer.prototype.dispatch = function(req) {
       WikiStudio.fields(body, ["params", "confirm"])
       WikiStudio.assert(isMap(body.params), 400, "invalid_parameters", "Provide a parameters object")
       var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access })
+      if (p[5] === "import") {
+        WikiStudio.authorize(role, "admin", w)
+        this.assertIdle(w.id, false)
+        return this.discoveryImport(w, runner, body)
+      }
       var spec = runner.spec("discovery." + p[5], body.params)
       if (MiniAWikiOps.mutates(spec)) WikiStudio.authorize(role, "admin", w)
       if (this.assertIdle) this.assertIdle(w.id, !MiniAWikiOps.mutates(spec))
@@ -225,6 +235,7 @@ WikiStudioServer.prototype.handle = function(ex) {
       WikiStudio.assert(method === "GET", 405, "method_not_allowed", "Method not allowed")
       var assets = c.assets || {
         "/": ["index.html", "text/html"],
+        "/studio-ontology.js": ["studio-ontology.js", "text/javascript"],
         "/studio.js": ["studio.js", "text/javascript"],
         "/studio-browse.js": ["studio-browse.js", "text/javascript"],
         "/mcp-arguments.js": ["../mcp-arguments.js", "text/javascript"],
