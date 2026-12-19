@@ -608,13 +608,13 @@ filesHash:
   public/apple-touch-icon.png: 5e22ed6b303b377787779423b97c22f7b20b56ed
   public/call-views.css: 4c50368e3e7dd9b5cfb7d0a5ee206153399ca82b
   public/call-views.js: 046e7adb44e6ccc8a477c8b862871f14bc1507d4
-  public/data-editor.js: 2ddd4528b23b65ae4dff4d392eaa931d9257d757
+  public/data-editor.js: 2337d16aa31e58cce9c44ff1e802a501dccb6838
   public/diagram-preview.css: d6aea3105f2bee1145e9e4b08b11aad342818b05
   public/diagram-preview.js: 6efb3212b4446373f44e6910145c11310365a9a7
   public/embed-context.js: 5a0be6f139672eabbbd12f28efe2e749dfa43c44
   public/embed.js: 7e81a9dcab2e516a9939bce26cae967505de31fa
   public/favicon.ico: 7d62af53ff8c43ba32d022107153e6877567ba75
-  public/index.md: eb9ed6558a1dd2a333daa44ecbb77a3697c50c62
+  public/index.md: 59f7c03bd1d89554aef3ca8a954da4deb7b3997f
   public/mcp-arguments.js: f362a2b14d53ced215513f8f7b4cdacd7fd3767a
   public/mcptest/context.js: c5f83420da365b402323b12992c0aeaae5c48e4c
   public/mcptest/index.html: d1b86391e1b7a0d05fd790c0e2114f552ea6f430
