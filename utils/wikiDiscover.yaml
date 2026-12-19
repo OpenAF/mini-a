@@ -1,0 +1,92 @@
+help:
+  text: |
+    For optional cited task advice and planner model routing see docs/WIKI-DISCOVERY.md.
+    Export public facts with discoveryoperation=export discoveryparams='{"format":"jsonld","view":"ontology"}'.
+    Inspect local settings with discoverypolicy=true (no network).
+    For parallel reads set profile concurrency (1 to 4). Remote metadata
+    needs a dedicated utils/wikiDiscoveryWorker.yaml job per source.
+    Use utils/wikiDiscoveryMaintenance.yaml for separately authorised
+    refresh triggers and offline Dream review.
+    Inventory approved gateways with dryrun=true. Start with
+    wikiaccess=rw. Use discoveryoperation=status to inspect a run.
+  expects:
+  - name: wikiroot
+    desc: Local primary wiki in MINIA_DISCOVERY_PROFILE
+    mandatory: false
+  - name: discoveryoperation
+    desc: Shared discovery action. Explicit mutations require confirm=true.
+  - name: discoveryparams
+    desc: JSON or SLON operation parameters, including runId and sources
+  - name: dryrun
+    desc: Inspect inventory without investigation or writes
+  - name: discoverypolicy
+    desc: Show effective access and limits without contacting sources
+  - name: discoverycalls
+    desc: Reduce the investigative call ceiling
+  - name: discoverygoal
+    desc: Optional template ranking focus
+  - name: discoveryintro
+    desc: Optional local context for ranking, up to 4096 characters
+  - name: discoveryinteractive
+    desc: Ask about pending approvals and questions in the terminal
+ojob:
+  logToConsole: false
+  catch: |
+    printErr("Unable to run discovery")
+    exit(1)
+todo:
+- Discover wiki
+jobs:
+- name: Discover wiki
+  exec: |
+    var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
+    loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    try {
+      MiniADiscovery.defaults(args)
+    } catch (e) {
+      print(JSON.stringify({ ok: false, error: e.discoveryCode || "invalid_profile" }))
+      exit(1)
+    }
+    if (isDef(args.dryrun) && !["true", "false"].includes(String(args.dryrun).toLowerCase())) {
+      print(JSON.stringify({ ok: false, error: "invalid_dryrun" }))
+      exit(1)
+    }
+    if (isDef(args.discoverypolicy) && !["true", "false"].includes(String(args.discoverypolicy).toLowerCase())) {
+      print(JSON.stringify({ ok: false, error: "invalid_policy_flag" }))
+      exit(1)
+    }
+    var runner = new MiniAWikiOps(args)
+    var action = toBoolean(args.dryrun) ? "preview" : "start"
+    if (toBoolean(args.discoverypolicy)) action = "policy"
+    // Preview and policy shortcuts cannot be overridden by an action.
+    var explicit = isDef(args.discoveryoperation)
+    if (explicit && !toBoolean(args.discoverypolicy) && !toBoolean(args.dryrun)) action = String(args.discoveryoperation)
+    var params = MiniAWikiOps.parse(args.discoveryparams)
+    if (isUnDef(params.runId)) params.runId = args.runid || "default"
+    if (isDef(args.discoverygoal)) params.goal = args.discoverygoal
+    if (isDef(args.discoverycalls)) params.calls = Number(args.discoverycalls)
+    if (["start", "refresh"].includes(action) && isDef(args.discoveryintro)) params.introduction = args.discoveryintro
+    var spec = runner.spec("discovery." + action, params)
+    var result = runner.execute(spec, { confirm: !explicit || String(args.confirm) === "true" })
+    // Keep approval tokens and prompts local. Blank approval leaves the queue untouched.
+    if (action === "start" && String(args.discoveryinteractive).toLowerCase() === "true" && java.lang.System.console() != null) {
+      if (result.ok && result.approval) {
+        print("Requested reads for " + params.runId + " (limit " + result.limit + ") " + result.requested.join(", "))
+        if (ask("Approve this queue? Type yes to resume or Enter to leave pending. ").trim() === "yes") {
+          var resume = runner.spec("discovery.resume", { runId: params.runId, approval: result.approval })
+          result = runner.execute(resume, { confirm: true })
+        }
+      }
+      if (result.ok && result.status === "completed" && result.gap && result.gap.status === "pending") {
+        print(result.questions[0])
+        var answer = ask("Ranking focus for the next refresh, Enter to defer or /back to leave pending. ").trim()
+        if (answer !== "/back") {
+          var response = answer.length ? { goal: answer } : { defer: true }
+          response.runId = params.runId
+          result = runner.execute(runner.spec("discovery.clarify", response), { confirm: true })
+        }
+      }
+    }
+    print(JSON.stringify(result))
+    if (!result.ok) exit(1)

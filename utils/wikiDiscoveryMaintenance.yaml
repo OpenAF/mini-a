@@ -1,0 +1,43 @@
+help:
+  text: |
+    Run one local discovery maintenance pass. Configure maintenance in
+    MINIA_DISCOVERY_PROFILE first. Only dream is offline. The other modes
+    require separate online grants and limits. See docs/WIKI-DISCOVERY.md.
+  expects:
+  - name: trigger
+    desc: dream, scheduled, change, idle or onlineDream
+    mandatory: true
+ojob:
+  logToConsole: false
+  catch: |
+    printErr("Discovery maintenance unavailable")
+    exit(1)
+todo:
+- Maintain discovery
+jobs:
+- name: Maintain discovery
+  exec: |
+    var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
+    loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    var trigger = args.trigger
+    if (!["dream", "scheduled", "change", "idle", "onlineDream"].includes(trigger) ||
+        isDef(args.dryrun) || isDef(args.libs)) throw "Invalid maintenance request"
+    MiniADiscovery.defaults(args)
+    var cfg = { root: args.wikiroot, access: args.wikiaccess, fileallow: args.fileallow }
+    var result
+    if (trigger === "dream") {
+      var previous = global.__mini_a_dreams_lib_mode
+      try {
+        global.__mini_a_dreams_lib_mode = true
+        loadLib(__miniAPath("js/memory/mini-a-dreams.js"))
+      } finally {
+        global.__mini_a_dreams_lib_mode = previous
+      }
+      var dream = new MiniADreams({ wikiroot: cfg.root, wikiaccess: cfg.access, fileallow: cfg.fileallow, dreamwikipolicy: "preserve" })
+      result = dream.dreamDiscovery()
+    } else {
+      result = MiniADiscovery.maintain(cfg, trigger)
+    }
+    print(JSON.stringify(result))
+    if (!result.ok) exit(1)

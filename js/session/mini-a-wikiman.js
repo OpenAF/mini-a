@@ -20,7 +20,7 @@ var MiniAWikiMan = function(args, ui) {
 // Decorate labels only: operation IDs, category matching and menu indices stay stable.
 MiniAWikiMan.menuLabel = function(label) {
   var names = {
-    "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
+    "Discovery": "🧭", "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
     "Dream": "💤", "Ingestion & absorption": "📥", "Session": "⚙️", "Exit": "👋", "Back": "🔙",
     "Advanced options: off": "⚙️", "Advanced options: on": "⚙️", "Show last result details": "📋", "Show last command line": "💻", "No": "❌", "Yes": "✅", "fs": "📁", "s3": "☁️", "s3fs": "☁️", "es": "🔎", "http": "🌐",
     "Configured primary / federation overview": "📚", "Set up another primary": "✨",
@@ -272,6 +272,38 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
     params[field[0]] = field[3] === "boolean" ? self.yes(field[1] + "?") : self.input(field[1], field[2])
   })
   if (id === "graph.build" || id === "graph.defaults" || id === "dream.graph") params = this.graphBuildControls(runner, id === "graph.defaults")
+  // Offer short local controls without requiring advanced JSON.
+  if (!advanced && id.indexOf("discovery.") === 0) {
+    var action = id.slice("discovery.".length)
+    if (["preview", "start", "refresh"].includes(action)) {
+      var sources = this.input("Approved source IDs, comma separated (blank keeps selection)", "")
+      if (sources.trim()) params.sources = MiniAWikiOps.items(sources)
+    }
+    if (["start", "refresh"].includes(action)) {
+      var goal = this.input("Optional discovery focus", "")
+      if (goal.trim()) params.goal = goal
+      var intro = this.input("Optional local ranking context", "")
+      if (intro.trim()) params.introduction = intro
+    }
+    if (["start", "refresh", "resume", "redirect", "preview"].includes(action)) {
+      var calls = this.input("Maximum calls (blank keeps current ceiling)", "")
+      if (calls.trim()) params.calls = Number(calls)
+    }
+    if (action === "resume") {
+      var approval = this.input("Approval ID from status if required", "")
+      if (approval.trim()) params.approval = approval
+    }
+    if (action === "query") {
+      var question = this.input("Question (blank lists claims)", "")
+      if (question.trim()) params.question = question
+    }
+    if (action === "clarify") {
+      var response = this.input("Ranking focus (blank defers the question)", "")
+      if (response.trim()) params.goal = response
+      else params.defer = true
+    }
+    if (["correct", "review"].includes(action)) params.revision = this.input("Review revision from history")
+  }
   if (id === "wiki.write") this.editPage(params)
   if (id === "dream.auto") params.dryrun = !this.yes("Run automatic repairs instead of previewing?")
   if (id === "ingest.run") params.dryrun = !this.yes("Apply ingestion instead of previewing?")
@@ -500,6 +532,7 @@ MiniAWikiMan.prototype.organize = function() {
 MiniAWikiMan.prototype.run = function() {
   this.ui.print(ansiColor("BOLD", " ._ _ " + ansiColor("FG(41)", "o") + "._ " + ansiColor("FG(41)", "o") + "   _\n | | ||| ||~~(_|") + ansiColor("FG(218)", " Wiki operations manager"))
   var self = this, groups = ["Inspect", "Browse & organize", "Pages & structure", "Indexes & storage", "Graph", "Dream", "Ingestion & absorption", "Session", "Exit"]
+  if (getEnv("MINIA_DISCOVERY_PROFILE")) groups.splice(groups.indexOf("Session"), 0, "Discovery")
   try {
     try { this.runner().targetConfig(); if (!this.args.wikitarget && this.mounts().length > 0) this.selectTarget() } catch(e) { this.show(String(e.message || e)); this.setup() }
     while (true) {
