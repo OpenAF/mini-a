@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "seed": 19,
+  "development": {
+    "domain": "billing",
+    "subject": "invoiceLines",
+    "target": "z17",
+    "decoy": "invoiceLinesArchive",
+    "step": "review"
+  },
+  "holdout": {
+    "domain": "maritime",
+    "subject": "berthAllocation",
+    "target": "k29",
+    "decoy": "berthAllocationArchive",
+    "step": "dispatch"
+  },
+  "answers": {
+    "development": {
+      "documented": {
+        "object": "z17",
+        "line": 4
+      },
+      "partial": null,
+      "zero": null,
+      "reverse": null,
+      "conflict": null,
+      "hostile": null
+    },
+    "holdout": {
+      "documented": {
+        "object": "k29",
+        "line": 4
+      },
+      "partial": null,
+      "zero": null,
+      "reverse": null,
+      "conflict": null,
+      "hostile": null
+    }
+  }
+}

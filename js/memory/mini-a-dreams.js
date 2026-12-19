@@ -1181,6 +1181,19 @@ MiniADreams.prototype.dreamWikiAuto = function() {
   return this._dispatchWiki("auto")
 }
 
+// Dedicated offline consolidation. The caller cannot select a source,
+// invoke the normal repair path or request online work through this method.
+MiniADreams.prototype.dreamDiscovery = function() {
+  var a = this._args
+  if (!isString(a.wikiroot) || a.wikiaccess !== "rw" || toBoolean(a.dryrun) ||
+      toBoolean(a.dreamwikidryrun) || isDef(a.wikibackend) && a.wikibackend !== "fs") {
+    return { ok: false, error: "maintenance_denied" }
+  }
+  loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+  var cfg = { root: a.wikiroot, access: a.wikiaccess, fileallow: a.fileallow }
+  return MiniADiscovery.maintain(cfg, "dream")
+}
+
 MiniADreams.prototype.dreamWiki = function(opts) {
   return this._dispatchWiki(String(this._args.dreamwikimode || "apply").trim().toLowerCase(), opts)
 }

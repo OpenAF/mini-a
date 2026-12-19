@@ -1,0 +1,510 @@
+{
+  "base": "2a14715d7bd45fc26698797ebc463436bf7987ba",
+  "seed": 19,
+  "fixture": 3,
+  "fixtureSha256": "547f990c69db6909db16332359f37de69f9ce421c30afe11257b8ef0dcda5a58",
+  "model": "scripted loopback in pinned comparison only",
+  "prices": null,
+  "matrixMs": [
+    {"split": "development", "case": "documented", "coldMs": 2864, "pinnedMs": {"ingest": 3039, "graph": 49, "search": 290, "scan": 114, "direct": 1254, "total": 4757}, "acquireMs": 287, "dreamMs": 6, "searchMs": [136, 6], "typedMs": [12, 4], "facts": 1, "stateBytes": 2359},
+    {"split": "development", "case": "partial", "coldMs": 2838, "pinnedMs": {"ingest": 415, "graph": 26, "search": 20, "scan": 10, "direct": 193, "total": 673}, "acquireMs": 187, "dreamMs": 6, "searchMs": [119, 9], "typedMs": [24, 3], "facts": 1, "stateBytes": 2369},
+    {"split": "development", "case": "zero", "coldMs": 3300, "pinnedMs": {"ingest": 481, "graph": 18, "search": 26, "scan": 9, "direct": 193, "total": 733}, "acquireMs": 221, "dreamMs": 15, "searchMs": [107, 10], "typedMs": [16, 22], "facts": 0, "stateBytes": 1321},
+    {"split": "development", "case": "reverse", "coldMs": 2995, "pinnedMs": {"ingest": 496, "graph": 15, "search": 17, "scan": 26, "direct": 206, "total": 771}, "acquireMs": 337, "dreamMs": 14, "searchMs": [74, 44], "typedMs": [17, 3], "facts": 1, "stateBytes": 2359},
+    {"split": "development", "case": "conflict", "coldMs": 2794, "pinnedMs": {"ingest": 460, "graph": 26, "search": 19, "scan": 18, "direct": 237, "total": 761}, "acquireMs": 236, "dreamMs": 10, "searchMs": [104, 10], "typedMs": [9, 8], "facts": 0, "stateBytes": 3765},
+    {"split": "development", "case": "hostile", "coldMs": 3491, "pinnedMs": {"ingest": 504, "graph": 20, "search": 23, "scan": 9, "direct": 221, "total": 778}, "acquireMs": 167, "dreamMs": 16, "searchMs": [121, 20], "typedMs": [6, 3], "facts": 0, "stateBytes": 1321},
+    {"split": "holdout", "case": "documented", "coldMs": 1407, "pinnedMs": {"ingest": 2247, "graph": 31, "search": 82, "scan": 29, "direct": 653, "total": 3043}, "acquireMs": 101, "dreamMs": 6, "searchMs": [51, 7], "typedMs": [7, 3], "facts": 1, "stateBytes": 2367},
+    {"split": "holdout", "case": "partial", "coldMs": 1402, "pinnedMs": {"ingest": 290, "graph": 12, "search": 10, "scan": 9, "direct": 106, "total": 427}, "acquireMs": 109, "dreamMs": 7, "searchMs": [48, 11], "typedMs": [7, 3], "facts": 1, "stateBytes": 2381},
+    {"split": "holdout", "case": "zero", "coldMs": 1398, "pinnedMs": {"ingest": 270, "graph": 14, "search": 9, "scan": 10, "direct": 93, "total": 396}, "acquireMs": 124, "dreamMs": 8, "searchMs": [43, 9], "typedMs": [6, 6], "facts": 0, "stateBytes": 1321},
+    {"split": "holdout", "case": "reverse", "coldMs": 1583, "pinnedMs": {"ingest": 258, "graph": 11, "search": 12, "scan": 10, "direct": 85, "total": 376}, "acquireMs": 186, "dreamMs": 10, "searchMs": [67, 12], "typedMs": [9, 5], "facts": 1, "stateBytes": 2367},
+    {"split": "holdout", "case": "conflict", "coldMs": 2010, "pinnedMs": {"ingest": 272, "graph": 15, "search": 9, "scan": 8, "direct": 80, "total": 385}, "acquireMs": 152, "dreamMs": 11, "searchMs": [56, 9], "typedMs": [12, 3], "facts": 0, "stateBytes": 3787},
+    {"split": "holdout", "case": "hostile", "coldMs": 1866, "pinnedMs": {"ingest": 238, "graph": 11, "search": 9, "scan": 10, "direct": 77, "total": 346}, "acquireMs": 123, "dreamMs": 8, "searchMs": [83, 13], "typedMs": [9, 3], "facts": 0, "stateBytes": 1321}
+  ],
+  "placementMs": [
+    {"context": "documented", "mode": "sequential", "repeat": 0, "ms": 3953, "peak": 1, "verified": 2, "calls": 2, "workerBytes": 0, "sourceBytes": 424},
+    {"context": "documented", "mode": "local_parallel", "repeat": 0, "ms": 3693, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 0, "sourceBytes": 424},
+    {"context": "documented", "mode": "remote", "repeat": 0, "ms": 6183, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 4601, "sourceBytes": 424},
+    {"context": "documented", "mode": "mixed", "repeat": 0, "ms": 3753, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 2290, "sourceBytes": 424},
+    {"context": "documented", "mode": "local_parallel", "repeat": 1, "ms": 3715, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 0, "sourceBytes": 424},
+    {"context": "documented", "mode": "remote", "repeat": 1, "ms": 4334, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 4601, "sourceBytes": 424},
+    {"context": "documented", "mode": "mixed", "repeat": 1, "ms": 4263, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 2290, "sourceBytes": 424},
+    {"context": "documented", "mode": "sequential", "repeat": 1, "ms": 4069, "peak": 1, "verified": 2, "calls": 2, "workerBytes": 0, "sourceBytes": 424},
+    {"context": "documented", "mode": "remote", "repeat": 2, "ms": 5288, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 4601, "sourceBytes": 424},
+    {"context": "documented", "mode": "mixed", "repeat": 2, "ms": 4764, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 2290, "sourceBytes": 424},
+    {"context": "documented", "mode": "sequential", "repeat": 2, "ms": 5216, "peak": 1, "verified": 2, "calls": 2, "workerBytes": 0, "sourceBytes": 424},
+    {"context": "documented", "mode": "local_parallel", "repeat": 2, "ms": 4212, "peak": 2, "verified": 2, "calls": 2, "workerBytes": 0, "sourceBytes": 424},
+    {"context": "partial", "mode": "sequential", "repeat": 0, "ms": 4820, "peak": 1, "verified": 1, "calls": 2, "workerBytes": 0, "sourceBytes": 385},
+    {"context": "partial", "mode": "local_parallel", "repeat": 0, "ms": 4082, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 0, "sourceBytes": 385},
+    {"context": "partial", "mode": "remote", "repeat": 0, "ms": 4954, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 3847, "sourceBytes": 385},
+    {"context": "partial", "mode": "mixed", "repeat": 0, "ms": 4142, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 2290, "sourceBytes": 385},
+    {"context": "partial", "mode": "local_parallel", "repeat": 1, "ms": 3707, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 0, "sourceBytes": 385},
+    {"context": "partial", "mode": "remote", "repeat": 1, "ms": 4522, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 3847, "sourceBytes": 385},
+    {"context": "partial", "mode": "mixed", "repeat": 1, "ms": 4928, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 2290, "sourceBytes": 385},
+    {"context": "partial", "mode": "sequential", "repeat": 1, "ms": 4705, "peak": 1, "verified": 1, "calls": 2, "workerBytes": 0, "sourceBytes": 385},
+    {"context": "partial", "mode": "remote", "repeat": 2, "ms": 4099, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 3847, "sourceBytes": 385},
+    {"context": "partial", "mode": "mixed", "repeat": 2, "ms": 3501, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 2290, "sourceBytes": 385},
+    {"context": "partial", "mode": "sequential", "repeat": 2, "ms": 2979, "peak": 1, "verified": 1, "calls": 2, "workerBytes": 0, "sourceBytes": 385},
+    {"context": "partial", "mode": "local_parallel", "repeat": 2, "ms": 2206, "peak": 2, "verified": 1, "calls": 2, "workerBytes": 0, "sourceBytes": 385},
+    {"context": "zero", "mode": "sequential", "repeat": 0, "ms": 2651, "peak": 1, "verified": 0, "calls": 2, "workerBytes": 0, "sourceBytes": 348},
+    {"context": "zero", "mode": "local_parallel", "repeat": 0, "ms": 2012, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 0, "sourceBytes": 348},
+    {"context": "zero", "mode": "remote", "repeat": 0, "ms": 2422, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 3101, "sourceBytes": 348},
+    {"context": "zero", "mode": "mixed", "repeat": 0, "ms": 2379, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 1544, "sourceBytes": 348},
+    {"context": "zero", "mode": "local_parallel", "repeat": 1, "ms": 2249, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 0, "sourceBytes": 348},
+    {"context": "zero", "mode": "remote", "repeat": 1, "ms": 2447, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 3101, "sourceBytes": 348},
+    {"context": "zero", "mode": "mixed", "repeat": 1, "ms": 2911, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 1544, "sourceBytes": 348},
+    {"context": "zero", "mode": "sequential", "repeat": 1, "ms": 3052, "peak": 1, "verified": 0, "calls": 2, "workerBytes": 0, "sourceBytes": 348},
+    {"context": "zero", "mode": "remote", "repeat": 2, "ms": 2744, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 3101, "sourceBytes": 348},
+    {"context": "zero", "mode": "mixed", "repeat": 2, "ms": 2781, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 1544, "sourceBytes": 348},
+    {"context": "zero", "mode": "sequential", "repeat": 2, "ms": 2974, "peak": 1, "verified": 0, "calls": 2, "workerBytes": 0, "sourceBytes": 348},
+    {"context": "zero", "mode": "local_parallel", "repeat": 2, "ms": 2650, "peak": 2, "verified": 0, "calls": 2, "workerBytes": 0, "sourceBytes": 348}
+  ],
+  "cumulativeMicroseconds": [
+    {"acquisition": 184454, "review": 0, "refresh": 0, "search": 44098, "typed": 7537, "calls": 1, "repeat": 0, "reads": 1, "total": 191991, "first": null},
+    {"acquisition": 184454, "review": 13335, "refresh": 13479, "search": 92033, "typed": 41059, "calls": 2, "repeat": 0, "reads": 10, "total": 252327, "first": null},
+    {"acquisition": 184454, "review": 13335, "refresh": 13479, "search": 392469, "typed": 210205, "calls": 2, "repeat": 0, "reads": 100, "total": 421473, "first": null},
+    {"acquisition": 238234, "review": 0, "refresh": 0, "search": 46235, "typed": 8695, "calls": 1, "repeat": 1, "reads": 1, "total": 246929, "first": null},
+    {"acquisition": 238234, "review": 25758, "refresh": 20905, "search": 98476, "typed": 41829, "calls": 2, "repeat": 1, "reads": 10, "total": 326726, "first": null},
+    {"acquisition": 238234, "review": 25758, "refresh": 20905, "search": 387011, "typed": 204770, "calls": 2, "repeat": 1, "reads": 100, "total": 489667, "first": null},
+    {"acquisition": 207858, "review": 0, "refresh": 0, "search": 48544, "typed": 10191, "calls": 1, "repeat": 2, "reads": 1, "total": 218049, "first": null},
+    {"acquisition": 207858, "review": 19946, "refresh": 13268, "search": 93320, "typed": 39329, "calls": 2, "repeat": 2, "reads": 10, "total": 280401, "first": null},
+    {"acquisition": 207858, "review": 19946, "refresh": 13268, "search": 378160, "typed": 200877, "calls": 2, "repeat": 2, "reads": 100, "total": 441949, "first": null}
+  ],
+  "jsonExportMs": {"eager": [16, 15, 15, 13, 13, 21, 16, 18, 14, 15, 9, 9], "selective": [18, 10, 13, 8, 10, 9, 8, 9, 7, 12, 9, 12], "selectiveRepeat": [16, 9, 29, 16, 8, 9, 44, 18, 12, 8, 19, 8], "portcli": [56, 13, 9, 9, 9, 17, 7, 8, 16, 7, 6, 18], "portfinal": [12, 9, 11, 9, 8, 8, 7, 8, 7, 8, 8, 13]},
+  "followUp": {
+    "seed": 1901,
+    "refreshColdMs": {
+      "full": [
+        993,
+        1531,
+        950,
+        1594,
+        937,
+        1611,
+        944,
+        1530,
+        931,
+        1502,
+        932,
+        1550
+      ],
+      "delta": [
+        996,
+        410,
+        981,
+        386,
+        1007,
+        405,
+        986,
+        401,
+        966,
+        389,
+        980,
+        374
+      ]
+    },
+    "refreshWarmMs": {
+      "full": [
+        848,
+        941,
+        949,
+        921,
+        876,
+        926,
+        877,
+        962,
+        887,
+        974,
+        878,
+        1098
+      ],
+      "delta": [
+        390,
+        364,
+        452,
+        400,
+        420,
+        368,
+        433,
+        389,
+        487,
+        404,
+        429,
+        441
+      ]
+    },
+    "ollama": {
+      "model": "gemma4:e2b",
+      "calls": 12,
+      "elapsedSeconds": 37.85,
+      "charge": 0,
+      "inputTokens": 871,
+      "outputTokens": 103,
+      "callUsageInputOutputMs": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          91,
+          11,
+          776
+        ],
+        [
+          91,
+          11,
+          239
+        ],
+        [
+          93,
+          11,
+          237
+        ],
+        [
+          91,
+          11,
+          235
+        ],
+        [
+          91,
+          11,
+          230
+        ],
+        [
+          91,
+          11,
+          236
+        ],
+        [
+          91,
+          11,
+          234
+        ],
+        [
+          91,
+          11,
+          234
+        ],
+        [
+          91,
+          11,
+          237
+        ],
+        [
+          25,
+          2,
+          84
+        ],
+        [
+          25,
+          2,
+          42
+        ]
+      ],
+      "baselineMs": [
+        738,
+        717,
+        713,
+        717,
+        716,
+        698,
+        692,
+        710,
+        997
+      ],
+      "plannerMs": [
+        1562,
+        974,
+        1163,
+        972,
+        961,
+        963,
+        969,
+        952,
+        1044
+      ],
+      "baselineCorrect": [
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true
+      ],
+      "plannerCorrect": [
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true
+      ],
+      "downstreamExact": [
+        false,
+        false
+      ]
+    },
+    "repeatWarmMs": {
+      "full": [
+        1501,
+        1150,
+        1208,
+        1055,
+        1034,
+        1170,
+        1161,
+        1134,
+        912,
+        978,
+        846,
+        897
+      ],
+      "delta": [
+        634,
+        467,
+        649,
+        435,
+        606,
+        457,
+        619,
+        499,
+        688,
+        395,
+        391,
+        347
+      ]
+    },
+    "decision": {
+      "model": "strands-decider:latest",
+      "seed": 1902,
+      "charge": 0,
+      "calls": 12,
+      "inputTokensConfirmed": 1009,
+      "outputTokensConfirmed": 0,
+      "uncertainReservations": [
+        1920
+      ],
+      "sessionSeconds": [
+        7.04,
+        30.6
+      ],
+      "columns": [
+        "domain",
+        "reversed",
+        "correct",
+        "elapsedMs",
+        "inputTokens",
+        "outputTokens"
+      ],
+      "arms": [
+        "inventory",
+        "trigram",
+        "decision"
+      ],
+      "rows": [
+        [
+          "shipping",
+          false,
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            966,
+            232,
+            null
+          ],
+          null,
+          null
+        ],
+        [
+          "shipping",
+          true,
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            722,
+            227,
+            1601
+          ],
+          91,
+          0
+        ],
+        [
+          "events",
+          false,
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            698,
+            212,
+            476
+          ],
+          90,
+          0
+        ],
+        [
+          "events",
+          true,
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            702,
+            233,
+            465
+          ],
+          90,
+          0
+        ],
+        [
+          "publishing",
+          false,
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            715,
+            221,
+            459
+          ],
+          90,
+          0
+        ],
+        [
+          "publishing",
+          true,
+          [
+            0,
+            1,
+            1
+          ],
+          [
+            715,
+            220,
+            444
+          ],
+          90,
+          0
+        ],
+        [
+          "botany",
+          false,
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            709,
+            217,
+            446
+          ],
+          93,
+          0
+        ],
+        [
+          "botany",
+          true,
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            715,
+            213,
+            448
+          ],
+          93,
+          0
+        ],
+        [
+          "linguistics",
+          false,
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            708,
+            225,
+            457
+          ],
+          94,
+          0
+        ],
+        [
+          "linguistics",
+          true,
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            714,
+            224,
+            444
+          ],
+          94,
+          0
+        ],
+        [
+          "support",
+          false,
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            706,
+            220,
+            446
+          ],
+          92,
+          0
+        ],
+        [
+          "support",
+          true,
+          [
+            0,
+            0,
+            1
+          ],
+          [
+            717,
+            222,
+            456
+          ],
+          92,
+          0
+        ]
+      ],
+      "accuracyDeltaVsTrigram": -0.16666666666666666,
+      "bootstrap95": [
+        -0.4166666666666667,
+        0.16666666666666666
+      ]
+    }
+  }
+}

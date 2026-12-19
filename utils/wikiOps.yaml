@@ -3,6 +3,13 @@ help:
     Run the same wiki operations as mini-a wikiman=true without interactive menus.
     ojob utils/wikiOps.yaml operation=wiki.lint wikiroot=/path/to/wiki
     ojob utils/wikiOps.yaml operation=wiki.reindex wikiroot=/path/to/wiki wikiaccess=rw confirm=true
+    Discovery uses MINIA_DISCOVERY_PROFILE. Start with discovery.policy (offline) or discovery.preview (inventory only).
+    With write access and confirm=true use discovery.start with optional goal, introduction, calls and defer.
+    Use discovery.clarify with defer=true in params to defer a pending question.
+    Read discovery.status or discovery.query with params='{"runId":"default"}'.
+    Discovery query accepts view=ontology for typed edges and graph links, or subject, source, domain and instanceOf for a proof.
+    For a public snapshot use discovery.export with params='{"format":"turtle","view":"ontology"}'.
+    Supported formats are json, graph, markdown, jsonld, rdf and turtle.
     Graph params: extraction=structural|semantic, modelHelp=off|auto, strategy=incremental|full|resume,
     force, maxCalls, maxTokens, maxMinutes, preset. graph.settings reads shared defaults;
     graph.defaults saves extraction/assistance/budgets. Full retains valid caches; force bypasses

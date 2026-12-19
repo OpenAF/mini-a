@@ -1,0 +1,1032 @@
+# Wiki Discovery preview
+
+This experimental local workflow collects identifier pairs from reviewed MCP
+templates or pinned local documents. It distinguishes documentation from samples, records citations
+and can create a Markdown snapshot. MCP collection needs a read-only gateway
+with an approved structured result contract. It cannot safely investigate an
+arbitrary MCP or operate software. Model use requires explicit local configuration.
+
+For the original runtime comparison, isolated replay and known baseline
+failures, see the [phase 0 baseline](WIKI-DISCOVERY-BASELINE.md).
+
+## Try a disposable example
+
+From a checkout with OpenAF, oJob-common and Python 3, run
+
+```sh
+python3 -B tests/wikiDiscoveryEval.py examples/wiki-discovery.json
+```
+
+The example binds an ephemeral loopback port and uses temporary wikis.
+The invoice mapping cites the manual. Reversing the direction or adding
+a competing mapping returns `unknown`. Edit the example's scenarios to
+test different source rows and questions. Each case accepts a fixture
+policy of `documented`, `candidate` or `denied`. The last case must make
+zero investigative calls. The candidate must remain unpublished. These
+fixture policies cannot configure a live connection. Expected values stay in the
+Python scorer. Only the inputs go to the replay. This is a deterministic
+fixture with no live credentials or provider charges.
+
+## Configure an isolated pilot
+
+For the public profile only use permanently public identifiers with no retention or deletion
+obligation. Everyone with file access can see snapshots, including after
+revocation, expiry, refresh or correction. Ordinary search, backups and
+Dream can copy a published page. Leave publication off when this is
+unsuitable. Keep the profile and state in dedicated operator-only directories
+outside the wiki and outside Studio allowroots. Use existing directories,
+canonical absolute paths, and an administrator-controlled gateway. Do not
+put credentials in the profile, arguments, goals, identifiers or results.
+
+Set `MINIA_DISCOVERY_PROFILE` to an absolute path to a JSON file like this.
+The gateway and paths are illustrative. No endpoint is enabled by default.
+
+```json
+{
+  "version": 1,
+  "root": "/data/wiki",
+  "store": "/data/operator/discovery",
+  "audience": "public",
+  "control": true,
+  "defaultAccess": "rw",
+  "publish": false,
+  "calls": 4,
+  "seconds": 30,
+  "freshSeconds": 86400,
+  "sources": [{
+    "id": "docs",
+    "domain": "billing",
+    "url": "http://127.0.0.1:8123/mcp",
+    "inventory": true,
+    "readOnly": true,
+    "enforcedLimits": true,
+    "publicRelease": true,
+    "perMinute": 4,
+    "deny": ["approve"],
+    "allow": [{
+      "name": "lookup",
+      "effect": "read",
+      "kind": "metadata",
+      "support": "documented",
+      "lineage": "manual",
+      "predicate": "mapsTo",
+      "args": {"size": 1},
+      "schema": {
+        "type": "object",
+        "properties": {"size": {"enum": [1]}},
+        "required": ["size"],
+        "additionalProperties": false
+      }
+    }]
+  }]
+}
+```
+
+The administrator must verify the gateway enforces the read-only subset,
+field projection, authentication, fixed arguments, time, workload and output
+limits **at the source**. Booleans record that review and cannot establish
+server behaviour. Never enable a general query, command or mutation endpoint.
+Use HTTP on literal 127.0.0.1 with an explicit port and one or more
+path segments made of ASCII letters, digits, hyphens or underscores.
+Redirects, query strings, user info and arbitrary headers are refused.
+The default protocol is 2025-03-26. A connection can pin `protocol` to
+`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25` or `2026-07-28`.
+The last uses server/discover and per-request metadata and routing headers.
+Other versions use initialize. No downgrade retries occur. Inventory uses
+paginated tools/list. Only JSON or a bounded, terminating event stream
+with one JSON-RPC response is accepted. Session IDs issued at initialization
+are confined to that inventory and its calls. The endpoint must expire
+sessions. Discovery does not issue DELETE. Each
+approved inputSchema must match the configured schema including property order.
+Only exact administrator arguments are sent. The response must have
+`structuredContent.rows` such as `[{"subject":"invoice","object":"x19"}]`.
+Use `fields` with subject and object keys to rename those source columns.
+Identifiers have 1–64 ASCII letters, digits, underscores or hyphens, starting
+with an alphanumeric. Source names, domain and lineage are local identifiers.
+Use the same lineage for copies of a document. Mark metadata documented only
+when each returned pair is an explicit statement of the named predicate.
+This does not prove execution. The profile is trusted for that distinction.
+
+A masked template requires `kind=masked` and `maskedAtSource=true` on its
+source. It accepts up to three already masked pairs. An aggregate requires
+`kind=aggregate`, source minimumGroup at least five and a numeric count
+at or above it on every row. Both remain candidates. A prohibited raw row
+must never be sent by the server, even in a text block.
+
+Limits include 16 sources, 32 inventory pages per source, 4096 tools overall,
+64 KiB per response, 100 pairs per call and one active investigative batch
+per wiki and store. Calls default to four per run, at most 64. Inventory
+requests have separate limits. The deadline defaults to 30 seconds, at most
+300. Local connection and read timeouts are at most three seconds each.
+Wall time can exceed the deadline during I/O and cleanup. No client-side
+guarantee can terminate a remote workload. Failed calls consume reservations.
+There is no automatic replay of a source call. Keep one stable store per wiki.
+
+### Enforce a single-use read at the gateway
+
+Keep `enforcedLimits: true` only for an independently reviewed gateway
+that enforces fixed limits. For a participating gateway use
+`"enforcedLimits": "lease-v1"`. It must advertise
+`capabilities.experimental["mini-a/readLease"] = 1`. Every tools/call
+carries `params._meta["mini-a/readLease"]` with a unique id, absolute
+`until` in epoch milliseconds, one call, zero tokens and cost, maximum rows
+and responseBytes. Refuse reused IDs, reserve before dispatch, terminate
+work before expiry and enforce output limits before sending. Return
+`result._meta["mini-a/readUsage"]` with the matching id, calls, tokens
+and cost. A stale receipt discards the result and consumes the reservation.
+The handshake and receipt enforce agreement. They cannot establish that
+an untrusted endpoint obeyed the contract. Keep both clocks synchronized.
+Run `python3 -B tests/wikiDiscoverySession.py` for the disposable Git reader
+and `python3 -B tests/wikiDiscoveryOpenAF.py` for inventory without grants.
+
+## Coordinate independent reads
+
+Use `python3 -B tests/wikiDiscoveryWorkers.py` from the checkout for a
+disposable example with two gateways, two worker jobs and a coordinator.
+It checks the same cited mapping in four modes and prints mode, repeat,
+elapsed milliseconds, peak reads, MCP requests, signed body bytes,
+checkpoint bytes, source result bytes and coordinator traffic bytes.
+Run `python3 -B tests/wikiDiscoveryWorkerFaults.py` for denial and recovery.
+
+Only the coordinator can ask questions, rank approved templates, decide
+whether the evidence supports an assertion or publish. Each job is a
+deterministic verifier of one named metadata template. A child cannot run
+a general goal. It has zero model tokens and zero model spend. Source
+charges remain unknown. Use only gateways with independently enforced
+limits and authorised costs. A hash binds the same reviewed source contract
+on both sides. The worker keeps the MCP endpoint, credentials and enforcement
+local. Changing either contract invalidates the grant.
+
+* Set top-level `concurrency` to 1 through 4 (default 1). The coordinator
+  reserves at most one batch per wiki and one child per source in that batch.
+  It stops filling a batch at a repeated endpoint or a budget boundary.
+  Ordinary local sources can run concurrently. A source with a `worker`
+  descriptor always goes to that worker, including at width one. A mix
+  uses both routes. Missing capabilities, denial or a partition never
+  trigger reassignment. Use one stable identity per physical source.
+* Top-level `workload` caps reserved row slots (default 100 times calls,
+  maximum 6400). `responseBytes` caps reserved investigative source bodies
+  (default 65536 times calls, maximum 4194304). Each reservation charges
+  one call and the source's full maxRows and maxResponseBytes. Status
+  reports reserved limits, accepted rows and measured source bytes where
+  available. Inventory and worker envelopes have separate bounds. Traffic
+  counts coordinator JSON bodies, excluding worker-to-gateway traffic.
+* Both ends enforce perMinute (default 64). Failures halve the soft rate,
+  successful calls restore one slot each. After one or two consecutive
+  failures the source waits one or two seconds. Three or more open the
+  circuit for 60 seconds. Skipped calls require a later investigation.
+  An ambiguous dispatch holds capacity until the original deadline.
+  Only a receipt lookup can retry, once with the same lease. Pending and
+  completed receipts live in the worker store's window file. Expired
+  entries are pruned on the next admitted verification. Protect that
+  directory like the coordinator store.
+
+### Configure a dedicated worker
+
+Use separate private profile files, existing scratch roots and stores.
+Start with a single inline public source from the profile format above.
+Only permanently releasable metadata is eligible, with up to 64 approved
+templates. Do not send private, masked or aggregate data. On the worker
+keep the source URL and add these top-level settings, omitting planner,
+concurrency and approval settings.
+
+```json
+{"agent":{"id":"alpha","zone":"publicTest"},"control":false,"publish":false}
+```
+
+On the coordinator copy the same source contract, including ID, domain
+and nested key order. Replace its URL with the following source field.
+
+```json
+{"worker":{"id":"alpha","zone":"publicTest","url":"http://127.0.0.1:8124/discovery"}}
+```
+
+Set MINIA_DISCOVERY_PROFILE independently in each process. Provision
+MINIA_DISCOVERY_TOKEN_alpha on both sides with the same dedicated random
+secret (32 to 256 characters). Never put secrets in job arguments.
+Start the worker with `ojob utils/wikiDiscoveryWorker.yaml onport=8124`.
+Use the usual coordinator preview before start. The listener accepts only
+loopback POST requests to /discovery. HMAC authenticates both directions
+and does not encrypt data. For separate hosts use an administrator-managed
+authenticated encrypted tunnel and synchronised clocks. No direct WAN
+listener, general worker route or production deployment was tested.
+
+To roll back, drain active leases, stop the dedicated jobs and remove the
+keys. Restore the original coordinator profile and its matching store
+snapshot together. Keep the publication receipts and protected Markdown.
+Do not downgrade a running batch or turn a denied remote grant into a
+local connection. Use a new run ID after a scope change.
+
+## Run a single investigation
+
+For a self-contained demonstration from the checkout run
+`python3 -B tests/wikiDiscoveryAcquisition.py`. It prints the actual
+cited Markdown and the gap report from disposable runs. It also opens
+a loopback test MCP for the coverage comparison. No model is necessary.
+
+A documentation MCP can use the existing metadata contract above. For an
+existing wiki page or a local manual add an inline source like the following
+to the profile's `sources` array. Use inline sources without the remote-only
+connection catalog. Only an administrator can bind paths or release data.
+
+```json
+{
+  "id": "guide",
+  "domain": "billing",
+  "inventory": true,
+  "publicRelease": true,
+  "document": {
+    "path": "/data/wiki/Guide.md",
+    "sha256": "7502b6d4dc28aa2c6092ec3db0fa40f763b09fe8c0448a3b1d9b2aab6070f645",
+    "lineage": "guide",
+    "lines": [4],
+    "reviewer": "editor"
+  }
+}
+```
+
+The example digest covers exactly these four UTF-8 lines with LF separators
+and no final newline.
+
+```text
+feature: invoiceLines emits id 42
+catalog: invoiceLinesArchive contains id 42
+schema: z17 references parent
+manual: invoiceLines maps to z17
+```
+
+Review the actual file and pin its SHA-256 and one-based evidence lines.
+Only use trusted parent directories and canonical, non-symlink absolute
+paths. Only `.md` and `.txt` up to 65,536 bytes are supported. The whole
+file must be permitted for local processing. The digest covers all bytes.
+Only selected lines can produce observations, up to 100 per file. The
+parser accepts two identifiers joined by `maps to`, `precedes`, `requires`
+or `is a`, with optional list bullet, `manual: ` prefix and final period.
+Additional declarations appear in [Query the typed ontology](#query-the-typed-ontology). It ignores other prose. Do not select example lines or hypothetical rules.
+The mapping records documentation, never proof of a runtime database read.
+Preview lists the source without reading the document. Each acquisition
+uses one read slot. Subsequent local integrity checks rehash the document
+separately. A changed document blocks access to the affected run. Review
+and repin before using a new run ID.
+
+For an external manual omit `reviewer`. Setting it requests a reviewed
+companion link only for a public, flat wiki Markdown page with publication
+enabled. The new snapshot cites the exact revision and line. The receipt
+records the supplied reviewer label, path, digest, generation and claim
+IDs. The original page remains untouched.
+
+To extend an existing page with a specific reviewed set of facts, collect
+with publication off first. Review the documented claim IDs from query.
+Choose a new run ID. In the target page place a single line of the form
+`[Discovery](discovery-<hash>.md)`, where hash is the first 20 lowercase
+hex digits of SHA-256 of the UTF-8 run ID. Pin the resulting page bytes
+and enable publication in a separate profile with this top-level object.
+Replace all placeholders with reviewed values.
+
+```json
+{
+  "enrichment": {
+    "page": "Guide.md",
+    "sha256": "<64 lowercase hex digits>",
+    "runId": "reviewed",
+    "reviewer": "editor",
+    "assertions": ["<reviewed claim ID>"]
+  }
+}
+```
+
+The profile permits only this run. The new page links back. Its receipt
+records the target revision, reviewer and assertions. A missing link,
+changed page or different claim set prevents publication. Review labels
+are administrator attestations. No automatic edit or overwrite of a human
+page occurs. Run `python3 -B tests/wikiDiscoveryEnrichment.py` for a complete
+example including a revision conflict.
+For gateways with `recheckSeconds`, publication re-lists the source outside
+the writer lock and quarantines mismatched or unavailable revisions.
+Other gateways provide point-in-time observations only. An interrupted
+commit can require another metadata inspection on repeat start.
+
+Use `discoverygoal` (up to 512 characters) and `discoveryintro` (up to
+4096) on the shortcut, or `goal` and `introduction` in start parameters.
+Both are optional. Only terms matching configured labels or permitted
+planner terms influence selection. The introduction stays local. Raw
+guidance is excluded from new checkpoints. Shell history may retain it.
+Keep all operator inputs free of sensitive data.
+
+Within a priority tier the queue selects one representative of each
+domain, predicate and read kind before repeating. Each round reports
+`added` observations and provisional `gained` and `lost` documented claims.
+Only `verified` at completion accounts for unchecked rivals. Current
+queries also check freshness and corrections. A pause with
+`reason=declining_gains` follows three consecutive successful rounds
+without new support once representatives have been explored. Set
+`stallRounds` in the profile to an integer from 1 to 64 to tune that
+window. Resume retains the original deadline and resets the window.
+To extend a completed, call-limited run before its deadline pass a higher
+`calls` to resume within the administrator cap. This requires re-inventory
+and is disabled for approval queues. After expiry use refresh.
+
+Use `discoveryinteractive=true` on the shortcut in a terminal to review
+a pending queue and answer a gap. Only an explicit `yes` resumes a queued
+run. Press Enter at the focus prompt to defer, or enter `/back` to leave
+the question pending. Without a terminal, pending work remains available
+through status. For unattended deferral pass `"defer":true` to start or
+refresh. To defer an existing question send the same parameter to clarify.
+A clarification with a goal changes ranking only. It cannot grant access
+or supply evidence. Repeated refreshes suppress the same deferred question.
+Changed evidence can open a new question. A zero-context run with no
+evidence reports `no_evidence` and asks once for a mapping or manual.
+Starting discovery never enables session capture, scheduling or Dream. See [maintenance](#maintain-a-discovery-run) for separate opt-ins.
+
+## Inspect policy and inventory
+
+Use the local process's `MINIA_DISCOVERY_PROFILE`. For an administrator
+catalog set `MINIA_DISCOVERY_CONNECTIONS` to a separate canonical, absolute
+JSON file outside the wiki. Use the same file access restrictions as for the
+profile. The [example catalog](../examples/wiki-discovery-connections.json)
+shows one connection. Use a copy with your reviewed test gateway and policies.
+The example port is illustrative. The following profile selects its ID.
+
+```json
+{
+  "version": 1,
+  "root": "/data/wiki",
+  "store": "/data/operator/discovery",
+  "audience": "public",
+  "control": false,
+  "publish": false,
+  "sources": ["docs"]
+}
+```
+
+With a catalog, only exact connection IDs are accepted. Each must resolve
+once. Keep the ID, remote type, URL and discovery restrictions together in
+the catalog. Use an empty allowlist for inventory only. Credentials,
+commands, executable plugins, custom authentication headers and arbitrary
+endpoints are unsupported. No Studio plugin or ambient agent connection
+is automatically trusted. Without a catalog the inline administrator
+profile above remains supported. A request cannot supply a profile path,
+URL, schema, new selector or tool argument. Start a new run after a binding
+or scope change.
+
+```sh
+ojob utils/wikiDiscover.yaml discoverypolicy=true discoverycalls=1
+ojob utils/wikiDiscover.yaml dryrun=true
+ojob utils/wikiOps.yaml operation=discovery.policy wikiroot=/data/wiki params='{"calls":1}'
+```
+
+On the checkout session shortcut use `wikidiscover=true` with
+`discoverypolicy=true` for offline settings or `dryrun=true` for inventory.
+Policy inspection takes precedence if both are requested. Omit both only
+when starting an investigation. WikiOps also accepts `params='(calls: 1)'`.
+With the JS runner below use `runner.execute(runner.spec("discovery.policy", { calls: 1 }))`.
+Substitute discovery.preview for the bounded inventory. The same operations
+are available from the local console, WikiMan and the Studio administrator tab.
+
+* Policy reads local configuration only. It reports the active audience,
+  whether this caller can control runs, configured templates and limits.
+  It cannot establish that the gateway implements its declared restrictions.
+* Preview performs initialize, notifications/initialized and tools/list.
+  Per-source summaries count descriptions, bounded schemas, fields, missing
+  configured names and exclusions by reason. Descriptive-only counts
+  include write-shaped or unsafe capabilities. No remote text, raw schema,
+  hidden tool name, credential, argument or URL is rendered. The eligible
+  list contains approved identifiers only. A partial inventory is discarded.
+  Preview has zero investigative calls, model calls and wiki writes.
+* With no approved templates, use preview to inventory the connection.
+  The default hides all unapproved names. Only if the gateway guarantees
+  all non-denied tool names can be disclosed to the profile audience,
+  add `"inventoryNames":true` to that source. This also requires the
+  matching public or owner release. The preview can then show at most
+  128 non-denied identifiers across sources, property counts, description
+  presence and classification. The truncated count covers additional
+  eligible identifiers for display. Only ASCII letters, numbers, underscores,
+  hyphens and dots are supported, starting with a letter or number, up to 64
+  characters. These labels carry no authority and do not enter the planner
+  or run checkpoint. Start with no safe tools stops with no_safe_tools.
+* `calls` or `discoverycalls` can reduce the configured ceiling. A larger
+  value fails. The preview estimate ranges from zero to the smaller of the
+  effective cap and eligible reads. Model reservations are upper bounds.
+  Source cost remains unknown. Traffic counts JSON body bytes processed,
+  excluding HTTP headers and bodies discarded before reading.
+* Keep `allowedFields` narrow. The subject and object columns must both
+  be permitted. Aggregates also need count. `collection` selects a named
+  array in structuredContent and defaults to rows. For example, the
+  shipped catalog expects `{"structuredContent":{"docsItems":[{"feature":"invoiceLines","tableId":"z17"}]}}`.
+  Only the two approved identifiers enter observations. The gateway must
+  withhold prohibited rows and columns before transfer.
+* `maxRows` can lower the 100-row ceiling and never raises the three-row
+  masked sample cap. `maxResponseBytes` lowers the 65536-byte ceiling for
+  inventory and investigation. Oversize replies are discarded in full.
+  `perMinute` caps investigative reads. Inventory has separate bounds.
+* Omitted `retention` remains `permanent`. Set `none` to block collection.
+  Unknown strings also deny collection. A numeric lifetime in seconds
+  (1 through 31536000) requires an isolated owner profile without workers,
+  assistants, models, maintenance or publication. The shortest configured
+  lifetime covers the entire run, including history, corrections and
+  derived answers. Refresh cannot extend it. Record the current generation
+  and `retainUntil` from status before expiry. All reads then fail with
+  `retention_expired`. A confirmed owner cancel with that exact generation
+  after expiry compacts the run to a replay-prevention tombstone. This
+  removes corrections too. Read operations never delete files. For an
+  erasure deadline use independently expiring storage including backups,
+  temporary files and logs. Otherwise decline the source. Run
+  `python3 -B tests/wikiDiscoveryRetention.py` to exercise these boundaries.
+* With single-recipient catalog planning, set both `planningModel` and `planningUrl` on
+  consenting sources to the exact approved recipient. Without a match
+  that source cannot contribute to a planner request.
+* Input schemas are pinned including property order. Inspection stops at
+  depth 8, 256 values, 64 keys or items per container and 2048 characters
+  per string. References, patterns and defaults are unsupported. Arguments
+  must be fixed, declared, flat identifiers, numbers or booleans. A
+  destructive or explicitly non-read hint can veto a call. A positive
+  read hint grants nothing. Generic command and tool dispatch are excluded.
+
+For a reproducible local exercise run `python3 -B tests/wikiDiscoveryInventory.py`.
+It creates two disposable SQLite databases, read-only MCP views, profiles
+and ephemeral listeners. It also checks the shipped catalog with its URL
+rebound to a local test port. See the [phase 1 results](WIKI-DISCOVERY-REPORT.md#phase-1-inventory-and-authorization).
+
+## Operate
+
+Use the dedicated job from this checkout. Only a configured defaultAccess of
+rw and control true permit an implicit writable start. Otherwise pass
+`wikiaccess=rw` explicitly. A matching installed package exposes the same
+job as `mini-a wikidiscover=true` and accepts `dryrun=true` for preview.
+
+```sh
+ojob utils/wikiDiscover.yaml dryrun=true
+ojob utils/wikiDiscover.yaml
+ojob utils/wikiOps.yaml operation=discovery.status wikiroot=/data/wiki
+ojob utils/wikiOps.yaml operation=discovery.query wikiroot=/data/wiki params='{"question":"What does invoice map to?"}'
+```
+
+For programmatic use load `js/wiki/mini-a-wikiops.js` from the package.
+Construct `new MiniAWikiOps({ wikiroot: root, wikiaccess: "ro" })`, call
+`runner.spec("discovery.query", { subject: "invoice" })` and pass the result
+to `runner.execute(spec)`. Writes require rw and a second argument
+`{ confirm: true }`. The generic job accepts JSON or SLON in params and
+requires `confirm=true` for writes. For example, `params='(runId: trial)'`
+selects a fresh named run. The default ID is `default`.
+
+| Operation suffix | Use |
+| --- | --- |
+| policy | Inspect effective settings and local restrictions offline. |
+| preview | Inspect eligibility, skipped sources and call ceiling without investigation or writes. |
+| start | Optional goal, introduction, deferral and a reduced calls ceiling. A repeated ID returns the existing receipt. |
+| status | Inspect budget, deadline, observations, pending questions and publication. |
+| pause, resume, cancel | Use another process while a call is running. Pause allows an in-flight reply to finish. Cancel discards it. Resume keeps the original deadline. |
+| redirect, clarify | Set goal and optionally calls for an active queue. Clarify can also defer a question. Use refresh for a new investigation. |
+| refresh | Full or incremental recheck with a new run budget, retaining up to eight prior generations. |
+| query | Filter by domain, source, subject, predicate, object, id or evidence. Use offset and limit for paging and asOf for epoch milliseconds. |
+| correct | Provide claim ID, reviewer and proposed identifier value to quarantine a claim. |
+| review | Provide claim ID, reviewer and decision dismissed or sustained. A sustained dispute stays quarantined. Reviewer names are operator-supplied. |
+| history | List generation times, corrections and claims. |
+| export | Choose format json, graph, markdown, jsonld, rdf (N-Triples) or turtle. Use the JS result's data field for machine-readable output. |
+
+Question patterns include “What does invoice map to?”, “What follows submit?”,
+“What precedes submit?” and “What requires submit?”. Only an unambiguous
+documented answer includes a citation. An unknown response can still contain
+candidates for review. The STDIO job `mcps/mcp-wiki-discovery.yaml` binds
+wikiroot and runid at startup and exposes only consult-evidence. It grants
+no operational authority.
+
+### Operator interfaces
+
+The local console accepts `/wiki discovery status` and other suffixes with
+optional JSON or SLON. WikiMan shows Discovery with a configured profile.
+The guided form asks for run-specific inputs and supports `/back`. Enable
+Advanced options for arbitrary operation parameters. The dedicated job and
+the `wikidiscover=true` shortcut accept `discoveryoperation` and
+`discoveryparams`. An explicit write needs `confirm=true`. With no operation,
+the existing single-switch start and interactive approval flow are unchanged.
+`dryrun=true` forces preview and `discoverypolicy=true` forces offline inspection.
+
+For a configured fixture with source ID `docs`, inspect a subset and
+start a named investigation with a lower call ceiling.
+
+```sh
+ojob utils/wikiDiscover.yaml discoveryoperation=preview discoveryparams='{"sources":["docs"]}'
+ojob utils/wikiDiscover.yaml discoveryoperation=start discoveryparams='{"runId":"trial","sources":["docs"],"calls":1}' confirm=true
+ojob utils/wikiDiscover.yaml discoveryoperation=query discoveryparams='(runId: trial, subject: invoice)'
+ojob utils/wikiDiscover.yaml discoveryoperation=history discoveryparams='{"runId":"trial"}'
+```
+
+A nonempty `sources` array narrows the approved inventory. Omission selects
+all sources on a new run and keeps the previous selection on refresh.
+Use full refresh to replace or expand the selection with already configured
+IDs. It inventories again, applies the current limits and observes any
+approval requirement. Previous generations remain available through
+history. Selection is a work filter. It cannot revoke historical access.
+Changing administrator grants or adding a connection to the profile
+invalidates the old scope. Preview again and start with a fresh ID.
+Redirect ranks remaining tasks. Refresh accepts new context. Resume checks
+the queue and ceilings before increasing an eligible call budget.
+
+In Studio, open Discovery on a matching public wiki with an administrator
+session. Enter the run ID and choose Sources, then start. While the request
+runs, status polling shows progress. Pause or cancel the displayed
+generation. Switching views stops polling and leaves server work running.
+Return to Run overview with the same ID. Cancel the run explicitly to
+discard an outstanding reply. Closing the HTTP request cannot retract
+a dispatched call. Avoid overlapping Studio maintenance.
+
+Use Investigations for provisional gains and losses. Calls per current fact
+is a ratio for this generation and includes failed calls. Reused evidence
+may contribute facts without new calls. Prices are unknown. Use Questions
+to answer or defer. From Run history expand a claim, propose a correction
+or review a pending one. The `revision` from history is checked under the
+writer lock. On conflict reload history before deciding. Older API callers
+can omit this field. By default reviewer names are self-reported. For a dedicated operator
+process, have the trusted launcher set `MINIA_DISCOVERY_REVIEWER` to that
+operator's identifier. Mismatching names are denied and matching records
+are marked bound in history. Do not share that process among operators.
+The binding identifies the process principal and does not authenticate
+the human holding a shared Studio token. Published pages retain their bytes.
+
+In Graph choose Explore discovery evidence, or use Ontology in Discovery.
+Filter before paging with `view=ontology` and `layer` set to `conceptual`,
+`technical`, `functional`, `cross-source`, `uncertainty` or `evidence`.
+Omit layer for all predicates. Evidence expands observation details.
+Use As of for epoch milliseconds. Follow an edge to its target scope
+at the same time or open a hash-checked Graph V2 document reference.
+Only the discovery view queries claims. Ordinary graph IDs are unchanged.
+
+### Scoped operator MCP
+
+The separate STDIO descriptor `mcps/mcp-wiki-discovery-control.yaml` is
+for a trusted operator client only. Never register it as an investigative
+source, an agent tool or an unrestricted network endpoint. Bind a wiki
+and a run at launch. Set `MINIA_DISCOVERY_OPERATIONS` on this process only.
+Unlisted actions are denied. A read-only binding can be launched with
+
+```sh
+MINIA_DISCOVERY_OPERATIONS=query,status,history ojob mcps/mcp-wiki-discovery-control.yaml wikiroot=/data/wiki runid=trial
+```
+
+Call `discovery-operation` with `{"action":"query","parameters":{"subject":"invoice"}}`.
+Caller-supplied run IDs are rejected. To grant a control, list that action
+explicitly and launch with `wikiaccess=rw` under a control-enabled profile.
+Each write requires a top-level boolean `confirm` set to true. Treat
+`resume` as approval authority. Keep the existing consult-evidence server
+for read-only agent use. Stop the operator process to remove its grants.
+
+## Export a public snapshot
+
+Use the same profile and primary wiki as the run. The dedicated job
+returns JSON with `ok`, `format` and `data`. Save only `data` for readers
+of the native format. For example, on a configured public default run
+
+```sh
+ojob utils/wikiDiscover.yaml discoveryoperation=export discoveryparams='{"format":"jsonld","view":"ontology"}'
+ojob utils/wikiDiscover.yaml discoveryoperation=export discoveryparams='(format: turtle, view: ontology)'
+```
+
+Choose `json` for claims and observations, `graph` for directed edges
+and observations, or `markdown` for a cited list. `rdf` emits N-Triples
+and `turtle` uses that same valid Turtle subset. `jsonld` uses expanded
+IRIs and an empty local context. No remote resolver or OWL inference
+is needed. The generic `utils/wikiOps.yaml` prints a human-readable tree.
+
+Use `view:"ontology"` to distinguish type and alias IDs. In this view
+Markdown and RDF also resolve the observation IDs to a source, tool,
+lineage and time, plus line and revision when present. Observation times
+are epoch milliseconds. RDF times, line numbers and cardinality values
+are integers. Default graph identities and default RDF triples are
+unchanged. Claim IDs are stable across formats. Cross-source mappings
+retain their target domain and require independent evidence.
+
+Exports cover one run. Optional `asOf` selects a historical snapshot.
+Current access, corrections and source integrity still apply. Owner
+and mixed private profiles cannot export. Only documented claims and
+their cited observations are included. An empty set can be valid.
+Use query for subject, source or domain filters. Export rejects such
+parameters to prevent an unintended whole-run disclosure. The service
+rejects malformed identifiers before rendering. It never writes a
+download into the wiki. Any saved public copy will outlive revocation.
+
+For an offline check, install RDFLib 7.6.0 in a separate test environment
+and run `python3 -B tests/wikiDiscoveryPortable.py`. The runtime has no
+RDF dependency. The [acceptance report](WIKI-DISCOVERY-REPORT.md#phase-8-export-and-evaluation)
+links the comparison scripts and measured limits.
+
+## Recovery and rollback
+
+There is no migration of prior Markdown, indexes or graph IDs. Start writes
+version 1 state outside the wiki. Unsupported versions fail closed. Policy
+changes invalidate existing run access. Use a new run ID after a scope
+change. An interrupted reservation remains uncertain until its lease expires.
+Resume skips that call. Repeat start to recover pending publication using
+the journal and hash. On conflict, inspect both copies and preserve the
+human page. No page is replaced, even on refresh. Reindex separately when
+using an existing published retrieval index.
+
+Run `python3 -B tests/wikiDiscoveryUpgrade.py` to alternate pinned and new
+readers through an interrupted publication. Before rollback compact expired
+owner runs and retain any external expiry controls. Older builds cannot
+interpret the new protocol, lease or enrichment options. Stop discovery
+clients, disable the profile and restart Studio.
+Existing wikis remain readable. Preserve the external state directory and
+operator policy together under their original access controls. Verify hashes
+and human edits before manually archiving any generated snapshots. Removing
+the profile cannot recall public Markdown. See the [acceptance report](WIKI-DISCOVERY-REPORT.md)
+and [progress record](WIKI-DISCOVERY-PROGRESS.md) before considering deployment.
+
+## Optional local planning
+
+The deterministic path needs no model. An administrator may add this top-level
+profile field for a separately authorised, unmetered local chat gateway.
+
+```json
+{
+  "planner": {
+    "url": "http://127.0.0.1:8124/v1/chat/completions",
+    "model": "fixture",
+    "terms": ["reconcile"],
+    "inputTokens": 2048,
+    "outputTokens": 64,
+    "enforcedLimits": true,
+    "zeroCost": true
+  }
+}
+```
+
+Set `planningModel` to that exact model on each consenting source. Use only a
+gateway that independently enforces the model, zero charges, tokenizer limits,
+workload timeout and privacy restrictions. No inherited provider, Decision or
+embedding configuration is used. Preview reports the maximum model calls.
+Start or refresh may reserve one call and the entire token allowance to rank
+2–16 approved choices. Only domain, predicate, collection kind, slot number
+and allowlisted goal terms are sent. The model cannot add tools, change
+arguments or authorise a call. It must return a permutation of all slot
+numbers, its exact model and token usage. A malformed or ambiguous response
+pauses the run with the reservation held. Inspect the gateway before resuming.
+Resume uses the existing queue without another model call. The scripted gateway checks failures. An isolated gemma4:e2b trial
+found no ranking improvement. Keep deterministic ordering for similar
+workloads. The separate Decision experiment lost correct answers and
+was removed. See the [measured comparison](WIKI-DISCOVERY-REPORT.md#optional-decision-prioritisation).
+Paid gateways remain unverified.
+
+### Choose among explicit planner gateways
+
+An optional `planner.alternatives` array accepts up to three additional
+complete planner configurations, each without nested alternatives.
+Set `maxChoices` on a planner to bound the number of labels it can rank
+(2–16, default 16). For example, give the smaller model maxChoices 2
+and inputTokens 1024, and the larger model maxChoices 16 and inputTokens
+4096. Both must still enforce zero charges, context and workload limits.
+Use source-level grants like the following **instead of** planningModel
+and planningUrl to approve multiple recipients.
+
+```json
+{
+  "planningProviders": [
+    {"model":"small","url":"http://127.0.0.1:8125/v1/chat/completions"},
+    {"model":"large","url":"http://127.0.0.1:8126/v1/chat/completions"}
+  ]
+}
+```
+
+With alternatives, even a single planningModel needs an exact planningUrl.
+Each candidate sees only its authorised slots and terms. Among candidates
+that fit the request, prefer greater eligible coverage, then the smaller
+token reservation, then configuration order. Preview shows planningModel
+and maxTokens when a call fits. A failed reply holds the reservation and
+never falls through to another provider. This is a token budget comparison
+for zero-charge endpoints. It does not estimate provider prices.
+Run `python3 -B tests/wikiDiscoveryRoutes.py` for the local routing fixture.
+
+## Use cited guidance in ordinary tasks
+
+Run `python3 -B tests/wikiDiscoveryTasks.py` and
+`python3 -B tests/wikiDiscoveryActions.py` from the checkout for the
+paired MiniAEval replay and the executor failure scenario. The scripts use
+disposable gateways and scripted model replies. They require no live keys.
+The second example obtains a tool name and field from documentation,
+uses a value from the task, then retrieves the cited failure procedure
+after the simulated application reports an error.
+
+For a dedicated trusted local agent, add this top-level field to the
+discovery profile before starting the run. Use the actual public source,
+run ID, model and exact loopback OpenAI-compatible base URL.
+
+```json
+{
+  "assist": {
+    "runId": "default",
+    "source": "docs",
+    "model": "fixture",
+    "url": "http://127.0.0.1:8125"
+  }
+}
+```
+
+Enable `MINIA_DISCOVERY_ASSIST=true` only in the intended process with
+MINIA_DISCOVERY_PROFILE set. Use the ordinary agent executor with
+`usewiki=true`, the same primary filesystem wikiroot and the specified
+main model. Keep low-cost switching off. Use only material approved for
+permanent public release, including model history, prompts and traces.
+This switch does not enable discovery calls, capture, planning, online
+Dream, action execution or skill generation. A different profile requires
+a new run. Unset the switch and start a fresh session to disable assistance
+without changing the stored scope.
+
+The executor checks up to three initial turns, a 4 MiB run file, 512
+observations, three linked workflow steps and at most 12 rows or 2048
+JSON characters per turn. Use a single exact identifier such as
+`Plan submit`. Guidance starts with the first step, expands on later
+turns and focuses on documented onFailure relations after an error.
+Missing, disputed, tentative, stale or ambiguous steps produce no advice.
+The deterministic query service remains available separately. No context
+is added to the web, chatbot or worker execution paths by this feature.
+
+A tool suggestion requires an unambiguous registered MCP tool, its closed
+input schema, documented required field names and an allowing policy.
+The executor never derives argument values from the discovery selector.
+At dispatch it checks the ordinary policy and handoff, the snapshot and
+expiry, and the current tool catalog and arguments before using a cached
+or live result. A guarded action requires a single complete catalog page
+and gets one dispatch attempt. If validation fails, recheck access and
+schema in a fresh session. A discovery read grant cannot authorize a task
+operation. Documentation is advisory and does not prove execution.
+Model-generated prose still needs citation review.
+
+## Query the typed ontology
+
+Run `python3 -B tests/wikiDiscoveryOntology.py` from the checkout for
+a disposable example with indexing, scoped queries and the STDIO reader.
+Run `python3 -B tests/wikiDiscoveryHypotheses.py` for the two-call investigation
+comparison. Both use local fixtures. Their temporary directories are discarded.
+
+For an existing run, use `discovery.query` through WikiOps. The following
+examples are JSON values for `params`. The STDIO `consult-evidence` tool
+also supports the same proof, identifier and edge lookups for its bound run.
+
+| Parameters | Result |
+|---|---|
+| `{"view":"ontology","source":"guide","domain":"billing","limit":20}` | Directed edges, node roles, assertion states, observation IDs and verified page links |
+| `{"subject":"Bill","instanceOf":"Record","domain":"billing","source":"guide"}` | Proof through one unambiguous alias, an explicit type and documented parents |
+| `{"question":"What does submit require?"}` | Documented prerequisite with citation |
+| `{"question":"What requires invoice?"}` | Inverse lookup, preserving the recorded direction |
+| `{"question":"What should I do if submit fails?"}` | Documented failure procedure |
+| `{"question":"Which tool does submit use?"}` | Tool label in the documentation, with no operational grant |
+| `{"question":"What argument does submit take?"}` | Documented field name |
+| `{"question":"What is the outcome of submit?"}` | Documented outcome |
+| `{"subject":"invoiceLines","predicate":"mapsTo"}` | Forward mapping or an explicit unknown |
+| `{"object":"z17","predicate":"mapsTo"}` | Incoming mappings without reversing any claim |
+
+Questions use bounded English forms and exact case-sensitive identifiers.
+Unknown forms and ambiguous results return `unknown`. Use structured filters
+for multiple matches. Querying tool documentation never contacts the tool.
+
+The equivalent SLON proof request is
+`(subject: Bill, instanceOf: Record, domain: billing, source: guide)`.
+To inspect one assertion pass its `id`. To find claims citing or contesting
+one observation pass its ID in `evidence`. Use `discovery.history` with
+`id` to filter the transition log. The current snapshot is still reported.
+An optional `asOf` uses epoch milliseconds. Current access and corrections
+apply even when reading old evidence. Retrieval has no planner, network,
+index build or embedding step.
+
+An administrator can review the following lines as local evidence. Include
+the full file digest and approved line numbers as described above.
+
+```text
+Bill is an alias of invoice
+invoice is a Artifact
+Artifact is a subtype of Record
+invoice requires account
+invoice precedes review
+review when valid
+review on failure inspect
+review has outcome decision
+mapsTo has maximum cardinality 1
+invoiceLines does not map to invoiceLinesArchive
+```
+
+These declarations produce `aliasOf`, `type`, `subClassOf`, `requires`,
+`nextStep`, `condition`, `onFailure`, `outcome`, `maxCardinality` and
+`notMapsTo` respectively. The same predicate names work with reviewed
+MCP pairs. Declare a maximum as a canonical nonnegative decimal identifier
+of at most nine digits. It constrains the number of distinct targets per
+subject in that source and domain. Conflicting declarations or documented
+violations suppress the constraint. No sample establishes a universal rule.
+Use the exact grammar for reviewed lines. General prose has no authority.
+
+The proof above returns `Bill is a Record` with evidence for all three
+steps. A type and an entity named Artifact have distinct typed IDs.
+Membership visits at most 128 paths with at most twelve edges each.
+An absent proof returns `unknown`. Ambiguous aliases, cycles, unsupported
+directions, unresolved checks and disputed premises cannot supply proof.
+An ontology page can include candidates and disputes for inspection.
+Only a documented assertion can answer a factual query. A documented
+sequence remains advisory.
+
+A mapping observation prioritises eligible opposing checks and, for a
+cross-source mapping, a target type check. Tentative observations also
+prioritise direct documentation. The pending queue changes order only.
+No new arguments, calls beyond the cap or extra grants are created.
+Consult `rounds[].checks` for the prioritised templates. A registered
+unavailable denial prevents a positive conclusion. A documented denial
+rejects a matching tentative mapping. Opposed documented statements
+produce a dispute. A new refresh can reopen the same stable claim.
+The transition log stores evidence references, reasons and recorded times
+within retained generations. Empty negative results never establish a fact.
+
+Existing Graph V2 IDs remain unchanged. After the usual structural build
+and reindex, `links` resolve to the generated snapshot and reviewed source
+documents by `doc:` path. The service derives these references from the
+publication receipt and hashes. It does not rebuild the index or assert
+that the index is up to date. A changed generated page loses its links.
+Old receipts without source bindings need a new reviewed run for source
+links. Use `view:"ontology"` on graph or RDF exports for separate role IDs.
+Existing export requests keep their original entity IDs. Cardinality values
+are integers. Only supported facts enter the export.
+
+## Evidence and refresh
+
+For an explicit cross-domain declaration, add `"targetSource":"db"` to a
+reviewed `mapsTo` rule. The named source must independently document the
+object's `type` under a distinct lineage. Results cite both observations.
+The mapping records what was documented. It does not establish a runtime
+database read. Missing, copied, contested or expired evidence prevents a
+factual answer. A budget stop with an unchecked rival predicate does too.
+
+Query with `{"workflow":"submit","source":"docs","limit":2}` to follow a
+documented sequence. Use the returned continuation as the next starting
+step. At most twelve steps are returned. The predicates nextStep, requires,
+condition, outcome, onFailure, argument and tool are advisory. A tool label
+never invokes the tool. Missing or disputed steps return unknown. Studio
+supports these lookups and expansion of a claim's destination, preserving
+its source, domain and historical time. Expansion replaces the current
+filters. The graph tab links to the evidence view.
+
+Full refresh is the default. To enable bounded reuse set `recheckSeconds`
+on the source (1–86400) and pass `{"incremental":true}` to discovery.refresh.
+The gateway must change the tool's `_meta["mini-a/revision"]` identifier for
+every relevant change and report the same value on tools/list and tools/call.
+The service stores its digest. Missing inventory revisions require a read.
+A mismatch discards the reply. A matching revision can reuse complete rows
+only within both the recheck and freshness intervals. This preserves their
+original timestamps. Inventory is always repeated. There is no snapshot
+transaction with the source, so a change after inventory can remain unseen
+until the next check. Use full refresh for gateways without reliable revisions.
+
+## Maintain a discovery run
+
+Run `python3 -B tests/wikiDiscoveryMaintenance.py` from the checkout for
+a disposable end-to-end example. It exercises all five job triggers and
+ordinary wiki searches. `python3 -B tests/wikiDiscoveryContinuity.py`
+covers retention, corrections, overlapping jobs and template reuse.
+`python3 -B tests/wikiDiscoveryRefresh.py` compares full and incremental
+reads on six snapshots. All three use Python's standard library and local
+OpenAF. No live model or external application is needed.
+
+Maintenance is off by default. To enable it in an isolated public-data
+pilot, add the following top-level member to a reviewed profile **before**
+starting the run. Use a new run ID after a policy or source grant change.
+Use a private state directory (POSIX mode 0700), a dedicated OS user,
+`control=true`, `defaultAccess=rw` and trusted local jobs. Keep the
+profile, state directory and job output outside wiki and Studio roots.
+The online job requires a planner-free profile without an approval queue.
+It never uses model credentials or publishes a page. Manual operations
+retain their original approval and publication rules.
+
+```json
+{
+  "maintenance": {
+    "runId": "watch",
+    "historySeconds": 604800,
+    "dream": true,
+    "capture": ["invoice", "missingterm"],
+    "online": {
+      "modes": ["scheduled", "change", "idle", "onlineDream"],
+      "calls": 1,
+      "dailyCalls": 3,
+      "seconds": 15,
+      "intervalSeconds": 900,
+      "idleSeconds": 600
+    }
+  }
+}
+```
+
+Omit `online` for offline-only use. Remove any modes that should not be
+authorised. The operator invokes **one** job per tick. No daemon is
+installed. Use an existing local scheduler or source-change notification
+to invoke the chosen command. Each invocation checks policy again.
+
+| Command | Effect |
+|---|---|
+| `ojob utils/wikiDiscoveryMaintenance.yaml trigger=scheduled` | Start the configured run or incrementally refresh it. |
+| `ojob utils/wikiDiscoveryMaintenance.yaml trigger=change` | Probe inventory and skip a new generation if all observations remain reusable. |
+| `ojob utils/wikiDiscoveryMaintenance.yaml trigger=idle` | Run only if the host-maintained activity file has been quiet long enough. |
+| `ojob utils/wikiDiscoveryMaintenance.yaml trigger=dream` | Consolidate an existing completed run locally and return the private review. |
+| `ojob utils/wikiDiscoveryMaintenance.yaml trigger=onlineDream` | Explicitly fund an incremental investigation, independent of offline Dream. |
+
+For idle mode the operator's activity monitor must keep the modification
+time of the regular file `activity` in the state directory current.
+A missing marker is an error. Recheck activity before each batch. Already
+dispatched reads can finish. Do not enable this mode without a reliable
+activity signal. Change mode can poll revisions but cannot detect silent
+behaviour changes until the recheck interval. Configure `recheckSeconds`
+on each applicable source. Missing revisions, outstanding disputes,
+unresolved links and worker observations require fresh reads. A newly
+available approved template participates on the next inventory.
+
+All online modes share one minimum interval, one active lease and one
+rolling 24-hour call allowance per wiki and store. Their calls and seconds
+must fit the profile caps. Reserve the full job allowance before inventory.
+Charge actual investigative calls on certain completion and hold the full
+reservation after a crash or ambiguous result. The ordinary source limits
+still apply. Inventory requests count separately. A job that returns
+`not_due`, `active` or `daily_budget` does no new investigation.
+A busy writer or an unfinished generation requires later inspection.
+Use status and resume under the original limits. A trigger cannot bypass
+a pause, pending approval or cancellation.
+
+Only the designated run rotates completed history, retaining up to eight
+prior generations within historySeconds. Reads hide expired generations.
+The next checkpoint or offline consolidation removes them from the active
+file. This window also expires review entries and strategy records. It
+does not delete the current evidence, human corrections, publication
+receipts, old scope files or backups. Only use sources authorised for
+permanent retention. `asOf` takes epoch milliseconds. History reports
+generation starts, completion times and the next generation boundary.
+Current corrections and permissions govern historical answers too.
+
+Strategy records retain source/template IDs, call cost, successes, failures
+and expiry inside the run's policy scope. Refresh breaks ties between
+equally ranked candidates using the previous outcomes. It always gets
+arguments and schemas from the live approved contract. Strategy records
+never grant access. A successful read alone cannot establish a relationship.
+
+### Session observations and offline Dream
+
+Set `MINIA_DISCOVERY_CAPTURE=true` only in a dedicated trusted session
+whose users have consented. The profile also needs dream and a capture
+list of up to 64 approved public topic identifiers. The ordinary wiki
+tool records only exact topics in that list, the time and a hit or gap.
+Use a complete, non-regex search with `wiki=primary` on a writable
+local manager. Agentic searches and mounted wikis are excluded. Search
+results and traces do not include the queue. Capture is best effort
+during writer contention. Never use confidential topic labels.
+
+Offline Dream runs the dedicated MiniADreams consolidation method.
+It rechecks the current local profile and pinned documents, reassesses
+claims and gaps, and compares deduplicated session topics with documented
+subjects. The local operator receives `cited_subject_available` or
+`needs_evidence`. Neither result promotes a search hit or initiates a
+call. Keep the review output private. No automatic transfer to a planner,
+wiki page or online job occurs. Ordinary Dream and its preserve/manage
+settings remain independent. Discovery never takes over Dream's index
+receipts.
+
+To disable, stop the external ticks, unset MINIA_DISCOVERY_CAPTURE and
+drain active leases. Keep the original profile with its matching state
+if historical access is needed. Restore the pre-maintenance profile and
+store together for rollback. Older code rejects the maintenance key.
+Retain reviewed corrections and edited pages. Never reset a live budget
+by swapping stores.
+
+## Single-owner isolation
+
+For a standalone POSIX process with a dedicated OS account, set
+`"audience":"owner"`, `"publish":false`, omit planner and replace publicRelease
+with `"ownerRelease":true` on every source. Use mode 0700 on the wiki and store,
+and 0600 or 0400 on the profile. Keep parent directories trusted. Use only
+trusted JS with `runner.execute(spec, { localOwner: true, confirm: true })`
+for controls and omit confirm for reads. This is a local process capability.
+Never forward it from untrusted request fields or share that process.
+Studio, exports, publication and model use are unavailable in this mode.
+There is no shared-user ACL, encryption, erasure or backup management.
+Use disposable data without retention obligations for this pilot.
+
+## Owner-only discovery beside a shared wiki
+
+Set `"audience":"shared"` for a shared root with a dedicated private
+side store. Keep all owner-mode requirements except mode 0700 on the
+wiki root itself. Each source must allow exactly one of `publicRelease`
+and `ownerRelease`. The entire run, including all derived claims, counts,
+histories and even public-source observations, is restricted to the local
+owner. Other readers receive `scope_denied` before inventory. No Markdown,
+model calls or exports are permitted. Store confidential manuals outside
+the shared tree. The operator must control the parent directories and
+process. Do not grant the local capability to a browser or MCP client.
+There is no multi-user identity provider or per-reader filtered subset.
+Changing the release policy invalidates the run. Remove old private state
+under the operator's retention policy. No automatic secure erasure occurs.
+
+## Deferred approval
+
+Add `"requireApproval":true` at the profile root to queue investigative
+work until reviewed. This mode requires deterministic ranking and full
+refresh. Start or refresh inventories the gateway and saves a paused run.
+Status returns the requested source/template pairs, limit and approval ID.
+Inspect the fixed arguments in the trusted profile. Use **Review and resume**
+in Studio or pass the ID in `params` to discovery.resume with write access
+and confirmation. Cancel to discard the request. The approval ID identifies
+the pending request and does not confer control authority or authenticate
+a second reviewer. Approval rechecks the inventory and begins the execution
+deadline. A changed set of eligible tools requires a new review. Ordinary
+pause/resume preserves the existing deadline. Refresh needs fresh approval.
