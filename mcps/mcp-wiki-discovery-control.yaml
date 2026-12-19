@@ -1,0 +1,57 @@
+help:
+  text: |
+    Dedicated operator STDIO only. Set MINIA_DISCOVERY_OPERATIONS to comma-separated
+    actions and bind wikiroot and runid at launch. Writes also need wikiaccess=rw
+    and confirm=true per call. Never attach this server to an autonomous agent.
+include:
+- oJobMCP.yaml
+ojob:
+  logToConsole: false
+  daemon: true
+todo:
+- Bind operator
+- (stdioMCP ):
+    serverInfo:
+      name: mini-a-discovery-operator
+      version: 1.0.0
+  ((fnsMeta)):
+    discovery-operation:
+      name: discovery-operation
+      description: Run an explicitly granted Wiki Discovery operation for the bound run.
+      inputSchema:
+        type: object
+        additionalProperties: false
+        required: [action]
+        properties:
+          action:
+            type: string
+            enum: [policy, preview, start, refresh, status, pause, resume, cancel, redirect, clarify, correct, review, query, history, export]
+          parameters:
+            type: object
+          confirm:
+            type: boolean
+  ((fns    )):
+    discovery-operation: Operate discovery
+jobs:
+- name: Bind operator
+  exec: |
+    var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
+    loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    global.__discoveryOperator = {
+      runId: args.runid,
+      grants: String(getEnv("MINIA_DISCOVERY_OPERATIONS") || "").split(","),
+      runner: new MiniAWikiOps({ wikiroot: args.wikiroot, wikiaccess: args.wikiaccess || "ro", fileallow: args.fileallow })
+    }
+- name: Operate discovery
+  exec: |
+    var binding = global.__discoveryOperator
+    if (!isString(binding.runId) || !binding.grants.includes(args.action)) return { ok: false, error: "scope_denied" }
+    try {
+      var params = isDef(args.parameters) ? args.parameters : {}
+      if (!isMap(params) || isDef(params.runId)) return { ok: false, error: "invalid_parameters" }
+      params.runId = binding.runId
+      var spec = binding.runner.spec("discovery." + args.action, params)
+      return binding.runner.execute(spec, { confirm: args.confirm === true })
+    } catch (e) {
+      return { ok: false, error: "invalid_parameters" }
+    }

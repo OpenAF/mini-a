@@ -281,7 +281,7 @@ function jsonView(value, parent) {
   } catch (_) { view.textContent = JSON.stringify(value, null, 2); view.classList.add("json-fallback"); }
   return view;
 }
-const VIEW_ICONS = { Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
+const VIEW_ICONS = { Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
 // Inline status line; the header message chip keeps the latest non-empty message.
@@ -1320,6 +1320,7 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
   for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
+  if (wiki.discovery) navButton(nav, "Discovery", () => navigate("Discovery")).dataset.view = "Discovery"
   StudioIndicators.crumb(wiki.name, wiki.id)
   StudioIndicators.alert(false)
   StudioIndicators.jobs(Array.from(liveJobs.values()))
@@ -1381,6 +1382,7 @@ async function showView(name, content, pane, path) {
     importPanes.set(currentWiki.id, form)
     return sourcesView(form)
   }
+  if (name === "Discovery" && currentWiki.discovery) return discoveryView(content)
   if (name === "Activity") return jobsView(content);
   if (name === "Maintenance") return maintenanceView(content, pane)
   if (name === "Overview" || name === "Health") {
@@ -2189,6 +2191,13 @@ function themedGraphHtml(html) {
 async function graphView(content) {
   var wikiId = currentWiki.id
   button(content, "Back to pages", () => navigate("Pages"), "back")
+  if (currentWiki.discovery) {
+    var evidence = el("div", undefined, content)
+    button(evidence, "Explore discovery evidence", function() {
+      evidence.replaceChildren()
+      discoveryView(evidence, true)
+    }, "graph")
+  }
   var viewer = el("div", undefined, content)
   var status = el("p", "Opening graph…", viewer)
   status.setAttribute("role", "status")
@@ -4141,4 +4150,322 @@ async function graphBuildControls(content, dream) {
   resumeOverrides.onchange = refreshSubmitControls
   refreshSubmitControls()
   refresh()
+}
+
+// Keep configuration and evidence within the current authenticated wiki view.
+function discoveryView(content, graphOnly) {
+  var wiki = currentWiki
+  var session = StudioApi.mcpSession
+  var panel = el("section", undefined, content)
+  panel.className = "discovery-panel"
+  el("p", graphOnly ? "Explore directed claims. Each expansion rechecks access." :
+    "Preview approved sources before starting. Return to a run by ID to check progress or change its scope.", panel)
+  var sections = row(panel)
+  var controls = row(panel)
+  var run = field(controls, "Run ID", null, "default")
+  var operation = field(controls, "Operation", graphOnly ? ["query"] : ["preview", "policy", "start", "status", "query", "history", "pause", "resume", "cancel", "redirect", "clarify", "correct", "review", "refresh", "export"])
+  var inputs = row(panel)
+  var advanced = field(advancedOptions(panel), "Additional parameters (JSON)", null, "{}")
+  var submit = button(row(panel), "Preview sources", dispatch, "graph")
+  var status = el("p", "Ready for preview.", panel)
+  status.setAttribute("role", "status")
+  var live = row(panel)
+  var output = el("div", undefined, panel)
+  var revision
+  var section
+  var fields = {}
+  var pending = false
+
+  // Keep the most common operations usable without editing JSON.
+  function configure() {
+    var action = operation.value
+    inputs.replaceChildren()
+    fields = {}
+    if (["start", "preview", "refresh"].includes(action)) fields.sources = field(inputs, "Source IDs (comma separated)")
+    if (["start", "refresh", "redirect", "clarify"].includes(action)) fields.goal = field(inputs, "Goal")
+    if (["start", "refresh"].includes(action)) fields.introduction = field(inputs, "Introduction (local ranking only)")
+    if (action === "clarify") fields.defer = field(inputs, "Question", ["Answer", "Defer"])
+    if (["policy", "preview", "start", "resume", "redirect", "refresh"].includes(action)) fields.calls = field(inputs, "Maximum calls")
+    if (action === "resume") fields.approval = field(inputs, "Approval ID (when required)")
+    if (action === "refresh") fields.incremental = field(inputs, "Refresh mode", ["Full", "Reuse current revisions"])
+    if (action === "query") {
+      fields.layer = field(inputs, "Graph layer", ["all", "conceptual", "technical", "functional", "cross-source", "evidence", "uncertainty"])
+      fields.evidence = field(inputs, "Observation ID")
+      fields.predicate = field(inputs, "Predicate")
+      fields.question = field(inputs, "Question")
+      if (!graphOnly) fields.workflow = field(inputs, "Workflow starting step")
+      fields.domain = field(inputs, "Domain")
+      fields.source = field(inputs, "Source")
+      fields.subject = field(inputs, "Subject")
+      fields.asOf = field(inputs, "As of (epoch ms)")
+    }
+    if (["correct", "review"].includes(action)) {
+      fields.claim = field(inputs, "Claim ID")
+      fields.reviewer = field(inputs, "Reviewer")
+      fields.revision = field(inputs, "Review revision from history", null, revision || "")
+      if (action === "correct") fields.value = field(inputs, "Corrected identifier")
+      else fields.decision = field(inputs, "Decision", ["sustained", "dismissed"])
+    }
+    if (action === "export") fields.format = field(inputs, "Format", ["json", "markdown", "graph", "jsonld", "rdf", "turtle"])
+    output.replaceChildren()
+    submit.textContent = action === "preview" ? "Preview sources" : "Run " + action
+    status.textContent = "Ready."
+  }
+
+  // Follow one directed edge at a time through the same scoped query endpoint.
+  function follow(claim, time) {
+    operation.value = "query"
+    configure()
+    advanced.value = "{}"
+    fields.domain.value = claim.targetDomain || claim.domain
+    fields.source.value = claim.targetSource || claim.source
+    fields.subject.value = claim.object
+    if (typeof time === "number") fields.asOf.value = String(time)
+    dispatch()
+  }
+
+  // Keep the machine-readable receipt alongside the evidence trail.
+  function render(result, params) {
+    if (result.revision) revision = result.revision
+    if (result.sources && typeof result.maxCalls === "number") {
+      el("p", "Up to " + result.maxCalls + " reads · " + result.seconds + " seconds · " + (result.control ? "Controls enabled" : "Read only"), output)
+      result.sources.forEach(function(source) {
+        el("p", source.id + " · " + source.domain + " · " + (source.restriction || source.templates + " configured templates"), output)
+      })
+    }
+    if (Array.isArray(result.eligible)) el("p", result.eligible.join(", "), output)
+    if (result.inventory) result.inventory.forEach(function(item) {
+      el("p", item.source + " · " + item.eligible + " eligible of " + item.inspected + " inspected", output)
+      Object.keys(item.omitted).forEach(reason => el("p", human(reason) + " · " + item.omitted[reason], output))
+    })
+    if (result.skipped) result.skipped.forEach(item => el("p", item.source + " · " + human(item.reason), output))
+    if (typeof result.calls === "number") {
+      el("p", "Sources · " + (result.sources ? result.sources.join(", ") : "All configured") +
+        " · " + human(result.reason || result.status), output)
+      el("p", result.explored + " explored · " + result.reused + " reused · " + result.eligible + " eligible", output)
+      el("p", result.calls + " of " + result.limit + " calls · " + result.failures + " failures · " + result.observations + " observations", output)
+      if (typeof result.verified === "number") el("p", result.verified + " documented at completion · " + result.remaining + " remaining", output)
+      var counts = result.counts || {}
+      el("p", (counts.disputed || 0) + " disputed · " + (counts.candidate || 0) + " tentative · " +
+        (counts.stale || 0) + " stale · freshness window " + result.freshnessSeconds + " s", output)
+      if (result.conflict) el("p", "Publication conflict. Review history and preserve local edits.", output)
+      if (result.uncertain) el("p", "Unsettled reservation. Check status before resuming.", output)
+      if (result.budget) el("p", result.budget.received + " bytes received · " + result.budget.workload +
+        " workload units · " + (result.callsPerFact === null ? "No current verified facts" : result.callsPerFact.toFixed(2) + " calls per current fact"), output)
+      if (result.rounds && result.rounds.length) {
+        var rounds = el("details", undefined, output)
+        rounds.open = section === "Investigations"
+        el("summary", "Investigations and provisional gains", rounds)
+        result.rounds.forEach(function(r) {
+          el("p", r.source + "/" + r.tool + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed"), rounds)
+        })
+      }
+      if (result.gap) el("p", "Question " + result.gap.status + " · " + result.gap.reasons.map(reason => human(reason)).join(", "), output)
+      if (result.planning) el("p", "Planning · " + result.planning.status + " · " + result.planning.reserved + " tokens reserved", output)
+    }
+    if (result.approval) {
+      el("p", "Awaiting approval for " + result.requested.join(", "), output)
+      button(output, "Review and resume", function() {
+        operation.value = "resume"
+        configure()
+        advanced.value = "{}"
+        fields.approval.value = result.approval
+        dispatch()
+      }, "graph")
+    }
+    if (result.questions) {
+      result.questions.forEach(q => el("p", q, output))
+      if (section === "Questions" && !result.questions.length) el("p", "No pending questions.", output)
+      if (result.gap?.status === "pending") button(output, "Answer or defer", () => choose("clarify"))
+    }
+    if (result.steps) result.steps.forEach(function(step) {
+      el("h3", step.subject, output)
+      step.relations.forEach(r => el("p", r.predicate + " → " + r.value + " [" + r.evidence.join(", ") + "]", output))
+    })
+    if (result.intervals) {
+      el("p", "Review revision " + result.revision, output)
+      result.intervals.forEach(v => el("p", new Date(v.generation).toISOString() + " → " + (v.until ? new Date(v.until).toISOString() : "current"), output))
+      result.corrections.forEach(function(c) {
+        var author = c.author + (c.authorBound ? " (bound)" : " (self-reported)")
+        var reviewer = c.reviewer ? " by " + c.reviewer + (c.reviewerBound ? " (bound)" : " (self-reported)") : ""
+        el("p", author + " · " + c.claim + " → " + c.value + " · " + c.status + reviewer, output)
+      })
+    }
+    if (result.claims && result.claims.length === 0) el("p", "No matching claims.", output)
+    if (result.claims) result.claims.forEach(function(c) {
+      var edge = el("details", undefined, output)
+      var target = c.targetSource ? c.targetDomain + " / " + c.targetSource + " · " : ""
+      edge.className = "discovery-edge"
+      edge.open = params.layer === "evidence"
+      var title = el("summary", undefined, edge)
+      el("span", c.domain + " / " + c.source + " · " + c.subject, title)
+      el("strong", " → " + c.predicate + " → ", title)
+      el("span", target + c.object + " · " + c.state, title)
+      if (c.reason) el("p", c.reason, edge)
+      el("p", "Claim " + c.id, edge)
+      el("p", "Evidence " + c.evidence.join(", "), edge)
+      el("p", "Observed " + new Date(c.observed).toISOString(), edge)
+      if (params.layer === "evidence") {
+        ;(result.evidence || []).filter(o => c.evidence.includes(o.id))
+          .forEach(o => el("p", o.source + " / " + o.tool + " · " + o.lineage + " · " + new Date(o.observed).toISOString(), edge))
+      }
+      if (c.counterevidence?.length) el("p", "Counterevidence " + c.counterevidence.join(", "), edge)
+      ;(result.links || []).filter(link => link.claim === c.id || c.evidence.includes(link.evidence))
+        .forEach(link => button(edge, link.document, () => navigate("Pages", true, link.document.slice(4)), "pages"))
+      if (!graphOnly && result.intervals) {
+        button(edge, "Correct claim", () => choose("correct", c.id))
+        if (result.corrections.some(r => r.claim === c.id && r.status === "pending")) button(edge, "Review correction", () => choose("review", c.id))
+      }
+      button(edge, "Explore " + c.object, () => follow(c, params.asOf), "graph")
+    })
+    if (result.more) button(output, "Next edges", function() {
+      var page = JSON.parse(advanced.value)
+      page.offset = (params.offset || 0) + result.claims.length
+      advanced.value = JSON.stringify(page)
+      dispatch()
+    })
+    var receipt = el("details", undefined, output)
+    el("summary", "Operation receipt", receipt)
+    var details = el("pre", JSON.stringify(result, null, 2), receipt)
+    details.className = "discovery-result"
+  }
+
+  // Keep the run ID across views. Never carry advanced parameters between actions.
+  function choose(action, claim, layer) {
+    if (pending) return
+    section = undefined
+    operation.value = action
+    advanced.value = "{}"
+    configure()
+    if (claim) fields.claim.value = claim
+    if (layer) fields.layer.value = layer
+  }
+
+  // Discovery has its own durable reservation. Keep navigation and interrupts
+  // independent of the ordinary serialized Studio request queue.
+  function request(action, params, confirm, silent) {
+    var path = "wikis/" + encodeURIComponent(wiki.id) + "/discovery/" + action
+    return StudioApi.perform(path, "POST", { silent: silent }, signal =>
+      StudioApi.send(path, "POST", { params: params, confirm: confirm }, signal))
+  }
+
+  // A single outstanding poll per view. Stop on navigation or session change.
+  function watch(runId, active) {
+    var message = el("span", "Waiting for checkpoint…", live)
+    var buttons = []
+    var busy = false
+    var generation
+    ;["pause", "cancel"].forEach(function(action) {
+      var control = button(live, human(action) + " run", async function() {
+        if (busy || !active()) return
+        busy = true
+        buttons.forEach(b => b.disabled = true)
+        try {
+          if (!await askConfirmation("Confirm " + action + " for " + runId + "?") || !active()) return
+          var result = await request(action, { runId: runId, generation: generation }, true, true)
+          if (active()) message.textContent = result.status || result.error
+        } finally {
+          busy = false
+        }
+      })
+      control.disabled = true
+      buttons.push(control)
+    })
+
+    // Suppress old generations while refresh is inventorying.
+    async function poll() {
+      if (!active()) return
+      try {
+        var state = await request("status", { runId: runId }, false, true)
+        if (!active()) return
+        if (state.ok && !busy) {
+          generation = state.generation
+          message.textContent = state.status + " · " + state.calls + "/" + state.limit + " calls · " + state.remaining + " remaining"
+          buttons.forEach(b => b.disabled = state.status !== "running")
+        }
+      } catch (error) {
+        if (active()) message.textContent = "Status unavailable. Reopen this run to check progress."
+        return
+      }
+      if (active()) setTimeout(poll, 750)
+    }
+    setTimeout(poll, 300)
+  }
+
+  // Suppress stale completions and duplicate submissions, including during approval.
+  async function dispatch() {
+    if (pending) return
+    pending = true
+    var action = operation.value
+    var write = !["preview", "policy", "status", "history", "query", "export"].includes(action)
+    var token = StudioApi.token
+    var version = navigationVersion
+    var watching = true
+    var active = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
+      version === navigationVersion && token === StudioApi.token
+    var elements = panel.querySelectorAll("input, select, button")
+    elements.forEach(item => item.disabled = true)
+    output.replaceChildren()
+    try {
+      var params = JSON.parse(advanced.value)
+      if (!params || Array.isArray(params) || typeof params !== "object") throw new Error("Provide a JSON object.")
+      params.runId = run.value
+      Object.keys(fields).forEach(function(key) {
+        var value = fields[key].value
+        if (key === "layer") {
+          if (value !== "all") params.layer = value
+        } else if (key === "sources") {
+          if (value.trim()) params.sources = value.split(",").map(id => id.trim())
+        } else if (key === "defer") {
+          if (value === "Defer") params.defer = true
+        } else if (key === "incremental") params[key] = value !== "Full"
+        else if (value.length) params[key] = ["calls", "asOf"].includes(key) ? Number(value) : value
+      })
+      if (graphOnly && (params.workflow || params.instanceOf)) throw new Error("Use Discovery for workflow and membership queries.")
+      if (action === "query" && !params.workflow && !params.instanceOf) params.view = "ontology"
+      if (["correct", "review"].includes(action) && !params.revision) throw new Error("Open history to select a current claim.")
+      if (write && writeReason()) throw new Error(writeReason())
+      if (write && !await askConfirmation("Confirm " + action + " for " + run.value + " in " + wiki.name + "?")) {
+        status.textContent = "Cancelled."
+        return
+      }
+      if (!active()) return
+      status.textContent = "Running " + action + "…"
+      if (["start", "refresh", "resume"].includes(action)) watch(params.runId, () => watching && active())
+      var result = await request(action, params, write, false)
+      if (!active()) return
+      if (!result.ok) throw new Error(result.error)
+      status.textContent = result.answer || result.status || (result.eligible?.length === 0 ? "No approved tools." : "Complete.")
+      render(result, params)
+    } catch (error) {
+      if (active()) status.textContent = "Check your profile and parameters. " + error.message
+    } finally {
+      watching = false
+      live.replaceChildren()
+      pending = false
+      elements.forEach(item => item.disabled = false)
+    }
+  }
+
+  // All sections read through the same access-filtered operation service.
+  if (!graphOnly) {
+    ;[["Run overview", "status"], ["Sources", "preview"], ["Investigations", "status"],
+      ["Ontology", "query"], ["Hypotheses", "query", "uncertainty"], ["Questions", "status"],
+      ["Run history", "history"]].forEach(function(item) {
+      button(sections, item[0], function() {
+        choose(item[1], null, item[2])
+        section = item[0]
+        dispatch()
+      }, "graph")
+    })
+  }
+  configure()
+  operation.onchange = () => choose(operation.value)
+  run.oninput = function() {
+    revision = undefined
+    if (fields.revision) fields.revision.value = ""
+    if (fields.approval) fields.approval.value = ""
+    output.replaceChildren()
+    status.textContent = "Ready."
+  }
 }

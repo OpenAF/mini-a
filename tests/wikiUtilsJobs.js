@@ -111,7 +111,7 @@
       var src = fixtureSource()
       try {
         var p = wikiJobsPrepare({ wikiroot: root, mode: "none" }, { log: quiet, homeDir: home })
-        throwsLike(function() { wikiJobsIngestArgs(p, {}) }, /source .* is mandatory/, "missing source throws")
+        throwsLike(function() { wikiJobsIngestArgs(p, {}) }, /An ingestion source is mandatory/, "missing source throws")
         throwsLike(function() { wikiJobsIngestArgs(p, { source: src + "/none" }) }, /Source directory not found/, "missing source folder throws")
         throwsLike(function() { wikiJobsIngestArgs(p, { source: root + "/.." }) }, /must not contain/, "overlapping source and wiki throw")
         var a = wikiJobsIngestArgs(p, { source: src, prune: "true" })

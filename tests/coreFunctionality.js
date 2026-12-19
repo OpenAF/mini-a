@@ -232,7 +232,7 @@
       agent=createAgent();agent.fnI=function(){}
       var args={goal:"is there an openaf opack to read parquet files?",usejsontool:true,usewiki:true,wikiretrievalv2:true,wikimounts:[{name:"first",root:root+"/noise"},{name:"opacks",root:root+"/opacks"}],raw:true,maxsteps:4,usememory:false}
       agent.init(args);agent._use_lc=false
-      agent.llm.promptJSONWithStats=agent.llm.promptWithStats=function(prompt) {
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
         requests++
         if(requests===1) {searches++;return {response:{action:"wiki",params:{op:"search",query:"parquet"}},stats:{}}}
         if(requests===2) {
@@ -264,7 +264,7 @@
       var read = agent._wikiManager.agenticRead.bind(agent._wikiManager)
       agent._wikiManager.agenticSearch = function(q, opts) { searches++; return search(q, opts) }
       agent._wikiManager.agenticRead = function(path, opts) { reads++; return read(path, opts) }
-      agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
         requests++
         if (requests === 2) ow.test.assert(prompt.indexOf("fixture-hit") >= 0, true, "Actual fixture search reaches next model request")
         if (requests === 3) ow.test.assert(prompt.indexOf("fixture-evidence-739") >= 0, true, "Actual fixture content reaches next model request")
@@ -277,7 +277,7 @@
       ow.test.assert(reads, 1, "Read executes exactly once")
       var errorRequests = 0
       agent._wikiManager.agenticSearch = function() { throw new Error("fixture-backend-unavailable") }
-      agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
         errorRequests++
         if (errorRequests === 2) {
           ow.test.assert(prompt.indexOf("fixture-backend-unavailable") >= 0, true, "Retrieval error reaches model")
@@ -316,7 +316,7 @@
               ow.test.assert(params.query, "fixture", "Dispatch preserves graph query")
               return { evidence: "graph-evidence-739" }
             }
-            agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+            agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
               requests++
               if (requests === 2) ow.test.assert(prompt.indexOf("fixture-evidence-739") >= 0, true, "Read content reaches model instead of page listing")
               if (requests === 3) ow.test.assert(prompt.indexOf("graph-evidence-739") >= 0, true, "Graph result reaches model")
@@ -475,7 +475,7 @@
           }, "impossible")
           return prompt
         }
-        agent.llm.promptWithStats = agent.llm.promptJSONWithStats = function() {
+        agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function() {
           dispatches++
           return { response: { action: "think", thought: "Inspecting fixture" }, stats: {} }
         }

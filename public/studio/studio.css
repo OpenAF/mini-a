@@ -494,3 +494,15 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 #browse-status:empty {
   display: none;
 }
+
+.discovery-result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
+
+/* Long evidence identifiers must wrap inside narrow workspace columns. */
+.discovery-panel { min-width: 0; overflow-wrap: anywhere; }
+.discovery-panel label, .discovery-panel input, .discovery-panel select { min-width: 0; max-width: 100%; }
+
+/* Keep directed evidence readable in Graph and Discovery at phone widths. */
+.discovery-edge { margin: 8px 0; padding: 10px; background: var(--field); border: 1px solid var(--border); border-radius: 6px; }
+.discovery-edge summary { cursor: pointer; line-height: 1.7; }
+.discovery-edge summary:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
+.discovery-edge strong { color: var(--accent); }

@@ -16733,9 +16733,15 @@ MiniA.prototype._executeToolWithCache = function(connectionId, toolName, params,
     callParams.returnOutput = true
   }
 
+  // Advice cannot bypass approval, argument validation or a schema change.
+  var guard = this._runtime && this._runtime.discoveryGuards && this._runtime.discoveryGuards[toolName]
+  if (guard && !MiniADiscovery.checkTask(this, guard, connectionId, client, toolName, callParams)) {
+    return { error: "Workflow guidance is no longer applicable. Recheck tool access, schema and arguments." }
+  }
+
   var result = this._invokeMcpTool(connectionId, client, toolInfo || { name: toolName }, callParams, callContext, {
     initialize: true,
-    singleAttempt: toolName === "proxy-dispatch",
+    singleAttempt: !!guard || toolName === "proxy-dispatch",
     proxyEnvelope: toolName === "proxy-dispatch"
   })
   if (toolName === "visualize" && isMap(params) && params.returnOutput !== true) result = this._processDirectDisplayToolResult(toolName, result)
@@ -23513,15 +23519,30 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       // The state snapshot is rendered once via CURRENT STATE: {{{state}}} below -- it is
       // deliberately not also unshifted into progressEntries (that duplicated the entire
       // memory snapshot in "full" inject mode on every step).
+      // Include bounded public advice in the normal prompt budget and
+      // recovery path. Never append it to the goal or persistent context.
+      var stepContext = cachedHookContextBlock
+      if (this._wikiManager && step < 3 && !useLowCost && getEnv("MINIA_DISCOVERY_ASSIST") === "true") {
+        try {
+          loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+          var advice = MiniADiscovery.advise(this, args, step + 1)
+          if (advice) {
+            stepContext += "\nAdvisory documentation only. Rows give subject, relation, value and citation ID. Cite IDs in brackets. Verify prerequisites and permissions. Never infer execution or invent argument values.\n" +
+              this._buildUntrustedPromptBlock("UNTRUSTED_DISCOVERY", advice)
+          }
+        } catch (ignored) {
+          // A denied, stale or unavailable snapshot contributes no prompt data.
+        }
+      }
       var fixedPrompt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
-        goalBlock: cachedGoalBlock, hookContextBlock: cachedHookContextBlock, progress: "", state: stateSnapshot
+        goalBlock: cachedGoalBlock, hookContextBlock: stepContext, progress: "", state: stateSnapshot
       })
       var contextMaxTokens = (getEffectiveContextBudget() || 4000) - (this._memoryPromptTokens || 0)
       var fixedRequestTokens = Math.max(this._estimateTokens(stateSnapshot) + 500, 1000)
       var commsObservation = ""
       var stepRecovery = makeBudgetRecovery(() => {
         var rebuilt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
-          goalBlock: cachedGoalBlock, hookContextBlock: cachedHookContextBlock,
+          goalBlock: cachedGoalBlock, hookContextBlock: stepContext,
           progress: selectPromptContext(promptContextBudget).filter(function(entry) { return entry !== commsObservation }).join("\n"), state: getStateSnapshot()
         })
         if (commsObservation) rebuilt += "\n" + commsObservation
@@ -23533,11 +23554,11 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
         this._prepareHistoryVmProjection(runtime.currentStepNumber)
         if (this._historyVm.contextVirtualization && !this._historyVm.contextVirtualizationShadow &&
             (args.maxcontextdiscovery !== true || args.maxcontext > 0)) {
-          this._prepareContextInvocation(this._getActiveConversationLLM(), cachedGoalBlock + cachedHookContextBlock + stateSnapshot, "executor",
+          this._prepareContextInvocation(this._getActiveConversationLLM(), cachedGoalBlock + stepContext + stateSnapshot, "executor",
             merge(stepRecovery, { progressReserveTokens: Math.min(4096, Math.floor(contextMaxTokens * 0.2)) }, true))
         }
         try { fixedRequestTokens += this._estimateTokens(stringify(this._getActiveConversationLLM().getGPT().getConversation(), __, "")) } catch(ignoreHistoryVmConversationSize) {}
-        fixedRequestTokens += this._estimateTokens(cachedGoalBlock + cachedHookContextBlock)
+        fixedRequestTokens += this._estimateTokens(cachedGoalBlock + stepContext)
         fixedRequestTokens += this._estimateTokens(stringify(this.mcpTools || [], __, ""))
       }
       // Resolve headroom after any VM projection has compacted provider history.
@@ -23583,7 +23604,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       var progressEntries = selectPromptContext(promptContextBudget)
       var prompt = $t(this._STEP_PROMPT_TEMPLATE.trim(), {
         goalBlock      : cachedGoalBlock,
-        hookContextBlock: cachedHookContextBlock,
+        hookContextBlock: stepContext,
         progress       : progressEntries.join("\n"),
         state          : stateSnapshot
       })

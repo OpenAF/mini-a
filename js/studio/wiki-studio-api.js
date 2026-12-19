@@ -22,6 +22,15 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
   if (role === "admin" && w.root) {
+    // Hide the workspace on unrelated roots and private owner profiles.
+    if (getEnv("MINIA_DISCOVERY_PROFILE")) {
+      try {
+        var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access })
+        if (runner.execute(runner.spec("discovery.policy", {})).ok) result.discovery = true
+      } catch (ignored) {
+        delete result.discovery
+      }
+    }
     try {
       result.dreamwikipolicy = MiniAWikiManager.dreamPolicy({ wikiroot: w.root })
     } catch(e) {
@@ -138,6 +147,19 @@ WikiStudioServer.prototype.dispatch = function(req) {
         })
         return {items:items}
       })
+    }
+    // Discovery coordinates its own writes. Do not hold Studio locks during MCP requests.
+    if (p.length === 6 && p[4] === "discovery" && req.method === "POST") {
+      WikiStudio.authorize(role, "admin")
+      WikiStudio.assert(!!getEnv("MINIA_DISCOVERY_PROFILE"), 403, "disabled", "Configure a discovery profile first")
+      this.registry.verify(w)
+      WikiStudio.fields(body, ["params", "confirm"])
+      WikiStudio.assert(isMap(body.params), 400, "invalid_parameters", "Provide a parameters object")
+      var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access })
+      var spec = runner.spec("discovery." + p[5], body.params)
+      if (MiniAWikiOps.mutates(spec)) WikiStudio.authorize(role, "admin", w)
+      if (this.assertIdle) this.assertIdle(w.id, !MiniAWikiOps.mutates(spec))
+      return runner.execute(spec, { confirm: body.confirm === true })
     }
     if (p.length === 6 && p[4] === "mcp") return this.mcpSourceRoute(req, w, p[5], role)
     if (this.wikiRoute) return this.wikiRoute(req, w, p.slice(4), role)

@@ -1898,6 +1898,20 @@ MiniUtilsTool.prototype.wiki = function(params) {
       }
       var hits = wm.searchSelected(params.query.trim(), searchOpts)
       if (!isArray(hits)) return hits
+
+      // Session telemetry requires process consent and an exact local topic.
+      // Keep errors and private review state out of the agent response.
+      if (getEnv("MINIA_DISCOVERY_CAPTURE") === "true" && wm._backendType === "fs" &&
+          wm._access === "rw" && params.wiki === "primary" && !params.path &&
+          !searchOpts.regex && !hits.truncated && !wm._catalog && !wm._archiveRoot) {
+        try {
+          loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+          var cfg = { root: wm._backend.root, access: "rw", fileallow: wm._config.fileallow }
+          MiniADiscovery.maintain(cfg, "capture", { topic: params.query.trim(), found: hits.length > 0 })
+        } catch (ignored) {
+          // A busy writer or an unavailable profile must never fail search.
+        }
+      }
       return { count: hits.length, results: hits, outcome:hits.outcome, sources:hits.sources, stopReasons:hits.stopReasons, truncated:hits.truncated }
     }
 

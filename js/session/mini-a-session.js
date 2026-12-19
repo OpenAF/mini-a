@@ -55,10 +55,10 @@ function __miniAConsoleStreamFrame(view, content, width, height, notices) {
   return "\x1b[H" + rows.map(function(row) { return "\x1b[2K" + row }).join("\r\n") + "\x1b[J"
 }
 
-// Wiki lifecycle shortcuts: mini-a wikihydrate=true|wikidream=true|wikiquery=true (or --wiki-hydrate, ...).
+// Wiki lifecycle shortcuts: mini-a wikidiscover=true|wikihydrate=true|wikidream=true|wikiquery=true (or --wiki-hydrate, ...).
 // Returns { kind, job, args, error } with kind undefined when no shortcut was requested. The jobs under
 // utils/ own the behavior; this only picks one, normalizes the --alias form and rejects mixed modes.
-var MINIA_WIKI_SHORTCUTS = { hydrate: "utils/wikiHydrate.yaml", dream: "utils/wikiDream.yaml", query: "utils/wikiQuery.yaml" }
+var MINIA_WIKI_SHORTCUTS = { discover: "utils/wikiDiscover.yaml", hydrate: "utils/wikiHydrate.yaml", dream: "utils/wikiDream.yaml", query: "utils/wikiQuery.yaml" }
 function MiniAWikiShortcut(args) {
   var result = {}
   if (!isObject(args)) return result
@@ -69,14 +69,18 @@ function MiniAWikiShortcut(args) {
     var kind = Object.keys(MINIA_WIKI_SHORTCUTS).filter(function(k) { return lower === "wiki" + k || lower === "--wiki-" + k })[0]
     if (isDef(kind)) {
       var v = args[key]
+      if (kind === "discover" && !["", "true", "false"].includes(String(v).toLowerCase())) {
+        result.error = "wikidiscover requires a boolean"
+        return
+      }
       // "--wiki-query" with no value arrives as true/"" ; an explicit false disables it
       if (!(v === false || String(v).toLowerCase() === "false")) { if (requested.indexOf(kind) < 0) requested.push(kind) }
       return
     }
     out[key] = args[key]
   })
-  if (requested.length === 0) return result
-  if (requested.length > 1) return { error: "Only one of wikihydrate, wikidream and wikiquery can be used at a time (got " + requested.join(", ") + ")" }
+  if (result.error || requested.length === 0) return result
+  if (requested.length > 1) return { error: "Only one of wikidiscover, wikihydrate, wikidream and wikiquery can be used at a time (got " + requested.join(", ") + ")" }
   var kind = requested[0]
   var conflicts = ["wikiman", "modelman", "mcptest", "memoryman", "dream", "workermode"].filter(function(key) { return toBoolean(out[key]) === true })
   if (kind !== "query") ["web", "onport", "goal"].forEach(function(key) { if (isDef(out[key])) conflicts.push(key) })
@@ -1147,6 +1151,14 @@ function MiniAInteractiveSession(args, adapter) {
     memorysessionheader: { type: "string", default: "", description: "Request header name used to derive a web memory session id." },
     onport         : { type: "number", description: "Start the web UI on the provided port." },
     web            : { type: "boolean", default: false, description: "Start in web UI mode." },
+    wikidiscover   : { type: "boolean", default: false, description: "Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only." },
+    discoveryoperation: { type: "string", description: "Wiki Discovery operation. Confirm explicit mutations with confirm=true." },
+    discoveryparams: { type: "string", description: "Discovery parameters as JSON or SLON." },
+    discoverypolicy: { type: "boolean", description: "With wikidiscover, inspect policy without connecting to sources." },
+    discoverycalls : { type: "number", description: "Reduce the Wiki Discovery call ceiling." },
+    discoveryintro : { type: "string", description: "Local ranking context for Wiki Discovery." },
+    discoveryinteractive: { type: "boolean", description: "Prompt for queued discovery approvals and questions." },
+    discoverygoal  : { type: "string", description: "Optional Wiki Discovery focus." },
     wikiman        : { type: "boolean", default: false, description: "Start the guided wiki operations manager." },
     wikihydrate    : { type: "boolean", default: false, description: "Create/update a local wiki from source=<folder> (runs utils/wikiHydrate.yaml; alias --wiki-hydrate)." },
     wikidream      : { type: "boolean", default: false, description: "Reorganize a local wiki (runs utils/wikiDream.yaml; alias --wiki-dream). Not the memory dream=true." },
@@ -1288,7 +1300,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki graph", names: "wikigraphreconcile wikigraphreconcilellm wikigraphreconcilemaxcandidates wikigraphreconcilemaxedges wikigraphreconcilemaxcalls wikigraphreconcilemaxtokens wikigraphreconcilemaxminutes wikigraphreconcilemaxpages wikigraphreconcilemaxdf wikigraphembeddingmaxcalls wikigraphembeddingmaxcomparisons wikigraphautosave wikigraphsavedebouncems usewikigraph wikigraphcommunity wikigraphcross wikigraphcrosscap wikigraphcrossdepth wikigraphcrossjoin wikigraphcrossmaxdf wikigraphcrossminkeylen wikigraphproximity wikigraphimplicitlinks wikigraphautoreconcile wikigraphautoreconcilemaxpages wikigraphfalkorgraph wikigraphfalkorhost wikigraphfalkorpass wikigraphfalkorport wikigraphfalkoruser wikigraphhintcap wikigraphmounts wikigraphsearchhints wikigraphsemantic wikimountgraphttlms".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
     { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikipolicy dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
@@ -1973,6 +1985,7 @@ function MiniAInteractiveSession(args, adapter) {
 
   function getWikiSubcommandCompletions() {
     var completions = ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "mounts", "attach", "detach"]
+    if (!adapter && getEnv("MINIA_DISCOVERY_PROFILE")) completions.push("discovery")
     if (String(sessionOptions.wikiaccess || "").toLowerCase() === "rw") completions.push("write", "move", "delete", "init", "reindex", "compact")
     return completions
   }
@@ -7157,6 +7170,9 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
       { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
+    if (!adapter && getEnv("MINIA_DISCOVERY_PROFILE")) {
+      helpCommands.push({ command: "/wiki discovery <operation> [params]", description: "Local discovery with JSON or SLON parameters. Confirm changes at the prompt." })
+    }
     helpCommands.push(
       { command: "/delegate <goal>", description: "Delegate using forkpolicy; modifiers: fork, clean, auto; -- preserves literal goals (requires usedelegation=true)" },
       { command: "/subtasks", description: "List sub-agents, assigned tasks and acceptance status" },
@@ -7547,6 +7563,21 @@ function MiniAInteractiveSession(args, adapter) {
   }
 
   function printWiki(subcmdRaw) {
+    // Bind controls to the local operator. Never inherit remote session authority.
+    if (!adapter && /^discovery(\s|$)/i.test(String(subcmdRaw))) {
+      try {
+        loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+        var runner = new MiniAWikiOps(sessionOptions)
+        var match = /^discovery(?:\s+(\w+))?(?:\s+([\s\S]+))?$/i.exec(subcmdRaw)
+        var spec = runner.spec("discovery." + (match[1] || "preview"), match[2])
+        var write = MiniAWikiOps.mutates(spec)
+        if (write && String(ask("Confirm " + spec.operation + " on " + runner.args.wikiroot + " [yes/no] ")).toLowerCase() !== "yes") return
+        print(printTree(runner.execute(spec, { confirm: write })))
+      } catch (e) {
+        printErr("Use /wiki discovery <operation> [JSON or SLON parameters]")
+      }
+      return
+    }
     var wm = getConsoleWikiManager()
     if (!isObject(wm)) {
       print(colorifyText("Wiki is not enabled. Start with usewiki=true and wikiroot=<path> (or wikibackend=s3).", hintColor))

@@ -4,7 +4,7 @@
   ow.loadServer()
   var spec = io.readFileYAML("mini-a-worker.yaml")
   var init = spec.jobs.filter(function(job) { return job.name === "Init" })[0].exec
-  var helpers = init.substring(init.indexOf("global.__worker_getAgentCard ="), init.indexOf("global.__worker_taskManager ="))
+  var helpers = init.substring(init.indexOf("global.__worker_getPublicUrl ="), init.indexOf("global.__worker_taskManager ="))
   var route = function(path) {
     var entry = spec.todo.filter(function(item) { return isMap(item) && item["((uri       ))"] === path })[0]
     if (!entry) throw new Error("Missing worker route " + path)

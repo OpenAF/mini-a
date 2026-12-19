@@ -148,6 +148,17 @@ MiniAWikiOps.catalog = (function() {
   ;["show", "apply", "resume", "delete", "cancel"].forEach(function(op) {
     add("absorb." + op, "Ingestion & absorption", "Absorption: " + op, op !== "show", [["id", "Plan ID"]], {}, op === "delete" || op === "cancel" ? "Deletes the plan, not previously written pages. Pending recovery plans cannot be deleted." : "")
   })
+  // Discovery controls pass through the same primary-wiki mutation gates.
+  ;["policy", "preview", "start", "refresh", "status", "pause", "resume", "cancel", "redirect", "clarify", "correct", "review", "query", "history", "export"].forEach(function(action) {
+    var write = ["policy", "preview", "status", "query", "history", "export"].indexOf(action) < 0
+    var fields = action === "preview" || action === "policy" ? [] : [["runId", "Run ID", "default"]]
+    if (action === "redirect") fields.push(["goal", "Updated goal"])
+    if (action === "correct" || action === "review") fields.push(["claim", "Claim ID"], ["reviewer", "Reviewer"])
+    if (action === "correct") fields.push(["value", "Corrected identifier"])
+    if (action === "review") fields.push(["decision", "Decision (dismissed or sustained)"])
+    if (action === "export") fields.push(["format", "Format (json, graph, markdown, jsonld, rdf, turtle)", "json"])
+    add("discovery." + action, "Discovery", "Discovery " + action, write, fields)
+  })
   return ops
 })()
 // Selection items arrive as an array (Studio, wikiman) or as typed text separated by commas/newlines.
@@ -226,6 +237,7 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
   if ((MiniAWikiOps.mutates(spec) || id === "wiki.compact") && id !== "graph.html" && !(id === "absorb.plan" && this.args.absorboutput) && !writable) return "Requires a writable primary wiki; mounts, archives and HTTP wikis are read-only"
   var folderOp = /^wiki\.(folder(?!Create)|selection)/.test(id)
   if ((folderOp || id === "wiki.compact" || id === "wiki.indexstats" || id === "wiki.export" || id === "graph.filestats" || id === "graph.html" || id.indexOf("absorb.") === 0) && (backend !== "fs" || archive || cfg.__catalog)) return "Requires a local filesystem wiki"
+  if (id.indexOf("discovery.") === 0 && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Discovery requires a local primary wiki"
   if (folderOp && this.args.wikitarget) return "Folder operations require a local primary wiki; mounted wikis are read-only"
   if (id === "dream.auto" && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Auto requires a local primary filesystem wiki"
   if (id === "dream.rebuild" && (backend !== "fs" || archive || cfg.__catalog)) return "Full rebuild requires a local writable filesystem wiki"
@@ -280,6 +292,13 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (id === "dream.reorg" && this.args.dreamwikipolicy !== "preserve" && (!(gates && toBoolean(gates.backupconfirmed) === true) || toBoolean(this.args.dreamwikireorg) !== true || this.args.dreamwikiapproval !== "auto")) throw new Error("Reorg requires backupconfirmed=true, dreamwikireorg=true and dreamwikiapproval=auto")
     if (id === "wiki.compact" && MiniAWikiOps.mutates(spec) && toBoolean(p.offline) !== true) throw new Error("Compaction requires params.offline=true after stopping other readers and writers")
     var a = merge({}, this.args), cfg = this.targetConfig(), group = id.split(".")[0], action = id.split(".")[1]
+
+    if (group === "discovery") {
+      loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+      // Owner access is a host capability, never an operation parameter.
+      cfg.discoveryOwner = !!(gates && gates.localOwner === true)
+      return MiniADiscovery.execute(cfg, action, p)
+    }
 
     if (group === "graph" || id === "dream.rebuild" || id === "wiki.compact" && a.dreamwikipolicy === "preserve") cfg.skipBootstrap = true
     if (id.indexOf("wiki.folder") === 0) cfg.skipBootstrap = true
@@ -400,7 +419,32 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
       if (hits.outcome === "partial" || hits.truncated === true) search.warning = "Search coverage is incomplete; absence is not established."
       return search
     }
-    if (action === "backlinks") return wm.backlinks(p.path)
+    if (action === "backlinks") {
+      var incoming = wm.backlinks(p.path)
+      // V2 excludes navigation pages from search. Include the local section's
+      // index for management reads without scanning or indexing the wiki.
+      if (incoming.error || !incoming.generation || wm._backendType !== "fs" ||
+          wm._archiveRoot || !/^[\w-]+(?:\/[\w-]+)*\/[\w-]+\.md$/.test(p.path)) return incoming
+      var indexPath = p.path.slice(0, p.path.lastIndexOf("/") + 1) + "index.md"
+      if (!wm._isControlPage(indexPath) || wm._isHiddenPath(p.path) ||
+          indexPath === p.path || incoming.backlinks.some(b => b.path === indexPath)) return incoming
+      var primaryRoot = new java.io.File(wm._backend.root).getCanonicalFile()
+      var navigation = new java.io.File(primaryRoot, indexPath)
+      if (!navigation.isFile() || !navigation.equals(navigation.getCanonicalFile())) return incoming
+      var indexPage = wm.read(indexPath)
+      if (!indexPage || !isString(indexPage.body)) return incoming
+      var matches = []
+      wm._extractLinkEntries(indexPage.body).forEach(function(entry) {
+        var resolved = entry.type === "wiki" ? entry.raw : wm.resolveLink(indexPath, entry.raw)
+        if (resolved === p.path) matches.push({ target: entry.raw, resolved: resolved })
+      })
+      if (matches.length) {
+        var title = isString(indexPage.meta.title) ? indexPage.meta.title : indexPath
+        incoming.backlinks.push({ path: indexPath, title: title, links: matches })
+        incoming.count = incoming.backlinks.length
+      }
+      return incoming
+    }
     if (action === "lint") {
       var lint = wm.lint(__, p), offset = p.offset || 0, limit = p.limit || 50
       lint.total_issues = lint.issues.length

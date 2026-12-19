@@ -1211,14 +1211,20 @@
         }
         var contextTool = __miniAMcpWikiCreateTool({root:primaryDir,access:"ro",agenticRetrieval:true}, primary)
         ow.test.assert(contextTool.wiki({operation:"context",wiki:"docs"}).retrieval.wiki, "docs", "utility context forwards selector")
+        // The MCP context job also reads the server's optional guide registry.
         var savedContextTool = global.__wikiTool
+        var savedServer = global.__miniAMcpWiki
         try {
+          global.__miniAMcpWiki = { guides: {} }
           global.__wikiTool = contextTool
           ;["mcps/mcp-wiki.yaml", "mcps/mcp-wiki-ops.yaml"].forEach(function(file) {
             var job = io.readFileYAML(file).jobs.filter(function(j) { return j.name === "Wiki context overview" })[0]
             ow.test.assert(new Function("args", job.exec)({path:"wiki:@docs/"}).retrieval.wiki, "docs", "MCP context job forwards mounted path")
           })
-        } finally { global.__wikiTool = savedContextTool }
+        } finally {
+          global.__wikiTool = savedContextTool
+          global.__miniAMcpWiki = savedServer
+        }
         var tree = primary.tree("@docs/", 2), guides = tree.sections[0]
         ow.test.assert(tree.path, "@docs/", "mounted root retains namespace")
         ow.test.assert(tree.prefix, "@docs/", "tree prefix retains namespace")
@@ -2838,11 +2844,23 @@
     load("js/wiki/mini-a-graph.js")
     var dir = createTestDir()
     try {
-      var g = new MiniAWikiGraph({ graphDir: dir + "/g", readOnly: true, falkor: { host: "localhost", port: 6379 } }, function() {})
+      // Exercise constructor permissions without opening a deployment's graph.
+      function configuredGraph(readOnly) {
+        var graph = Object.create(MiniAWikiGraph.prototype)
+        graph.load = function() {}
+        MiniAWikiGraph.call(graph, {
+          graphDir: dir + (readOnly ? "/g" : "/g2"),
+          readOnly: readOnly,
+          falkor: { host: "localhost", port: 6379 }
+        }, function() {})
+        return graph
+      }
+
+      var g = configuredGraph(true)
       ow.test.assert(g._hasFalkorRead(), true, "read-only graph may query an external FalkorDB")
       ow.test.assert(g._hasFalkor(), false, "read-only graph may not write to an external FalkorDB")
 
-      var gw = new MiniAWikiGraph({ graphDir: dir + "/g2", readOnly: false, falkor: { host: "localhost", port: 6379 } }, function() {})
+      var gw = configuredGraph(false)
       ow.test.assert(gw._hasFalkor(), true, "writable graph may write to an external FalkorDB")
     } finally { cleanupTestDir(dir) }
   }
