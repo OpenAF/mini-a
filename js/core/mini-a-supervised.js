@@ -810,6 +810,12 @@ function __miniAInstallSupervised() {
         throw new Error(s.reason)
       }
       var result = __miniASupervisedProcessFinal.call(this, answer, args)
+      if (this._hitl && this._hitl.status) {
+        s.accepted = false
+        s.stopped = true
+        s.reason = this._hitl.status
+        return
+      }
       global.__mini_a_metrics.goals_achieved.inc()
       try { s.save() } catch(e) { this.fnI("warn", "Contract not saved: " + __miniAErrMsg(e)); s.event("save_failed", { reason: __miniAErrMsg(e) }) }
       return result

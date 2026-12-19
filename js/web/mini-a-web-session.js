@@ -431,6 +431,7 @@ function MiniAWebPrompt(request) {
         startArgs.goal = __miniAPrefixGoal(postData.prompt, effectiveArgs.goalprefix)
       }
       if (global.__attachmentStops[uuid] === runToken || (advancedState && advancedState.cancelled) || !global._mini_a_web_owns(uuid, runToken)) return
+      lma._hitlSession = uuid
       lma._webAnswerRunToken = runToken
       if (isString(attachmentDisplayPrompt)) lma._webAttachmentDisplayPrompt = { token: runToken, text: attachmentDisplayPrompt }
       lma._webGoalPrefix = isString(effectiveArgs.goalprefix) ? effectiveArgs.goalprefix : ""
@@ -464,6 +465,7 @@ function MiniAWebPrompt(request) {
       // start() can return a string, a structured result, or no result on failure.
       // Keep typed answers intact and never dereference an absent result.
       if (artifactBinding && !artifactBinding.live()) throw new Error("Generation cancelled")
+      if (lma._hitl && lma._hitl.status) throw new Error("Human review " + lma._hitl.status)
       if (isUnDef(_rma)) throw "Agent returned no final answer"
       var finalMessage = isObject(_rma) && isString(_rma.answer) && _rma.answer.trim().length > 0 ? _rma.answer : _rma
       if (isString(finalMessage) && startArgs.format != "raw") finalMessage = __miniAUnwrapAnswer(finalMessage)

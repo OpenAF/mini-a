@@ -80,7 +80,7 @@ MiniA.prototype._selectCapabilities = function(goal, args, catalog) {
     selected.selected = selected.selected.filter(function(item) {
       var route = item.type === "mcp-tool" && catalog.proxyTargets[item.name]
       var decision = this._policyDecision({ type: "capability", name: route ? route.tool : item.name })
-      return decision.decision === "allow"
+      return decision.decision === "allow" || !!this._hitl && decision.decision === "approval"
     }.bind(this))
   }
   this._trace("capability_selection", { goal: goal, selected: selected.selected, total: selected.total })

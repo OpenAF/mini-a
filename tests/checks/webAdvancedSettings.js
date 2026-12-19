@@ -22,6 +22,8 @@ const click = name => all(context.screen).find(node => node.tag === 'button' && 
 const render = () => { context.screen.replaceChildren(); context.settingsWorkspace() };
 (async () => {
   render()
+  assert.equal(named('hitl').tag, 'select')
+  assert.equal(named('hitl').children.map(option => option.textContent).join(','), 'off,policy,auto,strict')
   for (const name of ['absorboutput', 'policyfile', 'dreamreport', 'wikiroot', 'debugfile', 'outfile', 'conversation', 'format', 'goal'])
     assert.ok(!bindings.some(b => b.label === name), name + ' stays plain text')
   for (const name of ['policy', 'model', 'modellc', 'modelval', 'modeldec', 'wikimounts', 'memorych', 'auditch', 'rules', 'subtasks'])

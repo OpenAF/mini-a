@@ -532,6 +532,9 @@ Mini-A ships with complementary components:
 | `youare` | Override the opening persona sentence in the system prompt (inline text or `@file` path) to craft specialized agents | `"You are a goal-oriented agent running in background."` (Mini-A still appends the step-by-step directive, and adds the no-feedback remark for `mini-a-con`/`mini-a-web`) |
 | `chatyouare` | Override the chatbot persona sentence when `chatbotmode=true` (inline text or `@file` path) | `"You are a helpful conversational AI assistant."` |
 | `useshell` | Allow shell command execution | `false` |
+| `hitl` | [Human review](USAGE.md#human-review) for selected checkpoints. Choose `off`, `policy`, `auto` or `strict`. | `off` |
+| `hitlcheckpoints` | Comma-separated clarification, plan, action and result checkpoints | `action` |
+| `hitltimeout` | Approval lifetime in milliseconds | `300000` |
 | `shellguard` | Decision-based shell risk guard: `auto`, `off`, or `decide`; auto activates with a configured decision model unless `usedecide=false` | `auto` |
 | `shellguardask` / `shellguarddeny` | Minimum risk requiring approval / denial (`low`, `medium`, `high`, `critical`); hard restrictions still win | `medium` / `critical` |
 | `shellguardtimeout` | Decision transport timeout in milliseconds; failed assessment asks interactively or blocks headlessly | `5000` |

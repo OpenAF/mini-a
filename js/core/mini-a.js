@@ -774,6 +774,7 @@ loadLib(__miniABundleRoot + "/js/core/mini-a-capabilities.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-decision.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-fork-policy.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-policy.js", true)
+loadLib(__miniABundleRoot + "/js/core/mini-a-hitl.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-mcp-features.js", true)
 
 MiniA.prototype._stopAgentResources = function() {
@@ -2850,6 +2851,7 @@ MiniA.prototype._runSafeValue = function(value, depth) {
 }
 
 MiniA.prototype._runTracePayload = function(kind, payload) {
+  if (this._hitl && kind !== "run_end") return { redacted: true }
   var safe = this._runSafeValue(payload)
   // Durable traces must be useful without becoming a second secret store. The
   // existing debug trace remains unchanged for its local, explicit use case.
@@ -2872,7 +2874,7 @@ MiniA.prototype._writeRunState = function() {
   this._runState.state.updated_at = (new Date()).toISOString()
   var run = this._runState
   sync(function() {
-    var temporary = isArray(run.state.mcp_tasks)
+    var temporary = run.state.hitl || isArray(run.state.mcp_tasks)
       ? String(java.nio.file.Files.createTempFile(new java.io.File(run.runDir).toPath(), "state-", ".tmp"))
       : run.statePath + "." + genUUID() + ".tmp"
     try { io.writeFileJSON(temporary, run.state); io.mv(temporary, run.statePath) }
@@ -2938,11 +2940,12 @@ MiniA.prototype._recordRunTask = function(taskId, patch) {
 
 MiniA.prototype.getRunStatus = function(runId, args) {
   var root = this._runHome(isObject(args) ? args : {})
-  if (!isString(runId) || runId.length === 0) return { ok: false, error: "run id is required" }
+  if (!isString(runId) || !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,159}$/.test(runId)) return { ok: false, error: "Invalid run id" }
   var statePath = root + "/" + runId + "/state.json"
   if (!io.fileExists(statePath)) return { ok: false, error: "run not found", run_id: runId }
   var state = io.readFileJSON(statePath)
   delete state.mcp_tasks
+  if (state.hitl) state.hitl.pending = miniAReviewFile(root, runId).pending
   return { ok: true, run_id: runId, state: state, trace: root + "/" + runId + "/trace.jsonl" }
 }
 
@@ -2950,10 +2953,12 @@ MiniA.prototype._beginRun = function(args) {
   var requestedResume = isString(args.resumerun) && args.resumerun.trim().length > 0 ? args.resumerun.trim() : ""
   var requestedId = requestedResume || (isString(args.runid) && args.runid.trim().length > 0 ? args.runid.trim() : "")
   var persist = toBoolean(args.durable) === true || requestedResume.length > 0 || requestedId.length > 0
-  var runId = requestedId || "run-" + (new java.text.SimpleDateFormat("yyyyMMdd-HHmmss")).format(new java.util.Date()) + "-" + this._id
+  var runId = requestedId || "run-" + (new java.text.SimpleDateFormat("yyyyMMdd-HHmmss")).format(new java.util.Date()) + "-" + (this._hitl ? genUUID() : this._id)
   var root = this._runHome(args), runDir = root + "/" + runId, statePath = runDir + "/state.json"
   var resumed = requestedResume.length > 0
+  if (persist && this._hitl && !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,159}$/.test(runId)) throw new Error("Invalid review run ID")
   if (persist && !io.fileExists(root)) io.mkdir(root)
+  if (persist && this._hitl && !resumed && io.fileExists(runDir)) throw new Error("Choose a new HITL run ID")
   if (persist && !io.fileExists(runDir)) io.mkdir(runDir)
   var state = persist && io.fileExists(statePath) ? io.readFileJSON(statePath) : __
   if (resumed && !isObject(state)) throw "Run not found: " + runId
@@ -2978,7 +2983,14 @@ MiniA.prototype._beginRun = function(args) {
   }
   state.last_started_at = (new Date()).toISOString()
   this._runState = { runId: runId, runDir: runDir, statePath: statePath, tracePath: runDir + "/trace.jsonl", persist: persist, state: state, startedAt: now() }
-  args.runid = runId
+  try {
+    this._bindHitl(this._runState, args)
+  } catch (error) {
+    this._runState = __
+    if (this._hitl) this._blockHitl("blocked")
+    throw error
+  }
+  if (!this._hitl || persist) args.runid = runId
   var prepared = this._executionPreparedGoal === String(args.goal || "") ? this._execution : __
   this._execution = String(args.orchestration).toLowerCase() === "auto" ? prepared || new MiniAExecution({ tokens: args.runmaxtokens, time: args.runmaxtimems }, state.execution) : __
   this._executionPreparedGoal = __
@@ -3009,6 +3021,13 @@ MiniA.prototype._finishRun = function(status, result) {
     }
   }
   if (this._execution) status = this._execution.state.outcome === "succeeded" ? "complete" : this._execution.state.outcome === "running" ? "stopped" : this._execution.state.outcome
+  if (this._hitl && this._hitl.alternative) this._blockHitl("alternative")
+  if (this._hitl && this._hitl.resume && !this._hitl.status) this._blockHitl("stale")
+  if (this._hitl && this._hitl.status) {
+    status = this._hitl.status
+    result = __
+    if (this._execution) this._execution.state.outcome = status
+  }
   run.state.status = status
   run.state.finished_at = (new Date()).toISOString()
   run.state.elapsed_ms = now() - run.startedAt
@@ -3257,6 +3276,7 @@ MiniA.prototype.getMetrics = function() {
     var embeddingMetrics = typeof MiniAEmbeddings !== "undefined" ? MiniAEmbeddings.metrics() : {}
 
     return {
+        hitl: this._hitl ? clone(this._hitl.metrics) : __,
         execution: this._execution ? this._executionSync(function(execution) { return execution.snapshot() }) : __,
         decisions: clone(decisionMetrics),
         embeddings: embeddingMetrics,
@@ -9792,7 +9812,9 @@ MiniA.prototype._readPromptFile = function(value, args) {
   var path = value.charAt(0) === "@" ? value.substring(1) : value
   if (!io.fileExists(path) || !io.fileInfo(path).isFile) return value
   path = this._filePath(path)
-  var decision = this._initPolicyRuntime(args).evaluate({ type: "filesystem", access: "read", name: "prompt" })
+  var operation = { type: "filesystem", access: "read", name: "prompt" }
+  var decision = this._initPolicyRuntime(args).evaluate(operation)
+  if (this._hitl && decision.decision === "approval" && this._review(operation, { path: path }, true)) return io.readFileString(path)
   if (decision.decision !== "allow") throw new Error("Prompt file read denied by policy: " + decision.reason)
   return io.readFileString(path)
 }
@@ -12519,6 +12541,12 @@ MiniA.prototype._recordRunOutcome = function(args, status, answer, errorClass) {
 }
 
 MiniA.prototype._processFinalAnswer = function(answer, args) {
+  if (this._hitl) {
+    if (this._hitl.resume && this._hitl.resume.checkpoint === "action" && !args.outfile) this._blockHitl("stale")
+    if (!this._review({ type: "result", name: "Final answer" }, { answer: answer, path: args.outfile }, true, "result")) return
+    if (args.outfile && !this._review({ type: "filesystem", name: "Save answer", access: "write" }, { path: this._filePath(args.outfile), answer: answer }, false)) return
+  }
+  if (this._hitl && !this._supervised && !this._execution) global.__mini_a_metrics.goals_achieved.inc()
   var autoAccepted = !this._execution || this._executionFinal(answer, args)
   this._answerAttemptStatus(autoAccepted ? (this._awaitingParentAcceptance ? "checking" : "accepted") : "partial",
     !autoAccepted && this._autoFinalCheck ? this._autoFinalCheck.reason : this._awaitingParentAcceptance ? "Returned for parent review" : "")
@@ -14389,6 +14417,13 @@ MiniA.prototype._createUtilsMcpConfig = function(args) {
           return rejected
         }
         try {
+          // A direct utility invocation can also originate outside MCP dispatch.
+          if (parent._hitl && __miniAMcpCallingAgent.get() === null) {
+            var operation = parent._policyToolOperation(name, payload)
+            var safe = operation.access !== "write" && (MiniA._executionReadOnlyTool.test(name) ||
+              MiniA._utilityEvidenceRead(name, payload) || /^(userInput|question|mathematics)$/.test(name))
+            if (!parent._review(operation, payload, safe)) return { error: parent._reviewMessage(), blocked: true }
+          }
           parent.fnI("exec", _buildUtilsIntentMessage(name, payload))
           parent._trace("tool_call", { name: name, params: payload, source: "mini-utils" })
           var toolPayload = payload
@@ -16205,6 +16240,8 @@ MiniA.prototype._createMcpProxyConfig = function(mcpConfigs, args) {
           }
           var inputArgs = isMap(params.arguments) ? params.arguments : {}
           if (isString(params.argumentsFile) && params.argumentsFile.trim().length > 0) {
+            var owner = __miniAMcpCallingAgent.get() || parent
+            if (owner._hitl || owner._policyRuntime && owner._policyRuntime.restricts()) return { error: "Use inline proxy arguments for reviewed calls", policy: "deny" }
             var fileArgs = readProxyJsonFile(params.argumentsFile, "arguments")
             if (!isMap(fileArgs)) {
               return { error: "The arguments file must contain a JSON/JSSLON/TOON object." }
@@ -16696,7 +16733,8 @@ MiniA.prototype._executeToolWithCache = function(connectionId, toolName, params,
   if (toolName === "proxy-dispatch" && isMap(params) && params.action === "call" && isDef(params.argumentsFile) &&
       this._policyRuntime && isFunction(this._policyRuntime.restricts) && this._policyRuntime.restricts()) return { error: "Proxy argument files cannot be evaluated against the active policy; supply inline arguments.", policy: "deny" }
   var toolPolicy = this._policyDecision(this._policyToolOperation(toolName, params))
-  if (toolPolicy.decision !== "allow") return { error: "Tool '" + toolName + "' " + (toolPolicy.decision === "approval" ? "requires explicit approval" : "denied") + " by policy: " + toolPolicy.reason, policy: toolPolicy.decision }
+  if (this._hitl && toolPolicy.decision === "deny") this._blockHitl("denied")
+  if (toolPolicy.decision === "deny" || !this._hitl && toolPolicy.decision === "approval") return { error: "Tool '" + toolName + "' " + (toolPolicy.decision === "approval" ? "requires explicit approval" : "denied") + " by policy: " + toolPolicy.reason, policy: toolPolicy.decision }
   if (!this._isMcpHandoffToolAllowed(toolName, params)) {
     var deniedTool = toolName === "proxy-dispatch" && isMap(params) && isString(params.tool) ? params.tool : toolName
     var deniedMsg = "Tool '" + deniedTool + "' was not handed off to this sub-agent."
@@ -16773,6 +16811,12 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
   if ((this._researchOnly === true || caller._researchOnly === true) && opts.proxyEnvelope !== true && !hints.readOnly && !wikiRead) {
     return { error: "Research sub-agents may only use tools explicitly declared read-only. This capability requires an action task.", blocked: true }
   }
+  // Resolve policy against normalized inputs, also for nested proxy calls.
+  var operation = caller._policyToolOperation(toolName, params)
+  if (/^proxy:plugin:/.test(connectionId)) operation.plugin = true
+  var gate = caller._policyDecision(operation)
+  if (caller._hitl && gate.decision === "deny") caller._blockHitl("denied")
+  if (gate.decision === "deny" || gate.decision === "approval" && !caller._hitl) return { error: gate.reason, blocked: true, policy: gate.decision }
   var capabilityKey = connectionId + ":" + toolName
   var capabilityFailures = this._runtime ? (this._runtime.capabilityFailures || (this._runtime.capabilityFailures = {})) : {}
   if (capabilityFailures[capabilityKey] >= 2) return { error: "Repeated capability failure for " + toolName + ". Use a different permitted tool or report the unavailable capability; equivalent calls are stopped for this run.", blocked: true, retryable: false }
@@ -16782,7 +16826,7 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
     return remember(this._recoveredMcpTasks[fingerprint])
   }
   var cacheConfig = this._computeToolCacheSettings(toolInfo, this._toolCacheDefaultTtl)
-  var shouldCache = !this._supervised && opts.proxyEnvelope !== true &&
+  var shouldCache = (!caller._hitl || hints.readOnly && operation.access === "read") && gate.decision !== "approval" && !this._supervised && opts.proxyEnvelope !== true &&
     ["userInput", "question"].indexOf(toolName) < 0 && !MiniA._isCommsTool(toolName, params) && cacheConfig.enabled === true
   var generation = this._registerToolCacheClient(connectionId, client)
   var cacheEpoch, cacheKey = "", cached = { hit: false }
@@ -16813,6 +16857,21 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
   // read-only hint. Everything else may mutate, including idempotent writes.
   var mutating = opts.proxyEnvelope !== true && !hints.readOnly && !cacheConfig.enabled
   var result
+  if (caller._hitl && !opts.proxyEnvelope) {
+    operation.connection = client.__miniAMcpIdentity || connectionId
+    operation.contract = sha256(this._stableStringify([toolInfo, opts.meta]))
+    var safe = operation.access !== "write" && (hints.readOnly || builtIn &&
+      (wikiRead || MiniA._executionReadOnlyTool.test(toolName) || /^(userInput|question|mathematics)$/.test(toolName)))
+    // The local shell guard performs its own review after sandbox and hook resolution.
+    var localShell = operation.shell && (connectionId === md5("mini-a-shell") || connectionId === "proxy:mini-a-shell")
+    var localDelegation = connectionId === md5("mini-a-delegation") || connectionId === "proxy:mini-a-delegation"
+    if (localShell || localDelegation) safe = true
+    var shellReview = localShell && gate.decision === "approval" && caller._policyDecision({ type: "shell", name: "shell" }).decision === "approval"
+    if (!shellReview && !caller._review(operation, params || {}, safe)) {
+      return { error: caller._reviewMessage(), blocked: true, retryable: false }
+    }
+    if (!safe || localShell || localDelegation || gate.decision === "approval") opts.singleAttempt = true
+  }
   if (mutating) this._beginToolMutation()
   try {
     result = this._withExponentialBackoff(function() {
@@ -16874,6 +16933,7 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
     // must not replay an unsafe operation merely because its result is an error.
     result.retryable = false
   }
+  if (caller._hitl && isMap(result) && result.outcome === "unknown") caller._blockHitl("outcome_unknown")
   if (!(isMap(result) && result.outcome === "unknown")) this._recordCircuitSuccess(connectionId)
   if (isMap(result) && (isDef(result.error) || result.isError === true)) shouldCache = false
   if (shouldCache) {
@@ -17725,7 +17785,8 @@ MiniA.prototype._executeParallelToolBatch = function(batch, options) {
     }
 
     var policyDecision = parent._policyDecision(parent._policyToolOperation(toolName, params))
-    if (policyDecision.decision !== "allow") {
+    if (parent._hitl && policyDecision.decision === "deny") parent._blockHitl("denied")
+    if (policyDecision.decision === "deny" || !parent._hitl && policyDecision.decision === "approval") {
       var policyMsg = "Tool '" + toolName + "' " + (policyDecision.decision === "approval" ? "requires explicit approval" : "denied") + " by policy: " + policyDecision.reason
       parent.fnI("warn", policyMsg)
       parent._finalizeToolExecution({ toolName: toolName, params: params, observation: policyMsg, stepLabel: stepLabel, error: true, context: context, contextId: context.contextId })
@@ -18181,8 +18242,26 @@ MiniA.prototype._runCommand = function(args) {
     args.checkall   = _$(args.checkall,  "args.checkall").isBoolean().default(false) || this._shellCheckAll === true
     args.shellbatch = _$(args.shellbatch, "args.shellbatch").isBoolean().default(false)
 
+    // Route and MCP overrides cannot relax the host shell configuration.
+    if (this._hitl) {
+      if (this._hitl.status) {
+        args.output = "[blocked] " + this._reviewMessage()
+        return args
+      }
+      var host = this._hitl.args
+      if (this._hitl.active && toBoolean(host.useshell) !== true) {
+        this._blockHitl("denied")
+        args.output = "[blocked] Shell disabled"
+        return args
+      }
+      if (this._hitl.active || isDef(host.readwrite)) args.readwrite = args.readwrite && toBoolean(host.readwrite) === true
+      ;["shellallow", "shellbanextra", "shellallowpipes", "shellprefix", "usesandbox", "sandboxprofile", "sandboxnonetwork"].forEach(function(key) {
+        args[key] = host[key]
+      })
+    }
     var shellPolicy = this._policyDecision({ type: "shell", name: "shell", command: args.command })
     if (shellPolicy.decision === "deny") {
+      if (this._hitl) this._blockHitl("denied")
       args.output = "[blocked by policy] " + shellPolicy.reason
       global.__mini_a_metrics.shell_commands_blocked.inc()
       global.__mini_a_metrics.shell_commands_denied.inc()
@@ -18246,6 +18325,7 @@ MiniA.prototype._runCommand = function(args) {
 
     // readwrite=false is a hard guard: never allow known write-capable commands/flags.
     if (!args.readwrite && (hasBannedToken || hasRedirectionOrPipe || hasWriteFlag)) {
+      if (this._hitl) this._blockHitl("denied")
       var hardNote = detected.length ? " Detected: " + detected.join(", ") : ""
       args.output = `[blocked] Command requires readwrite=true${hardNote}: ${args.command}`
       global.__mini_a_metrics.shell_commands_blocked.inc()
@@ -18255,9 +18335,12 @@ MiniA.prototype._runCommand = function(args) {
       var guardResult = this._assessShellCommand(args, detected)
       var requiresApproval = args.checkall || guardResult.action === "ask" || (!this._alwaysExec && (hasBannedToken || hasRedirectionOrPipe))
       if (guardResult.action === "deny") {
+        if (this._hitl) this._blockHitl("denied")
         args.output = "[blocked] Shell guard denied " + guardResult.risk + " risk command"
         global.__mini_a_metrics.shell_commands_blocked.inc()
         global.__mini_a_metrics.shell_commands_denied.inc()
+      } else if (this._hitl) {
+        exec = true
       } else if (requiresApproval) {
         var note = detected.length ? " Detected: " + detected.join(", ") : ""
         var _r
@@ -18287,7 +18370,7 @@ MiniA.prototype._runCommand = function(args) {
       } else {
         exec = true
       }
-      if (guardResult.enabled) {
+      if (guardResult.enabled && (!this._hitl || !exec)) {
         var approvalRecord = { risk: guardResult.risk, action: guardResult.action,
           required: requiresApproval && guardResult.action !== "deny", approved: exec, reason: guardResult.reason }
         this._trace("shell_guard_approval", approvalRecord)
@@ -18336,6 +18419,15 @@ MiniA.prototype._runCommand = function(args) {
         args.executedCommand = finalCommand
         global.__mini_a_metrics.shell_commands_blocked.inc()
       } else {
+        if (this._hitl && !this._review({ type: "shell", name: "shell", risk: guardResult.risk || "unknown" },
+            { command: finalCommand, cwd: String(new java.io.File(".").getCanonicalPath()), readwrite: args.readwrite,
+              sandbox: sandboxModeValue, profile: sandboxProfileValue, noNetwork: args.sandboxnonetwork, timeout: args.shelltimeout },
+            !shellPrefix && /^(pwd|whoami|date|ls)$/.test(originalCommand) && !detected.length, "action", requiresApproval)) {
+          args.output = "[blocked] " + this._reviewMessage()
+          global.__mini_a_metrics.shell_commands_blocked.inc()
+          return args
+        }
+        if (this._hitl && guardResult.enabled) this._trace("shell_guard_approval", { risk: guardResult.risk, approved: true })
         var _ac2 = this._useAnsiLogging ? ansiColor : function(_, t) { return t }
         this.fnI("shell", shellPrefix.length > 0
           ? `Executing ${_ac2("FG(218)", "'" + this._truncateAuditValue(finalCommand, 800) + "'")} (original: ${_ac2("FG(218)", "'" + this._truncateAuditValue(originalCommand, 800) + "'")}).`
@@ -19618,6 +19710,7 @@ MiniA.prototype.init = function(args) {
   args = _$(args, "args").isMap().default({})
   if (!this._startupTimings || this._startupTimingArgs !== args) this._beginStartupTiming(args)
   this._configureFileAccess(args)
+  if (!this._hitl || !this._hitl.active) this._initHitl(args)
   var explicitExternalArgs = jsonParse(stringify(args, __, ""), __, __, true)
   this._applyAgentMetadata(args)
   this._applyExplicitExternalArgs(args, explicitExternalArgs)
@@ -19743,6 +19836,9 @@ MiniA.prototype.init = function(args) {
       { name: "sandboxnonetwork", type: "boolean", default: false },
       { name: "shellallow", type: "string", default: "" },
       { name: "shellbanextra", type: "string", default: "" },
+      { name: "hitl", type: "string", default: "off" },
+      { name: "hitlcheckpoints", type: "string", default: "action" },
+      { name: "hitltimeout", type: "number", default: 300000 },
       { name: "shellguard", type: "string", default: "auto" },
       { name: "shellguardask", type: "string", default: "medium" },
       { name: "shellguarddeny", type: "string", default: "critical" },
@@ -20014,7 +20110,7 @@ MiniA.prototype.init = function(args) {
     // Initialize delegation and registration server as early as possible
     this._initPolicyRuntime(args)
     var delegationPolicy = this._policyDecision({ type: "delegation", name: "delegation" })
-    if (delegationPolicy.decision !== "allow") {
+    if (delegationPolicy.decision === "deny" || !this._hitl && delegationPolicy.decision === "approval") {
       args.usedelegation = false
       args.autodelegation = false
       this.fnI("warn", "Delegation disabled by policy: " + delegationPolicy.reason)
@@ -21221,7 +21317,28 @@ MiniA.prototype.start = function(args) {
   var lock = global.__miniAMemoryLifecycleLock.readLock()
   lock.lock()
   // Keep reflection excluded during a run, but let delegated threads load memory.
-  try { return this.startUnlocked(args) } finally { lock.unlock() }
+  try {
+    this._runState = __
+    this._initHitl(args)
+    if (this._hitl) {
+      this._configureFileAccess(args)
+      this._hitl.active = true
+      this._initPolicyRuntime(args)
+      if (this._hitl.points.indexOf("result") >= 0) args.usestream = false
+    }
+    var value = this.startUnlocked(args)
+    if (this._hitl && this._hitl.status) {
+      this._origAnswer = __
+      return { ok: false, status: this._hitl.status, runid: this._hitl.id, pending: this._hitl.pending }
+    }
+    return value
+  } finally {
+    lock.unlock()
+    if (this._hitl) {
+      this._hitl.active = false
+      if (this._hitl.lease) this._hitl.lease.close()
+    }
+  }
 }
 MiniA.prototype.startUnlocked = function(args) {
     // Completion also uses "stop". Reopen a completed conversation before
@@ -21261,7 +21378,20 @@ MiniA.prototype.startUnlocked = function(args) {
         })
         if ((args.runmaxtokens > 0 || args.runmaxtimems > 0) && String(args.orchestration).toLowerCase() !== "auto") throw new Error("Aggregate budgets require orchestration=auto")
         this._beginRun(args)
+        // An unanswered or negative decision never needs a provider call.
+        if (this._hitl && this._hitl.resume) {
+          var pending = this._hitl.resume
+          if (pending.expires <= now() || pending.decision !== "approve") {
+            this._hitl.pending = pending
+            this._blockHitl(pending.expires <= now() ? "expired" : !pending.decision ? "waiting_for_human" :
+              pending.decision === "cancel" ? "cancelled" : pending.decision === "reject" ? "rejected" : "alternative")
+            return
+          }
+        }
+        this._hitlClarify(args)
+        if (this._hitl && this._hitl.status) return
         var outerLoopResult = this._runOuterLoop(args, sessionStartTime)
+        if (this._hitl && this._hitl.status) return
         if (isDef(outerLoopResult) && outerLoopResult !== null) {
           runResult = outerLoopResult
           runStatus = "complete"
@@ -21283,6 +21413,7 @@ MiniA.prototype.startUnlocked = function(args) {
                 
                 // Run research cycle
                 var cycleResult = this._runDeepResearchCycle(cycle, args, deepResearchState)
+                if (this._hitl && this._hitl.status) return
                 
                 // Store the output
                 finalOutput = cycleResult.output
@@ -21312,6 +21443,11 @@ MiniA.prototype.startUnlocked = function(args) {
             
             // Format the final result with cycle metadata
             var formattedResult = this._formatDeepResearchResult(deepResearchState, finalOutput || "(no output)")
+            if (this._hitl) {
+              if (!this._review({ type: "result", name: "Research summary" }, { answer: formattedResult }, true, "result")) return
+              if (args.outfile && !this._review({ type: "filesystem", name: "Save research", access: "write" }, { path: this._filePath(args.outfile), answer: finalOutput }, false)) return
+              if (args.outfileall && !this._review({ type: "filesystem", name: "Save summary", access: "write" }, { path: this._filePath(args.outfileall), answer: formattedResult }, false)) return
+            }
 
             var totalTime = now() - sessionStartTime
             global.__mini_a_metrics.total_session_time.set(totalTime)
@@ -21339,6 +21475,7 @@ MiniA.prototype.startUnlocked = function(args) {
             return runResult
         }
     } catch (e) {
+        if (this._hitl && !this._runState) this._blockHitl("blocked")
         global.__mini_a_metrics.goals_failed.inc()
         global.__mini_a_metrics.total_session_time.set(now() - sessionStartTime)
         this.state = "stop"
@@ -21356,7 +21493,7 @@ MiniA.prototype.startUnlocked = function(args) {
     } finally {
         this._decisionComplexityRunComplete = true
         try { this._finishRun(runStatus, runResult) } catch(ignoreFinishRunError) {}
-        try { this._finalizeRunMemory(args) } catch(ignoreFinalizeErr) {}
+        if (!this._hitl || !this._hitl.status) try { this._finalizeRunMemory(args) } catch(ignoreFinalizeErr) {}
     }
 }
 
@@ -21465,6 +21602,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       { name: "sandboxnonetwork", type: "boolean", default: false },
       { name: "shellallow", type: "string", default: __ },
       { name: "shellbanextra", type: "string", default: __ },
+      { name: "hitl", type: "string", default: "off" },
+      { name: "hitlcheckpoints", type: "string", default: "action" },
+      { name: "hitltimeout", type: "number", default: 300000 },
       { name: "shellguard", type: "string", default: "auto" },
       { name: "shellguardask", type: "string", default: "medium" },
       { name: "shellguarddeny", type: "string", default: "critical" },
@@ -22300,6 +22440,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
         this.fnI("info", `Planning phase complete, entering execution phase`)
       }
     }
+
+    if (this._hitl && !this._review({ type: "plan", name: "Execution plan" },
+        { plan: this._agentState && this._agentState.plan || this._supervised && this._supervised.contract || args.goal }, true, "plan")) return
 
     var modelName = this._getConfiguredModelName(this._oaf_model, "unknown")
     this.fnI("info", `Using model: ${modelName} (${this._oaf_model.type})`)
@@ -23909,7 +24052,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               continue
             }
             global.__mini_a_metrics.finals_made.inc()
-            if (!this._supervised && !this._execution) global.__mini_a_metrics.goals_achieved.inc()
+            if (!this._hitl && !this._supervised && !this._execution) global.__mini_a_metrics.goals_achieved.inc()
             global.__mini_a_metrics.total_session_time.set(now() - sessionStartTime)
             return this._processFinalAnswer(this._latestAnswerCandidate, args)
           }
@@ -25043,7 +25186,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
 
           var totalTime = now() - sessionStartTime
           global.__mini_a_metrics.total_session_time.set(totalTime)
-          if (!this._supervised && !this._execution) global.__mini_a_metrics.goals_achieved.inc()
+          if (!this._hitl && !this._supervised && !this._execution) global.__mini_a_metrics.goals_achieved.inc()
 
           if (stateUpdatedThisStep && !stateRecordedInContext) {
             runtime.context.push(`[STATE ${stepLabel}] ${updatedStateSnapshot}`)
@@ -25235,7 +25378,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               } else wkResult = af.toTOON(wkLint)
             } else if (wkOp === "write") {
               global.__mini_a_metrics.wiki_ops_write.inc()
-              var wikiPolicy = this._policyDecision({ type: "wiki_write", name: wkPath })
+              var wikiPolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wikiPolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki write denied by policy: " + wikiPolicy.reason
               } else if (args.wikiaccess !== "rw") {
@@ -25253,7 +25396,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             } else if (wkOp === "move") {
               global.__mini_a_metrics.wiki_ops_write.inc()
               var wkTo = isString(wkParams.to) ? wkParams.to.trim() : ""
-              var wkMovePolicy = this._policyDecision({ type: "wiki_write", name: wkPath })
+              var wkMovePolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wkMovePolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki move denied by policy: " + wkMovePolicy.reason
               } else if (args.wikiaccess !== "rw") {
@@ -25266,7 +25409,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               }
             } else if (wkOp === "delete") {
               global.__mini_a_metrics.wiki_ops_delete.inc()
-              var wkDeletePolicy = this._policyDecision({ type: "wiki_write", name: wkPath })
+              var wkDeletePolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wkDeletePolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki delete denied by policy: " + wkDeletePolicy.reason
               } else if (args.wikiaccess !== "rw") {
@@ -25279,7 +25422,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               }
             } else if (wkOp === "init") {
               global.__mini_a_metrics.wiki_ops_write.inc()
-              var wkInitPolicy = this._policyDecision({ type: "wiki_write", name: wkPath })
+              var wkInitPolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wkInitPolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki init denied by policy: " + wkInitPolicy.reason
               } else if (args.wikiaccess !== "rw") {
@@ -25319,7 +25462,7 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               }
             } else if (wkOp === "reindex") {
               global.__mini_a_metrics.wiki_ops_write.inc()
-              var wkReindexPolicy = this._policyDecision({ type: "wiki_write", name: "reindex" })
+              var wkReindexPolicy = this._reviewWiki("reindex", wkOp, wkParams)
               wkResult = wkReindexPolicy.decision !== "allow" ? "[ERROR] Wiki reindex denied by policy: " + wkReindexPolicy.reason : af.toTOON(this._wikiManager.reindex())
             } else {
               wkResult = "[ERROR] Unknown wiki op: " + wkOp + ". Use retrieve, search, open, navigate, read, grep, related, context, list, tree, browse, backlinks, lint, mounts, attach, detach" + (args.wikiaccess === "rw" ? ", write, move, delete, init, reindex" : "")
@@ -26070,7 +26213,7 @@ MiniA.prototype._runChatbotMode = function(options) {
                 var cbWkLint = this._wikiManager.lint(this._memoryManager, { staleDays: this._wikiLintStaleDays })
                 cbWkResult = af.toTOON(cbWkLint)
               } else if (cbWkOp === "write") {
-                var cbWikiPolicy = this._policyDecision({ type: "wiki_write", name: cbWkPath })
+                var cbWikiPolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
                 if (cbWikiPolicy.decision !== "allow") { cbWkResult = "[ERROR] Wiki write denied by policy: " + cbWikiPolicy.reason }
                 else if (args.wikiaccess !== "rw") { cbWkResult = "[ERROR] wiki write requires wikiaccess=rw" }
                 else if (cbWkPath.length === 0) { cbWkResult = "[ERROR] wiki write requires 'path'" }
@@ -26081,7 +26224,7 @@ MiniA.prototype._runChatbotMode = function(options) {
                 }
               } else if (cbWkOp === "move") {
                 var cbWkTo = isString(cbWkParams.to) ? cbWkParams.to.trim() : ""
-                var cbWkMovePolicy = this._policyDecision({ type: "wiki_write", name: cbWkPath })
+                var cbWkMovePolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
                 if (cbWkMovePolicy.decision !== "allow") { cbWkResult = "[ERROR] Wiki move denied by policy: " + cbWkMovePolicy.reason }
                 else if (args.wikiaccess !== "rw") { cbWkResult = "[ERROR] wiki move requires wikiaccess=rw" }
                 else if (cbWkPath.length === 0 || cbWkTo.length === 0) { cbWkResult = "[ERROR] wiki move requires 'path' and 'to'" }
@@ -26090,7 +26233,7 @@ MiniA.prototype._runChatbotMode = function(options) {
                   cbWkResult = isObject(cbWkMove) && cbWkMove.ok ? af.toTOON(cbWkMove) : "[ERROR] " + (isObject(cbWkMove) ? cbWkMove.error : "move failed")
                 }
               } else if (cbWkOp === "delete") {
-                var cbWkDeletePolicy = this._policyDecision({ type: "wiki_write", name: cbWkPath })
+                var cbWkDeletePolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
                 if (cbWkDeletePolicy.decision !== "allow") { cbWkResult = "[ERROR] Wiki delete denied by policy: " + cbWkDeletePolicy.reason }
                 else if (args.wikiaccess !== "rw") { cbWkResult = "[ERROR] wiki delete requires wikiaccess=rw" }
                 else if (cbWkPath.length === 0) { cbWkResult = "[ERROR] wiki delete requires 'path'" }
@@ -26099,7 +26242,7 @@ MiniA.prototype._runChatbotMode = function(options) {
                   cbWkResult = isObject(cbWkDelete) && cbWkDelete.ok ? "Deleted " + cbWkPath : "[ERROR] " + (isObject(cbWkDelete) ? cbWkDelete.error : "delete failed")
                 }
               } else if (cbWkOp === "init") {
-                var cbWkInitPolicy = this._policyDecision({ type: "wiki_write", name: cbWkPath })
+                var cbWkInitPolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
                 if (cbWkInitPolicy.decision !== "allow") { cbWkResult = "[ERROR] Wiki init denied by policy: " + cbWkInitPolicy.reason }
                 else if (args.wikiaccess !== "rw") { cbWkResult = "[ERROR] wiki init requires wikiaccess=rw" }
                 else cbWkResult = af.toTOON(this._wikiManager.init(cbWkPath))
@@ -26346,6 +26489,7 @@ MiniA.prototype._runOuterLoop = function(args, sessionStartTime) {
     this.state = "idle"
     var out = ""
     try { out = this._startInternal(cycleArgs, now()); io.writeFileString(errorPath, "") } catch(e) { io.writeFileString(errorPath, String(e)) }
+    if (this._hitl && this._hitl.status) return
     var shouldTrackChanges = (args.trackchanges === true) || (args.trackchanges !== false && st.maxNoChange > 0)
     var trackRoot = String(args.changetrackroot || st.changeTrackRoot || java.lang.System.getProperty("user.dir"))
     var track = { snapshot: previousSnapshot, changed: [] }

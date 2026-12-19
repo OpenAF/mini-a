@@ -372,3 +372,7 @@ not establish live provider support or manual browser/terminal layout quality.
 Configured decision models automatically assess built-in shell commands (`shellguard=auto`), unless `usedecide=false`. `shellguard=off` opts out; `shellguard=decide` requires an enabled model. Low risk runs, medium/high risk needs approval once, and critical risk is denied. Configure thresholds with `shellguardask` and `shellguarddeny`; the default transport timeout is `shellguardtimeout=5000` milliseconds. Assessment failure or unknown effects require approval, and headless execution blocks when approval is needed. Existing hard restrictions always win. See [Shell and File System Access](../USAGE.md#shell-and-file-system-access).
 
 Validation: `ojob tests/shellGuard.yaml` runs deterministic fixtures without a provider. For an optional live-provider check, configure `OAF_DECIDE_MODEL` and run `oaf -f tests/shellGuardLive.js`; this assesses and, only when allowed, executes a fixed harmless echo command.
+
+## Human review
+
+With `hitl=auto hitlcheckpoints=clarification,action`, clear goals skip the clarification gate. Explicit placeholders trigger a prompt. Selected ambiguous phrases use the existing Decision client with Boolean signals for alternatives, discretion and vague targets. A missing or malformed answer requests clarification. No confidence threshold grants permission. The shell guard keeps its existing classifier and hard denials. See [Human review](../USAGE.md#human-review).

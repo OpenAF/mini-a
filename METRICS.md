@@ -38,6 +38,12 @@ MiniAEval includes decision usage in total input/output tokens, adds separate `d
 
 ---
 
+### Human review (`hitl`)
+
+Enabled runs report `requests` (new prompts), `approvals` (consumed grants), `blocked` (terminal review stops) and `waiting_ms` (synchronous human wait). These counters describe one invocation. Time between processes is excluded. Decision calls and usage use the existing `decisions` counters.
+
+MiniAEval includes `hitl`, total `elapsed_ms` and `active_ms` after subtracting synchronous waits. Run `oaf -f evals/hitl.js` for five provider-free scenarios per mode. It counts successes, risky dispatches without approval, unnecessary prompts, approvals per task, Decision calls and timing. Fixture tokens and dollar cost are zero. Use provider-reported usage and configured pricing for live comparisons.
+
 ## 3. Actions (`actions`)
 
 | Key | Internal counter | Description |
