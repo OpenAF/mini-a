@@ -1151,6 +1151,7 @@ function MiniAInteractiveSession(args, adapter) {
     memorypromote  : { type: "string", default: "", description: "Comma-separated memory sections to promote from session to global store." },
     memorystaledays: { type: "number", default: 0, description: "Mark promoted global memory entries as stale after N days (0 disables)." },
     memorysessionheader: { type: "string", default: "", description: "Request header name used to derive a web memory session id." },
+    mcpheaders     : { type: "string", default: "", description: "Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session." },
     onport         : { type: "number", description: "Start the web UI on the provided port." },
     web            : { type: "boolean", default: false, description: "Start in web UI mode." },
     wikiman        : { type: "boolean", default: false, description: "Start the guided wiki operations manager." },
@@ -1287,7 +1288,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Models and execution", subcategory: "Prompt and tool routing", names: "adaptiverouting promptprofile routerallow routerdeny routerorder routerproxythreshold systempromptbudget".split(" ") },
     { category: "Tools and permissions", subcategory: "Shell and sandbox", names: "checkall readwrite sandboxnonetwork sandboxprofile shell shellallow shellallowpipes shellbanextra shellguard shellguardask shellguarddeny shellguardtimeout shellbatch shellmaxbytes shellprefix shelltimeout usesandbox useshell".split(" ") },
     { category: "Tools and permissions", subcategory: "Tools and utilities", names: "toolargcheck toolargrepair toolresultmaxinline readresultmaxmatches capabilitylimit capabilityselection fileallow policy policyfile toolcachettl toolfallback usejsonschema usejsontool usestdutils usetools usetoolslc useutils utilsallow utilsdeny utilsroot".split(" ") },
-    { category: "Tools and permissions", subcategory: "MCP connections", names: "mcp mcpdynamic sessionprewarm mcplazy mcptest mcptestmaxresultmib mcptestreport nosetmcpwd".split(" ") },
+    { category: "Tools and permissions", subcategory: "MCP connections", names: "mcp mcpdynamic mcpheaders sessionprewarm mcplazy mcptest mcptestmaxresultmib mcptestreport nosetmcpwd".split(" ") },
     { category: "Tools and permissions", subcategory: "MCP proxy and programmatic calls", names: "mcpproxyallow mcpproxydeny mcpproxynative mcpprogcall mcpprogcallbatchmax mcpprogcallmaxbytes mcpprogcallport mcpprogcallresultttl mcpprogcalltools mcpproxy mcpproxythreshold mcpproxytoon".split(" ") },
     { category: "Tools and permissions", subcategory: "Skills and extensions", names: "extracommands extrahooks extraskills mini-a-docs miniadocs plugins pluginsroot pluginsroots skillcontextchars skillmanifestchars skillmaxautoload skillsautolimit skillsautosearch skillsmaxchars skillsmaxloaded skillwikibackend skillwikimounts skillwikiroot useskills useskillswiki".split(" ") },
     { category: "Memory and knowledge", subcategory: "Memory stores and retention", names: "memoryartifactttldays memoryindexttldays memoryinject memoryrelevantcap usememorywrite memorywritemax memorymd memoryreflect memoryreflectmode acceptancereview acceptanceoptimization proxyargrepair memoryreflectmodel memoryreflectmin memorycandidatedays memorybudget memorysearchbudget memorysessionmaxdays memorypersistevery memorych memorycompactevery memorydedup memoryman memorymaxentries memorymaxpersection memorypromote memoryscope memorysessionch memorysessionheader memorysessionid memorystaledays memoryuser memoryusersession usememory".split(" ") },
@@ -6248,6 +6249,7 @@ function MiniAInteractiveSession(args, adapter) {
 
     try {
       var agent = new MiniA()
+      if (adapter && isFunction(adapter.configureAgent)) adapter.configureAgent(agent)
       activeAgent = agent
       agent.setInteractionFn(function(event, message) {
         agent.defaultInteractionFn(event, message, function(icon, text, id) {

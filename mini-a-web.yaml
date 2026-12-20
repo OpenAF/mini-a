@@ -72,6 +72,10 @@ help:
     desc     : Optional HTTP header name to derive memorysessionid when usememory=true
     example  : "x-session-id"
     mandatory: false
+  - name     : mcpheaders
+    desc     : "Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session."
+    example  : "product-url,token,user-name"
+    mandatory: false
   - name     : usehistory
     desc     : "Boolean to enable/disable history (default: false)"
     example  : "true"
@@ -1567,7 +1571,7 @@ todo:
         MiniAWebArtifacts.guardAdvanced(data)
       }
       if (raw.length > 150000 && (!isArray(data.attachments) || !data.attachments.length)) throw "Invalid advanced request"
-      return ow.server.httpd.reply(global.__advanced.request(data))
+      return ow.server.httpd.reply(global.__advanced.request(data, request.header))
     } catch(e) { return ow.server.httpd.reply({ error: String(e) }) }
 
 # Clear a session
@@ -1601,6 +1605,7 @@ todo:
       // __useHistory - if no history is being used, always clear
       if (!global.__usehistory || postData.force) {
         log("Clearing session " + postData.uuid)
+        if (global.__webMcpHeaders) global.__webMcpHeaders.forget(postData.uuid)
         if (isDef(global.__res[ postData.uuid ])) {
           global._mini_a_web_transcript(postData.uuid, "clear")
         }
@@ -1655,7 +1660,7 @@ todo:
       if (!isString(raw) || raw.length > 1024) return ow.server.httpd.reply({ error: "invalid request" })
       var data = jsonParse(raw)
       if (!isMap(data) || !global._mini_a_web_isValidUuid(data.uuid)) return ow.server.httpd.reply({ error: "invalid uuid" })
-      return ow.server.httpd.reply(MiniA.prepareWebSession(data.uuid))
+      return ow.server.httpd.reply(MiniA.prepareWebSession(data.uuid, request.header))
     } catch(e) {
       return ow.server.httpd.reply({ error: "unable to prepare session" })
     }
@@ -2191,6 +2196,7 @@ jobs:
       showthinking    : toBoolean().isBoolean().default(false)
       logpromptheaders: isString().default("")
       memorysessionheader: isString().default("")
+      mcpheaders      : isString().default("")
       rpm             : toNumber().isNumber().default(__)
       tpm             : toNumber().isNumber().default(__)
       maxsteps        : toNumber().isNumber().default(__)
@@ -2687,12 +2693,23 @@ jobs:
     else if (toBoolean(args.webartifacts) === true) throw new Error("Artifact broker unavailable")
     if (isUnDef(args.maxcontext) && isDef(args.maxcontent)) args.maxcontext = Number(args.maxcontent)
     if (isUnDef(args.maxcontext) && !args.maxcontextdiscovery) args.maxcontext = 200000
+    global.__webMcpHeaders = __
+    if (args.mcpheaders.trim().length > 0 && isDef(args.mcp)) {
+      loadLib(__miniAPath("js/web/mini-a-web-mcp.js"))
+      global.__webMcpHeaders = MiniAWebMcpHeaders(args)
+      if (global.__webMcpHeaders) {
+        global.__logpromptheaders = global.__logpromptheaders.filter(name => global.__webMcpHeaders.names.indexOf(name) < 0)
+      }
+    }
     global.maArgs = merge(args, {})
     var needsWorkerRegBootstrap = isNumber(args.workerreg)
     if (needsWorkerRegBootstrap) {
       var _ma = new MiniA()
       try {
-        _ma.init( merge( global.maArgs, { mcpdynamic: false } ) )
+        // The worker registry has no originating web request.
+        var bootstrapArgs = merge(global.maArgs, { mcpdynamic: false })
+        if (global.__webMcpHeaders) delete bootstrapArgs.mcp
+        _ma.init(bootstrapArgs)
         if (needsWorkerRegBootstrap) global.__bootstrapAgent = _ma
       } finally {
         if (global.__bootstrapAgent !== _ma) _ma._stopAgentResources()
@@ -3110,6 +3127,7 @@ jobs:
         delete global.__advanced.sessions[uuid]
       }
       delete global.__lastActivity[ uuid ]
+      if (global.__webMcpHeaders) global.__webMcpHeaders.forget(uuid)
       global._mini_a_web_transcript(uuid, "clear")
       global._mini_a_web_dispose(uuid)
       if (isDef(global.__planState) && isDef(global.__planState[ uuid ])) delete global.__planState[ uuid ]

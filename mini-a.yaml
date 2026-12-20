@@ -1543,6 +1543,9 @@ help:
   - name     : memorysessionheader
     desc     : "Request header name used to derive a web memory session id."
     mandatory: false
+  - name     : mcpheaders
+    desc     : "Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session."
+    mandatory: false
   - name     : noagentsmd
     desc     : "Disable automatically reading and injecting the nearest AGENTS.md file as rules"
     mandatory: false

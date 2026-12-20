@@ -10076,7 +10076,7 @@ MiniA.prototype._gcSessionNamespaces = function(args) {
 
 // Resource preparation deliberately excludes init(): no memory namespaces, hooks,
 // startup subtasks, conversation mutation, or model calls run before submission.
-MiniA.prepareWebSession = function(uuid) {
+MiniA.prepareWebSession = function(uuid, headers) {
   if (toBoolean(global.maArgs.sessionprewarm) === false) return { prepared: false }
   // Resolve Advanced settings without holding the conversation registry lock.
   var state = global.__advanced ? global.__advanced.get(uuid) : __
@@ -10085,10 +10085,13 @@ MiniA.prepareWebSession = function(uuid) {
   global.__sessionLock.lock()
   try {
     if (global.__busy[uuid]) return { prepared: false, busy: true }
-    if (global.__conversations[uuid] || global.__preparedConversations[uuid]) return { prepared: true }
+    var existing = global.__conversations[uuid] || global.__preparedConversations[uuid]
     // Bound speculative resources independently of conversation/history retention.
-    if (Object.keys(global.__preparedConversations).length >= 16) return { prepared: false }
+    if (!existing && Object.keys(global.__preparedConversations).length >= 16) return { prepared: false }
+    var transport = global.__webMcpHeaders && global.__webMcpHeaders.bind(uuid, headers)
+    if (existing) return { prepared: true }
     var agent = new MiniA()
+    if (transport) agent._webMcpTransport = transport
     global.__preparedConversations[uuid] = agent
     global.__lastActivity[uuid] = now()
     if (state) {
@@ -10247,7 +10250,7 @@ MiniA.prototype.prepareSession = function(args) {
     var seenMcpIds = {}
     configs.forEach(function(config) {
       if (!isMap(config)) return
-      var type = String(config.type || "stdio").toLowerCase()
+      var type = parent._webMcpTransport ? __miniAMcpType(config) : String(config.type || "stdio").toLowerCase()
       // oJob/dummy/plugin tools can close over mutable session state or execute
       // local initialization jobs. Keep their original foreground lifecycle.
       if (["stdio", "remote", "http"].indexOf(type) < 0 || (config.options && config.options.type === "ojob")) return
@@ -10316,11 +10319,15 @@ MiniA.prototype._scheduleStartupMcp = function(batch) {
 MiniA.prototype._newStartupMcpClient = function(config, hooks, interactionArgs) {
   var external = ["dummy", "ojob"].indexOf(String(config.type || "").toLowerCase()) < 0
   var options = external ? merge({ protocolVersion: "auto", tasks: true }, config) : config
-  var client = $mcp(merge(options, {
+  var transport = merge(options, {
     shared: false,
     preFn: function(t, a) { if (isFunction(hooks.preFn)) hooks.preFn(t, a) },
     posFn: function(t, a, r) { if (isFunction(hooks.posFn)) hooks.posFn(t, a, r) }
-  }))
+  })
+  // Only the private transport copy may contain session credentials. Keep config clean for HITL and caching.
+  var boundNames = external && this._webMcpTransport && this._webMcpTransport(config, transport)
+  var client = $mcp(transport)
+  if (boundNames) client.__miniABoundHeaders = boundNames
   client.__miniAStartupHooks = hooks
   return external ? this._configureMcpClient(client, config, interactionArgs) : client
 }
@@ -16800,7 +16807,7 @@ MiniA._utilityEvidenceRead = function(name, params) {
 MiniA._mcpSensitiveHeader = /^(hitl-approval-id|authorization|proxy-authorization|cookie|mcp-session-id)$|auth|token|api[-_]?key|secret|password|credential|session/i
 
 // Drop credential-bearing request options from a model-supplied MCP meta map.
-MiniA._sanitizeMcpMeta = function(meta) {
+MiniA._sanitizeMcpMeta = function(meta, boundNames) {
   if (!isMap(meta)) return meta
   var clean = {}
   Object.keys(meta).forEach(function(key) {
@@ -16810,7 +16817,9 @@ MiniA._sanitizeMcpMeta = function(meta) {
   if (isMap(meta.requestHeaders)) {
     var headers = {}
     Object.keys(meta.requestHeaders).forEach(function(name) {
-      if (!MiniA._mcpSensitiveHeader.test(String(name).trim())) headers[name] = meta.requestHeaders[name]
+      var normalized = String(name).trim().toLowerCase()
+      if (MiniA._mcpSensitiveHeader.test(normalized) || (boundNames && boundNames.indexOf(normalized) >= 0)) return
+      headers[name] = meta.requestHeaders[name]
     })
     if (Object.keys(headers).length > 0) clean.requestHeaders = headers
   }
@@ -16821,7 +16830,7 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
   var parent = this, opts = options || {}, toolName = toolInfo.name
   if (isMap(opts.meta)) {
     opts = Object.assign({}, opts)
-    opts.meta = MiniA._sanitizeMcpMeta(opts.meta)
+    opts.meta = MiniA._sanitizeMcpMeta(opts.meta, client.__miniABoundHeaders)
   }
   // Transport options for this dispatch only; continuation checks keep using opts.meta.
   var callMeta = opts.meta
@@ -18613,7 +18622,10 @@ MiniA.prototype._buildChildMcpHandoffArgs = function(goal, request, parentArgs) 
 }
 
 MiniA.prototype._prepareChildMcpHandoff = function(childAgent, childArgs, subtask) {
-  if (isObject(childAgent)) childAgent._toolCacheFamily = this._toolCacheFamily
+  if (isObject(childAgent)) {
+    childAgent._toolCacheFamily = this._toolCacheFamily
+    if (this._webMcpTransport) childAgent._webMcpTransport = this._webMcpTransport
+  }
   if (!isObject(childAgent) || !isMap(childArgs) || !isArray(childArgs._mcpHandoffTools) || childArgs._mcpHandoffTools.length === 0) return
   if (!isObject(this._mcpConnections) || !isArray(this.mcpTools) || !isObject(this.mcpToolToConnection)) return
 

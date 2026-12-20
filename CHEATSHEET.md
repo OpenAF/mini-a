@@ -1644,6 +1644,7 @@ mini-a goal="run command" nosetmcpwd=true
 | `maxpromptchars` | number | `120000` | Maximum accepted prompt size in characters for web mode |
 | `ssequeuetimeout` | number | `120` | Web SSE queue timeout in seconds |
 | `logpromptheaders` | string | - | Comma-separated HTTP request header names to log alongside incoming web prompts |
+| `mcpheaders` | string | - | Required request header names for server-configured HTTP MCP connections (e.g. `authorization,x-tenant`). Values stay bound to the web session. Disabled by default. |
 | `usehistory` | boolean | `false` | Enable conversation history persistence in web mode |
 | `historykeep` | boolean | `false` | Keep (persist) finished conversations instead of discarding them |
 | `historypath` | string | - | Directory path used to store web conversation history files |

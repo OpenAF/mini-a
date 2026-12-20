@@ -41,7 +41,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "usememorywrite", "memorywritemax", "memorymd", "memoryrelevantcap",
     "memoryreflect", "memoryreflectmode", "acceptancereview", "acceptanceoptimization", "proxyargrepair", "memoryreflectmodel", "memoryreflectmin", "memorycandidatedays", "memorysessionmaxdays",
     "memorybudget", "memorysearchbudget", "memorypersistevery",
-    "memorysessionheader", "goal", "mcp", "validationgoal", "valgoal", "deepresearch", "maxcycles",
+    "memorysessionheader", "mcpheaders", "goal", "mcp", "validationgoal", "valgoal", "deepresearch", "maxcycles",
     "validationthreshold", "persistlearnings", "valtools", "outerloop", "outerloopinstructions", "outerloopsessionid", "outerloopmaxcycles", "outerloopmaxtime", "outerloopstoponrepeat", "outerloopmaxnochange",
     "durable", "runid", "resumerun", "runstatus", "runroot", "showseparator", "goalprefix", "shellprefix", "resume", "mode",
     "webartifacts", "artifactworkerurl", "artifactdir", "onport", "studiohost", "studioorigin", "openbrowser", "web", "webadvanced", "webadvancedpath", "webembed", "webembedorigins", "webembedfields", "webhandoffsecret", "webhandofforigins", "webhandoffttl", "webembedcontextrequired", "webembedprompt", "modelman", "mcptest", "mcptestmaxresultmib", "mcptestreport", "memoryman", "wikiman", "wikihydrate", "wikidream", "wikiquery", "wikitarget", "workermode", "path", "usehistory", "useattach", "historypath",

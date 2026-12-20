@@ -668,6 +668,7 @@ Optional flags when starting the server:
 
 - `showexecs=true` to show executed commands in the interaction stream
 - `logpromptheaders=origin,referer` to log selected incoming headers for debugging
+- `mcpheaders=authorization,x-tenant` to bind required gateway headers to a session’s HTTP MCP connections (disabled by default)
 - `usediagrams=false` / `usecharts=false` / `useascii=false` / `usemaps=false` / `usemath=false` to disable Mermaid, Chart.js, ASCII sketch, Leaflet map, or math-rendering guidance when running headless
 - `usestream=true` to enable real-time token streaming via Server-Sent Events (SSE) for live response display
 - `usehistory=true` to expose the history side panel and persist conversations on disk
@@ -677,6 +678,23 @@ Optional flags when starting the server:
 - `maxpromptchars=120000` to set the maximum accepted prompt size in characters (default: 120,000). Applies to the user-supplied `prompt` field in each `/prompt` request body. Requests whose prompt field exceeds this limit are rejected with an error before any LLM call is made. Reduces risk from very large or malformed inputs.
 
 Endpoints used by the UI (served by `mini-a-web.yaml`): `/prompt`, `/result`, `/clear`, and `/ping`.
+
+### Forwarding web headers to MCP servers
+
+Configure `mcpheaders` on the web server. For example, a gateway that authenticates the user and supplies `Authorization` and `X-Tenant` can use either SLON or JSON for the same MCP connection.
+
+```bash
+./mini-a-web.sh onport=8888 mcpheaders=authorization,x-tenant \
+  mcp="(type: remote, url: 'https://tools.example.org/mcp', options: (requestHeaders: (X-App: mini-a)))"
+
+./mini-a-web.sh onport=8888 mcpheaders=authorization,x-tenant \
+  mcp='{"type":"remote","url":"https://tools.example.org/mcp","options":{"requestHeaders":{"X-App":"mini-a"}}}'
+```
+
+- Have the gateway replace untrusted client headers and supply every configured value on `/prepare`, `/prompt`, and Advanced commands, settings, preset changes and replies. The first accepted request binds the trimmed values in memory to the session UUID. A missing, blank or changed value rejects the request. Start a new session when credentials change. Rebuilding the agent retains its binding until session deletion, expiry or server restart.
+- Every matching HTTP connection in the server’s `mcp=` receives the same values. Only configure trusted destinations. Supported forms include `remote`, `http`, `sse`, `streamable-http` and a URL without a command. Local tools, plugins and new or modified Advanced destinations receive no forwarded values. Forwarded requests do not follow redirects.
+- Names match case-insensitively. Values replace matching `options.requestHeaders` entries and preserve other headers such as `X-App`. Forwarding `Authorization` overrides configured authentication. Mini-A excludes these names from `logpromptheaders` and keeps the values out of settings, history and review records.
+- Protocol and control headers such as `Host`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `X-Mini-A-Token` and `hitl-approval-id` are reserved. Keep `memorysessionheader` separate. Only a reviewed call receives an approval ID.
 
 ## Running Mini-A in Docker
 
@@ -5438,6 +5456,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
 | `memorysessionheader` | string | unset | Request header name used to derive a web memory session id. |
+| `mcpheaders` | string | unset | Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session. |
 | `memorywritemax` | number | `20` | Maximum memory_write calls allowed per run |
 | `usememorywrite` | boolean | `true` | Let the model record durable typed memory via the memory_write action (preference, environment, procedure, pitfall, reference) |
 
