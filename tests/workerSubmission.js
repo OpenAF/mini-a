@@ -4,7 +4,7 @@
   ow.loadServer()
   var spec = io.readFileYAML("mini-a-worker.yaml")
   var init = spec.jobs.filter(function(job) { return job.name === "Init" })[0].exec
-  var helpers = init.substring(init.indexOf("global.__worker_getAgentCard ="), init.indexOf("global.__worker_taskManager ="))
+  var helpers = init.substring(init.indexOf("global.__worker_getPublicUrl ="), init.indexOf("global.__worker_taskManager ="))
   var route = function(path) {
     var entry = spec.todo.filter(function(item) { return isMap(item) && item["((uri       ))"] === path })[0]
     if (!entry) throw new Error("Missing worker route " + path)
@@ -44,6 +44,35 @@
 
   exports.testShellGuardAdmission = function() {
     fixture(function(f) {
+      // Exercise the same auth prelude and one-shot handler as a live worker.
+      var reviewRoute = route("/hitl")
+      var response = new java.util.concurrent.atomic.AtomicReference()
+      var request = { header: {}, files: { postData: stringify({ taskId: "review", id: "request", decision: "approve" }) } }
+      global.__worker_tasks.review = { subtaskId: "review" }
+      f.manager.subtasks.review = { status: "running", review: { answer: response, request: { id: "request", expires: now() + 5000 } } }
+      ow.test.assert(reviewRoute(request).status, 401, "Worker authorization required")
+      request.header.authorization = "Bearer " + global.__worker_args.apitoken
+      ow.test.assert(reviewRoute(request).status, 200, "Authorized decision accepted")
+      ow.test.assert(String(response.get()), "approve", "Decision reaches pending operation")
+      ow.test.assert(reviewRoute(request).status, 409, "Duplicate decision rejected")
+      delete global.__worker_tasks.review
+      delete f.manager.subtasks.review
+
+      // Exercise HTTP decisions against a real paused run owned by the operator.
+      var root = String(java.nio.file.Files.createTempDirectory("mini-a-http-review-"))
+      var agent = new MiniA()
+      agent.fnI = function() {}
+      agent._startInternal = function() {
+        this._review({ type: "tool", name: "publish" }, {}, false)
+      }
+      var pause = agent.start({ goal: "Test", hitl: "strict", shellbatch: true, runroot: root, runid: "paused" })
+      request.files.postData = stringify({ runid: "paused", id: pause.pending.id, decision: "approve" })
+      ow.test.assert(reviewRoute(request).status, 409, "Durable review disabled by default")
+      global.__worker_args.runroot = root
+      ow.test.assert(reviewRoute(request).status, 200, "Durable decision accepted")
+      ow.test.assert(reviewRoute(request).status, 409, "Durable decision cannot be reused")
+      delete global.__worker_args.runroot
+
       var required = { enabled: true, ask: "medium", deny: "critical", timeout: 5000 }
       var payload = f.payload()
       payload.args = { _shellGuardRequired: required, shellguard: "off", shellbatch: false, modeldec: { type: "fixture", model: "untrusted" } }

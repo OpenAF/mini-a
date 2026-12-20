@@ -18,7 +18,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "rpm", "tpm", "rtm", "maxsteps", "knowledge", "fileallow", "chatyouare", "youare", "homedir",
     "promptprofile", "systempromptbudget", "outfile", "outfileall", "libs", "model", "modellc", "modelval", "modeldec", "modelvisual",
     "conversation", "historyvm", "historyvmmode", "historyvmshadow", "contextvirtualization", "contextvirtualizationshadow", "shell", "usesandbox", "sandboxprofile", "sandboxnonetwork", "shellallow", "shellbanextra",
-    "shellguard", "shellguardask", "shellguarddeny", "shellguardtimeout", "shelltimeout", "shellmaxbytes", "toolcachettl", "sessionprewarm", "mcplazy", "mcpdynamic", "mcpproxy", "mcpproxythreshold", "toolargcheck", "toolargrepair",
+    "hitl", "hitlcheckpoints", "hitltimeout", "hitlsign", "hitlsignkeyenv", "hitlsignttl", "shellguard", "shellguardask", "shellguarddeny", "shellguardtimeout", "shelltimeout", "shellmaxbytes", "toolcachettl", "sessionprewarm", "mcplazy", "mcpdynamic", "mcpproxy", "mcpproxythreshold", "toolargcheck", "toolargrepair",
     "mcpproxytoon", "contextguard", "contextguardbudget", "toolresultmaxinline", "readresultmaxmatches",
     "auditch", "toollog", "metricsch", "debugch", "debuglcch", "debugdecch", "debugvalch", "debugvisualch", "capabilityselection", "capabilitylimit", "policy", "policyfile", "planfile",
     "planformat", "plancontent", "planstyle", "forceplanning", "saveplannotes", "outputfile", "updatefreq",

@@ -830,7 +830,15 @@ window.MiniAAdvancedUI = function(bridge) {
           const labelText = (setting.description || setting.name).split(/[.;]/)[0].slice(0, 90);
           const label = el('label', labelText);
           const exact = el('code', setting.name), state = el('small'), provenance = el('small');
-          const field = input('', draft.value); field.setAttribute('aria-label', setting.name); field.id = 'advanced-setting-' + setting.name; label.htmlFor = field.id;
+          var field = setting.name === 'hitl' ? el('select') : input('', draft.value)
+          if (setting.name === 'hitl') {
+            // Keep the available modes aligned with console settings.
+            for (var mode of ['off', 'policy', 'auto', 'strict']) field.append(el('option', mode))
+            field.value = draft.value
+          }
+          field.setAttribute('aria-label', setting.name)
+          field.id = 'advanced-setting-' + setting.name
+          label.htmlFor = field.id
           if (setting.type === 'boolean') { field.type = 'checkbox'; field.checked = draft.value === 'true'; }
           else if (setting.type === 'number') field.type = 'number';
           const controls = el('div', undefined, 'advanced-setting-control'); controls.append(field);

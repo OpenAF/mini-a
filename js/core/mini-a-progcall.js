@@ -206,7 +206,8 @@ MiniAProgCallServer.prototype._callRegisteredTool = function(toolName, params, c
       access: /write|delete|create|update|modify|send|deploy|upload|remove/i.test(targetName) ? "write" : "read",
       plugin: (isObject(this._agent._pluginToolNames) && this._agent._pluginToolNames[targetName] === true) || /^plugin[._:-]/i.test(targetName)
     })
-    if (decision.decision !== "allow") throw new Error("Tool '" + targetName + "' " + decision.decision + " by policy: " + decision.reason)
+    if (this._agent._hitl && decision.decision === "deny") this._agent._blockHitl("denied")
+    if (decision.decision === "deny" || !this._agent._hitl && decision.decision === "approval") throw new Error("Tool '" + targetName + "' " + decision.decision + " by policy: " + decision.reason)
   }
   var callResult
   if (isDef(mapping["proxy-dispatch"]) && toolName !== "proxy-dispatch" &&

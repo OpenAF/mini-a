@@ -5,6 +5,28 @@
 help:
   text   : Mini-A headless worker API for programmatic agent delegation between processes/containers/hosts
   expects:
+  - name     : runroot
+    desc     : Optional operator-owned directory for HTTP review of durable runs (requires apitoken)
+    mandatory: false
+  - name     : hitl
+    desc     : Human review mode (off, policy, auto or strict)
+    example  : auto
+    options  : ["off", "policy", "auto", "strict"]
+  - name     : hitlcheckpoints
+    desc     : Comma-separated review points (clarification, plan, action, result)
+    example  : action,result
+  - name     : hitltimeout
+    desc     : Review validity in milliseconds (default 300000)
+    example  : "300000"
+  - name     : hitlsign
+    desc     : Send approved MCP calls a signed HS256 JWT as hitl-approval-id (secret read from hitlsignkeyenv)
+    example  : "true"
+  - name     : hitlsignkeyenv
+    desc     : Environment variable holding the HS256 secret, at least 32 bytes (default MINI_A_HITL_SIGN_KEY)
+    example  : MINI_A_HITL_SIGN_KEY
+  - name     : hitlsignttl
+    desc     : Signed approval token lifetime in milliseconds, 1000 to 3600000 (default 60000)
+    example  : "60000"
   - name     : runmaxtokens
     desc     : "Aggregate orchestration=auto token admission cap, including children and review (0=unlimited); in-flight calls may exceed estimates"
     mandatory: false
@@ -180,6 +202,41 @@ todo:
     }
   ((error    )): true
 
+
+- (httpdService): "${onport:-8888}"
+  ((uri       )): /hitl
+  ((execPre   )): *authCheck
+  ((execURI   )): | #js
+    // A worker without authentication never exposes review requests.
+    if (!global.__worker_args.apitoken) return ow.server.httpd.reply("Forbidden", 403)
+    try {
+      var body = jsonParse(request.files.postData)
+      // Never accept a storage root or session identity from the request.
+      if (isDef(body.runid)) {
+        var root = global.__worker_args.runroot
+        if (!isString(root) || !root.trim() || isDef(body.taskId) || isDef(body.runroot)) throw new Error("Durable review disabled")
+        var agent = new MiniA()
+        var options = { runroot: root }
+        var state = agent.getRunStatus(body.runid, options).state
+        var item = state && state.hitl && state.hitl.pending
+        if (!item || state.status !== "waiting_for_human" || item.decision || item.expires <= now()) throw new Error("Unavailable")
+        if (!isDef(body.decision)) return ow.server.httpd.reply(stringify(item, __, ""), 200, ow.server.httpd.mimes.JSON)
+        agent.submitHitl(body.runid, body.id, body.decision, options)
+        return ow.server.httpd.reply('{"ok":true}', 200, ow.server.httpd.mimes.JSON)
+      }
+      var task = global.__worker_tasks[body.taskId]
+      var sub = task && global.__worker_taskManager.subtasks[task.subtaskId]
+      if (!sub || sub.status !== "running" || !sub.review) throw new Error("No active review")
+      var pending = sub.review
+      if (pending.request.expires <= now()) throw new Error("Expired")
+      if (!isDef(body.decision)) return ow.server.httpd.reply(stringify(pending.request, __, ""), 200, ow.server.httpd.mimes.JSON)
+      if (pending.request.id !== body.id || ["approve", "reject", "alternative", "cancel"].indexOf(body.decision) < 0 ||
+          !pending.answer.compareAndSet(null, body.decision)) throw new Error("Invalid decision")
+      return ow.server.httpd.reply('{"ok":true}', 200, ow.server.httpd.mimes.JSON)
+    } catch (e) {
+      return ow.server.httpd.reply('{"error":"Review unavailable"}', 409, ow.server.httpd.mimes.JSON)
+    }
+  ((error    )): true
 
 - (httpdService): "${onport:-8888}"
   ((uri       )): /execution-scope
@@ -576,6 +633,7 @@ jobs:
     // Initialize global state
     args.maxcontextdiscovery = isUnDef(args.maxcontextdiscovery) || toBoolean(args.maxcontextdiscovery) === true
     args.adaptivecontext = isUnDef(args.adaptivecontext) || toBoolean(args.adaptivecontext) === true
+    if ((args.runroot || args.hitl && args.hitl !== "off") && !args.apitoken) throw "Worker HITL requires apitoken"
     global.__worker_args = args
     global.__worker_tasks = {}
     global.__worker_instanceId = genUUID()
@@ -888,7 +946,11 @@ jobs:
         preferredTransport: "HTTP+JSON",
         limits: { forkMemory: toBoolean(wargs.usememory) === true, forkStateMaxBytes: wargs.forkstatemaxbytes || 65536, maxContextTokens: wargs.maxcontext || 0 },
         workerInstanceId: global.__worker_instanceId,
-        additionalInterfaces: ["mini-a-worker-v1", "submission-recovery-v1", "prepared-context-v1"].concat(typeof MiniAExecution !== "undefined" && typeof MiniA !== "undefined" && isFunction(MiniA.prototype._prepareExecution) && typeof __miniARemoteComputeConfine === "function" ? ["task-outcome-v1", "execution-budget-v1", "compute-only-v1"] : []).concat(typeof __miniARemoteScopedFileValidate === "function" && typeof __miniARemoteScopedFileConfine === "function" ? ["scoped-files-v1"] : []).concat(isDef(wargs.agentcomms) && MiniAComms.enabled(MiniAComms.normalize(wargs.agentcomms)) && isString(wargs.apitoken) && wargs.apitoken.length > 0 ? ["agent-comms-v1"] : []),
+        additionalInterfaces: ["mini-a-worker-v1", "submission-recovery-v1", "prepared-context-v1"]
+          .concat(wargs.apitoken ? ["hitl-v1"] : [])
+          .concat(typeof MiniAExecution !== "undefined" && typeof MiniA !== "undefined" && isFunction(MiniA.prototype._prepareExecution) && typeof __miniARemoteComputeConfine === "function" ? ["task-outcome-v1", "execution-budget-v1", "compute-only-v1"] : [])
+          .concat(typeof __miniARemoteScopedFileValidate === "function" && typeof __miniARemoteScopedFileConfine === "function" ? ["scoped-files-v1"] : [])
+          .concat(isDef(wargs.agentcomms) && MiniAComms.enabled(MiniAComms.normalize(wargs.agentcomms)) && isString(wargs.apitoken) && wargs.apitoken.length > 0 ? ["agent-comms-v1"] : []),
         capabilities: {
           streaming: false,
           pushNotifications: false,
@@ -927,7 +989,11 @@ jobs:
         description: isString(wargs.workerdesc) ? wargs.workerdesc : "Mini-A worker API",
         version: "1.0.0",
         workerInstanceId: global.__worker_instanceId,
-        capabilities: ["run-goal", "delegation", "planning", "a2a-http-json-rest", "submission-recovery-v1", "prepared-context-v1"].concat(typeof MiniAExecution !== "undefined" && typeof MiniA !== "undefined" && isFunction(MiniA.prototype._prepareExecution) && typeof __miniARemoteComputeConfine === "function" ? ["task-outcome-v1", "execution-budget-v1", "compute-only-v1"] : []).concat(typeof __miniARemoteScopedFileValidate === "function" && typeof __miniARemoteScopedFileConfine === "function" ? ["scoped-files-v1"] : []).concat(isDef(wargs.agentcomms) && MiniAComms.enabled(MiniAComms.normalize(wargs.agentcomms)) && isString(wargs.apitoken) && wargs.apitoken.length > 0 ? ["agent-comms-v1"] : []),
+        capabilities: ["run-goal", "delegation", "planning", "a2a-http-json-rest", "submission-recovery-v1", "prepared-context-v1"]
+          .concat(wargs.apitoken ? ["hitl-v1"] : [])
+          .concat(typeof MiniAExecution !== "undefined" && typeof MiniA !== "undefined" && isFunction(MiniA.prototype._prepareExecution) && typeof __miniARemoteComputeConfine === "function" ? ["task-outcome-v1", "execution-budget-v1", "compute-only-v1"] : [])
+          .concat(typeof __miniARemoteScopedFileValidate === "function" && typeof __miniARemoteScopedFileConfine === "function" ? ["scoped-files-v1"] : [])
+          .concat(isDef(wargs.agentcomms) && MiniAComms.enabled(MiniAComms.normalize(wargs.agentcomms)) && isString(wargs.apitoken) && wargs.apitoken.length > 0 ? ["agent-comms-v1"] : []),
         skills: global.__worker_getSkills().map(function(skill) {
           return {
             id: skill.id,
@@ -1082,6 +1148,19 @@ jobs:
         if (workerGuard.enabled) mergedArgs._shellGuardRequired = workerGuard
       } catch(guardError) { return { error: { error: "Invalid inherited shell guard" }, code: 400 } }
       mergedArgs.shellbatch = true
+      var review = taskArgs._review
+      if (isDef(review)) {
+        if (!wargs.apitoken || !isMap(review) || ["policy", "auto", "strict"].indexOf(review.mode) < 0 ||
+            !isString(review.points) || !isArray(review.policies) || review.policies.length > 5 ||
+            review.policies.some(p => !isMap(p)) || !(review.ttl > 0 && review.ttl <= 86400000)) {
+          return { error: { error: "Invalid inherited review" }, code: 400 }
+        }
+        var modes = ["off", "policy", "auto", "strict"]
+        mergedArgs.hitl = modes[Math.max(modes.indexOf(wargs.hitl || "off"), modes.indexOf(review.mode))]
+        mergedArgs.hitlcheckpoints = [wargs.hitlcheckpoints || "action", review.points].join(",")
+        mergedArgs.hitltimeout = Math.min(Number(wargs.hitltimeout || 300000), review.ttl)
+        mergedArgs._inheritedPolicies = clone(review.policies)
+      }
       // A prepared incoming handoff is data, independent of the child's outgoing policy.
       var incoming = postData.forkContext
       if (isDef(incoming)) {
@@ -1144,7 +1223,7 @@ jobs:
       var subtaskId = global.__worker_taskManager.submit(mergedArgs.goal, mergedArgs, {
         deadlineMs: timeout,
         totalTimeoutMs: timeout,
-        maxAttempts: communication ? 1 : __,
+        maxAttempts: communication || review || mergedArgs.hitl && mergedArgs.hitl !== "off" ? 1 : __,
         forkpolicy: "clean", // Incoming context is already prepared; args.forkpolicy controls future delegation.
         _forkSelfContained: true,
         metadata: postData.metadata || {}
@@ -1212,6 +1291,22 @@ jobs:
       },
       currentDepth: 0
     })
+    // Wait without making provider requests. The task deadline still applies.
+    global.__worker_taskManager.reviewTask = function(subtask, request) {
+      var pending = { request: request, answer: new java.util.concurrent.atomic.AtomicReference() }
+      subtask.review = pending
+      try {
+        while (subtask.status === "running" && now() < request.expires) {
+          var answer = pending.answer.get()
+          if (answer !== null) return String(answer)
+          sleep(100)
+        }
+        return "cancel"
+      } finally {
+        delete subtask.review
+      }
+    }
+
 
     log("Mini-A Worker API starting on port " + args.onport)
     log("Max concurrent tasks: " + args.maxconcurrent)

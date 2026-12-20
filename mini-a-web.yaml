@@ -534,6 +534,25 @@ help:
     desc     : Comma-separated shell allow list
     example  : "curl,wget"
     mandatory: false
+  - name     : hitl
+    desc     : Human review mode (off, policy, auto or strict)
+    example  : auto
+    options  : ["off", "policy", "auto", "strict"]
+  - name     : hitlcheckpoints
+    desc     : Comma-separated review points (clarification, plan, action, result)
+    example  : action,result
+  - name     : hitltimeout
+    desc     : Review validity in milliseconds (default 300000)
+    example  : "300000"
+  - name     : hitlsign
+    desc     : Send approved MCP calls a signed HS256 JWT as hitl-approval-id (secret read from hitlsignkeyenv)
+    example  : "true"
+  - name     : hitlsignkeyenv
+    desc     : Environment variable holding the HS256 secret, at least 32 bytes (default MINI_A_HITL_SIGN_KEY)
+    example  : MINI_A_HITL_SIGN_KEY
+  - name     : hitlsignttl
+    desc     : Signed approval token lifetime in milliseconds, 1000 to 3600000 (default 60000)
+    example  : "60000"
   - name     : shellguard
     desc     : "Shell decision guard: auto (configured decision model), off, or decide (required model)"
     example  : auto
@@ -2268,6 +2287,12 @@ jobs:
       shellprefix     : isString().default(__)
       shellallow      : isString().default(__)
       shellbanextra   : isString().default(__)
+      hitl           : isString().default("off")
+      hitlcheckpoints: isString().default("action")
+      hitltimeout    : toNumber().isNumber().default(300000)
+      hitlsign       : toBoolean().isBoolean().default(false)
+      hitlsignkeyenv : isString().default("MINI_A_HITL_SIGN_KEY")
+      hitlsignttl    : toNumber().isNumber().default(60000)
       shellguard      : isString().default("auto")
       shellguardask   : isString().default("medium")
       shellguarddeny  : isString().default("critical")

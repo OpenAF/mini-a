@@ -143,6 +143,8 @@ loadLib(__miniAPath("js/core/mini-a-common.js"))
       aggregate_tokens: execution ? execution.budget.spent : null,
       aggregate_estimated_tokens: execution ? execution.budget.estimated : null,
       unaccepted_tasks: executionTasks.filter(function(t) { return t.required !== false && t.acceptance !== "accepted" }).length,
+      hitl: after.hitl || { requests: 0, approvals: 0, waiting_ms: 0, blocked: 0 },
+      active_ms: Math.max(0, elapsedMs - (after.hitl && after.hitl.waiting_ms || 0)),
       elapsed_ms: elapsedMs,
       total_steps: perf.steps_taken,
       llm_calls: llm.total,
@@ -575,6 +577,7 @@ loadLib(__miniAPath("js/core/mini-a-common.js"))
     if (agent._supervised && !artifactChecks.assertions.length && !this._buildAssertions(scenario).length && !(result.judge && result.judge.passed === true && (!scenario.llm_judge || scenario.llm_judge.backend !== "decide"))) {
       result.assertions.push({ passed: false, assertion: "independent acceptance required", expected: "artifact/answer assertions or independent generative judge" })
     }
+    if (agent._hitl && agent._hitl.status) result.assertions.push({ passed: false, assertion: "human review", actual: agent._hitl.status })
     result.success = isUnDef(error) && result.assertions.every(function(assertion) { return assertion.passed })
     if (scenario.execution_role === "lc-only" && ((metrics.model_calls.main || 0) > 0 || (metrics.model_calls.validation || 0) > 0 || metrics.decision_calls > 0)) {
       result.success = false
