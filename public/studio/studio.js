@@ -95,7 +95,7 @@ const StudioApi = {
     const result = await response.json();
     signal?.throwIfAborted();
     if (!response.ok) { const error = new Error(result.error?.message || "Request failed"); error.details = result.error?.details; error.status = response.status; throw error; }
-    if (method !== "GET") {
+    if (method !== "GET" && !/\/knowledge\/(answer|query|status|gaps)$/.test(path)) {
       const match = /^wikis\/([^/?]+)/.exec(path);
       if (match && !(method === "DELETE" && path === "wikis/" + match[1])) SummaryCache.invalidate(decodeURIComponent(match[1]));
       else if (match) SummaryCache.entries.delete(decodeURIComponent(match[1]));
@@ -1271,6 +1271,12 @@ function outcome(parent, result) {
   if (result.dryrun && result.pending_image_extraction?.length) {
     el("p", result.pending_image_extraction.length + " image files will be described by the configured model during import.", parent)
   }
+  if (result.ontology) {
+    var report = result.ontology
+    var label = report.ok ? report.statements + " statements · " + report.changed + " pages updated · " +
+      report.pending + " pending · " + report.skipped + " skipped" : "Check the Wiki index and retry the ontology update."
+    withIcon(el("p", "Ontology · " + label, parent), "ontology")
+  }
   // Summary fields (ok, status, dryrun, discovered, ...) render as one nJSMap table instead of loose lines
   var scalar = Object.entries(result)
                      .filter(([k, v]) => ["string", "number", "boolean"].includes(typeof v) && !/^(?:id|version)$/.test(k))
@@ -1320,10 +1326,13 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
   for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
-  if (wiki.discovery) {
+  if (wiki.discovery || wiki.investigations) {
     navButton(nav, "Discovery", () => navigate("Discovery", true, undefined,
       activeView === "Ontology" ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
-    navButton(nav, "Ontology", () => navigate("Ontology", true, undefined, currentOntologyRun())).dataset.view = "Ontology"
+  }
+  if (wiki.discovery || wiki.ontology) {
+    navButton(nav, "Ontology", () => navigate("Ontology", true, undefined,
+      wiki.ontology && activeView !== "Discovery" ? "@wiki" : currentOntologyRun())).dataset.view = "Ontology"
   }
   StudioIndicators.crumb(wiki.name, wiki.id)
   StudioIndicators.alert(false)
@@ -1334,6 +1343,10 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
 async function navigate(name, record = true, path, pane) {
   if (navigating || !(await mayLeave())) return;
   navigating=true;
+  // Match the existing navigation lock so a click during the initial page load cannot be lost.
+  var waiting = currentWiki && (currentWiki.discovery || currentWiki.ontology || currentWiki.answers) ?
+    document.querySelectorAll("#wiki-nav button:enabled") : []
+  waiting.forEach(function(control) { control.disabled = true })
   try {
   dirty = false; editing = false; activePage = null; activeView = name;
   const version = ++navigationVersion, wikiId = currentWiki.id, content = document.getElementById("view");
@@ -1364,7 +1377,10 @@ async function navigate(name, record = true, path, pane) {
   if (alerts.summaryListener) entry.listeners.delete(alerts.summaryListener);
   alerts.summaryListener = { host: alerts, update: updateAlerts };
   entry.listeners.add(alerts.summaryListener); updateAlerts();
-  } finally { navigating=false; }
+  } finally {
+    navigating = false
+    waiting.forEach(function(control) { control.disabled = false })
+  }
 }
 window.addEventListener("popstate",safely(async event=>{
   if (!(await mayLeave())) { history.pushState({wikiId:currentWiki?.id,view:activeView,path:activePage?.path},"",location.href); return; }
@@ -1386,7 +1402,11 @@ async function showView(name, content, pane, path) {
     importPanes.set(currentWiki.id, form)
     return sourcesView(form)
   }
-  if (name === "Ontology" && currentWiki.discovery) return ontologyView(content, pane)
+  if (name === "Ontology" && (currentWiki.discovery || currentWiki.ontology)) return ontologyView(content, pane)
+  if (name === "Discovery" && currentWiki.investigations) {
+    investigationQueue(content)
+    if (!currentWiki.discovery) return
+  }
   if (name === "Discovery" && currentWiki.discovery) return discoveryView(content, false, pane)
   if (name === "Activity") return jobsView(content);
   if (name === "Maintenance") return maintenanceView(content, pane)
@@ -1603,6 +1623,7 @@ async function pagesView(content, requestedPath, pane) {
   var search = field(toolbar, "Search pages", undefined, state.query || "")
   search.type = "search"
   var searchModes = ["Index", "Graph", "Combined"]
+  if (currentWiki.answers) searchModes.push("Ask")
   var mode = field(toolbar, "Search mode", searchModes, searchModes.includes(state.mode) ? state.mode : "Index")
   mode.parentElement.classList.add("page-search-mode")
   button(toolbar, "Search", () => searchPages())
@@ -1614,9 +1635,10 @@ async function pagesView(content, requestedPath, pane) {
   function syncModes() {
     var indexOnly = scope.value === "This wiki" && graphOff
     Array.from(mode.options).forEach(function(option) {
-      option.disabled = indexOnly && option.value !== "Index"
+      option.disabled = option.value === "Ask" ? scope.value !== "This wiki" : indexOnly && option.value !== "Index"
     })
-    if (indexOnly || !searchModes.includes(mode.value)) mode.value = "Index"
+    if (mode.selectedOptions[0]?.disabled || !searchModes.includes(mode.value)) mode.value = "Index"
+    search.placeholder = mode.value === "Ask" ? "Ask a question about this wiki" : ""
     mode.title = indexOnly
       ? "Graph is disabled for this wiki in Settings. Index search is available."
       : "Index: full-text search index. Graph: pages linked to matching graph concepts and metadata. Combined: both, merged by rank."
@@ -2011,7 +2033,27 @@ async function pagesView(content, requestedPath, pane) {
   async function searchPages(offset=0){
     const version = ++searchVersion
     Object.assign(state, { query: search.value, scope: scope.value, mode: mode.value, offset })
-    const query=search.value.trim();results.replaceChildren();results.hidden=!query;if(!query)return;
+    const query = search.value.trim()
+    results.replaceChildren()
+    results.hidden = !query
+    if (!query) return
+    if (mode.value === "Ask") content.insertBefore(results, split)
+    else if (results.parentElement !== aside) aside.append(results)
+    if (mode.value === "Ask") {
+      var token = StudioApi.token
+      var wiki = currentWiki
+      el("p", "Checking evidence…", results)
+      try {
+        var response = await knowledgeRead("answer", { question: query })
+        if (version !== searchVersion || !results.isConnected || token !== StudioApi.token || currentWiki !== wiki) return
+        results.replaceChildren()
+        if (!response.ok) return el("p", "Unable to check evidence. Verify access and the Wiki index.", results)
+        showWikiAnswer(results, response)
+      } catch (error) {
+        if (version === searchVersion && results.isConnected) results.textContent = "Could not load the answer. Try searching again."
+      }
+      return
+    }
     el("h4","Search results",results);
     var params = new URLSearchParams({ q: query, limit: searchTuning.values().limit, offset: offset, mode: mode.value.toLowerCase() })
     var response = await StudioApi.request((scope.value === "All registered wikis" ? "search" : wikiPath("search")) + "?" + params)
@@ -2046,7 +2088,11 @@ async function pagesView(content, requestedPath, pane) {
   }
   const savedScroll = state.scroll
   await refresh()
-  if (state.query) await searchPages(state.offset)
+  // An Ask refresh guards its own session and may wait on the writer. Leave navigation usable.
+  if (state.query && !searchVersion) {
+    if (mode.value === "Ask") searchPages(state.offset)
+    else await searchPages(state.offset)
+  }
   aside.scrollTop = savedScroll
   aside.onscroll = () => { state.scroll = aside.scrollTop }
   const landing = treeItems().find(item => item.dataset.path === "index.md")
@@ -4380,7 +4426,8 @@ function discoveryView(content, graphOnly, pane) {
     submit.disabled = true
     host.textContent = "Checking configured sources…"
     try {
-      var policy = await request("policy", {}, false, true)
+      // Share the Studio request queue with the adjacent investigation list for offline reads only.
+      var policy = wiki.investigations ? await knowledgeRead("policy", {}) : await request("policy", {}, false, true)
       if (!active()) return
       if (!policy.ok) throw new Error(policy.error)
       host.replaceChildren()

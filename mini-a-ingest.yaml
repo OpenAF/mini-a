@@ -98,6 +98,12 @@ help:
   - name     : ingestconcurrency
     desc     : Number of parallel distillations (default 4)
     mandatory: false
+  - name     : wikiontology
+    desc     : "Enable revision-bound Wiki ontology (default false)"
+    mandatory: false
+  - name     : wikiontologyingest
+    desc     : "Refresh the enabled ontology after successful ingestion"
+    mandatory: false
   - name     : wikiretrievalv2
     desc     : Publish V2 page passages during FS/s3fs ingestion finalization (default true); false keeps legacy indexing
     mandatory: false
@@ -206,6 +212,8 @@ jobs:
       ingestmaxfilekb  : toNumber.isNumber.default(512)
       ingestconcurrency: toNumber.isNumber.default(4)
       wikiretrievalv2 : toBoolean.isBoolean.default(__)
+      wikiontology: toBoolean.isBoolean.default(__)
+      wikiontologyingest: toBoolean.isBoolean.default(__)
       wikiretrievalconfig: isString.default(__)
       wikitelemetry   : toBoolean.isBoolean.default(__)
       ingestdryrun     : toBoolean.isBoolean.default(false)

@@ -9,6 +9,12 @@ var goals = JSON.parse(getEnv("FIXTURE_GOALS"))
 function reply(prompt, goal, stats) {
   stats.calls++
   stats.bytes += af.fromString2Bytes(prompt).length
+  var unified = /BEGIN_UNTRUSTED_WIKI_ANSWER\s+([^\n]+)\s+END_UNTRUSTED_WIKI_ANSWER/.exec(prompt)
+  if (unified) {
+    stats.guided++
+    var knowledge = JSON.parse(unified[1])
+    return { action: "final", answer: knowledge.answer }
+  }
   var block = /BEGIN_UNTRUSTED_DISCOVERY\s+([^\n]+)\s+END_UNTRUSTED_DISCOVERY/.exec(prompt)
   var rows = []
   if (block) {
@@ -51,6 +57,7 @@ goals.forEach(function(goal, index) {
     model: stringify({ type: "openai", model: "fixture", key: "fixture", url: "http://127.0.0.1:1" }),
     debug: true, usejsonschema: "off", usejsontool: true, raw: true, maxsteps: 3, usememory: false, useshell: false,
     usewiki: true, wikiaccess: "ro", wikiroot: root, usedecide: false, usestream: false,
+    wikiunifiedretrieval: goal.integrated, wikiontology: goal.integrated,
     useutils: false, usetools: false, homedir: root, outfile: root + "/../out" + index + ".txt"
   })
   stats.ms = now() - start

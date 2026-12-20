@@ -93,6 +93,14 @@ MiniAWikiOps.catalog = (function() {
   add("wiki.browse", "Inspect", "Browse a section", false, [path])
   add("wiki.read", "Inspect", "Read a page (bounded)", false, [["path", "Page path"]], { startLine: 1, maxLines: 100 })
   add("wiki.search", "Inspect", "Search", false, [["query", "Search query"]], { limit: 20 })
+  add("wiki.answer", "Inspect", "Ask with citations", false, [["question", "Question"]])
+  add("ontology.query", "Ontology", "Browse assertions", false)
+  add("ontology.status", "Ontology", "Check freshness", false)
+  add("ontology.reconcile", "Ontology", "Refresh from current Wiki passages", true)
+  add("ontology.gaps", "Ontology", "Review investigations", false)
+  add("ontology.review", "Ontology", "Decide investigation", true,
+    [["id", "Gap ID"], ["revision", "Queue revision"], ["decision", "approved, deferred or dismissed"]])
+  add("ontology.investigate", "Ontology", "Run one authorized online investigation", true)
   add("wiki.backlinks", "Inspect", "Backlinks", false, [["path", "Page path"]])
   add("wiki.lint", "Inspect", "Lint", false, [], { limit: 50 })
   add("wiki.mounts", "Inspect", "Federation / mounts", false)
@@ -292,6 +300,12 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (id === "dream.reorg" && this.args.dreamwikipolicy !== "preserve" && (!(gates && toBoolean(gates.backupconfirmed) === true) || toBoolean(this.args.dreamwikireorg) !== true || this.args.dreamwikiapproval !== "auto")) throw new Error("Reorg requires backupconfirmed=true, dreamwikireorg=true and dreamwikiapproval=auto")
     if (id === "wiki.compact" && MiniAWikiOps.mutates(spec) && toBoolean(p.offline) !== true) throw new Error("Compaction requires params.offline=true after stopping other readers and writers")
     var a = merge({}, this.args), cfg = this.targetConfig(), group = id.split(".")[0], action = id.split(".")[1]
+    if (group === "ontology" || id === "wiki.answer") {
+      if (this.args.wikitarget || cfg.__catalog || cfg.backend !== "fs") throw new Error("Requires local primary wiki")
+      var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+      if (!integration[group === "ontology" ? "wikiontology" : "wikiunifiedretrieval"]) return { ok: false, error: "disabled" }
+      cfg.skipBootstrap = true
+    }
 
     if (group === "discovery") {
       loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
@@ -380,6 +394,8 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (!MiniAWikiOps.mutates(spec) && id !== "wiki.compact" && id !== "graph.stats") cfg.access = "ro"
     wm = __miniAWikiCreatePrimary(cfg, function(level, msg) { self.log(msg) })
     if (MiniAWikiOps.mutates(spec) && wm._access !== "rw") throw new Error("Selected backend is read-only")
+    if (group === "ontology") return wm.ontology(action, p)
+    if (id === "wiki.answer") return wm.answer(p.question, p)
     if (group === "graph") {
       if (action === "settings" || action === "defaults") return wm.graphBuildSettings(p, action === "defaults")
       if (action === "build") {

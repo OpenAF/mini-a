@@ -22,6 +22,12 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
   if (role === "admin" && w.root) {
+    if (getEnv("MINIA_WIKI_INTEGRATION")) {
+      var integration = MiniAWikiManager.integrationSettings({}, w.root)
+      if (integration.wikiontology) result.ontology = true
+      if (integration.wikiunifiedretrieval) result.answers = true
+      if (integration.wikiontology && ["review", "auto"].includes(integration.wikidiscoverygaps)) result.investigations = true
+    }
     // Hide the workspace on unrelated roots and private owner profiles.
     if (getEnv("MINIA_DISCOVERY_PROFILE")) {
       try {
@@ -152,6 +158,20 @@ WikiStudioServer.prototype.dispatch = function(req) {
         })
         return {items:items}
       })
+    }
+    // The Studio never dispatches an investigation. Reviews authorize the separate maintenance job.
+    if (p.length === 6 && p[4] === "knowledge" && req.method === "POST") {
+      WikiStudio.authorize(role, "admin")
+      this.registry.verify(w)
+      var operation = p[5]
+      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile"].includes(operation), 400, "invalid_operation", "Unknown operation")
+      WikiStudio.fields(body, ["params", "confirm"])
+      var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
+      var spec = runner.spec(operation === "answer" ? "wiki.answer" : "ontology." + operation, body.params || {})
+      var writes = MiniAWikiOps.mutates(spec)
+      if (writes) WikiStudio.authorize(role, "admin", w)
+      if (this.assertIdle) this.assertIdle(w.id, !writes)
+      return runner.execute(spec, { confirm: body.confirm === true })
     }
     // Discovery coordinates its own writes. Do not hold Studio locks during MCP requests.
     if (p.length === 6 && p[4] === "discovery" && req.method === "POST") {

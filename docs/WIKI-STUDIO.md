@@ -1,5 +1,8 @@
 # Mini-A Wiki Studio
 
+See [optional Wiki integration](WIKI-INTEGRATION.md) for the administrator's
+Ask mode, Wiki-wide Ontology and Discovery investigation queue.
+
 Wiki Studio is a separate, local, single-operator application. It does not change
 the chat UI or the oPack's main command. Markdown and Mini-A's engine artifacts
 remain authoritative; Studio keeps its registry, jobs and snapshots outside wikis.

@@ -1209,6 +1209,29 @@ MiniADreams.prototype._dispatchWiki = function(mode, opts) {
   var result = policy === "preserve" ? this._preserveWiki(mode, opts || {}) :
     mode === "auto" ? this._manageWikiAuto() : this._manageWiki(opts)
   result.policy = policy
+  // Run after the original writer exits. A dry run or a failed Dream cannot publish evidence.
+  var a = this._args
+  if (result.ok && !result.dryrun && ["apply", "auto", "reindex", "rebuild", "reorg"].includes(mode) &&
+      !toBoolean(a.dryrun) && !toBoolean(a.dreamwikidryrun) && (!opts || !toBoolean(opts.dryrun)) &&
+      (getEnv("MINIA_WIKI_INTEGRATION") || toBoolean(a.wikiontologydream) === true)) {
+    var reader
+    try {
+      var cfg = this._buildWikiConfig()
+      if (cfg && cfg.backend === "fs" && cfg.root && cfg.access === "rw" && a.wikiaccess !== "ro") {
+        var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+        if (integration.wikiontology && integration.wikiontologydream) {
+          cfg.skipBootstrap = true
+          cfg.usegraph = false
+          reader = new MiniAWikiManager(cfg, function() {})
+          reader.enrichOntology("dream", result)
+        }
+      }
+    } catch (ignore) {
+      result.ontology = { ok: false, error: "ontology_unavailable" }
+    } finally {
+      if (reader) reader.close()
+    }
+  }
   this._log("[dreams:wiki] " + (result.ok ? "Completed" : "Failed") + " with write policy " + policy)
   return result
 }

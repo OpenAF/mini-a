@@ -100,6 +100,14 @@ files:
 - docs/WIKI-DISCOVERY-PROGRESS.md
 - docs/WIKI-DISCOVERY-REPORT.md
 - docs/WIKI-DISCOVERY.md
+- docs/WIKI-INTEGRATION.md
+- docs/WIKI-INTEGRATION-REPORT.md
+- docs/WIKI-ANSWER-RETRIEVAL.md
+- docs/WIKI-ANSWER-TRANSFER.md
+- docs/WIKI-ANSWER-CROSS-PAGE.md
+- docs/WIKI-ANSWER-PARAPHRASES.md
+- docs/WIKI-ANSWER-VOCABULARY.md
+- docs/WIKI-ANSWER-PHRASES.md
 - docs/WIKI-GRAPH-V2.md
 - docs/WIKI-MEMORY.md
 - docs/WIKI-ONTOLOGY-SCREEN.md
@@ -349,6 +357,7 @@ files:
 - js/wiki/mini-a-wiki-export.js
 - js/wiki/mini-a-wiki-folders.js
 - js/wiki/mini-a-wiki-knowledge.js
+- js/wiki/mini-a-wiki-ontology.js
 - js/wiki/mini-a-wiki-maintenance.js
 - js/wiki/mini-a-wiki-retrieval.js
 - js/wiki/mini-a-wiki.js

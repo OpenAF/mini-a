@@ -29,7 +29,8 @@ function __miniAWikiConfigFromArgs(args, overrides) {
     graphTagPolicy: toBoolean(args.dreamwikisurgical) === true && toBoolean(args.usewikigraph) === true,
     graphModelAvailability: { main: isDef(args.model), decision: isDef(args.modeldec) },
     wikigraphsemantic: isDef(args.wikigraphsemantic) ? toBoolean(args.wikigraphsemantic) === true : __ }
-  ;["wikihttpindexurl", "wikihttptimeout", "wikiartifactrefreshsecs", "wikilexical", "wikiretrievalv2", "wikitelemetry", "wikiretrievalconfig",
+  ;["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps",
+    "wikihttpindexurl", "wikihttptimeout", "wikiartifactrefreshsecs", "wikilexical", "wikiretrievalv2", "wikitelemetry", "wikiretrievalconfig",
     "wikisourceurl", "wikisourcefield", "wikisourceinline", "wikimetacache", "wikigraphcommunity", "wikigraphhintcap", "wikigraphsearchhints",
     "wikigraphmounts", "wikimountgraphttlms", "wikigraphcross", "wikigraphcrossjoin", "wikigraphcrosscap", "wikigraphcrossdepth",
     "wikigraphcrossmaxdf", "wikigraphcrossminkeylen", "wikigraphproximity", "wikigraphimplicitlinks", "wikigraphautoreconcile", "wikigraphautoreconcilemaxpages", "wikigraphautosave", "wikigraphsavedebouncems", "wikilintstreamthreshold", "wikilintmaxpairs"
@@ -4575,6 +4576,62 @@ MiniAWikiManager.prototype._rankRetrievalCandidates = function(results, query) {
     if (a.score !== b.score) return b.score - a.score
     return a.originalIndex - b.originalIndex
   })
+}
+
+// A host may bind a saved integration profile to one explicit primary root.
+MiniAWikiManager.prototype.wikiIntegration = function() {
+  var cfg = this._config
+  var settings = {}
+  if (this._backendType !== "fs" || this._archiveRoot || this._catalog || cfg.__catalog || !this._backend.root) return settings
+  var root = String(new java.io.File(this._backend.root).getCanonicalPath())
+  return MiniAWikiManager.integrationSettings(cfg, root)
+}
+
+// Resolve capability flags without opening a manager or creating a Wiki.
+MiniAWikiManager.integrationSettings = function(cfg, root) {
+  var settings = {}
+  var profile = getEnv("MINIA_WIKI_INTEGRATION")
+  var saved = {}
+  if (profile) {
+    try {
+      var value = JSON.parse(profile)
+      if (value.root === root) saved = value
+    } catch (ignore) {
+      return settings
+    }
+  }
+  ;["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps"].forEach(function(k) {
+    var v = isDef(cfg[k]) ? cfg[k] : saved[k]
+    settings[k] = k === "wikidiscoverygaps" ? (["review", "auto"].includes(v) ? v : "off") : toBoolean(v) === true
+  })
+  settings.root = root
+  settings.runs = isArray(saved.runs) && saved.runs.length <= 8 ? saved.runs : []
+  return settings
+}
+
+// Keep legacy reads free of new module loads, stores, telemetry and maintenance.
+MiniAWikiManager.prototype.ontology = function(action, params) {
+  var settings = this.wikiIntegration()
+  if (!settings[action === "answer" ? "wikiunifiedretrieval" : "wikiontology"]) return { ok: false, error: "disabled" }
+  loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+  return MiniAWikiOntology.execute(this, settings, action, params || {})
+}
+
+// A failed optional pass never changes the result of the authoritative source commit.
+MiniAWikiManager.prototype.enrichOntology = function(trigger, result) {
+  var settings = this.wikiIntegration()
+  if (settings.wikiontology && settings["wikiontology" + trigger]) {
+    try {
+      result.ontology = this.ontology("reconcile")
+    } catch (e) {
+      result.ontology = { ok: false, error: "ontology_unavailable" }
+    }
+  }
+}
+
+// The agent and trusted MCP share one bounded, read-only answer path.
+MiniAWikiManager.prototype.answer = function(question, options) {
+  return this.ontology("answer", { question: question, applicability: options && options.applicability })
 }
 
 MiniAWikiManager.prototype.retrieve = function(query, options) {

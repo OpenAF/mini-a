@@ -1,5 +1,8 @@
 # Wiki Discovery preview
 
+See [Wiki integration](WIKI-INTEGRATION.md) for linking approved runs to the
+primary Wiki, answering questions and reviewing gaps in Studio.
+
 This experimental local workflow collects identifier pairs from reviewed MCP
 templates or pinned local documents. It distinguishes documentation from samples, records citations
 and can create a Markdown snapshot. MCP collection needs a read-only gateway

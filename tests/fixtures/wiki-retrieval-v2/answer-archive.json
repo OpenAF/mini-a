@@ -1,0 +1,636 @@
+{
+  "revision": "ad722bb72a696b2435f004ee49e74d864b1f9daa",
+  "revisions": {
+    "docs/EVALS.md": "011f7a8dd4812635f527d07324fe019fc705f7ec",
+    "docs/TESTS_MODELS.md": "0a7e2293c0114531689b816f256069ee534430a1",
+    "docs/VM-IMPLEMENTATION-REVIEW.md": "6179d05a775ce9568aea9c3bf9c66a7fdc55461b",
+    "docs/WIKI-GRAPH-V2-PLAN.md": "be56c6875e66c71005c587722f18b105e0a8f839",
+    "docs/WIKI-INGEST-IMPLEMENTATION-PLAN.md": "b5c72db9e35923e99563c9c7b7ba4c84fe270b8f",
+    "docs/WIKI-INGEST-VALIDATION.md": "b5c72db9e35923e99563c9c7b7ba4c84fe270b8f",
+    "docs/WIKI-RETRIEVAL-V2-BASELINE.md": "385007361b1a477bbd395cf51d9cb239954869aa",
+    "docs/WIKI-RETRIEVAL-V2-VALIDATION.md": "c53e5b1a033612273ab8797a8dc849e3f52d23ec"
+  },
+  "pages": [
+    "docs/WEB-EXTENSIONS-API.md",
+    "docs/WEB-EXTENSIONS-DEVELOPMENT.md",
+    "docs/WEB-EXTENSIONS-DRAWIO.md",
+    "docs/WEB-EXTENSIONS-SECURITY.md",
+    "docs/WEB-EXTENSIONS.md",
+    "examples/web-extensions/drawio/README.md",
+    "examples/web-extensions/drawio/THIRD-PARTY-NOTICES.md",
+    "examples/web-extensions/text-editor/README.md",
+    "docs/EVALS.md",
+    "docs/TESTS_MODELS.md",
+    "docs/VM-IMPLEMENTATION-REVIEW.md",
+    "docs/WIKI-GRAPH-V2-PLAN.md",
+    "docs/WIKI-INGEST-IMPLEMENTATION-PLAN.md",
+    "docs/WIKI-INGEST-VALIDATION.md",
+    "docs/WIKI-RETRIEVAL-V2-BASELINE.md",
+    "docs/WIKI-RETRIEVAL-V2-VALIDATION.md"
+  ],
+  "questions": [
+    {
+      "id": "a01",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "What is the maximum size of a control envelope sent by an editor?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-API.md",
+          "anchor": "control-message ceiling 64 KiB"
+        }
+      ]
+    },
+    {
+      "id": "a02",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Can two requests that modify a document be processed simultaneously?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-API.md",
+          "anchor": "Only one document-changing operation runs at a time"
+        }
+      ]
+    },
+    {
+      "id": "a03",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Does a typo in a manifest property get ignored by the extension loader?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-API.md",
+          "anchor": "Unknown fields fail closed"
+        }
+      ]
+    },
+    {
+      "id": "a04",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Where is the extension's initial HTML page resolved from?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-API.md",
+          "anchor": "`entry` is relative to `web/`"
+        }
+      ]
+    },
+    {
+      "id": "a05",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "If several handlers can open this format, whose selection wins?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DEVELOPMENT.md",
+          "anchor": "Explicit choice, user preferences and configured defaults take precedence"
+        }
+      ]
+    },
+    {
+      "id": "a06",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How do I restore extension approval after updating its files?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DEVELOPMENT.md",
+          "anchor": "Refresh discovery and approve the current digest"
+        }
+      ]
+    },
+    {
+      "id": "a07",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Will I still be able to retrieve an original document after removing the plugin?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DEVELOPMENT.md",
+          "anchor": "after uninstall through native downloads"
+        }
+      ]
+    },
+    {
+      "id": "a08",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "When can the diagram adapter tell the user that a save succeeded?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DRAWIO.md",
+          "anchor": "only after the host persists a new revision"
+        }
+      ]
+    },
+    {
+      "id": "a09",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Does deleting a shape automatically take care of its connected children?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DRAWIO.md",
+          "anchor": "Connected edges/children must be removed explicitly"
+        }
+      ]
+    },
+    {
+      "id": "a10",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "What becomes of unsaved changes if a diagram edit is cancelled?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DRAWIO.md",
+          "anchor": "Cancel preserves the last committed document"
+        }
+      ]
+    },
+    {
+      "id": "a11",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Who keeps the authentication token when an extension opens an artifact?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-SECURITY.md",
+          "anchor": "main document owns the web token"
+        }
+      ]
+    },
+    {
+      "id": "a12",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Why can't operators rely on handler checks alone to cap incoming payload sizes?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-SECURITY.md",
+          "anchor": "after transport parsing"
+        }
+      ]
+    },
+    {
+      "id": "a13",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Should deleting a chat also remove the documents the user saved?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-SECURITY.md",
+          "anchor": "Deleting history or uninstalling an editor must not erase"
+        }
+      ]
+    },
+    {
+      "id": "a14",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How do I give ordinary chat prompts access to the document tools?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS.md",
+          "anchor": "`webextensionsagent`"
+        }
+      ]
+    },
+    {
+      "id": "a15",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Which startup command opens the extensions workspace without a language model?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS.md",
+          "anchor": "webextensionsconfig=/private/config/extensions.json"
+        }
+      ]
+    },
+    {
+      "id": "a16",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How can I keep my edits if another writer beats me to the save?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS.md",
+          "anchor": "choose reload or save a copy"
+        }
+      ]
+    },
+    {
+      "id": "a17",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "What proof does the operator need before the local diagram editor can be used?",
+      "support": [
+        {
+          "path": "examples/web-extensions/drawio/README.md",
+          "anchor": "browser conformance for the exact installed asset digest"
+        }
+      ]
+    },
+    {
+      "id": "a18",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Which upstream draw.io release was the adapter based on according to its notices?",
+      "support": [
+        {
+          "path": "examples/web-extensions/drawio/THIRD-PARTY-NOTICES.md",
+          "anchor": "supported source baseline is draw.io v32.6.10"
+        }
+      ]
+    },
+    {
+      "id": "a19",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How do I launch the sample plain text editor from the checkout?",
+      "support": [
+        {
+          "path": "examples/web-extensions/text-editor/README.md",
+          "anchor": "plugins=examples/web-extensions/text-editor"
+        }
+      ]
+    },
+    {
+      "id": "a20",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Which part of the text editing example is visible to web clients?",
+      "support": [
+        {
+          "path": "examples/web-extensions/text-editor/README.md",
+          "anchor": "Only `web/` becomes public"
+        }
+      ]
+    },
+    {
+      "id": "a21",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How are evaluation answers checked when a separate model hasn't been set up to score them?",
+      "support": [
+        {
+          "path": "docs/EVALS.md",
+          "anchor": "falls back to a substring match"
+        }
+      ]
+    },
+    {
+      "id": "a22",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "What happens the first time I run a golden comparison?",
+      "support": [
+        {
+          "path": "docs/EVALS.md",
+          "anchor": "first run saves golden"
+        }
+      ]
+    },
+    {
+      "id": "a23",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "If I combine both judges, which score decides whether the case passes?",
+      "support": [
+        {
+          "path": "docs/EVALS.md",
+          "anchor": "min(both) >= threshold"
+        }
+      ]
+    },
+    {
+      "id": "a24",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How did the model tests inspect the project directory tree in the Files scenario?",
+      "support": [
+        {
+          "path": "docs/TESTS_MODELS.md",
+          "anchor": "strictly shell-based operations"
+        }
+      ]
+    },
+    {
+      "id": "a25",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "What happens to dispatch when mandatory context alone exceeds the request budget?",
+      "support": [
+        {
+          "path": "docs/VM-IMPLEMENTATION-REVIEW.md",
+          "anchor": "protected overflow stops dispatch"
+        }
+      ]
+    },
+    {
+      "id": "a26",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "What happens to an unchanged memory source when it is supplied again?",
+      "support": [
+        {
+          "path": "docs/VM-IMPLEMENTATION-REVIEW.md",
+          "anchor": "Unchanged content and metadata reuse identity"
+        }
+      ]
+    },
+    {
+      "id": "a27",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How much graph work is authorized when I continue an interrupted job?",
+      "support": [
+        {
+          "path": "docs/WIKI-GRAPH-V2-PLAN.md",
+          "anchor": "Resume uses a new explicit invocation budget"
+        }
+      ]
+    },
+    {
+      "id": "a28",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Which graph answers requests if rebuilding runs out of budget?",
+      "support": [
+        {
+          "path": "docs/WIKI-GRAPH-V2-PLAN.md",
+          "anchor": "partial and resumable while the old graph serves"
+        }
+      ]
+    },
+    {
+      "id": "a29",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "May ingestion remove other web pages after refreshing just one address?",
+      "support": [
+        {
+          "path": "docs/WIKI-INGEST-IMPLEMENTATION-PLAN.md",
+          "anchor": "URL ingestion must not remove other ingested URLs"
+        }
+      ]
+    },
+    {
+      "id": "a30",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "When should the ingest plan identify downstream consumers of a deleted source?",
+      "support": [
+        {
+          "path": "docs/WIKI-INGEST-IMPLEMENTATION-PLAN.md",
+          "anchor": "Compute dependents BEFORE deleting their edges"
+        }
+      ]
+    },
+    {
+      "id": "a31",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Which extra permission lets pruning proceed when the entire source directory is empty?",
+      "support": [
+        {
+          "path": "docs/WIKI-INGEST-IMPLEMENTATION-PLAN.md",
+          "anchor": "ingestallowemptyprune=false"
+        }
+      ]
+    },
+    {
+      "id": "a32",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Can force mode replace a page a person has edited since import?",
+      "support": [
+        {
+          "path": "docs/WIKI-INGEST-VALIDATION.md",
+          "anchor": "Signatures protect edited pages, including against force"
+        }
+      ]
+    },
+    {
+      "id": "a33",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Is a matching digest in the legacy ledger enough to skip processing an import?",
+      "support": [
+        {
+          "path": "docs/WIKI-INGEST-VALIDATION.md",
+          "anchor": "legacy ledger cannot make hash-only skip decisions"
+        }
+      ]
+    },
+    {
+      "id": "a34",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How was a clean reference tree obtained without disturbing local changes for the V2 baseline?",
+      "support": [
+        {
+          "path": "docs/WIKI-RETRIEVAL-V2-BASELINE.md",
+          "anchor": "`git archive HEAD` extracted into"
+        }
+      ]
+    },
+    {
+      "id": "a35",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "Which library version handled lexical indexing in the September baseline measurement?",
+      "support": [
+        {
+          "path": "docs/WIKI-RETRIEVAL-V2-BASELINE.md",
+          "anchor": "Lucene 10.5.0, lucene oPack"
+        }
+      ]
+    },
+    {
+      "id": "a36",
+      "split": "archive",
+      "category": "paraphrase",
+      "query": "How did the retrieval repeat harness locate tests to execute?",
+      "support": [
+        {
+          "path": "docs/WIKI-RETRIEVAL-V2-VALIDATION.md",
+          "anchor": "discovers the test module exports dynamically"
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "split": "paired",
+      "query": "Does a typo in a manifest property get ignored by the extension loader? How do I restore extension approval after updating its files?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-API.md",
+          "anchor": "Unknown fields fail closed"
+        },
+        {
+          "path": "docs/WEB-EXTENSIONS-DEVELOPMENT.md",
+          "anchor": "Refresh discovery and approve the current digest"
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "split": "paired",
+      "query": "When can the diagram adapter tell the user that a save succeeded? How can I keep my edits if another writer beats me to the save?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DRAWIO.md",
+          "anchor": "only after the host persists a new revision"
+        },
+        {
+          "path": "docs/WEB-EXTENSIONS.md",
+          "anchor": "choose reload or save a copy"
+        }
+      ]
+    },
+    {
+      "id": "m03",
+      "split": "paired",
+      "query": "Which startup command opens the extensions workspace without a language model? How do I launch the sample plain text editor from the checkout?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS.md",
+          "anchor": "webextensionsconfig=/private/config/extensions.json"
+        },
+        {
+          "path": "examples/web-extensions/text-editor/README.md",
+          "anchor": "plugins=examples/web-extensions/text-editor"
+        }
+      ]
+    },
+    {
+      "id": "m04",
+      "split": "paired",
+      "query": "Who keeps the authentication token when an extension opens an artifact? Which part of the text editing example is visible to web clients?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-SECURITY.md",
+          "anchor": "main document owns the web token"
+        },
+        {
+          "path": "examples/web-extensions/text-editor/README.md",
+          "anchor": "Only `web/` becomes public"
+        }
+      ]
+    },
+    {
+      "id": "m05",
+      "split": "paired",
+      "query": "Does deleting a shape automatically take care of its connected children? What proof does the operator need before the local diagram editor can be used?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS-DRAWIO.md",
+          "anchor": "Connected edges/children must be removed explicitly"
+        },
+        {
+          "path": "examples/web-extensions/drawio/README.md",
+          "anchor": "browser conformance for the exact installed asset digest"
+        }
+      ]
+    },
+    {
+      "id": "m06",
+      "split": "paired",
+      "query": "How do I give ordinary chat prompts access to the document tools? What is the maximum size of a control envelope sent by an editor?",
+      "support": [
+        {
+          "path": "docs/WEB-EXTENSIONS.md",
+          "anchor": "`webextensionsagent`"
+        },
+        {
+          "path": "docs/WEB-EXTENSIONS-API.md",
+          "anchor": "control-message ceiling 64 KiB"
+        }
+      ]
+    },
+    {
+      "id": "m07",
+      "split": "paired",
+      "query": "How did the model tests inspect the project directory tree in the Files scenario? How are evaluation answers checked when a separate model hasn't been set up to score them?",
+      "support": [
+        {
+          "path": "docs/TESTS_MODELS.md",
+          "anchor": "strictly shell-based operations"
+        },
+        {
+          "path": "docs/EVALS.md",
+          "anchor": "falls back to a substring match"
+        }
+      ]
+    },
+    {
+      "id": "m08",
+      "split": "paired",
+      "query": "What happens to dispatch when mandatory context alone exceeds the request budget? How much graph work is authorized when I continue an interrupted job?",
+      "support": [
+        {
+          "path": "docs/VM-IMPLEMENTATION-REVIEW.md",
+          "anchor": "protected overflow stops dispatch"
+        },
+        {
+          "path": "docs/WIKI-GRAPH-V2-PLAN.md",
+          "anchor": "Resume uses a new explicit invocation budget"
+        }
+      ]
+    },
+    {
+      "id": "m09",
+      "split": "paired",
+      "query": "May ingestion remove other web pages after refreshing just one address? Can force mode replace a page a person has edited since import?",
+      "support": [
+        {
+          "path": "docs/WIKI-INGEST-IMPLEMENTATION-PLAN.md",
+          "anchor": "URL ingestion must not remove other ingested URLs"
+        },
+        {
+          "path": "docs/WIKI-INGEST-VALIDATION.md",
+          "anchor": "Signatures protect edited pages, including against force"
+        }
+      ]
+    },
+    {
+      "id": "m10",
+      "split": "paired",
+      "query": "How was a clean reference tree obtained without disturbing local changes for the V2 baseline? How did the retrieval repeat harness locate tests to execute?",
+      "support": [
+        {
+          "path": "docs/WIKI-RETRIEVAL-V2-BASELINE.md",
+          "anchor": "`git archive HEAD` extracted into"
+        },
+        {
+          "path": "docs/WIKI-RETRIEVAL-V2-VALIDATION.md",
+          "anchor": "discovers the test module exports dynamically"
+        }
+      ]
+    },
+    {
+      "id": "z01",
+      "split": "unknown",
+      "query": "What is the telephone number for diagram editor support?",
+      "support": [],
+      "absent": "telephone number"
+    },
+    {
+      "id": "z02",
+      "split": "unknown",
+      "query": "What is the annual subscription fee for running golden evaluations?",
+      "support": [],
+      "absent": "subscription fee"
+    },
+    {
+      "id": "z03",
+      "split": "unknown",
+      "query": "Where is the procurement office for the V2 graph project?",
+      "support": [],
+      "absent": "procurement office"
+    }
+  ]
+}

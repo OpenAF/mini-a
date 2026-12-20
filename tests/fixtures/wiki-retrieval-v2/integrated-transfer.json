@@ -1,0 +1,219 @@
+{
+  "revision": "169b952be9e7969238a9f789fff7eb457c386b46",
+  "questions": [
+    {
+      "id": "t1",
+      "split": "transfer",
+      "category": "exact",
+      "query": "What is the default value of forkstatemaxbytes?",
+      "support": [
+        {
+          "path": "DELEGATION.md",
+          "anchor": "`forkstatemaxbytes` | number | `65536`"
+        }
+      ]
+    },
+    {
+      "id": "t2",
+      "split": "transfer",
+      "category": "exact",
+      "query": "Does webembedcontextrequired default to true or false?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "`webembedcontextrequired` | `true`"
+        }
+      ]
+    },
+    {
+      "id": "t3",
+      "split": "transfer",
+      "category": "exact",
+      "query": "What values can I choose for forkpolicy?",
+      "support": [
+        {
+          "path": "DELEGATION.md",
+          "anchor": "Outgoing inheritance: `auto`"
+        }
+      ]
+    },
+    {
+      "id": "t4",
+      "split": "transfer",
+      "category": "exact",
+      "query": "What does the mcpproxythreshold option do when set to zero?",
+      "support": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "anchor": "`0` = disabled"
+        }
+      ]
+    },
+    {
+      "id": "t5",
+      "split": "transfer",
+      "category": "exact",
+      "query": "Where is the default WorkIQ credential file stored?",
+      "support": [
+        {
+          "path": "WORKIQ.md",
+          "anchor": "~/.openaf-sec-mini-a-workiq.yml"
+        }
+      ]
+    },
+    {
+      "id": "t6",
+      "split": "transfer",
+      "category": "behavior",
+      "query": "If a plugin supplies an unsupported mcp.json schema version, what happens to its skills?",
+      "support": [
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "the plugin's MCP servers are skipped; its skills still load"
+        }
+      ]
+    },
+    {
+      "id": "t7",
+      "split": "transfer",
+      "category": "behavior",
+      "query": "How does resume handle conflicting edits when absorbing a wiki?",
+      "support": [
+        {
+          "path": "ABSORB.md",
+          "anchor": "refuses conflicting edits and retries"
+        }
+      ]
+    },
+    {
+      "id": "t8",
+      "split": "transfer",
+      "category": "behavior",
+      "query": "Which placeholder expands to the parsed arguments as JSON in a YAML skill?",
+      "support": [
+        {
+          "path": "SKILLS-YAML-FORMAT.md",
+          "anchor": "`{{argv}}` | Parsed argument array as JSON"
+        }
+      ]
+    },
+    {
+      "id": "t9",
+      "split": "transfer",
+      "category": "behavior",
+      "query": "In supervised mode, when does modelstrategy auto choose a contract?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "`modelstrategy=auto` selects supervised"
+        }
+      ]
+    },
+    {
+      "id": "t10",
+      "split": "transfer",
+      "category": "behavior",
+      "query": "What limits are enforced on generated files per run and per instance?",
+      "support": [
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "100 MiB/run, ten candidates/run, 500 MiB/instance"
+        }
+      ]
+    },
+    {
+      "id": "t11",
+      "split": "transfer",
+      "category": "paraphrase",
+      "query": "Can an upstream read-only annotation make an unfamiliar WorkIQ tool callable?",
+      "support": [
+        {
+          "path": "WORKIQ.md",
+          "anchor": "Unknown names are blocked"
+        }
+      ]
+    },
+    {
+      "id": "t12",
+      "split": "transfer",
+      "category": "paraphrase",
+      "query": "Which skill definition wins if both Markdown and YAML are in the same folder?",
+      "support": [
+        {
+          "path": "SKILLS-YAML-FORMAT.md",
+          "anchor": "1. `SKILL.yaml`"
+        }
+      ]
+    },
+    {
+      "id": "t13",
+      "split": "transfer",
+      "category": "paraphrase",
+      "query": "Can an iframe send a plain goal each time the frame loads?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "Permit one same-origin initial plain-goal handoff"
+        }
+      ]
+    },
+    {
+      "id": "t14",
+      "split": "transfer",
+      "category": "paraphrase",
+      "query": "Can I postpone opening downstream MCP connections until I actually need a tool?",
+      "support": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "anchor": "Defer MCP connection setup"
+        }
+      ]
+    },
+    {
+      "id": "t15",
+      "split": "transfer",
+      "category": "cross-page",
+      "query": "Which parameters cap the number of pages in an absorb plan and the automatic fork state size in bytes?",
+      "support": [
+        {
+          "path": "ABSORB.md",
+          "anchor": "`absorbmaxpages=100`"
+        },
+        {
+          "path": "DELEGATION.md",
+          "anchor": "`forkstatemaxbytes`"
+        }
+      ]
+    },
+    {
+      "id": "t16",
+      "split": "transfer",
+      "category": "cross-page",
+      "query": "How do I enable reusecontract and which skill placeholder gives the raw argument string?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "`reusecontract` | `false`"
+        },
+        {
+          "path": "SKILLS-YAML-FORMAT.md",
+          "anchor": "`{{args}}` | Raw argument string"
+        }
+      ]
+    },
+    {
+      "id": "t17",
+      "split": "transfer",
+      "category": "unanswerable",
+      "query": "How do I use the Wiki to reserve laboratory microscopes on weekends?",
+      "support": []
+    },
+    {
+      "id": "t18",
+      "split": "transfer",
+      "category": "unanswerable",
+      "query": "Which Mini-A setting configures monthly solar panel reports?",
+      "support": []
+    }
+  ]
+}

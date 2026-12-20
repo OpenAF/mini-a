@@ -920,6 +920,11 @@ function MiniAInteractiveSession(args, adapter) {
     wikitelemetry: { type: "boolean", description: "Record local aggregate wiki retrieval telemetry (off by default); writable managers persist it, read-only managers keep it in memory." },
     wikilexical    : { type: "string", dataEditor: "map", description: "SLON/JSON Lucene lexical configuration; defaults to {language:'english'} and supports optional synonymsFile." },
     usewikigraph   : { type: "boolean", default: false, description: "Enable the wiki knowledge graph for structural and semantic page relationships." },
+    wikiontology: { type: "boolean", description: "Enable local typed Wiki evidence (off by default)" },
+    wikiontologyingest: { type: "boolean", description: "Refresh ontology after verified ingestion" },
+    wikiontologydream: { type: "boolean", description: "Refresh ontology after offline Wiki Dream" },
+    wikiunifiedretrieval: { type: "boolean", description: "Answer from current Wiki evidence and enabled knowledge layers" },
+    wikidiscoverygaps: { type: "string", description: "Investigation queue: off (default), review or auto" },
     wikigraphreconcile: { type: "string", description: "off|lexical|hybrid; relationship reconciliation, default lexical (deterministic, no provider calls)" },
     wikigraphreconcilellm: { type: "string", description: "off|auto; optional grounded pair validation, default off" },
     wikigraphreconcilemaxcandidates: { type: "number", description: "Maximum discovery candidates per page (default 16)" },
@@ -1305,6 +1310,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Tools and permissions", subcategory: "Skills and extensions", names: "extracommands extrahooks extraskills mini-a-docs miniadocs plugins pluginsroot pluginsroots skillcontextchars skillmanifestchars skillmaxautoload skillsautolimit skillsautosearch skillsmaxchars skillsmaxloaded skillwikibackend skillwikimounts skillwikiroot useskills useskillswiki".split(" ") },
     { category: "Memory and knowledge", subcategory: "Memory stores and retention", names: "memoryartifactttldays memoryindexttldays memoryinject memoryrelevantcap usememorywrite memorywritemax memorymd memoryreflect memoryreflectmode acceptancereview acceptanceoptimization proxyargrepair memoryreflectmodel memoryreflectmin memorycandidatedays memorybudget memorysearchbudget memorysessionmaxdays memorypersistevery memorych memorycompactevery memorydedup memoryman memorymaxentries memorymaxpersection memorypromote memoryscope memorysessionch memorysessionheader memorysessionid memorystaledays memoryuser memoryusersession usememory".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki graph", names: "wikigraphreconcile wikigraphreconcilellm wikigraphreconcilemaxcandidates wikigraphreconcilemaxedges wikigraphreconcilemaxcalls wikigraphreconcilemaxtokens wikigraphreconcilemaxminutes wikigraphreconcilemaxpages wikigraphreconcilemaxdf wikigraphembeddingmaxcalls wikigraphembeddingmaxcomparisons wikigraphautosave wikigraphsavedebouncems usewikigraph wikigraphcommunity wikigraphcross wikigraphcrosscap wikigraphcrossdepth wikigraphcrossjoin wikigraphcrossmaxdf wikigraphcrossminkeylen wikigraphproximity wikigraphimplicitlinks wikigraphautoreconcile wikigraphautoreconcilemaxpages wikigraphfalkorgraph wikigraphfalkorhost wikigraphfalkorpass wikigraphfalkorport wikigraphfalkoruser wikigraphhintcap wikigraphmounts wikigraphsearchhints wikigraphsemantic wikimountgraphttlms".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "wikiontology wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
@@ -7625,6 +7631,23 @@ function MiniAInteractiveSession(args, adapter) {
           print("  section: " + colorifyText(s.path, promptColor) + " pages=" + s.page_count + " index=" + (s.index.exists ? "yes" : "missing"))
         })
         tree.pages.forEach(function(p) { print("  page: " + colorifyText(p.path, promptColor) + (p.title ? " — " + p.title : "")) })
+      } else if (sub === "answer" || sub === "ontology") {
+        var result = sub === "answer" ? wm.answer(rest) : wm.ontology("query", rest ? { subject: rest, limit: 20 } : { limit: 20 })
+        if (adapter) browserResult(result, "wiki-" + sub)
+        else if (!result.ok) print(colorifyText(result.error, errorColor))
+        else if (sub === "answer") {
+          print(result.status + (result.partial ? " (partial)" : ""))
+          print(result.answer)
+          result.citations.forEach(function(c, i) {
+            print("  [" + (i + 1) + "] " + (c.runId ? c.runId + "/" + c.source + " " + c.id : c.page + ":" + c.line))
+          })
+        } else {
+          if (!result.edges.length) print("No matching assertions")
+          result.edges.forEach(function(edge) {
+            print(edge.subject.value + " " + edge.predicate + " " + edge.object.value + " (" + edge.state + ")")
+          })
+          if (result.more || result.partial) print("Partial results")
+        }
       } else if (sub === "browse") {
         var browse = wm.browse(consolePathValue(rest))
         if (adapter) { browserResult(browse, "wiki-browse"); return }
@@ -7829,7 +7852,7 @@ function MiniAInteractiveSession(args, adapter) {
           print(colorifyText("Detach failed: " + (isObject(detachResult) ? detachResult.error : "unknown error"), errorColor))
         }
       } else {
-        print(colorifyText("Usage: /wiki [context|list|tree|browse|read|search|backlinks|delete|lint|write|move|init|reindex|compact|mounts|attach|detach] [args]", errorColor))
+        print(colorifyText("Usage: /wiki [context|list|tree|browse|read|search|answer|ontology|backlinks|delete|lint|write|move|init|reindex|compact|mounts|attach|detach] [args]", errorColor))
         print(colorifyText("  list --meta   show pages with title+description", hintColor))
         print(colorifyText("  attach <name> [backend=fs] [root=directory|archive.zip|archive.okt]", hintColor))
         print(colorifyText("  detach <name>", hintColor))

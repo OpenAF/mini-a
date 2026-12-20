@@ -913,6 +913,12 @@ var MiniADiscovery = (function() {
     var selected = versions[versions.length - 1]
     var snapshot = { observations: selected.observations.filter(o => o.observed <= (p.asOf || now())), corrections: state.corrections }
     var claims = assess(selected, snapshot, p.asOf, state.freshSeconds)
+    // Internal bounded projection of a single, already authorized generation. No pagination race.
+    if (cfg.wikiProjection === true && action === "query") {
+      requireSafe(claims.length <= 4096 && snapshot.observations.length <= 8192, "projection_limit")
+      return { ok: true, claims: claims, evidence: snapshot.observations,
+        links: graphLinks(state, selected, snapshot.observations, claims, cfg) }
+    }
     if (p.browse) return browseOntology(state, versions, selected, claims, p, cfg)
     if (action === "history") {
       var changes = []
@@ -1511,6 +1517,10 @@ var MiniADiscovery = (function() {
       // existing source windows, leases, authority checks and checkpoints.
       var o = m.online
       requireSafe(o && o.modes.includes(mode), "maintenance_denied")
+      if (signal && signal.investigation) {
+        requireSafe(mode === "onlineDream" && policy.fingerprint === signal.scope &&
+          m.runId === signal.runId && policy.publish === false, "scope_changed")
+      }
       var exists = io.fileExists(path)
       if (exists) {
         var base = read(path, policy)
@@ -1528,6 +1538,7 @@ var MiniADiscovery = (function() {
       })
       if (reservation.skip) return { ok: true, reason: reservation.skip, calls: 0 }
       var params = { runId: m.runId, calls: o.calls, defer: true }
+      if (signal && signal.investigation) params.goal = acquisition.focus(policy, signal.goal)
       if (exists) params.incremental = true
       var result = run(cfg, policy, exists ? "refresh" : "start", params, reservation.until, mode)
       locked(policy, function() {
@@ -2153,5 +2164,34 @@ var MiniADiscovery = (function() {
     }
   }
 
-  return { execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask, reviewImport: reviewImport }
+  // Read only approved offline gap labels. A change of grant invalidates prior approvals.
+  function investigationScope(cfg, runs) {
+    try {
+      var policy = profile(cfg)
+      var m = policy.maintenance
+      if (!m || !runs.includes(m.runId) || policy.agent || policy.publish) return
+      var scope = { runId: m.runId, scope: policy.fingerprint, topics: [],
+        calls: m.online && m.online.modes.includes("onlineDream") ? m.online.calls : 0 }
+      if (m.capture && getEnv("MINIA_DISCOVERY_CAPTURE") === "true") {
+        var path = policy.store + "/" + sha256(policy.root + "/" + policy.fingerprint) + ".review"
+        if (io.fileExists(path)) {
+          ownerOnly(policy.store, true)
+          ownerOnly(path, false)
+          requireSafe(String(new java.io.File(path).getCanonicalPath()) === path, "store_denied")
+          var queue = JSON.parse(io.readFileString(path))
+          requireSafe(queue.version === 1 && queue.scope === policy.fingerprint, "scope_changed")
+          scope.topics = queue.records.filter(r => m.capture.includes(r.topic) && r.kind === "gap" &&
+            r.review === "needs_evidence" && r.recorded > now() - m.historySeconds * 1000).map(r => r.topic)
+        }
+      }
+      return scope
+    } catch (ignore) {
+      return
+    }
+  }
+
+  // Share the claim rules with revision-checked Wiki observations without granting transport access.
+  return { execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask,
+    reviewImport: reviewImport, assertions: assertions, typedEdge: typedEdge, investigationScope: investigationScope,
+    workflow: workflow }
 })()

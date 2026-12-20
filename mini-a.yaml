@@ -1249,6 +1249,21 @@ help:
     desc     : Seconds between HTTP/S3 artifact-bundle metadata refresh checks (0 disables refresh)
     example  : "300"
     mandatory: false
+  - name     : wikiontology
+    desc     : "Enable revision-bound Wiki ontology (default false)"
+    mandatory: false
+  - name     : wikiontologyingest
+    desc     : "Refresh the enabled ontology after successful ingestion"
+    mandatory: false
+  - name     : wikiontologydream
+    desc     : "Refresh the enabled ontology after Wiki Dream"
+    mandatory: false
+  - name     : wikiunifiedretrieval
+    desc     : "Use model-free cited answers for questions in Wiki sessions"
+    mandatory: false
+  - name     : wikidiscoverygaps
+    desc     : "Investigation queue mode (off, review or auto). Online work requires separate authority."
+    mandatory: false
   - name     : wikiretrievalv2
     desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
     example  : "true"
@@ -2025,6 +2040,11 @@ jobs:
         wikihttptimeout: wikihttptimeout
         wikiartifactrefreshsecs: wikiartifactrefreshsecs
         wikiretrievalv2: wikiretrievalv2
+        wikiontology: wikiontology
+        wikiontologyingest: wikiontologyingest
+        wikiontologydream: wikiontologydream
+        wikiunifiedretrieval: wikiunifiedretrieval
+        wikidiscoverygaps: wikidiscoverygaps
         wikiretrievalconfig: wikiretrievalconfig
         wikitelemetry  : wikitelemetry
         wikilexical    : wikilexical
@@ -2363,6 +2383,11 @@ jobs:
       wikihttptimeout: toNumber.isNumber.default(__)
       wikiartifactrefreshsecs: toNumber.isNumber.default(__)
       wikiretrievalv2: toBoolean.isBoolean.default(__)
+      wikiontology: toBoolean.isBoolean.default(__)
+      wikiontologyingest: toBoolean.isBoolean.default(__)
+      wikiontologydream: toBoolean.isBoolean.default(__)
+      wikiunifiedretrieval: toBoolean.isBoolean.default(__)
+      wikidiscoverygaps: isString.default(__)
       wikiretrievalconfig: isString.default(__)
       wikitelemetry  : toBoolean.isBoolean.default(__)
       wikilexical    : isString.default(__)

@@ -12,6 +12,9 @@ New to wikis? Start with the [quickstart](WIKI-QUICKSTART.md): create, hydrate, 
 
 For an isolated pilot with reviewed manuals or a read-only local gateway, see [Wiki Discovery](WIKI-DISCOVERY.md). The [ordinary task guide](WIKI-DISCOVERY.md#use-cited-guidance-in-ordinary-tasks) covers optional cited workflow advice and dispatch checks.
 
+For optional cited answers, Wiki-wide ontology, incremental enrichment and
+reviewed investigations, see [Wiki integration](WIKI-INTEGRATION.md).
+
 ## Choose how to use your wiki
 
 | Entry point | Use it for | Access |

@@ -43,6 +43,16 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
         manual = wikiStudioOntology.seed(profile, server)
     token = os.urandom(24).hex()
     env = dict(os.environ, STUDIO_TOKEN=token, MINIA_DISCOVERY_PROFILE=str(profile))
+    integrated = os.getenv("WIKI_INTEGRATED_TEST")
+    if integrated:
+        from wikiIntegratedCases import fixture, DOMAINS
+        wiki = root/"wiki"
+        (wiki/"Billing.md").write_text(fixture(DOMAINS[0])[0])
+        env["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(wiki), wikiontology=True,
+            wikiunifiedretrieval=True, wikidiscoverygaps="review", runs=[]))
+        subprocess.run(["oaf", "-c", 'load("js/wiki/mini-a-wiki.js");var w=new MiniAWikiManager('
+                        '{root:JSON.parse(getEnv("MINIA_WIKI_INTEGRATION")).root,backend:"fs",access:"rw",skipBootstrap:true});'
+                        'if(!w.reindex().ok || !w.ontology("reconcile").ok)throw "seed failed";w.close()'], env=env, check=True)
     for k in list(env):
         if k.startswith("OAF_") and "MODEL" in k:
             del env[k]
@@ -122,7 +132,10 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
                     assert error.code == status, error.code
             rejected = api(review, dict(params=dict(params, selection=invalid), confirm=True))
             assert rejected.get("error") == "invalid_review" and not list((root/"state").glob("*.import")), rejected
-        if ontology:
+        if integrated:
+            subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
+            assert not server.trace
+        elif ontology:
             wikiStudioOntology.browser(base, env, server, manual)
         else:
             subprocess.run(["node", str(base/"tests/wikiDiscoveryStudio.js")], check=True, env=env, timeout=70)

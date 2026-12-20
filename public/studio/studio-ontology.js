@@ -1,3 +1,114 @@
+// As with background reads, a short Studio lock can delay a read. Never retry a mutation.
+async function knowledgeRead(op, params) {
+  var path = wikiPath(op === "policy" ? "discovery/policy" : "knowledge/" + op)
+  var token = StudioApi.token
+  var version = navigationVersion
+  for (var attempt = 0; ; attempt++) {
+    if (token !== StudioApi.token || version !== navigationVersion) throw new Error("Session changed")
+    try {
+      return await StudioApi.request(path, "POST", { params: params }, { silent: true })
+    } catch (error) {
+      if (error.status !== 423 || attempt >= 3) throw error
+      await new Promise(resolve => setTimeout(resolve, (attempt + 1) * 400))
+    }
+  }
+}
+
+// Render text and citations separately. Never render evidence as HTML.
+function showWikiAnswer(parent, result) {
+  var titles = { supported: "Documented answer", unknown: "More evidence needed", ambiguous: "Multiple sources match",
+    disputed: "Conflicting evidence", excerpts: "Relevant passages" }
+  withIcon(el("h4", titles[result.status] || "Answer", parent), "pages")
+  if (result.status === "supported") {
+    var steps = row(parent)
+    result.claims.forEach(function(edge) {
+      var line = el("span", undefined, steps)
+      line.className = "onto-citation"
+      el("strong", edge.subject.value, line)
+      line.append(" " + ontologyRelation(edge.predicate) + " ")
+      el("strong", String(edge.object.value), line)
+    })
+  } else if (result.status === "ambiguous") {
+    el("p", "Open Ontology and select the source to distinguish these names.", parent)
+  } else if (result.status !== "excerpts") {
+    el("p", result.status === "unknown" ? "No verified answer. Try a more specific name or check the sources." : result.answer, parent)
+  }
+  if (result.partial) el("p", "Coverage is incomplete. Check the index and linked sources.", parent).className = "muted"
+  var sources = row(parent)
+  result.citations.forEach(function(c, i) {
+    var entry = el("div", undefined, sources)
+    if (c.excerpt) el("p", c.excerpt, entry)
+    var label = "[" + (i + 1) + "] " + (c.page || c.source) + (c.line ? " · Line " + c.line : "")
+    if (c.page) button(entry, label, () => navigate("Pages", true, c.page), "pages")
+    else el("strong", label, entry)
+  })
+  if (result.claims.length && currentWiki.ontology) {
+    button(parent, "Inspect evidence", () => navigate("Ontology", true, undefined, "@wiki/" + result.claims[0].claim), "ontology")
+  }
+  technical(result, parent, "Citations and retrieval details")
+}
+
+// Review changes local decisions only. A separate authorized tick performs the investigation.
+function investigationQueue(parent) {
+  var box = el("section", undefined, parent)
+  box.className = "card"
+  var title = row(box)
+  withIcon(el("h4", "Investigations", title), "search")
+  var refresh = button(title, "Refresh queue", () => update(), "refresh")
+  var items = el("div", undefined, box)
+  var token = StudioApi.token
+  var session = StudioApi.mcpSession
+  var wiki = currentWiki
+  var version = navigationVersion
+  var busy = false
+
+  // Keep the queue bound to its original session and generation.
+  function active() {
+    return box.isConnected && version === navigationVersion && wiki === currentWiki &&
+      token === StudioApi.token && session === StudioApi.mcpSession
+  }
+
+  async function update(change) {
+    if (busy || !active()) return
+    busy = true
+    refresh.disabled = true
+    items.textContent = change ? "Saving decision…" : "Checking evidence…"
+    try {
+      if (change) {
+        var saved = await StudioApi.wiki("knowledge/review", "POST", { params: change, confirm: true })
+        if (!active()) return
+        if (!saved.ok) throw new Error("review")
+      }
+      var data = await knowledgeRead("gaps", {})
+      if (!active()) return
+      if (!data.ok) throw new Error("queue")
+      items.replaceChildren()
+      if (!data.items.length) return el("p", "No unresolved investigations.", items)
+      var note = data.calls ? "Run " + data.runId + " · Up to " + data.calls + " reads per maintenance job." :
+        "Online investigation is unavailable. Configure an approved maintenance run to enable it."
+      el("p", (data.mode === "auto" ? "Automatic · " : "Review first · ") + note, items).className = "muted"
+      data.items.forEach(function(item) {
+        var actions = row(items)
+        el("strong", item.claim ? item.topic.replace(/ (\w+)$/, (match, key) => " · " + ontologyRelation(key)) : item.topic, actions)
+        el("span", human(item.reason) + " · " + human(item.state), actions).className = "muted"
+        if (item.claim) button(actions, "Evidence", () => navigate("Ontology", true, undefined, "@wiki/" + item.claim), "ontology")
+        if (wiki.access !== "rw" || ["reserved", "investigated"].includes(item.state)) return
+        ;[["Approve", "approved", "check"], ["Defer", "deferred", "clock"], ["Dismiss", "dismissed", "close"]].forEach(function(option) {
+          if (option[1] === item.state || !data.calls && option[1] === "approved") return
+          button(actions, option[0], () => update({ id: item.id, revision: data.revision, decision: option[1] }), option[2])
+        })
+      })
+      if (data.more) el("p", "Showing the first 100 investigations.", items)
+    } catch (error) {
+      if (active()) items.textContent = "The queue is unavailable or changed. Check access and refresh."
+    } finally {
+      busy = false
+      refresh.disabled = false
+    }
+  }
+  update()
+}
+
 // Keep run selection in the active view. No evidence is stored across sessions.
 function currentOntologyRun() {
   var id = document.querySelector("#view [data-discovery-run]")?.value.trim()
@@ -89,7 +200,7 @@ function ontologyIndex(edges, members = ontologyMembers(edges)) {
     if (parents.has(node.id)) return
     var group = node.kind === "type" ? "Classes" : node.kind === "entity" ? "Other entities" :
       node.kind === "alias" ? "Aliases" : "Constraints"
-    var scope = node.domain + " / " + node.source
+    var scope = node.domain + " / " + (node.sourceLabel || node.source)
     if (!roots.has(scope)) roots.set(scope, new Map())
     add(roots.get(scope), group, node.id)
   })
@@ -145,13 +256,34 @@ function ontologyView(content, pane) {
   root.className = "ontology"
   var controls = row(root)
   controls.classList.add("onto-controls")
+  var wide = wiki.ontology && (!wiki.discovery || !pane || route[0] === "@wiki")
+  if (wiki.ontology && wiki.discovery) {
+    var scope = field(controls, "Scope", ["Wiki-wide", "Discovery run"], wide ? "Wiki-wide" : "Discovery run")
+    scope.onchange = () => navigate("Ontology", true, undefined, scope.value === "Wiki-wide" ? "@wiki" : "default")
+  }
   var run = field(controls, "Run ID", null, route[0])
+  run.parentElement.hidden = !!wide
   run.dataset.discoveryRun = "true"
   var generation = field(controls, "Snapshot", ["Current"])
+  generation.parentElement.hidden = !!wide
   var source = field(controls, "Source", ["All sources"])
   var relation = field(controls, "Relationship", ["All relationships"])
   var state = field(controls, "Status", ["All statuses"])
-  var reload = button(controls, "Load run", () => load(), "refresh")
+  var reload = button(controls, wide ? "Refresh" : "Load run", () => load(), "refresh")
+  if (wide && wiki.access === "rw") {
+    var rebuild = button(controls, "Update from pages", async function() {
+      rebuild.disabled = true
+      var ticket = serial
+      try {
+        var r = await StudioApi.wiki("knowledge/reconcile", "POST", { params: {}, confirm: true })
+        if (!active(ticket)) return
+        if (!r.ok) return clear("Update unavailable. Check the V2 index and pending writes.")
+        await load()
+      } finally {
+        rebuild.disabled = false
+      }
+    }, "sync")
+  }
   var notice = el("p", undefined, root)
   notice.setAttribute("role", "status")
   var views = row(root)
@@ -225,6 +357,11 @@ function ontologyView(content, pane) {
   async function request(params) {
     var path = "wikis/" + encodeURIComponent(wiki.id) + "/discovery/query"
     var body = { params: { runId: run.value.trim(), view: "ontology", asOf: time, ...params } }
+    if (wide) {
+      var page = await knowledgeRead("query", params)
+      if (!page.ok) throw new Error(page.error)
+      return page
+    }
     var result = await StudioApi.perform(path, "POST", { silent: true }, signal => StudioApi.send(path, "POST", body, signal))
     if (!result.ok) throw new Error(result.error)
     return result
@@ -307,7 +444,9 @@ function ontologyView(content, pane) {
         sources.add(e.subject.source)
         sources.add(e.object.source)
       })
-      choices(source, sources)
+      var labels = new Map()
+      all.forEach(e => labels.set(e.subject.source, e.subject.sourceLabel || e.subject.source))
+      choices(source, sources, name => labels.get(name) || name)
       Array.from(sources).sort().forEach((name, i) => colors.set(name, ontologyColour(i)))
       choices(relation, new Set(all.map(e => e.predicate)), ontologyRelation)
       choices(state, new Set(all.map(e => e.state)), displayStatus)
@@ -388,7 +527,7 @@ function ontologyView(content, pane) {
       path.unshift(parent)
     }
     var node = model.nodes.get(path[0])
-    var scope = node.domain + " / " + node.source
+    var scope = node.domain + " / " + (node.sourceLabel || node.source)
     var groups = model.roots.get(scope)
     if (!groups) return []
     for (var entry of groups) {
@@ -478,7 +617,7 @@ function ontologyView(content, pane) {
         var node = model.nodes.get(id)
         var member = members.get(id)
         var label = model.label(node)
-        if (query) label += " · " + node.source
+        if (query) label += " · " + (node.sourceLabel || node.source)
         else if (member?.local && path[path.length - 1] === member.owner) label = member.local
         branch(parent, path, id, label, query ? null : model.children.get(id), node)
       })
@@ -658,7 +797,7 @@ function ontologyView(content, pane) {
       var kind = typeNames[node.kind]
       if (members.has(selected)) kind = "Member"
       else if (node.kind === "entity" && model.parents.has(selected)) kind = "Instance"
-      el("p", (edge ? "Relationship" : kind) + " · " + origin.domain + " / " + origin.source, inspector).className = "muted"
+      el("p", (edge ? "Relationship" : kind) + " · " + origin.domain + " / " + (origin.sourceLabel || origin.source), inspector).className = "muted"
       if (!edge) {
         var relations = Array.from(model.incident.get(selected))
         related(inspector, "Relationships", relations, true)
@@ -697,14 +836,15 @@ function ontologyView(content, pane) {
           if (!o) return el("p", "Observation unavailable.", inspector)
           var card = el("div", undefined, inspector)
           card.className = "onto-citation"
-          el("strong", o.source + " / " + o.tool, card)
+          el("strong", o.page || o.source + " / " + o.tool, card)
           // Match each observation independently, including opposing and cross-source evidence.
           var cited = all.find(e => e.subject.source === o.source && e.subject.domain === o.domain &&
             e.subject.value === o.subject && e.predicate === o.predicate && String(e.object.value) === o.object &&
             e.object.source === (o.targetSource || o.source) && e.object.domain === (o.targetDomain || o.domain))
           var raw = o.subject + " " + ontologyRelation(o.predicate) + " " + o.object
           el("div", cited ? relationship(cited) : raw, card).title = raw
-          el("small", o.lineage + (o.line ? " · Line " + o.line : "") + " · " + new Date(o.observed).toLocaleString(), card)
+          var originLabel = o.page ? "Line " + o.line : o.lineage + (o.line ? " · Line " + o.line : "")
+          el("small", originLabel + " · " + new Date(o.observed).toLocaleString(), card)
           if (o.imported) el("small", "Reviewed by " + o.imported.reviewer + " (self-reported)", card)
         })
       }
@@ -732,8 +872,8 @@ function ontologyView(content, pane) {
         var reviewer = c.reviewer ? " by " + c.reviewer + (c.reviewerBound ? "" : " (self-reported)") : ""
         el("p", author + " proposed " + c.value + " · " + c.status + reviewer, inspector)
       })
-      if (!time && claim.state !== "withdrawn") {
-        button(inspector, "Review in Discovery", () => navigate("Discovery", true, undefined, "history/" + run.value.trim() + "/" + claim.id), "open")
+      if (!time && claim.state !== "withdrawn" && (!wide || claim.runId)) {
+        button(inspector, "Review in Discovery", () => navigate("Discovery", true, undefined, "history/" + (claim.runId || run.value.trim()) + "/" + claim.id), "open")
       }
       var details = el("disclosure", undefined, inspector)
       el("disclosure-toggle", "Technical details", details)
@@ -829,7 +969,7 @@ function ontologyDiagram(parent, model, centre, edges, colors, active, select, p
   var extraHeight = 0
   ;[centre, ...keys].forEach(function(id) {
     var node = model.nodes.get(id)
-    var box = measure(model.label(node), node.source)
+    var box = measure(model.label(node), node.sourceLabel || node.source)
     extraWidth = Math.max(extraWidth, box.w - 68)
     extraHeight = Math.max(extraHeight, box.h - 22)
     positions.set(id, { x: 0, y: 0, ...box })

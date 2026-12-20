@@ -834,6 +834,7 @@ MiniAIngest.prototype.manageRecovery = function(action, id, confirmed) {
     if (wm.knowledgeMovePending()) wm.knowledgeRecoverMove()
     self._rebaseRecovery(wm, entry.record, entry.journal)
     self._applyJournal(wm, entry.record, entry.journal, result)
+    if (isFunction(wm.enrichOntology)) wm.enrichOntology("ingest", result)
     result.ok = true; result.status = "recovered"; result.recovered = true
     result.recoveries = result.recoveries.filter(function(e) { return e.id !== entry.id })
   } catch(e) { result.error = __miniAErrMsg(e); self._diagnostic(result) }
@@ -1202,6 +1203,7 @@ MiniAIngest.prototype.run = function() {
         if (!earlyRecovery.ok) { result.recoveries = earlyRecovery.recoveries; throw new Error(earlyRecovery.error || "recovery failed") }
         ;["written", "removed", "repaired", "migrated", "derivatives_invalidated"].forEach(function(k) { result[k] = earlyRecovery[k] || [] })
         ;["finalize", "verification", "progress"].forEach(function(k) { result[k] = earlyRecovery[k] })
+        if (earlyRecovery.ontology) result.ontology = earlyRecovery.ontology
         result.recovered = true
       }
     }
@@ -1753,6 +1755,8 @@ MiniAIngest.prototype.run = function() {
     if (result.skipped_model && result.skipped_model.length > 0) result.sync_complete = false
     if (a.ingeststudiosource === true && result.skipped_oversized.length > 0) result.sync_complete = false
     result.status = incomplete ? result.written.length || result.removed.length ? "partial" : "blocked" : result.written.length || result.removed.length || migration || result.recovered || result.serving_recovered ? "complete" : "noop"
+    // Only the verified, complete journal can supply new evidence.
+    if (!dry && result.ok && isFunction(wm.enrichOntology)) wm.enrichOntology("ingest", result)
     return result
   } catch(e) {
     result.ok = false; result.sync_complete = false; result.error = __miniAErrMsg(e)

@@ -20,6 +20,7 @@ var MiniAWikiMan = function(args, ui) {
 // Decorate labels only: operation IDs, category matching and menu indices stay stable.
 MiniAWikiMan.menuLabel = function(label) {
   var names = {
+    "Ontology": "🔗",
     "Discovery": "🧭", "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
     "Dream": "💤", "Ingestion & absorption": "📥", "Session": "⚙️", "Exit": "👋", "Back": "🔙",
     "Advanced options: off": "⚙️", "Advanced options: on": "⚙️", "Show last result details": "📋", "Show last command line": "💻", "No": "❌", "Yes": "✅", "fs": "📁", "s3": "☁️", "s3fs": "☁️", "es": "🔎", "http": "🌐",
@@ -190,6 +191,9 @@ MiniAWikiMan.prototype.category = function(group) {
   var self = this, last, advanced = false
   while (true) {
     var ops = MiniAWikiOps.catalog.filter(function(op) { return op.group === group }), runner = this.runner()
+    if (group === "Inspect" && !MiniAWikiManager.integrationSettings(this.args, runner.args.wikiroot).wikiunifiedretrieval) {
+      ops = ops.filter(op => op.id !== "wiki.answer")
+    }
     // OpenAF's chooser starts at zero; keep the last operation there for quick repeats.
     if (last) ops.sort(function(a, b) { return a.id === last ? -1 : b.id === last ? 1 : 0 })
     var labels = ops.map(function(op) {
@@ -533,6 +537,7 @@ MiniAWikiMan.prototype.run = function() {
   this.ui.print(ansiColor("BOLD", " ._ _ " + ansiColor("FG(41)", "o") + "._ " + ansiColor("FG(41)", "o") + "   _\n | | ||| ||~~(_|") + ansiColor("FG(218)", " Wiki operations manager"))
   var self = this, groups = ["Inspect", "Browse & organize", "Pages & structure", "Indexes & storage", "Graph", "Dream", "Ingestion & absorption", "Session", "Exit"]
   if (getEnv("MINIA_DISCOVERY_PROFILE")) groups.splice(groups.indexOf("Session"), 0, "Discovery")
+  if (MiniAWikiManager.integrationSettings(this.args, this.args.wikiroot).wikiontology) groups.splice(groups.indexOf("Session"), 0, "Ontology")
   try {
     try { this.runner().targetConfig(); if (!this.args.wikitarget && this.mounts().length > 0) this.selectTarget() } catch(e) { this.show(String(e.message || e)); this.setup() }
     while (true) {

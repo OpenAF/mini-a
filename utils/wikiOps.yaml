@@ -3,6 +3,9 @@ help:
     Run the same wiki operations as mini-a wikiman=true without interactive menus.
     ojob utils/wikiOps.yaml operation=wiki.lint wikiroot=/path/to/wiki
     ojob utils/wikiOps.yaml operation=wiki.reindex wikiroot=/path/to/wiki wikiaccess=rw confirm=true
+    Enable wikiontology=true for ontology.status, ontology.query, ontology.reconcile,
+    ontology.gaps, ontology.review and ontology.investigate (one separately authorized online tick).
+    Enable wikiunifiedretrieval=true for wiki.answer params='{"question":"What does Invoice require?"}'.
     Discovery uses MINIA_DISCOVERY_PROFILE. Start with discovery.policy (offline) or discovery.preview (inventory only).
     With write access and confirm=true use discovery.start with optional goal, introduction, calls and defer.
     Use discovery.clarify with defer=true in params to defer a pending question.

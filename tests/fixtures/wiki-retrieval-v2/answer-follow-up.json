@@ -1,0 +1,247 @@
+{
+  "revision": "169b952be9e7969238a9f789fff7eb457c386b46",
+  "questions": [
+    {
+      "id": "f1",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "If adaptive routing tries a fallback twice, will it loop, and where do the errors go?",
+      "support": [
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "Duplicate retry routes are skipped"
+        },
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "appended to `errorTrail`"
+        }
+      ]
+    },
+    {
+      "id": "f2",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "How can the web client keep an idle conversation from expiring?",
+      "support": [
+        {
+          "path": "BACKEND-ENDPOINTS.md",
+          "anchor": "Keep a session alive during idle UI usage"
+        }
+      ]
+    },
+    {
+      "id": "f3",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "Can a decision request see the agent's previous messages or call its tools?",
+      "support": [
+        {
+          "path": "DECISIONS.md",
+          "anchor": "sharing neither tools nor conversational history"
+        }
+      ]
+    },
+    {
+      "id": "f4",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "What takes precedence when I pass a graph build option that differs from saved settings?",
+      "support": [
+        {
+          "path": "GRAPH-BUILDS.md",
+          "anchor": "Explicit run options override saved wiki defaults"
+        }
+      ]
+    },
+    {
+      "id": "f5",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "Does locking the agent to the cheaper model prevent it from contacting the main model for recovery?",
+      "support": [
+        {
+          "path": "REPLY-JSON.md",
+          "anchor": "Recovery can still call the main model"
+        }
+      ]
+    },
+    {
+      "id": "f6",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "Will adding a huge collection of virtual skills make the system prompt bigger?",
+      "support": [
+        {
+          "path": "VIRTUAL-SKILLS.md",
+          "anchor": "skill library never floods the compact local skill list"
+        }
+      ]
+    },
+    {
+      "id": "f7",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "Why do I need to log back into Studio after refreshing the browser?",
+      "support": [
+        {
+          "path": "WIKI-STUDIO.md",
+          "anchor": "reload requires signing in again"
+        }
+      ]
+    },
+    {
+      "id": "f8",
+      "split": "follow-up",
+      "category": "paraphrase",
+      "query": "When mcp-wiki runs in a container with mounts but no root directory, what serves as its home page?",
+      "support": [
+        {
+          "path": "WIKI-CONTAINERS.md",
+          "anchor": "primary wiki is a generated, read-only catalog"
+        }
+      ]
+    },
+    {
+      "id": "f9",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "Which debug traces help diagnose a broken JSON response, and where does the adaptive router record failed attempts?",
+      "support": [
+        {
+          "path": "REPLY-JSON.md",
+          "anchor": "`STEP_PROMPT`, `LLM_RESPONSE`, and `NORMALIZED_MSG`"
+        },
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "appended to `errorTrail`"
+        }
+      ]
+    },
+    {
+      "id": "f10",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "How do I quit the interactive console and which HTTP endpoint clears a session?",
+      "support": [
+        {
+          "path": "LEARN.md",
+          "anchor": "Exit the console with `Ctrl+C`"
+        },
+        {
+          "path": "BACKEND-ENDPOINTS.md",
+          "anchor": "Clear a session"
+        }
+      ]
+    },
+    {
+      "id": "f11",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "What is the graph build small preset budget and which extraction mode does a Wiki Studio graph rebuild use by default?",
+      "support": [
+        {
+          "path": "GRAPH-BUILDS.md",
+          "anchor": "Small budgets are 20 calls"
+        },
+        {
+          "path": "WIKI-STUDIO.md",
+          "anchor": "Graph rebuild defaults to `semantic=false`"
+        }
+      ]
+    },
+    {
+      "id": "f12",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "How long is skillCount cached for virtual skills, and are identical decision gate requests reused between runs?",
+      "support": [
+        {
+          "path": "VIRTUAL-SKILLS.md",
+          "anchor": "behind a short TTL (default 30s)"
+        },
+        {
+          "path": "DECISIONS.md",
+          "anchor": "reuse the validated answers from a per-run cache"
+        }
+      ]
+    },
+    {
+      "id": "f13",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "How can I set a stable Studio token, and which environment variable enables bearer authentication for the Wiki MCP container?",
+      "support": [
+        {
+          "path": "WIKI-STUDIO.md",
+          "anchor": "`STUDIO_TOKEN` environment variable"
+        },
+        {
+          "path": "WIKI-CONTAINERS.md",
+          "anchor": "`OJOB_MCP_AUTH_TOKEN` turns on bearer-token auth"
+        }
+      ]
+    },
+    {
+      "id": "f14",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "Which endpoint delivers server-sent events and how do I open the model manager from the command line?",
+      "support": [
+        {
+          "path": "BACKEND-ENDPOINTS.md",
+          "anchor": "Stream real-time Server-Sent Events"
+        },
+        {
+          "path": "LEARN.md",
+          "anchor": "mini-a modelman=true"
+        }
+      ]
+    },
+    {
+      "id": "f15",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "What's the fallback for routerproxythreshold if omitted, and how many low-cost retries does lcjsonretries allow by default?",
+      "support": [
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "fallbacks to `mcpproxythreshold`"
+        },
+        {
+          "path": "REPLY-JSON.md",
+          "anchor": "`lcjsonretries=1` gives the low-cost model one additional attempt"
+        }
+      ]
+    },
+    {
+      "id": "f16",
+      "split": "follow-up",
+      "category": "cross-page",
+      "query": "Is model help available for structural graph extraction and do decision calls inherit conversational history?",
+      "support": [
+        {
+          "path": "GRAPH-BUILDS.md",
+          "anchor": "always off for structural extraction"
+        },
+        {
+          "path": "DECISIONS.md",
+          "anchor": "sharing neither tools nor conversational history"
+        }
+      ]
+    },
+    {
+      "id": "f17",
+      "split": "follow-up",
+      "category": "unanswerable",
+      "query": "Which operating system ships a Mini-A driver for underwater sonar?",
+      "support": []
+    },
+    {
+      "id": "f18",
+      "split": "follow-up",
+      "category": "unanswerable",
+      "query": "How do I connect a compass to the prompt and enable auto-rotation of the Wiki graph using GPS?",
+      "support": []
+    }
+  ]
+}

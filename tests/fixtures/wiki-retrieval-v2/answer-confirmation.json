@@ -1,0 +1,341 @@
+{
+  "revision": "169b952be9e7969238a9f789fff7eb457c386b46",
+  "questions": [
+    {
+      "id": "c1",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "Does refreshing the embedded page mean the parent has to resend its context?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "Reload requires a fresh handshake"
+        }
+      ]
+    },
+    {
+      "id": "c2",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "How long will WorkIQ wait for sign in before giving up?",
+      "support": [
+        {
+          "path": "WORKIQ.md",
+          "anchor": "Request and login timeout: `300000`"
+        }
+      ]
+    },
+    {
+      "id": "c3",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "Can someone still download generated files after cancelling a run?",
+      "support": [
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "failed goals and cancelled runs are revoked"
+        }
+      ]
+    },
+    {
+      "id": "c4",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "How many times can supervised execution try to repair an identical failure locally?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "two local repair attempts per failure signature"
+        }
+      ]
+    },
+    {
+      "id": "c5",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "What directory is used to resolve relative roots in a saved absorb specification?",
+      "support": [
+        {
+          "path": "ABSORB.md",
+          "anchor": "Roots are relative to the specification file"
+        }
+      ]
+    },
+    {
+      "id": "c6",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "Who owns the MCP proxy aliases when a child shares the proxy?",
+      "support": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "anchor": "delegated children inherit that state"
+        }
+      ]
+    },
+    {
+      "id": "c7",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "What happens to completed sections if I stop the graph build in Studio?",
+      "support": [
+        {
+          "path": "GRAPH-BUILDS.md",
+          "anchor": "cancellation stops further calls"
+        }
+      ]
+    },
+    {
+      "id": "c8",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "What HTTP error does an invalid handoff signature produce?",
+      "support": [
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "403 Handoff rejected"
+        }
+      ]
+    },
+    {
+      "id": "c9",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "How big can a plugin ZIP be once unpacked?",
+      "support": [
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "100 MiB expanded and 10,000 entries"
+        }
+      ]
+    },
+    {
+      "id": "c10",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "Can wiki retrieval continue when the ingest journal changes during the suppression check?",
+      "support": [
+        {
+          "path": "WIKI-MEMORY.md",
+          "anchor": "state conservatively suppresses retrieval"
+        }
+      ]
+    },
+    {
+      "id": "c11",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "Can I include more than 64 items in a web embed context list?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "64 items per list"
+        }
+      ]
+    },
+    {
+      "id": "c12",
+      "split": "confirmation",
+      "category": "paraphrase",
+      "query": "Does the supervised executor repeat mutations when the artifact already meets all criteria?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "without replaying mutations"
+        }
+      ]
+    },
+    {
+      "id": "pair1",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "Does refreshing the embedded page mean the parent has to resend its context? How long will WorkIQ wait for sign in before giving up?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "Reload requires a fresh handshake"
+        },
+        {
+          "path": "WORKIQ.md",
+          "anchor": "Request and login timeout: `300000`"
+        }
+      ]
+    },
+    {
+      "id": "pair2",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "How long will WorkIQ wait for sign in before giving up? Can someone still download generated files after cancelling a run?",
+      "support": [
+        {
+          "path": "WORKIQ.md",
+          "anchor": "Request and login timeout: `300000`"
+        },
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "failed goals and cancelled runs are revoked"
+        }
+      ]
+    },
+    {
+      "id": "pair3",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "Can someone still download generated files after cancelling a run? How many times can supervised execution try to repair an identical failure locally?",
+      "support": [
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "failed goals and cancelled runs are revoked"
+        },
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "two local repair attempts per failure signature"
+        }
+      ]
+    },
+    {
+      "id": "pair4",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "How many times can supervised execution try to repair an identical failure locally? What directory is used to resolve relative roots in a saved absorb specification?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "two local repair attempts per failure signature"
+        },
+        {
+          "path": "ABSORB.md",
+          "anchor": "Roots are relative to the specification file"
+        }
+      ]
+    },
+    {
+      "id": "pair5",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "What directory is used to resolve relative roots in a saved absorb specification? Who owns the MCP proxy aliases when a child shares the proxy?",
+      "support": [
+        {
+          "path": "ABSORB.md",
+          "anchor": "Roots are relative to the specification file"
+        },
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "anchor": "delegated children inherit that state"
+        }
+      ]
+    },
+    {
+      "id": "pair6",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "Who owns the MCP proxy aliases when a child shares the proxy? What happens to completed sections if I stop the graph build in Studio?",
+      "support": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "anchor": "delegated children inherit that state"
+        },
+        {
+          "path": "GRAPH-BUILDS.md",
+          "anchor": "cancellation stops further calls"
+        }
+      ]
+    },
+    {
+      "id": "pair7",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "What happens to completed sections if I stop the graph build in Studio? What HTTP error does an invalid handoff signature produce?",
+      "support": [
+        {
+          "path": "GRAPH-BUILDS.md",
+          "anchor": "cancellation stops further calls"
+        },
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "403 Handoff rejected"
+        }
+      ]
+    },
+    {
+      "id": "pair8",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "What HTTP error does an invalid handoff signature produce? How big can a plugin ZIP be once unpacked?",
+      "support": [
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "403 Handoff rejected"
+        },
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "100 MiB expanded and 10,000 entries"
+        }
+      ]
+    },
+    {
+      "id": "pair9",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "How big can a plugin ZIP be once unpacked? Can wiki retrieval continue when the ingest journal changes during the suppression check?",
+      "support": [
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "100 MiB expanded and 10,000 entries"
+        },
+        {
+          "path": "WIKI-MEMORY.md",
+          "anchor": "state conservatively suppresses retrieval"
+        }
+      ]
+    },
+    {
+      "id": "pair10",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "Can wiki retrieval continue when the ingest journal changes during the suppression check? Can I include more than 64 items in a web embed context list?",
+      "support": [
+        {
+          "path": "WIKI-MEMORY.md",
+          "anchor": "state conservatively suppresses retrieval"
+        },
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "64 items per list"
+        }
+      ]
+    },
+    {
+      "id": "pair11",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "Can I include more than 64 items in a web embed context list? Does the supervised executor repeat mutations when the artifact already meets all criteria?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "64 items per list"
+        },
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "without replaying mutations"
+        }
+      ]
+    },
+    {
+      "id": "pair12",
+      "split": "confirmation",
+      "category": "cross-page",
+      "query": "Does the supervised executor repeat mutations when the artifact already meets all criteria? Does refreshing the embedded page mean the parent has to resend its context?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "without replaying mutations"
+        },
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "Reload requires a fresh handshake"
+        }
+      ]
+    }
+  ]
+}

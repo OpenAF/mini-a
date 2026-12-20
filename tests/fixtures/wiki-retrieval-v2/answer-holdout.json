@@ -1,0 +1,341 @@
+{
+  "revision": "169b952be9e7969238a9f789fff7eb457c386b46",
+  "questions": [
+    {
+      "id": "h1",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "What makes the Wiki switch to a dedicated FalkorDB reader?",
+      "support": [
+        {
+          "path": "WIKI-MEMORY.md",
+          "anchor": "Only a configured nonblank host"
+        }
+      ]
+    },
+    {
+      "id": "h2",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "If I install a plugin with a skill I already have, can it take over the name?",
+      "support": [
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "never shadows a user or default skill"
+        }
+      ]
+    },
+    {
+      "id": "h3",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "How do I restore access after my WorkIQ session is revoked?",
+      "support": [
+        {
+          "path": "WORKIQ.md",
+          "anchor": "requires another explicit `op=login`"
+        }
+      ]
+    },
+    {
+      "id": "h4",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "Do generated spreadsheets need an extra package on the worker?",
+      "support": [
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "XLSX/PPTX require `plugin-XLS`"
+        }
+      ]
+    },
+    {
+      "id": "h5",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "Where are previously used handoff nonces remembered?",
+      "support": [
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "Nonces are tracked per process"
+        }
+      ]
+    },
+    {
+      "id": "h6",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "Can I save a supervised contract over the file I selected?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "Saving never updates the selected file"
+        }
+      ]
+    },
+    {
+      "id": "h7",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "How should I transmit a large numeric identifier to the embedded client?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "send long IDs as strings"
+        }
+      ]
+    },
+    {
+      "id": "h8",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "What wins if an absorb tag includes a page that another selector removes?",
+      "support": [
+        {
+          "path": "ABSORB.md",
+          "anchor": "selectors form a union; exclusions win"
+        }
+      ]
+    },
+    {
+      "id": "h9",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "Does the adaptive router remember the route that finally worked?",
+      "support": [
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "Successful route attempt is recorded"
+        }
+      ]
+    },
+    {
+      "id": "h10",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "Does a low cost JSON retry count as another agent step?",
+      "support": [
+        {
+          "path": "REPLY-JSON.md",
+          "anchor": "does not consume another `maxsteps` step"
+        }
+      ]
+    },
+    {
+      "id": "h11",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "How does Studio prevent exposing symbolic links in the folder picker?",
+      "support": [
+        {
+          "path": "WIKI-STUDIO.md",
+          "anchor": "only visible, non-linked sub-folders"
+        }
+      ]
+    },
+    {
+      "id": "h12",
+      "split": "holdout",
+      "category": "paraphrase",
+      "query": "Which switch lets me force a particular contract over an imported plan?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "Explicit `contractfile` wins over plan imports"
+        }
+      ]
+    },
+    {
+      "id": "both1",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "What makes the Wiki switch to a dedicated FalkorDB reader, and if I install a plugin with a skill I already have, can it take over the name?",
+      "support": [
+        {
+          "path": "WIKI-MEMORY.md",
+          "anchor": "Only a configured nonblank host"
+        },
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "never shadows a user or default skill"
+        }
+      ]
+    },
+    {
+      "id": "both2",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "If I install a plugin with a skill I already have, can it take over the name? How do I restore access after my WorkIQ session is revoked?",
+      "support": [
+        {
+          "path": "AGENT-PLUGINS.md",
+          "anchor": "never shadows a user or default skill"
+        },
+        {
+          "path": "WORKIQ.md",
+          "anchor": "requires another explicit `op=login`"
+        }
+      ]
+    },
+    {
+      "id": "both3",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "How do I restore access after my WorkIQ session is revoked, and do generated spreadsheets need an extra package on the worker?",
+      "support": [
+        {
+          "path": "WORKIQ.md",
+          "anchor": "requires another explicit `op=login`"
+        },
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "XLSX/PPTX require `plugin-XLS`"
+        }
+      ]
+    },
+    {
+      "id": "both4",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "Do generated spreadsheets need an extra package on the worker? Where are previously used handoff nonces remembered?",
+      "support": [
+        {
+          "path": "GENERATED-FILES.md",
+          "anchor": "XLSX/PPTX require `plugin-XLS`"
+        },
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "Nonces are tracked per process"
+        }
+      ]
+    },
+    {
+      "id": "both5",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "Where are previously used handoff nonces remembered, and can I save a supervised contract over the file I selected?",
+      "support": [
+        {
+          "path": "WEB-HANDOFF.md",
+          "anchor": "Nonces are tracked per process"
+        },
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "Saving never updates the selected file"
+        }
+      ]
+    },
+    {
+      "id": "both6",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "Can I save a supervised contract over the file I selected? How should I transmit a large numeric identifier to the embedded client?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "Saving never updates the selected file"
+        },
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "send long IDs as strings"
+        }
+      ]
+    },
+    {
+      "id": "both7",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "How should I transmit a large numeric identifier to the embedded client, and what wins if an absorb tag includes a page that another selector removes?",
+      "support": [
+        {
+          "path": "WEB-EMBED.md",
+          "anchor": "send long IDs as strings"
+        },
+        {
+          "path": "ABSORB.md",
+          "anchor": "selectors form a union; exclusions win"
+        }
+      ]
+    },
+    {
+      "id": "both8",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "What wins if an absorb tag includes a page that another selector removes? Does the adaptive router remember the route that finally worked?",
+      "support": [
+        {
+          "path": "ABSORB.md",
+          "anchor": "selectors form a union; exclusions win"
+        },
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "Successful route attempt is recorded"
+        }
+      ]
+    },
+    {
+      "id": "both9",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "Does the adaptive router remember the route that finally worked, and does a low cost JSON retry count as another agent step?",
+      "support": [
+        {
+          "path": "ADAPTIVE-ROUTER.md",
+          "anchor": "Successful route attempt is recorded"
+        },
+        {
+          "path": "REPLY-JSON.md",
+          "anchor": "does not consume another `maxsteps` step"
+        }
+      ]
+    },
+    {
+      "id": "both10",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "Does a low cost JSON retry count as another agent step? How does Studio prevent exposing symbolic links in the folder picker?",
+      "support": [
+        {
+          "path": "REPLY-JSON.md",
+          "anchor": "does not consume another `maxsteps` step"
+        },
+        {
+          "path": "WIKI-STUDIO.md",
+          "anchor": "only visible, non-linked sub-folders"
+        }
+      ]
+    },
+    {
+      "id": "both11",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "How does Studio prevent exposing symbolic links in the folder picker, and which switch lets me force a particular contract over an imported plan?",
+      "support": [
+        {
+          "path": "WIKI-STUDIO.md",
+          "anchor": "only visible, non-linked sub-folders"
+        },
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "Explicit `contractfile` wins over plan imports"
+        }
+      ]
+    },
+    {
+      "id": "both12",
+      "split": "holdout",
+      "category": "cross-page",
+      "query": "Which switch lets me force a particular contract over an imported plan? What makes the Wiki switch to a dedicated FalkorDB reader?",
+      "support": [
+        {
+          "path": "SUPERVISED.md",
+          "anchor": "Explicit `contractfile` wins over plan imports"
+        },
+        {
+          "path": "WIKI-MEMORY.md",
+          "anchor": "Only a configured nonblank host"
+        }
+      ]
+    }
+  ]
+}

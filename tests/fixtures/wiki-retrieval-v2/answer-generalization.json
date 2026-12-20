@@ -1,0 +1,698 @@
+{
+  "revision": "169b952be9e7969238a9f789fff7eb457c386b46",
+  "questions": [
+    {
+      "id": "new1a",
+      "split": "fresh",
+      "category": "single",
+      "query": "What is the recommended way to do several unrelated file reads together?",
+      "support": [
+        {
+          "path": "skills/mini-a-files/SKILL.md",
+          "anchor": "one `filesystemBatch` call"
+        }
+      ]
+    },
+    {
+      "id": "new1b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Which standard utility replaces filesystemQuery when reading a few lines?",
+      "support": [
+        {
+          "path": "skills/mini-a-files/references/names.md",
+          "anchor": "| `filesystemQuery` | `read` |"
+        }
+      ]
+    },
+    {
+      "id": "related1",
+      "split": "fresh",
+      "category": "related",
+      "query": "How can I batch independent file reads, and which standard utility should I use for a single line range?",
+      "support": [
+        {
+          "path": "skills/mini-a-files/SKILL.md",
+          "anchor": "one `filesystemBatch` call"
+        },
+        {
+          "path": "skills/mini-a-files/references/names.md",
+          "anchor": "| `filesystemQuery` | `read` |"
+        }
+      ]
+    },
+    {
+      "id": "new2a",
+      "split": "fresh",
+      "category": "single",
+      "query": "Can the agent switch tools to get round a shell denial?",
+      "support": [
+        {
+          "path": "skills/mini-a-shell/SKILL.md",
+          "anchor": "Do not obfuscate commands or switch tools"
+        }
+      ]
+    },
+    {
+      "id": "new2b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Should I repeat a command to get the rest of a large result?",
+      "support": [
+        {
+          "path": "skills/mini-a-shell/references/spill.md",
+          "anchor": "Do not re-run the original command"
+        }
+      ]
+    },
+    {
+      "id": "related2",
+      "split": "fresh",
+      "category": "related",
+      "query": "What should I avoid doing after a shell denial? Should I run a command again if only part of its output was shown?",
+      "support": [
+        {
+          "path": "skills/mini-a-shell/SKILL.md",
+          "anchor": "Do not obfuscate commands or switch tools"
+        },
+        {
+          "path": "skills/mini-a-shell/references/spill.md",
+          "anchor": "Do not re-run the original command"
+        }
+      ]
+    },
+    {
+      "id": "new3a",
+      "split": "fresh",
+      "category": "single",
+      "query": "How many tasks may be marked in progress simultaneously?",
+      "support": [
+        {
+          "path": "skills/mini-a-planning/SKILL.md",
+          "anchor": "exactly one item in progress"
+        }
+      ]
+    },
+    {
+      "id": "new3b",
+      "split": "fresh",
+      "category": "single",
+      "query": "How do I stop a temporary stored value being reused after it goes stale?",
+      "support": [
+        {
+          "path": "skills/mini-a-memory/SKILL.md",
+          "anchor": "a `ttl` when the value goes stale"
+        }
+      ]
+    },
+    {
+      "id": "related3",
+      "split": "fresh",
+      "category": "related",
+      "query": "How many plan items may be active at once, and how should a temporary memoryStore result expire?",
+      "support": [
+        {
+          "path": "skills/mini-a-planning/SKILL.md",
+          "anchor": "exactly one item in progress"
+        },
+        {
+          "path": "skills/mini-a-memory/SKILL.md",
+          "anchor": "a `ttl` when the value goes stale"
+        }
+      ]
+    },
+    {
+      "id": "new4a",
+      "split": "fresh",
+      "category": "single",
+      "query": "Where should the evidence common to all decision questions go?",
+      "support": [
+        {
+          "path": "skills/mini-a-decisions/SKILL.md",
+          "anchor": "Put shared evidence in `state`"
+        }
+      ]
+    },
+    {
+      "id": "new4b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Which diagnostic indicates that the decision provider itself needs investigation?",
+      "support": [
+        {
+          "path": "skills/mini-a-runtime-diagnostics/references/diagnostics.md",
+          "anchor": "LLM_DECISION_PROVIDER_ERROR needs provider diagnostics"
+        }
+      ]
+    },
+    {
+      "id": "related4",
+      "split": "fresh",
+      "category": "related",
+      "query": "What field holds shared decision evidence? Which error points to the provider rather than the request?",
+      "support": [
+        {
+          "path": "skills/mini-a-decisions/SKILL.md",
+          "anchor": "Put shared evidence in `state`"
+        },
+        {
+          "path": "skills/mini-a-runtime-diagnostics/references/diagnostics.md",
+          "anchor": "LLM_DECISION_PROVIDER_ERROR needs provider diagnostics"
+        }
+      ]
+    },
+    {
+      "id": "new5a",
+      "split": "fresh",
+      "category": "single",
+      "query": "How do I resume a bounded grep without rebuilding its cursor?",
+      "support": [
+        {
+          "path": "skills/mini-a-wiki-retrieval/references/retrieval.md",
+          "anchor": "Copy the returned `next` object into `cursor`"
+        }
+      ]
+    },
+    {
+      "id": "new5b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Where do opaque search references live by default across Wiki MCP instances?",
+      "support": [
+        {
+          "path": "mcps/README.md",
+          "anchor": "live only in that one process's memory"
+        }
+      ]
+    },
+    {
+      "id": "related5",
+      "split": "fresh",
+      "category": "related",
+      "query": "How should I resume a paged Wiki grep, and can another MCP process see the original opaque search references by default?",
+      "support": [
+        {
+          "path": "skills/mini-a-wiki-retrieval/references/retrieval.md",
+          "anchor": "Copy the returned `next` object into `cursor`"
+        },
+        {
+          "path": "mcps/README.md",
+          "anchor": "live only in that one process's memory"
+        }
+      ]
+    },
+    {
+      "id": "new6a",
+      "split": "fresh",
+      "category": "single",
+      "query": "What baseline is recommended for the vertical scale on a bar chart?",
+      "support": [
+        {
+          "path": "skills/mini-a-visual-output/references/chartjs.md",
+          "anchor": "Start bar axes at zero"
+        }
+      ]
+    },
+    {
+      "id": "new6b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Can I put executable Leaflet code in a Mini-A map block?",
+      "support": [
+        {
+          "path": "skills/mini-a-visual-output/references/leaflet.md",
+          "anchor": "not an arbitrary Leaflet program"
+        }
+      ]
+    },
+    {
+      "id": "related6",
+      "split": "fresh",
+      "category": "related",
+      "query": "What baseline should a bar chart use? Can the map block run arbitrary Leaflet JavaScript?",
+      "support": [
+        {
+          "path": "skills/mini-a-visual-output/references/chartjs.md",
+          "anchor": "Start bar axes at zero"
+        },
+        {
+          "path": "skills/mini-a-visual-output/references/leaflet.md",
+          "anchor": "not an arbitrary Leaflet program"
+        }
+      ]
+    },
+    {
+      "id": "new7a",
+      "split": "fresh",
+      "category": "single",
+      "query": "Where do the machine-readable fields in a Markdown contract belong?",
+      "support": [
+        {
+          "path": "skills/mini-a-contract-authoring/SKILL.md",
+          "anchor": "machine fields only in YAML frontmatter"
+        }
+      ]
+    },
+    {
+      "id": "new7b",
+      "split": "fresh",
+      "category": "single",
+      "query": "In the report check example, what should I do when the Boolean result is false?",
+      "support": [
+        {
+          "path": "skills/mini-a-contract-authoring/references/CONTRACT.md",
+          "anchor": "do not edit evidence to make validation pass"
+        }
+      ]
+    },
+    {
+      "id": "related7",
+      "split": "fresh",
+      "category": "related",
+      "query": "Where should I put contract metadata, and may I change the example report to make its check pass?",
+      "support": [
+        {
+          "path": "skills/mini-a-contract-authoring/SKILL.md",
+          "anchor": "machine fields only in YAML frontmatter"
+        },
+        {
+          "path": "skills/mini-a-contract-authoring/references/CONTRACT.md",
+          "anchor": "do not edit evidence to make validation pass"
+        }
+      ]
+    },
+    {
+      "id": "new8a",
+      "split": "fresh",
+      "category": "single",
+      "query": "How are references bundled in a standalone YAML skill?",
+      "support": [
+        {
+          "path": "skills/mini-a-skill-authoring/references/formats.md",
+          "anchor": "Embed references in `refs`"
+        }
+      ]
+    },
+    {
+      "id": "new8b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Can I invoke a local skill when automatic selection is switched off?",
+      "support": [
+        {
+          "path": "skills/mini-a-runtime-diagnostics/references/diagnostics.md",
+          "anchor": "invocation works with automatic selection disabled"
+        }
+      ]
+    },
+    {
+      "id": "related8",
+      "split": "fresh",
+      "category": "related",
+      "query": "How does a self-contained YAML skill carry references? Is there a way to invoke a local skill without automatic selection?",
+      "support": [
+        {
+          "path": "skills/mini-a-skill-authoring/references/formats.md",
+          "anchor": "Embed references in `refs`"
+        },
+        {
+          "path": "skills/mini-a-runtime-diagnostics/references/diagnostics.md",
+          "anchor": "invocation works with automatic selection disabled"
+        }
+      ]
+    },
+    {
+      "id": "new9a",
+      "split": "fresh",
+      "category": "single",
+      "query": "Must an MCP author implement a separate audit logger for each transport?",
+      "support": [
+        {
+          "path": "mcps/CREATING.md",
+          "anchor": "inherit optional per-tool-call audit logging"
+        }
+      ]
+    },
+    {
+      "id": "new9b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Does MCP auditing record arguments or only the tool name?",
+      "support": [
+        {
+          "path": "mcps/README.md",
+          "anchor": "tool name plus its call arguments"
+        }
+      ]
+    },
+    {
+      "id": "related9",
+      "split": "fresh",
+      "category": "related",
+      "query": "Do both MCP transports already support audit logging, and what details of tool invocations are written?",
+      "support": [
+        {
+          "path": "mcps/CREATING.md",
+          "anchor": "inherit optional per-tool-call audit logging"
+        },
+        {
+          "path": "mcps/README.md",
+          "anchor": "tool name plus its call arguments"
+        }
+      ]
+    },
+    {
+      "id": "new10a",
+      "split": "fresh",
+      "category": "single",
+      "query": "Which flag asks for confirmation every time a command runs?",
+      "support": [
+        {
+          "path": "README.md",
+          "anchor": "Optional approval for each command"
+        }
+      ]
+    },
+    {
+      "id": "new10b",
+      "split": "fresh",
+      "category": "single",
+      "query": "If a command exceeds both shell risk thresholds, can approval override the denial?",
+      "support": [
+        {
+          "path": "USAGE.md",
+          "anchor": "Denial takes precedence over approval"
+        }
+      ]
+    },
+    {
+      "id": "related10",
+      "split": "fresh",
+      "category": "related",
+      "query": "How do I request confirmation for every shell command? Does that approval override a shell guard denial?",
+      "support": [
+        {
+          "path": "README.md",
+          "anchor": "Optional approval for each command"
+        },
+        {
+          "path": "USAGE.md",
+          "anchor": "Denial takes precedence over approval"
+        }
+      ]
+    },
+    {
+      "id": "new11a",
+      "split": "fresh",
+      "category": "single",
+      "query": "What counter tracks low-cost JSON failures that lead to a main model retry?",
+      "support": [
+        {
+          "path": "METRICS.md",
+          "anchor": "`fallback_to_main_llm`"
+        }
+      ]
+    },
+    {
+      "id": "new11b",
+      "split": "fresh",
+      "category": "single",
+      "query": "Which tier does the initial planning step use on a complex goal?",
+      "support": [
+        {
+          "path": "USAGE.md",
+          "anchor": "Complex goals need best reasoning from the start"
+        }
+      ]
+    },
+    {
+      "id": "related11",
+      "split": "fresh",
+      "category": "related",
+      "query": "Which metric counts fallbacks to the main model after invalid low-cost JSON, and what model handles initial planning for complex goals?",
+      "support": [
+        {
+          "path": "METRICS.md",
+          "anchor": "`fallback_to_main_llm`"
+        },
+        {
+          "path": "USAGE.md",
+          "anchor": "Complex goals need best reasoning from the start"
+        }
+      ]
+    },
+    {
+      "id": "new12a",
+      "split": "fresh",
+      "category": "single",
+      "query": "How can contributors execute the complete test suite from the top of the repository?",
+      "support": [
+        {
+          "path": "CONTRIBUTING.md",
+          "anchor": "ojob tests/autoTestAll.yaml"
+        }
+      ]
+    },
+    {
+      "id": "new12b",
+      "split": "fresh",
+      "category": "single",
+      "query": "What job is recommended specifically for testing wiki behavior?",
+      "support": [
+        {
+          "path": "AGENTS.md",
+          "anchor": "ojob tests/wiki.yaml"
+        }
+      ]
+    },
+    {
+      "id": "related12",
+      "split": "fresh",
+      "category": "related",
+      "query": "How can a contributor run the full suite? Which job checks wiki behavior specifically?",
+      "support": [
+        {
+          "path": "CONTRIBUTING.md",
+          "anchor": "ojob tests/autoTestAll.yaml"
+        },
+        {
+          "path": "AGENTS.md",
+          "anchor": "ojob tests/wiki.yaml"
+        }
+      ]
+    },
+    {
+      "id": "mixed1",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "What is the recommended way to do several unrelated file reads together? Should I repeat a command to get the rest of a large result?",
+      "support": [
+        {
+          "path": "skills/mini-a-files/SKILL.md",
+          "anchor": "one `filesystemBatch` call"
+        },
+        {
+          "path": "skills/mini-a-shell/references/spill.md",
+          "anchor": "Do not re-run the original command"
+        }
+      ]
+    },
+    {
+      "id": "mixed2",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "Can the agent switch tools to get round a shell denial? How do I stop a temporary stored value being reused after it goes stale?",
+      "support": [
+        {
+          "path": "skills/mini-a-shell/SKILL.md",
+          "anchor": "Do not obfuscate commands or switch tools"
+        },
+        {
+          "path": "skills/mini-a-memory/SKILL.md",
+          "anchor": "a `ttl` when the value goes stale"
+        }
+      ]
+    },
+    {
+      "id": "mixed3",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "How many tasks may be marked in progress simultaneously? Which diagnostic indicates that the decision provider itself needs investigation?",
+      "support": [
+        {
+          "path": "skills/mini-a-planning/SKILL.md",
+          "anchor": "exactly one item in progress"
+        },
+        {
+          "path": "skills/mini-a-runtime-diagnostics/references/diagnostics.md",
+          "anchor": "LLM_DECISION_PROVIDER_ERROR needs provider diagnostics"
+        }
+      ]
+    },
+    {
+      "id": "mixed4",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "Where should the evidence common to all decision questions go? Where do opaque search references live by default across Wiki MCP instances?",
+      "support": [
+        {
+          "path": "skills/mini-a-decisions/SKILL.md",
+          "anchor": "Put shared evidence in `state`"
+        },
+        {
+          "path": "mcps/README.md",
+          "anchor": "live only in that one process's memory"
+        }
+      ]
+    },
+    {
+      "id": "mixed5",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "How do I resume a bounded grep without rebuilding its cursor? Can I put executable Leaflet code in a Mini-A map block?",
+      "support": [
+        {
+          "path": "skills/mini-a-wiki-retrieval/references/retrieval.md",
+          "anchor": "Copy the returned `next` object into `cursor`"
+        },
+        {
+          "path": "skills/mini-a-visual-output/references/leaflet.md",
+          "anchor": "not an arbitrary Leaflet program"
+        }
+      ]
+    },
+    {
+      "id": "mixed6",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "What baseline is recommended for the vertical scale on a bar chart? In the report check example, what should I do when the Boolean result is false?",
+      "support": [
+        {
+          "path": "skills/mini-a-visual-output/references/chartjs.md",
+          "anchor": "Start bar axes at zero"
+        },
+        {
+          "path": "skills/mini-a-contract-authoring/references/CONTRACT.md",
+          "anchor": "do not edit evidence to make validation pass"
+        }
+      ]
+    },
+    {
+      "id": "mixed7",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "Where do the machine-readable fields in a Markdown contract belong? Can I invoke a local skill when automatic selection is switched off?",
+      "support": [
+        {
+          "path": "skills/mini-a-contract-authoring/SKILL.md",
+          "anchor": "machine fields only in YAML frontmatter"
+        },
+        {
+          "path": "skills/mini-a-runtime-diagnostics/references/diagnostics.md",
+          "anchor": "invocation works with automatic selection disabled"
+        }
+      ]
+    },
+    {
+      "id": "mixed8",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "How are references bundled in a standalone YAML skill? Does MCP auditing record arguments or only the tool name?",
+      "support": [
+        {
+          "path": "skills/mini-a-skill-authoring/references/formats.md",
+          "anchor": "Embed references in `refs`"
+        },
+        {
+          "path": "mcps/README.md",
+          "anchor": "tool name plus its call arguments"
+        }
+      ]
+    },
+    {
+      "id": "mixed9",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "Must an MCP author implement a separate audit logger for each transport? If a command exceeds both shell risk thresholds, can approval override the denial?",
+      "support": [
+        {
+          "path": "mcps/CREATING.md",
+          "anchor": "inherit optional per-tool-call audit logging"
+        },
+        {
+          "path": "USAGE.md",
+          "anchor": "Denial takes precedence over approval"
+        }
+      ]
+    },
+    {
+      "id": "mixed10",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "Which flag asks for confirmation every time a command runs? Which tier does the initial planning step use on a complex goal?",
+      "support": [
+        {
+          "path": "README.md",
+          "anchor": "Optional approval for each command"
+        },
+        {
+          "path": "USAGE.md",
+          "anchor": "Complex goals need best reasoning from the start"
+        }
+      ]
+    },
+    {
+      "id": "mixed11",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "What counter tracks low-cost JSON failures that lead to a main model retry? What job is recommended specifically for testing wiki behavior?",
+      "support": [
+        {
+          "path": "METRICS.md",
+          "anchor": "`fallback_to_main_llm`"
+        },
+        {
+          "path": "AGENTS.md",
+          "anchor": "ojob tests/wiki.yaml"
+        }
+      ]
+    },
+    {
+      "id": "mixed12",
+      "split": "fresh",
+      "category": "mixed",
+      "query": "How can contributors execute the complete test suite from the top of the repository? Which standard utility replaces filesystemQuery when reading a few lines?",
+      "support": [
+        {
+          "path": "CONTRIBUTING.md",
+          "anchor": "ojob tests/autoTestAll.yaml"
+        },
+        {
+          "path": "skills/mini-a-files/references/names.md",
+          "anchor": "| `filesystemQuery` | `read` |"
+        }
+      ]
+    },
+    {
+      "id": "negative1",
+      "split": "fresh",
+      "category": "negative",
+      "query": "What is the default retention time of the telescope calibration service?",
+      "support": []
+    },
+    {
+      "id": "negative2",
+      "split": "fresh",
+      "category": "negative",
+      "query": "Can Mini-A issue transit passes and where does it store passenger luggage records?",
+      "support": []
+    },
+    {
+      "id": "negative3",
+      "split": "fresh",
+      "category": "negative",
+      "query": "Which approval mode in the Wiki MCP allows reserving a laboratory centrifuge?",
+      "support": []
+    }
+  ]
+}
