@@ -115,7 +115,11 @@ var wikiStudioConfig = function(args, base) {
   WikiStudio.assert(Number.isSafeInteger(c.maxBackupInternalBytes) && c.maxBackupInternalBytes > 0,
     400, "invalid_config", "studiomaxbackupinternalbytes must be a positive safe integer")
   // Only the listener owns MCP transports. Worker configuration is persisted separately.
-  c.mcpOptions = { mode: args.mode, mcp: args.mcp, plugins: args.plugins, pluginsroot: args.pluginsroot, pluginsroots: args.pluginsroots, homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir }
+  c.mcpOptions = {
+    mode: args.mode, mcp: args.mcp, plugins: args.plugins, pluginsroot: args.pluginsroot, pluginsroots: args.pluginsroots,
+    homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir,
+    pricing: args.pricing, secpass: args.secpass, policy: args.policy, policyfile: args.policyfile, _inheritedPolicies: args._inheritedPolicies
+  }
   c.directories = directories
   // Launch-wide integration flags reach the listener and every worker through config.json.
   c.integration = {}

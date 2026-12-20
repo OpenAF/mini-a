@@ -44,7 +44,13 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
     token = os.urandom(24).hex()
     env = dict(os.environ, STUDIO_TOKEN=token, MINIA_DISCOVERY_PROFILE=str(profile))
     managed = os.getenv("DISCOVERY_MANAGED_TEST")
+    launch = []
     if managed:
+        from wikiDiscoveryAutonomous import connections
+        launch = ["mcp=" + json.dumps(connections(Path(folder), server)[:1])]
+        env["MINIA_DISCOVERY_WIKI_MODEL"] = json.dumps(dict(model="fixture",
+            url=f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
+            zeroCost=True, enforcedLimits=True, terms=[], inputTokens=8192, outputTokens=256))
         del env["MINIA_DISCOVERY_PROFILE"]
         env["MINIA_DISCOVERY_DIR"] = folder + "/operator"
         wiki = root / "wiki"
@@ -64,6 +70,10 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
     for k in list(env):
         if k.startswith("OAF_") and "MODEL" in k:
             del env[k]
+    if managed:
+        env["OAF_MODEL"] = json.dumps(dict(type="openai", model="studio-main", key="fake-studio-secret",
+            url="https://models.invalid/v1", pricing=dict(input_per_million=2, output_per_million=4)))
+        env["OAF_LC_MODEL"] = json.dumps(dict(type="ollama", model="studio-lc", url="http://127.0.0.1:11434"))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -71,7 +81,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
     env["STUDIO_URL"] = url
     proc = subprocess.Popen(["ojob", str(base/"mini-a-wiki-studio.yaml"), f"onport={port}",
                              f"studiohome={folder}/studio", "studioallowroots="+json.dumps([str(profile.parent)]),
-                             "openbrowser=false"], cwd=folder, env=env, start_new_session=True,
+                             "openbrowser=false", *launch], cwd=folder, env=env, start_new_session=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         for attempt in range(100):

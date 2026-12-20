@@ -3,14 +3,232 @@
 See [Wiki integration](WIKI-INTEGRATION.md) for linking approved runs to the
 primary Wiki, answering questions and reviewing gaps in Studio.
 
-This experimental local workflow collects identifier pairs from the current wiki,
-reviewed MCP templates or pinned local documents. It distinguishes documentation from samples, records citations
-and can create a Markdown snapshot. MCP collection needs a read-only gateway
-with an approved structured result contract. It cannot safely investigate an
-arbitrary MCP or operate software. Model use requires explicit local configuration.
+Discovery can investigate the current wiki and named MCP connections, propose
+an ontology and show the evidence for each relationship. Autonomous exploration
+is opt-in. Existing profiles keep their original collection rules, including
+reviewed templates, local documents and Markdown snapshots.
 
 For the original runtime comparison, isolated replay and known baseline
 failures, see the [phase 0 baseline](WIKI-DISCOVERY-BASELINE.md).
+
+## Autonomous exploration
+
+1. Open **Discovery → Configure** in Studio, **Discovery → Manage profile** in
+   WikiMan, or `/wiki discovery configure` in the local console. See
+   [startup and storage](#configure-discovery-interactively) below.
+2. Select public wiki pages or folders, MCP connections, or both. Remove
+   **Current wiki** for an external-only investigation. In Studio choose
+   **Existing MCP connection → Inspect tools**. In WikiMan use **Sources →
+   Add source → Existing MCP connection**. Inspect the description and input
+   schema and select individual reads. Repeat for other servers.
+3. Authorize sharing with the displayed model, review the limits and save.
+   For a wiki-only run use **Autonomous exploration** in Studio or the general
+   profile settings in WikiMan. Leave sharing disabled and select **Discover
+   topics and Graph V2 concepts** for local extraction without model calls.
+4. Preview sources and start with a new run ID. Leave the goal blank for broad
+   discovery or ask a question such as “Which habitats occur in both catalogs
+   and our field notes?” Review coverage, gaps, tentative matches and citations
+   in **Findings** and **Ontology**. A completed run can have incomplete coverage.
+
+### Host setup and trust
+
+Use an indexed filesystem wiki with write access and a private managed directory.
+Supply the same named `mcp=` definitions to every process that uses the profile.
+The application reuses Mini-A's MCP client, credentials, transport, tool
+filters and cleanup. The browser cannot supply a connection command, URL or
+credentials. The host operator must independently verify a read-only account,
+public release, bounded work and zero charge before granting any tool. A tool
+annotation alone cannot grant access. Mini-A cannot attest the server's actual
+side effects. Use dedicated accounts and server-side limits.
+
+For example, the following JSON and SLON show the same launch definition.
+Substitute an existing server and the names of its reviewed read operations.
+Connection IDs must be unique, start with a letter or digit and use at most
+64 letters, digits, underscores or hyphens. Optional `roots` restrict the grant
+to canonical wiki paths. Keep secrets in the existing credential configuration.
+
+```sh
+mcp='[{"id":"reef","type":"remote","url":"http://127.0.0.1:8123/mcp","discovery":{"reads":["collections","inspect"],"readOnly":true,"publicRelease":true,"enforcedLimits":true,"zeroCost":true,"roots":["/data/wikis/main"]}}]'
+# Equivalent SLON
+mcp='[(id: reef, type: remote, url: "http://127.0.0.1:8123/mcp", discovery: (reads: ["collections"|"inspect"], readOnly: true, publicRelease: true, enforcedLimits: true, zeroCost: true, roots: ["/data/wikis/main"]))]'
+```
+
+### Select a model and set limits
+
+Start Studio or WikiMan with the same `OAF_MODEL` and optional `OAF_LC_MODEL`
+that you use for Mini-A. Existing JSON, SLON and model bucket aliases work.
+You can use a remote or paid provider. No separate Discovery gateway is required.
+
+```sh
+export MINIA_DISCOVERY_DIR=/data/operator/discovery
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' mcp="$mcp"
+```
+
+Open **Exploration model** in Studio or **General → Use autonomous exploration**
+in WikiMan. The low-cost role appears first if available. Choose the recipient
+and explicitly authorize sharing. Selecting another model requires fresh
+consent. Discovery never switches model roles or retries through a different
+provider after a failure. The optional `MINIA_DISCOVERY_WIKI_MODEL` loopback
+gateway remains available for existing profiles and legacy prose extraction.
+
+The model can receive the goal, selected excerpts and page paths, authorized
+tool descriptions, schemas, results and hypotheses. Only share public data
+that the selected provider may process. Connection credentials stay with the
+host. The private checkpoint retains excerpts and pending arguments. A changed
+role, endpoint, configuration or price requires renewed consent. Private
+sources, automatic Markdown publication and mixing legacy templates with this
+mode remain disabled. The `zeroCost` field on a Discovery MCP grant applies to
+the **tool**, independently of model pricing.
+
+The native client uses OpenAF's metered prompts and sends provider-specific
+output limits. Supported paths include OpenAI-compatible endpoints, Ollama,
+Gemini, Anthropic and Claude on Bedrock with a configured region or URL.
+Providers without a supported output limit cannot be selected. A missing,
+inconsistent or excessive usage report stops further dispatch. Use host
+network policies to restrict permitted destinations.
+
+Set **Run token limit** and, when pricing is available, **Run cost limit in USD**
+in Studio or **Execution** in WikiMan. Each model call reserves its full input
+and output allowance before sending data, even if a response later fails.
+Native defaults are 8,192 input and 1,024 output tokens per call. The run is
+bounded by the profile's call count, time and optional lower token ceiling.
+A stricter provider output limit still applies. Estimates use reported usage.
+
+To enforce a dollar limit, supply the operator's rates in USD per million
+tokens using a `pricing` object on the host's model definition, or the Mini-A
+Eval `pricing=` map keyed by `type/model`. For example, these **illustrative**
+rates can be passed as a launch argument in JSON or SLON.
+
+```sh
+pricing='{"openai/example":{"input_per_million":2,"output_per_million":4}}'
+# Equivalent SLON
+pricing='("openai/example": (input_per_million: 2, output_per_million: 4))'
+```
+
+Pass `pricing="$pricing"` to each process using the profile. A USD cap
+without valid prices is rejected. Without prices, cost is unknown and the
+call, token and time limits still apply. Reservations use the supplied rates,
+rounded up per call to the nearest microdollar. They cannot guarantee an
+external invoice or account for fees outside those rates. Use provider-side
+spend limits for billing enforcement.
+
+The model selects a read, asks to see another window of excerpts, or finishes
+with proposed claims. It can select objects discovered in earlier calls without
+a predefined inventory. Arguments must match the pinned schema and a bounded
+selector subset. String selectors must be simple values from the schema or
+quoted JSON strings seen on the same connection. Free-form queries, executors,
+generic dispatchers and unsupported schemas are ineligible. A server exposing
+only arbitrary SQL needs a separate safe metadata read. Denials stop the step.
+Catalog inspection opens clients and lists tools even before run approval.
+The investigative call budget covers model and tool calls. The token ceiling
+reserves maximum input plus output before each model call. Use `requireApproval`
+to review the permitted scope before dispatch.
+
+### Automation and evidence
+
+```sh
+discovery=(ojob utils/wikiDiscover.yaml wikiroot=/data/wikis/main wikiaccess=rw mcp="$mcp")
+"${discovery[@]}" discoveryoperation=catalog
+"${discovery[@]}" discoveryoperation=catalog discoveryparams='{"connection":"reef"}'
+"${discovery[@]}" discoveryoperation=profile discoveryparams='{"action":"get"}'
+"${discovery[@]}" discoveryoperation=preview runid=fieldnotes
+"${discovery[@]}" discoveryoperation=start runid=fieldnotes confirm=true discoverygoal="Compare habitats across sources"
+"${discovery[@]}" discoveryoperation=refresh runid=fieldnotes confirm=true discoveryparams='{"incremental":true}'
+"${discovery[@]}" discoveryoperation=query runid=fieldnotes discoveryparams='{"view":"ontology","document":"doc:Life/Reefs.md"}'
+```
+
+Preview and start use a saved profile. For automation, take the generated
+profile and revision from `get`. Select the desired entry in `catalog.models`
+by `role` (`lc`, `main` or `gateway`). Review its label, destination and rates.
+Set `calls` to 12, `publish` to false and `exploration` to
+`{"recipient":"<selected recipient>","tokens":48000}`. For priced models
+add `"maxCostUsd":0.12` to impose a run ceiling. Native per-call limits
+`inputTokens` and `outputTokens` are optional. The profile stores a
+fingerprint of the selected configuration and never accepts a model URL.
+Set `wiki.semantic` to true and `wiki.modelAssistance` to `"off"` on each wiki
+source. Append sources of the following form using only approved catalog
+entries. The digest binds the reviewed tool to its host definition.
+
+```yaml
+- id: reef
+  domain: external
+  inventory: true
+  mcp:
+    - name: collections
+      digest: "<reviewed digest>"
+    - name: inspect
+      digest: "<reviewed digest>"
+```
+
+Pass `{"action":"validate","profile":…}` then
+`{"action":"save","profile":…,"revision":"…"}` as `discoveryparams` to
+`discoveryoperation=profile`, adding `confirm=true` to save. The same operations
+are available via `MiniADiscoveryProfile.manage(cfg, request)` and the Studio
+admin Discovery profile endpoint. YAML and JSON files also work with
+`wikidiscoveryprofile=`. Use `MiniAWikiOps` for `discovery.start`,
+`discovery.resume`, `discovery.refresh` and `discovery.query`.
+
+Headings, emphasized terms, repeated names and current Graph V2 evidence
+produce local candidates. Folder paths and cached embedding similarities
+provide context only. No embedding service is called. Model claims cite
+literal labels from visible excerpts. This verifies the endpoints, leaving
+the relationship itself tentative. Confidence is a heuristic or model estimate.
+A possible match preserves both scoped identities. Query the ontology with
+`node` set to an endpoint URN for incoming and outgoing edges, or `document`
+set to a Graph V2 document ID. [Link runs to the wiki](WIKI-INTEGRATION.md)
+to see tentative leads separately from verified answers.
+
+Resume a paused run with the same scope. Incremental refresh checks indexed
+page revisions, freshness and the live tool catalog. Servers may supply a
+stable `_meta["mini-a/revision"]` on both tool definitions and results, changing
+it whenever underlying evidence changes. Only fresh matching reads can be
+reused. Without that contract, budget for new reads. Previous call outcomes,
+gaps and changed capabilities guide the next investigation. Offline Dream
+consolidates locally. [Online Dream](#maintain-a-discovery-run) requires
+separate scheduling authority and limits.
+
+### Reproduce the paired check
+
+Run `python3 -B tests/wikiDiscoveryModels.py` for native main and low-cost
+roles, endpoint changes, credential isolation and budget rejection. Use
+`python3 -B tests/wikiDiscoveryAutonomous.py --native` for the combined MCP
+scenario with OpenAF, or omit `--native` for the legacy gateway. The fixture
+uses real stdio and HTTP clients with a scripted model and synthetic vectors.
+On three selected pages about music and marine biology, the baseline found one
+documented link. Local extraction added seven candidates. Combined exploration
+added four more across six predicates in total. The four expected subclass and
+possible-match triples survived, an invented term was discarded, and the two
+retrieval probes distinguished a relevant tentative lead from an unrelated
+question. This measures the pipeline against scripted decisions. It cannot
+establish model accuracy on unseen wikis.
+
+One local run yielded these timings. Start and resume include separate
+inventories. Unchanged refresh still lists tools. The gateway reports token
+counts and the cost ceiling is zero for this fixture.
+
+| Mode | Wall time | Investigative calls | Reported tokens | Candidates |
+| --- | ---: | ---: | ---: | ---: |
+| Wiki baseline | 227 ms | 0 | 0 | 0 |
+| Local topics | 137 ms | 0 | 0 | 7 |
+| Scripted exploration including resume | 4,177 ms | 7 | 1,720 | 11 |
+| Unchanged incremental refresh | 653 ms | 0 | 0 | Existing snapshot |
+| One changed HTTP source | 1,156 ms | 3 | 860 | 11 |
+
+For unscripted trials, `--local-gemma-12b` and `--local-gemma` use the local
+Ollama instance on port 11434 with already installed `gemma4:12b-mlx` and
+`gemma4:e2b` respectively. The test adapter sends only synthetic data and
+requests JSON with thinking disabled. The 12B run took 56.7 seconds, inspected
+8/8 excerpts and used 3,404 input and 218 output tokens. It chose both servers,
+discovered an object ID and used it for inspection. Five proposals yielded
+four distinct label triples. The model found one of two expected subclass
+relationships and missed the music subclass. The smaller model made all three
+reads but its provider aborted synthesis on a token repetition limit.
+
+Local extraction adds inexpensive coverage. Model exploration adds independent
+reads and relationships at substantial latency, so it remains optional.
+Incremental reuse avoided three tool reads on unchanged data and two on the
+single-source change. These small fixtures do not measure production accuracy,
+calibrated confidence, provider billing or typical response times.
 
 ## Configure Discovery interactively
 
@@ -44,7 +262,7 @@ through their environment. The directory is configured only at startup.
    Hidden state, administrative pages, generated Discovery reports and excluded
    pages are omitted. Use a reviewed document for selected lines pinned to a
    SHA-256, or register a Studio import and review it for the run.
-   Managed MCP sources use approved IDs from `MINIA_DISCOVERY_CONNECTIONS`.
+   Legacy template sources use approved IDs from `MINIA_DISCOVERY_CONNECTIONS`.
    With catalog enforcement, use IDs for external sources alongside Current wiki.
 3. Set call, time, concurrency and freshness limits. Enable approval to pause
    before collection. Review the full profile in Advanced for planner,
@@ -128,6 +346,10 @@ Python scorer. Only the inputs go to the replay. This is a deterministic
 fixture with no live credentials or provider charges.
 
 ## Configure an isolated pilot
+
+The gateway, fixed arguments and template examples below describe the
+existing reviewed collection mode. For native MCP selection and dynamic
+arguments use [autonomous exploration](#autonomous-exploration).
 
 For the public profile only use permanently public identifiers with no retention or deletion
 obligation. Everyone with file access can see snapshots, including after
@@ -1201,9 +1423,12 @@ starting the run. Use a new run ID after a policy or source grant change.
 Use a private state directory (POSIX mode 0700), a dedicated OS user,
 `control=true`, `defaultAccess=rw` and trusted local jobs. Keep the
 profile, state directory and job output outside wiki and Studio roots.
-The online job requires a planner-free profile without an approval queue.
-It never uses model credentials or publishes a page. Manual operations
-retain their original approval and publication rules.
+The online job requires a profile without the template ranking planner or
+an approval queue. An autonomous profile authorizes model use during enabled
+online runs. Start the job with the same model, pricing and MCP configuration.
+Each invocation reserves against the profile's run limits. The online daily
+limit counts calls. Offline Dream sends no prompts. Manual operations retain
+their original approval and publication rules.
 
 ```json
 {

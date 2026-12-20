@@ -645,6 +645,9 @@ ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
   wikidiscoverydir=/data/operator/discovery
 ```
 
+For model-guided discovery across the wiki and named MCP connections, see
+[Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
+
 Register the wiki with write access. Open **Discovery → Configure**, keep
 **Current wiki**, select the scope and exclusions, and review execution limits.
 Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**

@@ -7,7 +7,7 @@ var MiniADiscoveryPlanner = (function() {
   }
 
   // A local, unmetered gateway must independently enforce context and output caps.
-  function validate(config, nested) {
+  function validate(config, nested, adaptive) {
     var keys = ["url", "model", "inputTokens", "outputTokens", "terms", "enforcedLimits", "zeroCost", "maxChoices"]
     if (!nested) keys.push("alternatives")
     check(isMap(config) && Object.keys(config).every(k => keys.indexOf(k) >= 0))
@@ -19,7 +19,7 @@ var MiniADiscoveryPlanner = (function() {
     check(config.enforcedLimits === true && config.zeroCost === true)
     check(isString(config.url) && /^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/v1\/chat\/completions$/.test(config.url))
     check(isString(config.model) && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,95}$/.test(config.model))
-    check(integer(config.inputTokens, 512, 8192) && integer(config.outputTokens, 8, 256))
+    check(integer(config.inputTokens, adaptive ? 2048 : 512, adaptive ? 32768 : 8192) && integer(config.outputTokens, 8, adaptive ? 2048 : 256))
     check(isArray(config.terms) && config.terms.length <= 64 && config.terms.every(term => isString(term) && /^[a-z0-9_-]{1,32}$/.test(term)))
   }
 
@@ -68,9 +68,8 @@ var MiniADiscoveryPlanner = (function() {
     return { slots: slots, body: body, config: config, reserved: config.inputTokens + config.outputTokens }
   }
 
-  // Require reported usage and a full permutation. Never interpret a reply as a tool call.
-  function rank(config, plan, post, deadline) {
-    var reply = post(config.url, plan.body, deadline)
+  // Check identity, completion and metering before interpreting a model response.
+  function completion(config, reply, maxChars) {
     check(reply.model === config.model && isMap(reply.usage))
     var usage = reply.usage
     check(integer(usage.prompt_tokens, 1, config.inputTokens))
@@ -78,13 +77,19 @@ var MiniADiscoveryPlanner = (function() {
     check(usage.total_tokens === usage.prompt_tokens + usage.completion_tokens)
     check(isArray(reply.choices) && reply.choices.length === 1 && reply.choices[0].finish_reason === "stop")
     var message = reply.choices[0].message
-    check(isMap(message) && message.role === "assistant" && isString(message.content) && message.content.length <= 256)
+    check(isMap(message) && message.role === "assistant" && isString(message.content) && message.content.length <= maxChars)
     check(isUnDef(message.tool_calls) && isUnDef(message.function_call))
-    var order = JSON.parse(message.content)
-    check(isArray(order) && order.length === plan.slots.length)
-    check(order.every((index, i) => integer(index, 0, order.length - 1) && order.indexOf(index) === i))
-    return { order: order, input: usage.prompt_tokens, output: usage.completion_tokens }
+    return { content: message.content, input: usage.prompt_tokens, output: usage.completion_tokens }
   }
 
-  return { validate: validate, prepare: prepare, rank: rank }
+  // Require a full permutation for the legacy ranking planner.
+  function rank(config, plan, post, deadline) {
+    var reply = completion(config, post(config.url, plan.body, deadline), 256)
+    var order = JSON.parse(reply.content)
+    check(isArray(order) && order.length === plan.slots.length)
+    check(order.every((index, i) => integer(index, 0, order.length - 1) && order.indexOf(index) === i))
+    return { order: order, input: reply.input, output: reply.output }
+  }
+
+  return { validate: validate, prepare: prepare, rank: rank, completion: completion }
 })()

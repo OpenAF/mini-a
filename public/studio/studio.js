@@ -1586,6 +1586,163 @@ async function discoveryEditor(wiki, host) {
     return input
   }
 
+  // Keep the connection picker separate from the editable profile and the legacy gateway catalog.
+  async function explore(parent) {
+    var box = el("section", undefined, parent)
+    box.className = "discovery-settings"
+    el("h4", "Autonomous exploration", box)
+    var grants = el("div", undefined, box)
+    // Keep saved and newly toggled grants in sync without losing the open tool inspector.
+    function showGrants() {
+      grants.replaceChildren()
+      draft.sources.filter(s => s.mcp).forEach(function(source) {
+        var line = row(grants)
+        el("span", source.id + " · " + source.mcp.map(t => t.name).join(", "), line)
+        button(line, "Remove", function() {
+          draft.sources.splice(draft.sources.indexOf(source), 1)
+          render()
+        })
+      })
+    }
+    showGrants()
+    var message = el("p", "Loading available MCP connections…", box)
+    message.setAttribute("role", "status")
+    if (wiki.access !== "rw") {
+      message.textContent = "Open with write access to authorize tools."
+      return
+    }
+    try {
+      var catalog = await request({ action: "catalog" })
+      if (!active() || !box.isConnected) return
+      var items = catalog.items
+      if (!catalog.models.length) {
+        message.textContent = "Configure OAF_LC_MODEL or OAF_MODEL on the host. Discovery needs a provider with bounded output and usage reports."
+        if (catalog.unavailable.length) el("p", catalog.unavailable.map(m => m.role + " · " + human(m.reason)).join(", "), box)
+        return
+      }
+      var models = catalog.models
+      var saved = models.findIndex(m => m.recipient === draft.exploration?.recipient)
+      var selector = field(box, "Exploration model", models.map(m => m.label))
+      selector.selectedIndex = Math.max(0, saved)
+      var consent = check(box, "Share selected wiki excerpts, the goal and authorized tool metadata and results with the selected model")
+      consent.checked = saved >= 0
+      var budget = el("div", undefined, box)
+      var prior = draft.exploration || {}
+
+      // Make missing prices and each model's data destination explicit before consent.
+      function showModel() {
+        var model = models[selector.selectedIndex]
+        var rates = model.pricing
+        message.textContent = "Public data only. " + model.label + ". " + (rates ?
+          "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output." :
+          "Cost unknown. Only call, time and token limits apply. Configure pricing to enforce a USD limit.")
+        budget.replaceChildren()
+        if (!consent.checked) return
+        var line = row(budget)
+
+        // Optional ceilings supplement the reserved input and output limits per call.
+        function ceiling(key, label, maximum, step) {
+          var input = field(line, label, null, draft.exploration[key] ?? "")
+          input.type = "number"
+          input.min = key === "tokens" ? "1" : "0"
+          input.max = String(maximum)
+          input.step = step
+          input.oninput = function() {
+            if (input.value === "") delete draft.exploration[key]
+            else draft.exploration[key] = Number(input.value)
+            sync()
+          }
+        }
+        ceiling("tokens", "Run token limit (optional)", 1048576, "1")
+        if (model.role !== "gateway" && (rates || draft.exploration.maxCostUsd !== undefined)) {
+          ceiling("maxCostUsd", "Run cost limit in USD (optional)", 1000000, "0.000001")
+        }
+      }
+      selector.onchange = function() {
+        consent.checked = false
+        delete draft.exploration
+        showModel()
+        sync()
+      }
+      consent.onchange = function() {
+        if (consent.checked) {
+          var model = models[selector.selectedIndex]
+          draft.exploration = { ...prior, recipient: model.recipient }
+          if (model.role === "gateway") {
+            delete draft.exploration.inputTokens
+            delete draft.exploration.outputTokens
+          }
+          draft.calls = Math.max(12, draft.calls)
+          draft.sources.filter(s => s.wiki).forEach(function(s) {
+            s.wiki.semantic = true
+            s.wiki.modelAssistance = "off"
+          })
+        } else delete draft.exploration
+        render()
+      }
+      showModel()
+      if (draft.exploration && saved < 0) el("p", "The saved model or its settings changed. Review the recipient and authorize sharing again.", box)
+      if (!items.length) {
+        el("p", "No named MCP connections. Start Studio with mcp= to add sources.", box)
+        return
+      }
+      var selection = el("p", undefined, box)
+      var controls = row(box)
+      var choice = field(controls, "Existing MCP connection", items.map(item => item.label))
+      var list = el("div", undefined, box)
+      choice.onchange = () => list.replaceChildren()
+      button(controls, "Inspect tools", async function() {
+        if (form.disabled || pending) return
+        var item = items[choice.selectedIndex]
+        if (!item.enabled) {
+          list.textContent = "This connection needs an independent read-only Discovery grant on the host."
+          return
+        }
+        form.disabled = true
+        list.textContent = "Reading tool schemas…"
+        try {
+          var tools = await request({ action: "catalog", connection: item.id })
+          if (!active() || !box.isConnected) return
+          list.replaceChildren()
+          if (!tools.items.length) list.textContent = "This server advertised no tools."
+          var selected = draft.sources.find(s => s.id === item.id && s.mcp)
+          tools.items.forEach(function(tool) {
+            var card = el("section", undefined, list)
+            var allow = check(card, tool.name + (tool.approved ? "" : " · unavailable"))
+            allow.disabled = !tool.approved
+            allow.checked = !!selected?.mcp.some(t => t.name === tool.name && t.digest === tool.digest)
+            el("p", tool.description || "No description", card)
+            var schema = el("disclosure", undefined, card)
+            el("disclosure-toggle", "Input schema", schema)
+            el("pre", JSON.stringify(tool.schema, null, 2), schema)
+            allow.onchange = function() {
+              if (!selected) {
+                selected = { id: item.id, domain: "external", inventory: true, mcp: [] }
+                draft.sources.push(selected)
+              }
+              selected.mcp = selected.mcp.filter(t => t.name !== tool.name)
+              if (allow.checked) selected.mcp.push({ name: tool.name, digest: tool.digest })
+              if (!selected.mcp.length) {
+                draft.sources.splice(draft.sources.indexOf(selected), 1)
+                selected = undefined
+              }
+              showGrants()
+              sync()
+              selection.textContent = (selected?.mcp.length || 0) + " reads selected on " + item.label +
+                (consent.checked ? ". Save to activate." : ". Enable sharing before saving.")
+            }
+          })
+        } catch (error) {
+          if (active()) list.textContent = error.message
+        } finally {
+          form.disabled = false
+        }
+      }, "search")
+    } catch (error) {
+      if (active()) message.textContent = error.message
+    }
+  }
+
   // Show only controls relevant to each selected source.
   function render() {
     publication.checked = draft.publish === true
@@ -1594,12 +1751,13 @@ async function discoveryEditor(wiki, host) {
     limits.replaceChildren()
     el("h4", "Sources", sources)
     draft.sources.forEach(function(s, i) {
+      if (s.mcp) return
       var card = el("section", undefined, sources)
       card.className = "discovery-settings"
       var bar = row(card)
       el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : "Approved MCP connection", bar)
       button(bar, "Remove", function() {
-        draft.sources.splice(i, 1)
+        draft.sources.splice(draft.sources.indexOf(s), 1)
         render()
       })
       var fields = row(card)
@@ -1645,7 +1803,8 @@ async function discoveryEditor(wiki, host) {
         bind(fields, "Excluded paths, comma separated", s.wiki, "exclude", null, [])
         bind(fields, "Internal links", s.wiki, "links", null, true)
         bind(fields, "Explicit statements", s.wiki, "statements", null, true)
-        bind(fields, "Send prose to the operator-approved local model", s.wiki, "modelAssistance", ["off", "on"], "off")
+        if (!draft.exploration) bind(fields, "Discover topics and Graph V2 concepts", s.wiki, "semantic", null, false)
+        if (!draft.exploration) bind(fields, "Send prose to the operator-approved local model", s.wiki, "modelAssistance", ["off", "on"], "off")
       } else if (s.document) {
         bind(fields, "Absolute server page path", s.document, "path")
         bind(fields, "SHA-256", s.document, "sha256")
@@ -1653,11 +1812,12 @@ async function discoveryEditor(wiki, host) {
         bind(fields, "Reviewed lines", s.document, "lines")
       } else if (s.studioImport) bind(fields, "Registered source ID", s.studioImport, "sourceId")
     })
+    explore(sources)
     var add = row(sources)
     var type = field(add, "Add source", ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import"])
     button(add, "Add", function() {
       var s = { id: "source-" + (draft.sources.length + 1), domain: "wiki", inventory: true }
-      if (type.selectedIndex === 0) s.wiki = { scope: "all", modelAssistance: "off" }
+      if (type.selectedIndex === 0) s.wiki = { scope: "all", semantic: !!draft.exploration, modelAssistance: "off" }
       else if (type.selectedIndex === 1) s = ""
       else {
         s.publicRelease = true
@@ -4884,8 +5044,10 @@ function discoveryView(content, graphOnly, pane) {
   function renderPreview(result) {
     if (action === "policy") {
       el("h4", "Up to " + result.maxCalls + " reads · " + result.seconds + " seconds · " + (result.control ? "Controls enabled" : "Read only"), output)
+      if (result.exploration) el("p", "Exploration model · " + result.exploration, output)
       result.sources.forEach(function(source) {
-        el("p", source.id + " · " + source.domain + " · " + (source.restriction || source.templates + " configured templates"), output)
+        var scope = source.tools ? source.tools.join(", ") : source.wiki ? "Wiki pages" : source.templates + " configured templates"
+        el("p", source.id + " · " + source.domain + " · " + (source.restriction || scope), output)
       })
       return
     }
@@ -4903,6 +5065,10 @@ function discoveryView(content, graphOnly, pane) {
     var report = el("div", undefined, inputs)
     report.className = "discovery-estimate"
     result.inventory.filter(item => item.methods).forEach(function(item) {
+      if (item.methods.includes("adaptive")) {
+        el("p", item.source + " · " + item.eligible + (item.eligible === 1 ? " authorized tool" : " authorized tools"), report)
+        return
+      }
       el("p", item.pages + " eligible pages · " + item.excluded + " excluded · " + item.batches + " batches · " + item.methods.join(", "), report)
     })
     if (!result.eligible.length) {
@@ -4915,6 +5081,10 @@ function discoveryView(content, graphOnly, pane) {
         showAction("start")
         if (result.requireApproval) el("p", "This run pauses for approval before reading.", report)
       }
+    }
+    if (result.modelRole) {
+      el("p", result.exploration + " · Up to " + result.maxModelCalls + " model calls · " + result.maxTokens +
+        " reserved tokens · " + (result.maxCostUsd === null ? "Cost unknown" : "Up to USD " + result.maxCostUsd), report)
     }
     var tools = disclosure(report, "Available reads and exclusions")
     result.eligible.forEach(name => el("div", name, tools))
@@ -4933,6 +5103,11 @@ function discoveryView(content, graphOnly, pane) {
     var badge = withIcon(el("span", human(result.status), header), STATE_ICONS[result.status] || "clock")
     badge.className = "badge"
     badge.dataset.state = result.status
+    if (result.reason === "unchanged") {
+      el("span", "Sources unchanged · No new investigative calls", header)
+      button(output, "Open ontology", () => navigate("Ontology", true, undefined, result.runId), "ontology")
+      return
+    }
     var scope = result.sources ? result.sources.join(", ") : "All configured sources"
     el("span", scope + " · " + result.explored + " explored · " + result.reused + " reused · " + result.eligible + " eligible", header)
     var metrics = el("div", undefined, output)
@@ -4945,15 +5120,21 @@ function discoveryView(content, graphOnly, pane) {
     })
     if (result.conflict) el("p", "Publication conflict. Review history and preserve local edits.", output).className = "error"
     if (result.uncertain) el("p", "Unsettled reservation. Check status before resuming.", output)
+    if (result.exploration) {
+      var details = result.exploration
+      el("p", details.inspected + " of " + details.samples + " excerpts examined · " + result.modelCalls +
+        " model calls" + (details.truncated ? " · Partial coverage" : ""), output)
+      if (details.gap) el("p", "Open question · " + details.gap, output)
+    }
     if (result.gap) {
       var gap = el("div", undefined, output)
       gap.className = "discovery-gap"
-      var label = "Question " + result.gap.status
+      var label = result.exploration ? "Evidence gaps" : "Question " + result.gap.status
       var reasons = result.gap.reasons.filter(reason => reason !== "unresolved").map(reason => human(reason))
       if (reasons.length) label += " · " + reasons.join(", ")
       withIcon(el("strong", label, gap), "info")
       if (result.questions) result.questions.forEach(q => el("span", q, gap))
-      if (result.gap.status === "pending") button(gap, "Answer or defer", () => choose("clarify"), "edit")
+      if (!result.exploration && result.gap.status === "pending") button(gap, "Answer or defer", () => choose("clarify"), "edit")
     } else if (result.questions) {
       result.questions.forEach(q => el("p", q, output))
     }
@@ -4979,6 +5160,13 @@ function discoveryView(content, graphOnly, pane) {
     el("p", (counts.stale || 0) + " stale · freshness window " + result.freshnessSeconds + " s", usage)
     if (result.budget) el("p", result.budget.received + " bytes received · " + result.budget.workload +
       " workload units · " + (result.callsPerFact === null ? "No current verified facts" : result.callsPerFact.toFixed(2) + " calls per current fact"), usage)
+    if (result.budget?.role) {
+      var used = result.budget
+      el("p", "Model · " + used.role + " · " + used.childTokens + " tokens reserved · " +
+        (used.inputTokens === undefined ? "Usage unavailable" : used.inputTokens + " input · " + used.outputTokens + " output") +
+        (used.childCost === null ? " · Cost unknown" : " · USD " + used.childCost + " reserved") +
+        (used.estimatedCostUsd === undefined ? "" : " · Estimated USD " + used.estimatedCostUsd), usage)
+    }
     if (result.planning) el("p", "Planning · " + result.planning.status + " · " + result.planning.reserved + " tokens reserved", usage)
     if (result.skipped) result.skipped.forEach(item => el("p", item.source + " · " + human(item.reason), usage))
     if (result.rounds?.length) {
@@ -5013,10 +5201,10 @@ function discoveryView(content, graphOnly, pane) {
       edge.classList.add("discovery-edge")
       edge.open = params.layer === "evidence" || !!(fromOntology && fromOntology[2] === c.id)
       var title = edge.firstElementChild
-      var label = el("span", c.subject, title)
+      var label = el("span", c.subjectLabel || c.subject, title)
       var relation = c.predicate.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
       el("strong", " " + relation + " ", label)
-      label.append(document.createTextNode(c.object))
+      label.append(document.createTextNode(c.objectLabel || c.object))
       var state = el("span", c.state === "candidate" ? "Tentative" : human(c.state), title)
       state.className = "badge"
       state.dataset.state = c.state === "documented" ? "completed" : "running"
@@ -5024,6 +5212,7 @@ function discoveryView(content, graphOnly, pane) {
       var body = el("div", undefined, edge)
       el("p", c.domain + " / " + c.source + target + " · " + new Date(c.observed).toLocaleString(), body).className = "muted"
       if (c.reason) el("p", human(c.reason), body)
+      if (c.kind) el("p", human(c.kind) + " · Confidence " + Math.round(c.confidence * 100) + "%", body)
       var ids = disclosure(body, "Evidence details")
       el("p", "Claim " + c.id, ids)
       el("p", "Predicate " + c.predicate, ids)
@@ -5032,7 +5221,12 @@ function discoveryView(content, graphOnly, pane) {
       var links = row(body)
       ;(result.evidence || []).filter(o => c.evidence.includes(o.id))
         .forEach(function(o) {
-          var citation = o.source + " / " + o.tool + " · " + o.lineage
+          var citation = o.source + " / " + o.tool
+          if (o.excerpt) el("pre", o.excerpt, body)
+          if (o.witness) {
+            el("strong", o.witness.page || o.witness.source + " / " + o.witness.tool, body)
+            el("pre", o.witness.excerpt, body)
+          }
           if (o.passage) {
             citation = o.page + " · Line " + o.line + " · " + o.revision.slice(0, 10)
             button(links, "Open " + o.page, () => navigate("Pages", true, o.page), "pages")

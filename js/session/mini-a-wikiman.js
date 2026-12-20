@@ -207,9 +207,61 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
     return value === "-" ? [] : MiniAWikiOps.items(value)
   }
 
+  // Share one host-bound consent decision across the selected public sources.
+  function autonomous(catalog, change) {
+    var models = catalog.models
+    if (!models.length) throw new Error("Configure OAF_LC_MODEL or OAF_MODEL with bounded output and usage reporting.")
+    var current = models.find(m => m.recipient === draft.exploration?.recipient)
+    if (current && !change) return
+    var model = models.length === 1 ? models[0] : models[pick("Exploration model", models.map(m => m.label))]
+    if (current === model) return
+    var rates = model.pricing
+    self.show(rates ? "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output" :
+      "Cost unknown. Call, time and token limits apply. Configure pricing to enforce a USD limit.")
+    if (!self.yes("Share the goal, selected public wiki excerpts, tool schemas and results with " + model.label + "?")) throw new Error("cancelled")
+    draft.exploration = Object.assign({}, draft.exploration, { recipient: model.recipient })
+    if (model.role === "gateway") {
+      delete draft.exploration.inputTokens
+      delete draft.exploration.outputTokens
+    }
+    draft.calls = Math.max(12, draft.calls)
+    draft.sources.filter(s => s.wiki).forEach(function(s) {
+      s.wiki.semantic = true
+      s.wiki.modelAssistance = "off"
+    })
+  }
+
+  // Inspect host-approved capabilities before selecting a tool. Back discards the entire edit.
+  function selectConnection(index, existing) {
+    var catalog = service.manage(cfg, { action: "catalog" })
+    var choices = catalog.items.filter(item => item.enabled)
+    if (!choices.length) throw new Error("Start with named MCP connections and a read-only Discovery grant.")
+    var entry = choices[pick("Existing MCP connection", choices.map(item => item.label))]
+    var items = service.manage(cfg, { action: "catalog", connection: entry.id }).items
+    if (!items.length) throw new Error("This server advertised no tools.")
+    var approved = existing.id === entry.id ? clone(existing.mcp) : []
+    while (true) {
+      var labels = items.map(t => (t.approved ? approved.some(a => a.digest === t.digest) ? "✓ " : "○ " : "🔒 ") + t.name)
+      var choice = pick("Inspect a tool or finish selection", labels.concat(["Use selected reads"]))
+      if (choice === items.length) {
+        if (!approved.length) throw new Error("Select at least one approved read.")
+        autonomous(catalog)
+        draft.sources[index] = { id: entry.id, inventory: true, domain: existing.domain || "external", mcp: approved }
+        return
+      }
+      var tool = items[choice]
+      self.show({ name: tool.name, description: tool.description, schema: JSON.stringify(tool.schema), available: tool.approved })
+      if (!tool.approved) continue
+      var selected = approved.some(a => a.digest === tool.digest)
+      if (!self.yes((selected ? "Remove " : "Authorize ") + tool.name + " on " + entry.id + "?")) continue
+      approved = approved.filter(a => a.name !== tool.name)
+      if (!selected) approved.push({ name: tool.name, digest: tool.digest })
+    }
+  }
+
   // Commit a source to the draft only after every prompt succeeds.
   function source() {
-    var labels = ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import"]
+    var labels = ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import", "Existing MCP connection"]
     var index = pick("Sources", draft.sources.map(s => "Edit " + (s.id || s)).concat(["Add source"]))
     var s = clone(draft.sources[index] || {})
     if (index < draft.sources.length && pick("Source", ["Edit", "Remove"]) === 1) {
@@ -217,7 +269,8 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
       return
     }
     var kind = index === draft.sources.length ? pick("Add source", labels) :
-      isString(s) ? 1 : s.wiki ? 0 : s.document ? 2 : 3
+      isString(s) ? 1 : s.wiki ? 0 : s.document ? 2 : s.mcp ? 4 : 3
+    if (kind === 4) return selectConnection(index, s)
     if (kind === 1) {
       draft.sources[index] = self.input("Approved connection ID", isString(s) ? s : "")
       return
@@ -232,7 +285,8 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
       w.exclude = paths("Excluded paths", w.exclude)
       w.links = pick("Internal links", ["On", "Off"]) === 0
       w.statements = pick("Explicit statements", ["On", "Off"]) === 0
-      w.modelAssistance = pick("Send prose to the operator-approved local model?", ["Off", "On"]) === 1 ? "on" : "off"
+      w.semantic = !!draft.exploration || self.yes("Discover topics and Graph V2 concepts?")
+      w.modelAssistance = !draft.exploration && self.yes("Send prose to the operator-approved local model?") ? "on" : "off"
       s.wiki = w
     } else {
       s.publicRelease = draft.audience === "public"
@@ -267,12 +321,24 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
       if (choice === 1) {
         var audiences = ["public", "owner", "shared"]
         draft.audience = audiences[pick("Audience (private evidence requires local ownership)", audiences)]
+        if (draft.audience === "public" && self.yes("Use autonomous exploration?")) {
+          autonomous(service.manage(cfg, { action: "catalog" }), true)
+        } else delete draft.exploration
       } else if (choice === 2) source()
       else if (choice === 3) {
         var edited = clone(draft)
         ;["calls", "seconds", "freshSeconds", "concurrency"].forEach(function(key) {
           edited[key] = Number(self.input(key, draft[key] || 1))
         })
+        if (edited.exploration) {
+          var options = edited.exploration
+          var tokens = self.input("Run token limit (- for call-based limit)", isDef(options.tokens) ? options.tokens : "-")
+          if (tokens === "-") delete options.tokens
+          else options.tokens = Number(tokens)
+          var cost = self.input("Run cost limit in USD (requires pricing, - clears)", isDef(options.maxCostUsd) ? options.maxCostUsd : "-")
+          if (cost === "-") delete options.maxCostUsd
+          else options.maxCostUsd = Number(cost)
+        }
         edited.requireApproval = pick("Require approval", ["No", "Yes"]) === 1
         draft = edited
       } else if (choice === 4 || choice === 5) {

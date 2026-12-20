@@ -1190,8 +1190,8 @@ MiniADreams.prototype.dreamDiscovery = function() {
     return { ok: false, error: "maintenance_denied" }
   }
   loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
-  var cfg = { root: a.wikiroot, access: a.wikiaccess, fileallow: a.fileallow }
-  return MiniADiscovery.maintain(cfg, "dream")
+  loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+  return MiniADiscovery.maintain(new MiniAWikiOps(a).targetConfig(), "dream")
 }
 
 MiniADreams.prototype.dreamWiki = function(opts) {

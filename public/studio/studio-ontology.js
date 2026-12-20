@@ -45,6 +45,15 @@ function showWikiAnswer(parent, result) {
   if (result.claims.length && currentWiki.ontology) {
     button(parent, "Inspect evidence", () => navigate("Ontology", true, undefined, "@wiki/" + result.claims[0].claim), "ontology")
   }
+  if (result.leads?.length) {
+    el("h4", "Tentative relationships", parent)
+    result.leads.forEach(function(lead) {
+      var edge = lead.edge
+      var label = (edge.subject.label || edge.subject.value) + " " + ontologyRelation(edge.predicate) +
+        " " + (edge.object.label || edge.object.value)
+      button(parent, label, () => navigate("Ontology", true, undefined, lead.runId + "/" + edge.claim), "ontology")
+    })
+  }
   technical(result, parent, "Citations and retrieval details")
 }
 
@@ -207,7 +216,7 @@ function ontologyIndex(edges, members = ontologyMembers(edges)) {
 
   // Leave raw typed nodes intact for routing, review, citations and technical details.
   function label(node) {
-    return members.get(node.id)?.label ?? String(node.value)
+    return node.label ?? members.get(node.id)?.label ?? String(node.value)
   }
   return { nodes, links, roots, children, parents, incident, label }
 }
@@ -824,6 +833,7 @@ function ontologyView(content, pane) {
         cardinality_exceeded: "Documented targets exceed the declared maximum.",
         not_observed: "This relationship was no longer observed. Its earlier evidence is shown below."
       }
+      if (claim.kind) el("p", human(claim.kind) + " · Confidence " + Math.round(claim.confidence * 100) + "%", inspector)
       if (claim.reason) el("p", reasons[claim.reason] || human(claim.reason), inspector)
       if (claim.targetSource) el("p", "Target · " + claim.targetDomain + " / " + claim.targetSource, inspector)
 
@@ -837,6 +847,11 @@ function ontologyView(content, pane) {
           var card = el("div", undefined, inspector)
           card.className = "onto-citation"
           el("strong", o.page || o.source + " / " + o.tool, card)
+          if (o.excerpt) el("pre", o.excerpt, card)
+          if (o.witness) {
+            el("strong", o.witness.page || o.witness.source + " / " + o.witness.tool, card)
+            el("pre", o.witness.excerpt, card)
+          }
           // Match each observation independently, including opposing and cross-source evidence.
           var cited = all.find(e => e.subject.source === o.source && e.subject.domain === o.domain &&
             e.subject.value === o.subject && e.predicate === o.predicate && String(e.object.value) === o.object &&

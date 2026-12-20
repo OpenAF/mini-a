@@ -7206,7 +7206,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
     if (!adapter && MiniADiscoveryProfile.configured()) {
-      helpCommands.push({ command: "/wiki discovery <operation> [params]", description: "Local discovery with JSON or SLON parameters. Confirm changes at the prompt." })
+      helpCommands.push({ command: "/wiki discovery <operation> [params]", description: "Use /wiki discovery configure to choose sources and tools. Operations accept JSON or SLON." })
     }
     helpCommands.push(
       { command: "/delegate <goal>", description: "Delegate using forkpolicy; modifiers: fork, clean, auto; -- preserves literal goals (requires usedelegation=true)" },
@@ -7604,6 +7604,20 @@ function MiniAInteractiveSession(args, adapter) {
         loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
         var runner = new MiniAWikiOps(sessionOptions)
         var match = /^discovery(?:\s+(\w+))?(?:\s+([\s\S]+))?$/i.exec(subcmdRaw)
+        if (match[1] === "configure") {
+          var previousMode = global.__mini_a_wikiman_lib_mode
+          try {
+            global.__mini_a_wikiman_lib_mode = true
+            loadLib(__miniAPath("js/session/mini-a-wikiman.js"), true)
+            loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+            var cfg = runner.targetConfig()
+            cfg.discoveryOwner = true
+            new MiniAWikiMan(sessionOptions).manageDiscovery(cfg, MiniADiscoveryProfile.manage(cfg, { action: "get" }))
+          } finally {
+            global.__mini_a_wikiman_lib_mode = previousMode
+          }
+          return
+        }
         var spec = runner.spec("discovery." + (match[1] || "preview"), match[2])
         var write = MiniAWikiOps.mutates(spec)
         if (write && String(ask("Confirm " + spec.operation + " on " + runner.args.wikiroot + " [yes/no] ")).toLowerCase() !== "yes") return

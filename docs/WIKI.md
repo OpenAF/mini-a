@@ -66,6 +66,9 @@ mini-a wikiman=true wikiroot=/data/wikis/main wikiaccess=rw \
   wikidiscoverydir=/data/operator/discovery
 ```
 
+For model-guided discovery across the wiki and named MCP connections, see
+[Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
+
 Use **Discovery → Manage profile**. Keep **Current wiki**, choose the whole
 wiki or specify page or folder paths under **Sources**, and adjust **Execution**
 if needed. Validate, review the comparison and confirm activation. Use

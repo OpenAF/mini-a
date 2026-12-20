@@ -1025,6 +1025,17 @@ MiniAWikiGraph.prototype._currentEvidence = function(edge) {
   return !edge._deleted && supportsCurrent && p.evidenceLayer === "grounded" && isMap(p.evidence) && !!node && node.props.hash === p.sourceHash && (!p.revision || p.revision === node.props.revision)
 }
 
+// Read a bounded set of local relationships and endpoint names under one shared reader lock.
+MiniAWikiGraph.prototype.groundedRelations = function(path, revision) {
+  var self = this
+  return (this._semanticByPage[path] || []).slice(0, 128)
+    .filter(edge => edge.props.revision === revision && !edge.props.supports && self._currentEvidence(edge))
+    .map(function(edge) {
+      return { from: edge.from, to: edge.to, type: edge.type, props: edge.props,
+        left: self._state.nodes[edge.from]?.props.name, right: self._state.nodes[edge.to]?.props.name }
+    })
+}
+
 // _semanticWork: per-build page facts computed once (hash, revision, sections with stable ids).
 // A section id hashes its heading name and text, so it survives edits elsewhere in the page.
 MiniAWikiGraph.prototype._semanticWork = function(page) {

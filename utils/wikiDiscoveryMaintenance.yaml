@@ -31,7 +31,8 @@ jobs:
     if (!["dream", "scheduled", "change", "idle", "onlineDream"].includes(trigger) ||
         isDef(args.dryrun) || isDef(args.libs)) throw "Invalid maintenance request"
     MiniADiscovery.defaults(args)
-    var cfg = { root: args.wikiroot, access: args.wikiaccess, fileallow: args.fileallow }
+    loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+    var cfg = new MiniAWikiOps(args).targetConfig()
     var result
     if (trigger === "dream") {
       var previous = global.__mini_a_dreams_lib_mode
@@ -41,7 +42,7 @@ jobs:
       } finally {
         global.__mini_a_dreams_lib_mode = previous
       }
-      var dream = new MiniADreams({ wikiroot: cfg.root, wikiaccess: cfg.access, fileallow: cfg.fileallow, dreamwikipolicy: "preserve" })
+      var dream = new MiniADreams(Object.assign({}, args, { dreamwikipolicy: "preserve" }))
       result = dream.dreamDiscovery()
     } else {
       result = MiniADiscovery.maintain(cfg, trigger)

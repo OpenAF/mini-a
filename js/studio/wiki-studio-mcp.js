@@ -41,15 +41,10 @@ WikiStudioServer.prototype.startMcpSources = function() {
       if (isUnDef(options[key]) && isDef(preset.params[key])) options[key] = preset.params[key]
     })
   }
-  var raw = options.mcp
-  if (isString(raw) && raw.trim()) {
-    try { raw = JSON.parse(raw) } catch (e) { raw = af.fromJSSLON(raw) }
-  }
-  WikiStudio.assert(isUnDef(raw) || raw === "" || isMap(raw) || isArray(raw), 400, "invalid_mcp", "Expected an MCP connection or array in JSON or SLON")
-  var entries = isArray(raw) ? raw : isMap(raw) ? [raw] : []
+  var entries = MiniAIngestAdapter.mcpEntries(options)
   var connections = Object.create(null)
   var base = this.config.base
-  entries.concat(__miniAPluginDiscover(options).mcpConfigs).forEach(function(entry, index) {
+  entries.forEach(function(entry, index) {
     WikiStudio.assert(isMap(entry), 400, "invalid_mcp", "Expected an MCP connection definition")
     var key = WikiStudio.hash(isString(entry.id) ? entry.id : JSON.stringify(entry))
     if (connections[key]) return

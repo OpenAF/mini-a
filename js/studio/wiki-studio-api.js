@@ -19,6 +19,14 @@ WikiStudioServer.prototype.auth = function(headers, method) {
   WikiStudio.assert(java.security.MessageDigest.isEqual(WikiStudio.bytes(headers.authorization || ""), WikiStudio.bytes("Bearer " + c.token)), 401, "unauthorized", "A valid bearer token is required")
   return "admin"
 }
+// Use the same host registry for the navigation check, profiles, runs and answers.
+WikiStudioServer.prototype.discoveryRunner = function(w) {
+  var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
+  runner.discoveryOptions = () => this.config.mcpOptions
+  runner.discoveryMcp = () => Object.values(this.mcpConnections || {})
+  return runner
+}
+
 WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
@@ -36,7 +44,7 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
       var bound = WikiStudioServer.discoveryProfileRoot()
       try {
         if (MiniADiscoveryProfile.managed(w.root)) result.discoveryManaged = true
-        var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access })
+        var runner = this.discoveryRunner(w)
         var policy = runner.execute(runner.spec("discovery.policy", {}))
         if (policy.ok) {
           result.discovery = true
@@ -202,7 +210,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       var operation = p[5]
       WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
-      var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
+      var runner = this.discoveryRunner(w)
       var spec = runner.spec(operation === "answer" ? "wiki.answer" : "ontology." + operation, body.params || {})
       var writes = MiniAWikiOps.mutates(spec)
       if (writes) WikiStudio.authorize(role, "admin", w)
@@ -213,16 +221,16 @@ WikiStudioServer.prototype.dispatch = function(req) {
     if (p.length === 6 && p[4] === "discovery" && p[5] === "profile" && req.method === "POST") {
       WikiStudio.authorize(role, "admin")
       this.registry.verify(w)
-      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content"])
-      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback"].includes(body.action),
+      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content", "connection"])
+      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback", "catalog"].includes(body.action),
         403, "disabled", "Managed Discovery requires wikidiscoverydir")
-      if (["save", "rollback"].includes(body.action)) {
+      if (["save", "rollback", "catalog"].includes(body.action)) {
         WikiStudio.authorize(role, "admin", w)
         this.assertIdle(w.id, false)
       }
       try {
         loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
-        var cfg = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access }).targetConfig()
+        var cfg = this.discoveryRunner(w).targetConfig()
         cfg.studioBinding = { wikiId: w.id, home: c.home }
         return MiniADiscoveryProfile.manage(cfg, body)
       } catch (e) {
@@ -231,7 +239,8 @@ WikiStudioServer.prototype.dispatch = function(req) {
           revision_conflict: "Reload the profile before saving.",
           run_active: "Finish or cancel the active run before saving.",
           invalid_wiki_scope: "Select at least one relative page or folder path.",
-          wiki_model_consent_required: "Turn off model assistance or configure MINIA_DISCOVERY_WIKI_MODEL.",
+          wiki_model_consent_required: "Review the configured recipient and authorize sharing again. Legacy prose extraction requires the local gateway.",
+          model_pricing_required: "Configure model pricing on the host before setting a USD limit.",
           connection_unavailable: "Check the approved connection ID and MINIA_DISCOVERY_CONNECTIONS.",
           scope_denied: "Check directory permissions and use Wiki Manager for private profiles.",
           store_denied: "Keep the original root and store paths for this wiki.",
@@ -259,7 +268,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       this.registry.verify(w)
       WikiStudio.fields(body, ["params", "confirm"])
       WikiStudio.assert(isMap(body.params), 400, "invalid_parameters", "Provide a parameters object")
-      var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access })
+      var runner = this.discoveryRunner(w)
       if (p[5] === "import") {
         WikiStudio.authorize(role, "admin", w)
         this.assertIdle(w.id, false)

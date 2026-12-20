@@ -150,7 +150,11 @@ var MiniADiscoveryOntology = (function() {
       var id = "urn:mini-a:discovery:" + (role === "entity" ? "" : role + ":") + domain + ":" + source + ":" + name
       return { id: id, domain: domain, source: source, kind: role, value: role === "integer" ? Number(name) : name }
     }
-    return [node(c.domain, c.source, left, c.subject), node(c.targetDomain || c.domain, c.targetSource || c.source, right, c.object)]
+    var subject = node(c.domain, c.source, left, c.subject)
+    var object = node(c.targetDomain || c.domain, c.targetSource || c.source, right, c.object)
+    if (c.subjectLabel) subject.label = c.subjectLabel
+    if (c.objectLabel) object.label = c.objectLabel
+    return [subject, object]
   }
 
   // A precise, bounded proof of instance membership through explicit alias,

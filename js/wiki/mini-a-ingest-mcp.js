@@ -223,6 +223,8 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
     var capabilities = isFunction(client.getCapabilities) ? client.getCapabilities() : __
     var catalog = isMap(capabilities) && isUnDef(capabilities.tools) ? { tools: [] } : client.listTools()
     MiniAIngestAdapter.assert(catalog && isArray(catalog.tools), 502, "mcp_catalog", "The connection could not list its tools")
+    // Discovery reviews the original annotations and schema on this same connection.
+    if (entry.reviewCatalog) entry.reviewCatalog(catalog.tools, body)
     var tools = catalog.tools.map(function(tool) {
       return { name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object" } }
     })
@@ -241,6 +243,7 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
       valid = entry.schema.schemaValidate(tool.inputSchema, body.arguments) === true
     } catch (invalid) { valid = false }
     MiniAIngestAdapter.assert(isMap(body.arguments) && valid, 400, "invalid_arguments", "Arguments do not match this tool's input schema")
+    if (entry.beforeCall) entry.beforeCall(tool, body.arguments)
     if (validateOnly) return
     var result
     if (embedded) {
@@ -262,7 +265,7 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
     }
     return fn(result)
   } catch (e) {
-    if (e.status) throw e
+    if (e.status || e.discoveryCode) throw e
     if (/time.?out|timed out/i.test(String(e))) MiniAIngestAdapter.fail(504, "mcp_timeout", "MCP request timed out. A started call may have taken effect. Call again explicitly if needed.")
     MiniAIngestAdapter.fail(502, "mcp_unavailable", body ? "MCP request failed. Check the connection before calling again." : "Could not read tools from this connection. Check the server and try again.")
   } finally {
@@ -273,3 +276,14 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
   }
 }
 
+
+// Resolve the same launch and plugin definitions for Studio, ingestion and Discovery.
+MiniAIngestAdapter.mcpEntries = function(options) {
+  var raw = options.mcp
+  if (isString(raw) && raw.trim()) {
+    try { raw = JSON.parse(raw) } catch (e) { raw = af.fromJSSLON(raw) }
+  }
+  MiniAIngestAdapter.assert(isUnDef(raw) || raw === "" || isMap(raw) || isArray(raw), 400, "invalid_mcp", "Expected an MCP connection or array in JSON or SLON")
+  var entries = isArray(raw) ? raw : isMap(raw) ? [raw] : []
+  return entries.concat(__miniAPluginDiscover(options).mcpConfigs)
+}

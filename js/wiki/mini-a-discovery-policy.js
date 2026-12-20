@@ -105,6 +105,7 @@ var MiniADiscoveryPolicy = (function() {
       concurrency: policy.concurrency || 1, workload: policy.workload || policy.calls * 100,
       responseBytes: policy.responseBytes || policy.calls * 65536,
       control: policy.control === true && cfg.access === "rw", publish: policy.publish === true,
+      exploration: policy.explorer && (policy.explorer.label || policy.explorer.model),
       requireApproval: policy.requireApproval === true, seconds: policy.seconds, maxCalls: calls,
       maintenance: policy.maintenance ? {
         dream: policy.maintenance.dream === true, capture: !!policy.maintenance.capture && getEnv("MINIA_DISCOVERY_CAPTURE") === "true",
@@ -116,6 +117,7 @@ var MiniADiscoveryPolicy = (function() {
         return {
           id: source.id, domain: source.domain, inventory: source.inventory === true, inventoryNames: source.inventoryNames === true,
           importSource: source.studioImport ? source.studioImport.sourceId : __,
+          tools: source.mcp && source.mcp.map(t => t.name),
           wiki: source.wiki, restriction: restriction(source), templates: source.document ? 1 : (source.allow || []).length, document: !!source.document,
           perMinute: source.perMinute || 64, maxRows: source.maxRows || 100,
           maxResponseBytes: source.maxResponseBytes || 65536,
@@ -128,5 +130,5 @@ var MiniADiscoveryPolicy = (function() {
     }
   }
 
-  return { restriction: restriction, identifier: identifier, decide: decide, inspect: inspect, bounded: bounded, canPlan: canPlan }
+  return { restriction: restriction, identifier: identifier, decide: decide, forbidden: forbidden, inspect: inspect, bounded: bounded, canPlan: canPlan }
 })()

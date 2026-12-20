@@ -42,9 +42,7 @@ function __miniAIngestDocument(source, type, options) {
 
   // Resolve only configured IDs and validate the advertised schema on the calling client.
   var call = function(validateOnly, format) {
-    var raw = options.mcp ? __miniAIngestData(options.mcp) : []
-    var entries = isArray(raw) ? raw : isMap(raw) ? [raw] : []
-    var entry = entries.concat(__miniAPluginDiscover(options).mcpConfigs).filter(function(config) {
+    var entry = MiniAIngestAdapter.mcpEntries(options).filter(function(config) {
       return isMap(config) && config.id === source
     })[0]
     if (!entry) throw new Error("MCP connection ID is not configured")

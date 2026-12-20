@@ -13,7 +13,7 @@ var MiniAWikiOps = function(args, logFn) {
 MiniAWikiOps.settings = function(args) {
   var out = {}
   Object.keys(args).forEach(function(k) {
-    if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modeldec", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor", "mcp", "plugins", "pluginsroot", "pluginsroots", "homedir", "agentDir"].indexOf(k) >= 0) out[k] = args[k]
+    if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modellc", "modeldec", "pricing", "policy", "policyfile", "_inheritedPolicies", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor", "mcp", "plugins", "pluginsroot", "pluginsroots", "homedir", "agentDir"].indexOf(k) >= 0) out[k] = args[k]
   })
   delete out.wikiman
   delete out.wikimanager
@@ -53,7 +53,7 @@ MiniAWikiOps.quote = function(value) { return "'" + String(value).replace(/'/g, 
 MiniAWikiOps.secretKey = function(key) { return /secret|password|credential|authorization|accesskey|apikey|api_key|(^|_)token$|^key$|^pass$|secpass|falkorpass|espass/i.test(key) }
 MiniAWikiOps.sensitive = function(key, value) {
   if (MiniAWikiOps.secretKey(key)) return true
-  if (["model", "modeldec"].indexOf(key) >= 0 && (isMap(value) || /^[({]/.test(String(value)))) return true
+  if (["model", "modellc", "modeldec"].indexOf(key) >= 0 && (isMap(value) || /^[({]/.test(String(value)))) return true
   if (isObject(value)) return Object.keys(value).some(function(k) { return MiniAWikiOps.sensitive(k, value[k]) })
   return isString(value) && (/:\/\/[^/\s]+@/.test(value) || /(?:[?&]|["'\s({,])(?:[^\s=]*token|secret|password|accesskey|key)["']?\s*[:=]/i.test(value))
 }
@@ -190,7 +190,7 @@ MiniAWikiOps.prototype.spec = function(id, params) {
   })
   // Parameters are operation data, never a second route to connection/access/gate overrides.
   Object.keys(p).forEach(function(k) {
-    if (/^(wiki|dream|ingest|absorb|__)/.test(k) || ["confirm", "backupconfirmed", "model", "modeldec", "usedecide", "libs", "usewiki", "usewikigraph"].indexOf(k) >= 0) throw new Error("Use configuration arguments, not params, for " + k)
+    if (/^(wiki|dream|ingest|absorb|__)/.test(k) || ["confirm", "backupconfirmed", "model", "modellc", "modeldec", "pricing", "policy", "policyfile", "_inheritedPolicies", "usedecide", "libs", "usewiki", "usewikigraph"].indexOf(k) >= 0) throw new Error("Use configuration arguments, not params, for " + k)
   })
   ;["dryRun", "dryrun", "offline", "semantic", "withMeta", "force", "retryFailed", "reconcileRetryFailed", "preview", "confirmExpensive", "graphOnly", "detailed", "prune", "allowemptyprune", "independent", "nobundle"].forEach(function(k) {
     if (isDef(p[k])) {
@@ -226,7 +226,17 @@ MiniAWikiOps.prototype.config = function() {
 }
 MiniAWikiOps.prototype.targetConfig = function() {
   var cfg = this.config(), name = String(this.args.wikitarget || "").replace(/^@/, "")
-  if (!name) return cfg
+  if (!name) {
+    // Defer plugin discovery until the operator explicitly requests the catalog.
+    var options = this.args
+    cfg.discoveryOptions = this.discoveryOptions || (() => options)
+    cfg.discoveryMcp = this.discoveryMcp || function() {
+      return MiniAIngestAdapter.mcpEntries(options).map(function(entry) {
+        return { config: MiniAIngestAdapter.mcpConfig(entry, options, __miniAPackageRoot) }
+      })
+    }
+    return cfg
+  }
   var mount = cfg.__primaryMounts.filter(function(m) { return m.name === name })[0]
   if (!mount) throw new Error("Unknown mounted wiki: " + name)
   var selected = merge({}, mount)
@@ -257,7 +267,8 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
 MiniAWikiOps.prototype.command = function(spec, gates) {
   var values = merge(clone(this.args), { operation: spec.operation, params: spec.params }), required = [], self = this
   delete values.editor
-  if (spec.operation !== "ingest.run") delete values.mcp
+  var discovery = /^(discovery\.|ontology\.|wiki\.answer$)/.test(spec.operation)
+  if (spec.operation !== "ingest.run" && !discovery) delete values.mcp
   if (MiniAWikiOps.mutates(spec)) values.confirm = gates && toBoolean(gates.confirm) === true
   if (spec.operation === "dream.reorg") {
     values.backupconfirmed = gates && toBoolean(gates.backupconfirmed) === true
@@ -267,7 +278,7 @@ MiniAWikiOps.prototype.command = function(spec, gates) {
     var v = values[k]
     if (isUnDef(v)) return
     var raw = isObject(v) ? JSON.stringify(v) : String(v)
-    if (MiniAWikiOps.sensitive(k, v) || spec.operation === "ingest.run" && (k === "params" && isDef(v.args) || k === "ingestargs" || k === "mcp")) {
+    if (MiniAWikiOps.sensitive(k, v) || discovery && k === "mcp" || spec.operation === "ingest.run" && (k === "params" && isDef(v.args) || k === "ingestargs" || k === "mcp")) {
       var env = "MINIA_WIKIOPS_" + k.toUpperCase()
       required.push(env + " must contain the original " + k + " value (JSON for objects)")
       parts.push(k + '=\"${' + env + ':?Set ' + env + '}\"')

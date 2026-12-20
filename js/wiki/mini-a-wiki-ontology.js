@@ -95,17 +95,16 @@ var MiniAWikiOntology = (function() {
   // never the direction, predicate or truth of the model's interpretation.
   function graphCandidates(wm, pin, page, source, observed, observations) {
     var graph = wm._graph
-    var edges = graph && graph._semanticByPage && graph._semanticByPage[page.path]
+    var edges = graph && isFunction(graph.groundedRelations) && graph.groundedRelations(page.path, page.revision)
     if (!edges || !edges.length) return
     var raw
     var vocabulary = { IS_A: "type", INSTANCE_OF: "type", SUBCLASS_OF: "subClassOf", REQUIRES: "requires",
       MAPS_TO: "mapsTo", REFERENCES: "references", ALIAS_OF: "aliasOf", PRECEDES: "nextStep" }
-    edges.slice(0, 128).forEach(function(edge) {
+    edges.forEach(function(edge) {
       var props = edge.props
-      if (props.method !== "model" || props.revision !== page.revision || !graph._currentEvidence(edge) ||
-          props.supports || props.page !== page.path || !vocabulary[edge.type]) return
-      var from = graph._state.nodes[edge.from]?.props.name
-      var to = graph._state.nodes[edge.to]?.props.name
+      if (props.method !== "model" || props.page !== page.path || !vocabulary[edge.type]) return
+      var from = edge.left
+      var to = edge.right
       var quote = props.evidence.quote
       if (![from, to].every(MiniADiscoveryPolicy.identifier) || !isString(quote) || !quote.includes(from) || !quote.includes(to)) return
       if (!raw) raw = wm._retrievalV2._body(pin, page)
@@ -123,6 +122,7 @@ var MiniAWikiOntology = (function() {
           passageId: passage.passageId, charStart: start, charEnd: start + quote.length, textHash: sha1(quote)
         } })
     })
+    return edges
   }
 
   // Recheck passage permissions, pending writes, source revisions and content hashes before reasoning.
@@ -363,7 +363,32 @@ var MiniAWikiOntology = (function() {
       }
       out.partial = out.partial || hits.truncated === true || !!hits.error
     }
+    // Surface tentative routes separately from the answer and its verified citations.
+    if (out.status !== "supported" && ctx.settings.runs.length) {
+      var text = " " + q.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " "
+      var leads = []
+      data.claims.forEach(function(c) {
+        if (!c.runId || !c.kind || c.state !== "candidate" || c.reason !== "insufficient_evidence") return
+        var labels = [c.subjectLabel || c.subject, c.objectLabel || c.object]
+        if (!labels.some(function(label) {
+          var term = label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
+          return term.length >= 3 && text.includes(" " + term + " ")
+        })) return
+        leads.push({ runId: c.runId, edge: MiniADiscovery.typedEdge(c), evidence: c.evidence.slice(0, 3) })
+      })
+      if (leads.length) {
+        out.routes.push("discovery")
+        out.leads = leads.sort((a, b) => Number(!!b.edge.object.source && b.edge.object.source !== b.edge.subject.source) -
+          Number(!!a.edge.object.source && a.edge.object.source !== a.edge.subject.source) ||
+          b.edge.confidence - a.edge.confidence).slice(0, 3)
+      }
+    }
     if (out.status !== "supported" && out.status !== "excerpts") out.gaps.push(out.status)
+    // Optional leads must never displace a baseline answer or its citations.
+    if (out.leads && new java.lang.String(JSON.stringify(out)).getBytes("UTF-8").length > 16000) {
+      delete out.leads
+      out.routes.pop()
+    }
     if (now() >= ctx.deadline || new java.lang.String(JSON.stringify(out)).getBytes("UTF-8").length > 16000) {
       return { ok: true, status: "unknown", answer: "unknown", partial: true, claims: [], citations: [], gaps: ["limit"] }
     }
@@ -427,7 +452,7 @@ var MiniAWikiOntology = (function() {
     var engine = wm._retrievalV2
     var settings = ctx.settings
     var data = { missing: 0, claims: [], evidence: [] }
-    if (action === "answer" && (!settings.wikiontology || !engine || !isString(p.question) || !intent(p.question))) {
+    if (action === "answer" && (!settings.wikiontology || !engine || !isString(p.question) || !intent(p.question) && !settings.runs.length)) {
       data.missing = settings.wikiontology && !engine ? 1 : 0
       return answer(ctx, data, p)
     }
@@ -470,7 +495,7 @@ var MiniAWikiOntology = (function() {
     var write = ["reconcile", "review", "investigate"].includes(action)
     var ctx = { wm: wm, settings: settings, deadline: now() + (write ? 30000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
-      cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow } }
+      cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
     var lock
     try {
       var fields = { reconcile: [], status: [], gaps: [], investigate: [], review: ["id", "revision", "decision"],
@@ -508,5 +533,5 @@ var MiniAWikiOntology = (function() {
     }
   }
 
-  return { execute: execute, extract: extract }
+  return { execute: execute, extract: extract, graphCandidates: graphCandidates }
 })()

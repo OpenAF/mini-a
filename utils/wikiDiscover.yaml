@@ -18,7 +18,7 @@ help:
   - name: wikidiscoveryprofile
     desc: Absolute Discovery profile path (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE
   - name: discoveryoperation
-    desc: Shared discovery action. Explicit mutations require confirm=true.
+    desc: Shared discovery action, catalog or profile. Explicit mutations require confirm=true.
   - name: discoveryparams
     desc: JSON or SLON operation parameters, including runId and sources
   - name: dryrun
@@ -49,6 +49,15 @@ jobs:
     try {
       MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
       MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
+      if (["catalog", "profile"].includes(args.discoveryoperation) && isUnDef(args.dryrun) && isUnDef(args.discoverypolicy)) {
+        var cfg = new MiniAWikiOps(args).targetConfig()
+        var request = MiniAWikiOps.parse(args.discoveryparams)
+        request.confirm = String(args.confirm) === "true"
+        var result = args.discoveryoperation === "catalog" ? MiniADiscoveryExploration.catalog(cfg, request.connection) :
+          MiniADiscoveryProfile.manage(cfg, request)
+        print(JSON.stringify(result))
+        exit(0)
+      }
       MiniADiscovery.defaults(args)
     } catch (e) {
       print(JSON.stringify({ ok: false, error: e.discoveryCode || "invalid_profile" }))
@@ -84,7 +93,7 @@ jobs:
           result = runner.execute(resume, { confirm: true })
         }
       }
-      if (result.ok && result.status === "completed" && result.gap && result.gap.status === "pending") {
+      if (result.ok && result.status === "completed" && !result.exploration && result.gap && result.gap.status === "pending") {
         print(result.questions[0])
         var answer = ask("Ranking focus for the next refresh, Enter to defer or /back to leave pending. ").trim()
         if (answer !== "/back") {

@@ -5751,36 +5751,8 @@ MiniA.prototype._isStatusDone = function(status) {
   return s === "done" || s === "complete" || s === "completed" || s === "finished" || s === "success" || s === "resolved"
 }
 
-// Keep absent counters distinct from reported zero and honor provider cache semantics.
-MiniA.prototype._getReportedUsage = function(stats, requireCompleteTotal) {
-  if (!isMap(stats)) return {}
-  var valid = function(value) { return isNumber(value) && isFinite(value) && value >= 0 }
-  var tokens = isMap(stats.tokens) ? stats.tokens : {}
-  var input = valid(tokens.prompt) ? tokens.prompt : valid(stats.prompt_tokens) ? stats.prompt_tokens : __
-  var output = valid(tokens.completion) ? tokens.completion : valid(stats.completion_tokens) ? stats.completion_tokens : __
-  var total = valid(tokens.total) ? tokens.total : valid(stats.total_tokens) ? stats.total_tokens : __
-  var additional = stats.cacheTokensAdditional === true || isUnDef(stats.cacheTokensAdditional) && stats.vendor === "anthropic"
-  if (additional && isDef(input)) {
-    input += (valid(tokens.cacheRead) ? tokens.cacheRead : 0) + (valid(tokens.cacheCreation) ? tokens.cacheCreation : 0)
-  }
-  if (valid(tokens.thoughts) && stats.vendor === "gemini" && isDef(output) &&
-      (!isMap(stats.usage) || isDef(stats.usage.candidatesTokenCount))) output += tokens.thoughts
-  if (isUnDef(total) && (isDef(input) && isDef(output) || !requireCompleteTotal && (isDef(input) || isDef(output)))) {
-    total = (input || 0) + (output || 0)
-  }
-  if (additional && isDef(input) && isDef(output)) total = Math.max(total, input + output)
-  if (isArray(stats.rounds) && stats.rounds.length > 0) {
-    var counts = {}
-    stats.rounds.forEach(function(round) {
-      var usage = this._getReportedUsage(round, requireCompleteTotal)
-      Object.keys(usage).forEach(function(key) {
-        if (isDef(usage[key])) counts[key] = (counts[key] || 0) + usage[key]
-      })
-    }, this)
-    return counts
-  }
-  return { input: input, output: output, total: total }
-}
+// Share provider usage normalization with non-agent wiki model calls.
+MiniA.prototype._getReportedUsage = __miniAReportedUsage
 
 MiniA.prototype._getTotalTokens = function(stats) {
   return this._getReportedUsage(stats).total || 0

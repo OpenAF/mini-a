@@ -649,7 +649,8 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 .discovery-editor fieldset { border: 0; padding: 0; min-width: 0; margin: 0; }
 .discovery-editor .row { flex-wrap: wrap; align-items: end; }
 .discovery-editor label { max-width: 100%; min-width: 0; }
-.discovery-editor textarea, .discovery-editor input { max-width: 100%; box-sizing: border-box; }
+.discovery-editor select { width: 100%; }
+.discovery-editor textarea, .discovery-editor select, .discovery-editor input { max-width: 100%; box-sizing: border-box; }
 .discovery-editor textarea { width: 100%; }
 .discovery-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
