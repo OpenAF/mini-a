@@ -567,6 +567,12 @@ SubtaskManager.prototype._buildChildArgs = function(subtask) {
     mergedArgs.hitl = owner._hitl.mode
     mergedArgs.hitlcheckpoints = owner._hitl.points.join(",")
     mergedArgs.hitltimeout = owner._hitl.ttl
+    // Local children sign with the parent's secret source; remote workers use their own settings.
+    mergedArgs.hitlsign = isDef(owner._hitl.sign)
+    if (owner._hitl.sign) {
+      mergedArgs.hitlsignkeyenv = owner._hitl.sign.env
+      mergedArgs.hitlsignttl = owner._hitl.sign.ttl
+    }
     mergedArgs._inheritedPolicies = clone(policy.definitions || [policy.definition])
     delete mergedArgs.runroot
     delete mergedArgs.runid

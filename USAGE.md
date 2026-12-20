@@ -1804,6 +1804,33 @@ ojob mini-a.yaml goal="Inspect the project" hitl=policy policy='(tools: (approva
 ojob mini-a.yaml goal="Inspect the project" hitl=policy policy='{"tools":{"approval":["publish"]},"filesystem":{"write":"approval"},"shell":"deny"}'
 ```
 
+After a human approves an MCP tool call, Mini-A sends that request's ID to HTTP MCP servers in an `hitl-approval-id` header on that single `tools/call` request. Calls that did not need review carry no header. Model-supplied proxy `meta` cannot set this header or credential-bearing options (`Authorization`, `Cookie`, API key/token/session headers, `mcp-session-id`, `auth`, `login`, `pass`), with or without HITL. By default the ID is not signed, so a server that requires it must still restrict who can reach its endpoint.
+
+#### Signed approvals
+
+Set `hitlsign=true` to send a short-lived HS256 JWT instead of the plain ID. Mini-A reads the shared secret from the environment variable named by `hitlsignkeyenv` (default `MINI_A_HITL_SIGN_KEY`). The secret must be at least 32 bytes, and it never goes into args, snapshots or logs. Startup fails if the secret is missing or too short. Local child agents sign with the same variable. Remote workers sign only if they were started with their own `hitlsign` settings.
+
+| Claim | Value |
+| --- | --- |
+| `jti` | Reviewed request ID |
+| `iss` | `mini-a` |
+| `sub`, `tool` | MCP tool name |
+| `args_sha256` | `sha256(stringify(sortMapKeys(arguments, true), __, ""))` over the `tools/call` arguments as sent |
+| `run` | Run ID, when the run has one |
+| `iat`, `exp` | Issue time and expiry (`hitlsignttl`, default 60 seconds) |
+
+An OpenAF MCP server can check the header with the same secret:
+
+```javascript
+ow.loadServer()
+// Throws on a bad signature, an unsigned token or an expired token.
+var claims = ow.server.jwt.verify(getEnv("MINI_A_HITL_SIGN_KEY"), token).claims
+if (claims.iss !== "mini-a" || claims.tool !== "raid_execute_flow" ||
+    claims.args_sha256 !== sha256(stringify(sortMapKeys(receivedArguments, true), __, ""))) throw "Approval does not match this call"
+```
+
+Hash the arguments exactly as received, before applying defaults or adding server-side fields. To stop a token being used twice within its lifetime, remember each `jti` until its `exp`.
+
 Deny rules take precedence, including across inherited policies. Use inline proxy arguments for reviewed requests. Review neither enables tools nor grants filesystem access. Inspect the target and impact before approving. Previews can be shortened or withheld. Reject an operation if you cannot verify its effects.
 
 ### Library and asynchronous review
@@ -5742,6 +5769,9 @@ Wiki graph extraction, model budgets, saved defaults and resume controls are doc
 | `hitl` | string | `off` | Human review mode. Choose `off`, `policy`, `auto` or `strict`. |
 | `hitlcheckpoints` | string | `action` | Comma-separated `clarification`, `plan`, `action` and `result`. |
 | `hitltimeout` | number | `300000` | Approval lifetime in milliseconds, from 1 to 86400000. |
+| `hitlsign` | boolean | `false` | Send approved MCP calls a signed HS256 JWT as `hitl-approval-id`. |
+| `hitlsignkeyenv` | string | `MINI_A_HITL_SIGN_KEY` | Environment variable holding the signing secret (at least 32 bytes). |
+| `hitlsignttl` | number | `60000` | Signed token lifetime in milliseconds, from 1000 to 3600000. |
 | `shellguard` | string | `auto` | Shell decision guard: auto, off, or decide (required decision model). |
 | `shellguardask` | string | `medium` | Minimum shell risk requiring approval: low, medium, high, critical. |
 | `shellguarddeny` | string | `critical` | Minimum shell risk denied without approval. |

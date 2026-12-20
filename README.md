@@ -535,6 +535,9 @@ Mini-A ships with complementary components:
 | `hitl` | [Human review](USAGE.md#human-review) for selected checkpoints. Choose `off`, `policy`, `auto` or `strict`. | `off` |
 | `hitlcheckpoints` | Comma-separated clarification, plan, action and result checkpoints | `action` |
 | `hitltimeout` | Approval lifetime in milliseconds | `300000` |
+| `hitlsign` | Send approved MCP calls a signed JWT as `hitl-approval-id` (secret from `hitlsignkeyenv`) | `false` |
+| `hitlsignkeyenv` | Environment variable with the HS256 signing secret (32+ bytes) | `MINI_A_HITL_SIGN_KEY` |
+| `hitlsignttl` | Signed approval token lifetime in milliseconds | `60000` |
 | `shellguard` | Decision-based shell risk guard: `auto`, `off`, or `decide`; auto activates with a configured decision model unless `usedecide=false` | `auto` |
 | `shellguardask` / `shellguarddeny` | Minimum risk requiring approval / denial (`low`, `medium`, `high`, `critical`); hard restrictions still win | `medium` / `critical` |
 | `shellguardtimeout` | Decision transport timeout in milliseconds; failed assessment asks interactively or blocks headlessly | `5000` |

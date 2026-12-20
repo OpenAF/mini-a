@@ -16796,8 +16796,35 @@ MiniA._utilityEvidenceRead = function(name, params) {
   return false
 }
 
+// Model-supplied transport options never carry credentials, sessions or the review grant.
+MiniA._mcpSensitiveHeader = /^(hitl-approval-id|authorization|proxy-authorization|cookie|mcp-session-id)$|auth|token|api[-_]?key|secret|password|credential|session/i
+
+// Drop credential-bearing request options from a model-supplied MCP meta map.
+MiniA._sanitizeMcpMeta = function(meta) {
+  if (!isMap(meta)) return meta
+  var clean = {}
+  Object.keys(meta).forEach(function(key) {
+    if (/^(login|pass|password|auth|requestheaders)$/i.test(key)) return
+    clean[key] = meta[key]
+  })
+  if (isMap(meta.requestHeaders)) {
+    var headers = {}
+    Object.keys(meta.requestHeaders).forEach(function(name) {
+      if (!MiniA._mcpSensitiveHeader.test(String(name).trim())) headers[name] = meta.requestHeaders[name]
+    })
+    if (Object.keys(headers).length > 0) clean.requestHeaders = headers
+  }
+  return clean
+}
+
 MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params, callContext, options) {
   var parent = this, opts = options || {}, toolName = toolInfo.name
+  if (isMap(opts.meta)) {
+    opts = Object.assign({}, opts)
+    opts.meta = MiniA._sanitizeMcpMeta(opts.meta)
+  }
+  // Transport options for this dispatch only; continuation checks keep using opts.meta.
+  var callMeta = opts.meta
   var hints = this._toolExecutionHints(toolInfo)
   var caller = __miniAMcpCallingAgent.get() || this
   var builtIn = connectionId === md5("mini-a-utils") || connectionId === "proxy:mini-a-utils"
@@ -16867,8 +16894,14 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
     var localDelegation = connectionId === md5("mini-a-delegation") || connectionId === "proxy:mini-a-delegation"
     if (localShell || localDelegation) safe = true
     var shellReview = localShell && gate.decision === "approval" && caller._policyDecision({ type: "shell", name: "shell" }).decision === "approval"
-    if (!shellReview && !caller._review(operation, params || {}, safe)) {
+    var grant = {}
+    if (!shellReview && !caller._review(operation, params || {}, safe, __, __, grant)) {
       return { error: caller._reviewMessage(), blocked: true, retryable: false }
+    }
+    // Tell HTTP MCP servers which human approval authorized this single dispatch.
+    if (isString(grant.id)) {
+      callMeta = Object.assign({}, isMap(callMeta) ? callMeta : {})
+      callMeta.requestHeaders = Object.assign({}, isMap(callMeta.requestHeaders) ? callMeta.requestHeaders : {}, { "hitl-approval-id": caller._hitlApprovalToken(grant.id, toolName, params) })
     }
     if (!safe || localShell || localDelegation || gate.decision === "approval") opts.singleAttempt = true
   }
@@ -16880,10 +16913,10 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
         var call = client.__miniAOriginalCallTool || client.callTool
         return parent._withMcpPromptOwner(client, function() {
           var flow = caller._callFlow
-          if (!flow) return call.call(client, toolName, params, opts.meta)
+          if (!flow) return call.call(client, toolName, params, callMeta)
           var measured = flow.begin("mcp", toolName, params, "json")
           try {
-            var reply = call.call(client, toolName, params, opts.meta)
+            var reply = call.call(client, toolName, params, callMeta)
             flow.finish(measured, reply, __, !!(reply && (reply.isError || reply.error)))
             return reply
           } catch (error) {
@@ -19839,6 +19872,9 @@ MiniA.prototype.init = function(args) {
       { name: "hitl", type: "string", default: "off" },
       { name: "hitlcheckpoints", type: "string", default: "action" },
       { name: "hitltimeout", type: "number", default: 300000 },
+      { name: "hitlsign", type: "boolean", default: false },
+      { name: "hitlsignkeyenv", type: "string", default: "MINI_A_HITL_SIGN_KEY" },
+      { name: "hitlsignttl", type: "number", default: 60000 },
       { name: "shellguard", type: "string", default: "auto" },
       { name: "shellguardask", type: "string", default: "medium" },
       { name: "shellguarddeny", type: "string", default: "critical" },
@@ -21605,6 +21641,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       { name: "hitl", type: "string", default: "off" },
       { name: "hitlcheckpoints", type: "string", default: "action" },
       { name: "hitltimeout", type: "number", default: 300000 },
+      { name: "hitlsign", type: "boolean", default: false },
+      { name: "hitlsignkeyenv", type: "string", default: "MINI_A_HITL_SIGN_KEY" },
+      { name: "hitlsignttl", type: "number", default: 60000 },
       { name: "shellguard", type: "string", default: "auto" },
       { name: "shellguardask", type: "string", default: "medium" },
       { name: "shellguarddeny", type: "string", default: "critical" },

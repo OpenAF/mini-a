@@ -2481,6 +2481,9 @@ For unattended work, add `durable=true runid=review-1 shellbatch=true`. Inspect 
 | `hitl` | string | `off` | Human review mode. Choose `off`, `policy`, `auto` or `strict`. |
 | `hitlcheckpoints` | string | `action` | Comma-separated `clarification`, `plan`, `action` and `result`. |
 | `hitltimeout` | number | `300000` | Approval lifetime in milliseconds, from 1 to 86400000. |
+| `hitlsign` | boolean | `false` | Send approved MCP calls a signed HS256 JWT as `hitl-approval-id`. |
+| `hitlsignkeyenv` | string | `MINI_A_HITL_SIGN_KEY` | Environment variable holding the signing secret (at least 32 bytes). |
+| `hitlsignttl` | number | `60000` | Signed token lifetime in milliseconds, from 1000 to 3600000. |
 | `shellguard` | string | `auto` | Shell decision guard: auto, off, or decide (required decision model). |
 | `shellguardask` | string | `medium` | Minimum shell risk requiring approval: low, medium, high, critical. |
 | `shellguarddeny` | string | `critical` | Minimum shell risk denied without approval. |

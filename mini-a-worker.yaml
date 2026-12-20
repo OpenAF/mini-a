@@ -18,6 +18,15 @@ help:
   - name     : hitltimeout
     desc     : Review validity in milliseconds (default 300000)
     example  : "300000"
+  - name     : hitlsign
+    desc     : Send approved MCP calls a signed HS256 JWT as hitl-approval-id (secret read from hitlsignkeyenv)
+    example  : "true"
+  - name     : hitlsignkeyenv
+    desc     : Environment variable holding the HS256 secret, at least 32 bytes (default MINI_A_HITL_SIGN_KEY)
+    example  : MINI_A_HITL_SIGN_KEY
+  - name     : hitlsignttl
+    desc     : Signed approval token lifetime in milliseconds, 1000 to 3600000 (default 60000)
+    example  : "60000"
   - name     : runmaxtokens
     desc     : "Aggregate orchestration=auto token admission cap, including children and review (0=unlimited); in-flight calls may exceed estimates"
     mandatory: false

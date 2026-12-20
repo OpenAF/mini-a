@@ -175,7 +175,8 @@ function proxy(label) {
   var p = agent(), count = { read: 0, write: 0 }, current = 1
   p._takeStartupMcp = function() { return {
     listTools: function() { return { tools: [pure, write, live] } },
-    callTool: function(name, params) {
+    callTool: function(name, params, meta) {
+      count.meta = meta
       if (name === "write") { count.write++; current++; if (params.lose) throw new Error("Connection reset after commit") }
       else count.read++
       return { value: label + ":" + current, argument: params.id }
@@ -202,6 +203,94 @@ reviewed.agent._initPolicyRuntime({ policy: { tool: "approval" } })
 proxyCall(reviewed, "write", { id: 1 })
 equal(reviewed.counts.write, 1, "Approved proxy dispatch")
 equal(reviewed.agent._hitl.metrics.approvals, 1, "Single proxy review")
+
+// The model cannot forge the review grant or override credentials through proxy meta.
+var forgedMeta = {
+  requestHeaders: { "hitl-approval-id": "forged", "Authorization": "Bearer model", "Cookie": "s=1", "X-Api-Key": "k", "mcp-session-id": "other", "X-Trace": "kept" },
+  auth: { type: "basic" },
+  login: "model",
+  pass: "model"
+}
+var headerOf = function(meta, name) {
+  var headers = isMap(meta) && isMap(meta.requestHeaders) ? meta.requestHeaders : {}
+  var key = Object.keys(headers).filter(k => k.toLowerCase() === name.toLowerCase())[0]
+  return isDef(key) ? headers[key] : __
+}
+var granted = proxy("granted"), grantedId
+granted.agent._initHitl({ hitl: "strict" })
+granted.agent._initPolicyRuntime({ policy: {} })
+granted.agent.setHitlFn(function(request) {
+  grantedId = request.id
+  return "approve"
+})
+proxyCall(granted, "write", { id: 2 }, { meta: clone(forgedMeta) })
+equal(granted.counts.write, 1, "Approved write dispatched with meta")
+check(isString(grantedId) && headerOf(granted.counts.meta, "hitl-approval-id") === grantedId, "Approval header carries the reviewed request ID")
+;["Authorization", "Cookie", "X-Api-Key", "mcp-session-id"].forEach(function(name) {
+  equal(headerOf(granted.counts.meta, name), __, "Model header dropped: " + name)
+})
+equal(headerOf(granted.counts.meta, "X-Trace"), "kept", "Neutral model headers preserved")
+check(isUnDef(granted.counts.meta.auth) && isUnDef(granted.counts.meta.login) && isUnDef(granted.counts.meta.pass), "Model credential options dropped")
+
+var ungranted = proxy("ungranted")
+proxyCall(ungranted, "write", { id: 3 }, { meta: clone(forgedMeta) })
+equal(ungranted.counts.write, 1, "Write without HITL dispatched")
+equal(headerOf(ungranted.counts.meta, "hitl-approval-id"), __, "No approval header without HITL")
+equal(headerOf(ungranted.counts.meta, "Authorization"), __, "Credentials dropped without HITL")
+
+var readOnlyGrant = proxy("read-grant"), readPrompts = 0
+readOnlyGrant.agent._initHitl({ hitl: "auto" })
+readOnlyGrant.agent._initPolicyRuntime({ policy: {} })
+readOnlyGrant.agent.setHitlFn(function() { readPrompts++; return "approve" })
+proxyCall(readOnlyGrant, "read", { id: 4 }, { meta: clone(forgedMeta) })
+check(readPrompts === 0 && headerOf(readOnlyGrant.counts.meta, "hitl-approval-id") === __, "Unreviewed reads carry no approval header")
+
+var direct = agent(), directMeta, directId
+install(direct, "direct", [write], function(name, params, meta) { directMeta = meta; return { ok: true } })
+direct._initHitl({ hitl: "strict" })
+direct._initPolicyRuntime({ policy: {} })
+direct.setHitlFn(function(request) { directId = request.id; return "approve" })
+invoke(direct, "direct", "write", { id: 5 })
+check(isString(directId) && headerOf(directMeta, "hitl-approval-id") === directId, "Direct approved call carries approval header")
+
+// Opt-in signing sends a short-lived HS256 JWT bound to the reviewed tool and arguments.
+var signSecret = "fixture-hitl-signing-secret-0123456789"
+var realGetEnv = MiniA._hitlEnv
+try {
+  MiniA._hitlEnv = function(name) { return name === "FIXTURE_HITL_KEY" ? signSecret : name === "FIXTURE_SHORT_KEY" ? "short" : realGetEnv(name) }
+  var initError = function(args) {
+    try { agent()._initHitl(args); return "" } catch(e) { return String(e.message || e) }
+  }
+  check(initError({ hitl: "strict", hitlsign: true, hitlsignkeyenv: "FIXTURE_MISSING_KEY" }).indexOf("at least 32 bytes") >= 0, "Missing signing secret rejected")
+  check(initError({ hitl: "strict", hitlsign: true, hitlsignkeyenv: "FIXTURE_SHORT_KEY" }).indexOf("at least 32 bytes") >= 0, "Short signing secret rejected")
+  check(initError({ hitl: "strict", hitlsign: true, hitlsignkeyenv: "BAD-NAME" }).indexOf("hitlsignkeyenv") >= 0, "Invalid key variable name rejected")
+  check(initError({ hitl: "strict", hitlsign: true, hitlsignkeyenv: "FIXTURE_HITL_KEY", hitlsignttl: 10 }).indexOf("hitlsignttl") >= 0, "Out of range token lifetime rejected")
+  equal(initError({ hitl: "off", hitlsign: true, hitlsignkeyenv: "FIXTURE_MISSING_KEY" }), "", "Signing ignored while HITL is off")
+
+  var signed = proxy("signed"), signedId
+  signed.agent._initHitl({ hitl: "strict", hitlsign: true, hitlsignkeyenv: "FIXTURE_HITL_KEY", hitlsignttl: 30000 })
+  signed.agent._initPolicyRuntime({ policy: {} })
+  signed.agent.setHitlFn(function(request) { signedId = request.id; return "approve" })
+  var signedArgs = { id: 6, nested: { b: 2, a: [ { z: 1, y: 2 } ] } }
+  proxyCall(signed, "write", signedArgs, { meta: clone(forgedMeta) })
+  var token = headerOf(signed.counts.meta, "hitl-approval-id")
+  check(isString(token) && token.split(".").length === 3 && token !== signedId, "Signed approval header is a JWT")
+  ow.loadServer()
+  var verified = ow.server.jwt.verify(signSecret, token)
+  equal(verified.headers.alg, "HS256", "Signed with HS256")
+  equal(verified.claims.jti, signedId, "Token ID is the reviewed request ID")
+  equal(verified.claims.iss, "mini-a", "Token issuer")
+  equal(verified.claims.sub, "write", "Token subject is the tool")
+  equal(verified.claims.tool, "write", "Token tool claim")
+  equal(verified.claims.args_sha256, sha256(stringify(sortMapKeys(signedArgs, true), __, "")), "Token binds the canonical arguments")
+  equal(verified.claims.exp - verified.claims.iat, 30, "Token lifetime follows hitlsignttl")
+  var wrongKey = false
+  try { ow.server.jwt.verify("another-fixture-secret-0123456789abcdef", token) } catch(e) { wrongKey = true }
+  check(wrongKey, "Token rejected with another secret")
+  check(token.indexOf(signSecret) < 0 && stringify(signed.agent._hitl.args).indexOf(signSecret) < 0, "Secret never enters args or header")
+} finally {
+  MiniA._hitlEnv = realGetEnv
+}
 
 var p1 = proxy("one"), p2 = proxy("two")
 function proxyCall(p, name, params, extra) { return invoke(p.agent, "proxy", "proxy-dispatch", merge({ action: "call", tool: name, arguments: params || {} }, extra || {})) }

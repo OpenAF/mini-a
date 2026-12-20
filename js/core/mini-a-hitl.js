@@ -60,7 +60,49 @@ MiniA.prototype._initHitl = function(args) {
   if (mode === "strict" && points.indexOf("action") < 0) points.push("action")
   this._hitl = { mode: mode, points: points, ttl: ttl, session: this._hitlSession || genUUID(),
     lock: new java.util.concurrent.locks.ReentrantLock(), args: args, rejected: {},
-    metrics: { requests: 0, approvals: 0, waiting_ms: 0, blocked: 0 } }
+    metrics: { requests: 0, approvals: 0, waiting_ms: 0, blocked: 0 },
+    sign: this._initHitlSign(args) }
+}
+
+// Environment lookup for the signing secret; tests replace it because OpenAF's getEnv is a constant.
+MiniA._hitlEnv = function(name) {
+  return getEnv(name)
+}
+
+// Opt-in signing reads the HS256 secret from the environment so it never enters args, logs or snapshots.
+MiniA.prototype._initHitlSign = function(args) {
+  if (toBoolean(isDef(args.hitlsign) ? args.hitlsign : false) !== true) return __
+  var envName = String(isDef(args.hitlsignkeyenv) && String(args.hitlsignkeyenv).trim().length > 0 ? args.hitlsignkeyenv : "MINI_A_HITL_SIGN_KEY").trim()
+  if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(envName)) throw new Error("Invalid hitlsignkeyenv")
+  var secret = MiniA._hitlEnv(envName)
+  var bytes = isDef(secret) && secret !== null ? af.fromString2Bytes(String(secret)) : null
+  if (bytes === null || bytes.length < 32) throw new Error("hitlsign requires a secret of at least 32 bytes in " + envName)
+  var signTtl = Number(isDef(args.hitlsignttl) ? args.hitlsignttl : 60000)
+  if (!isFinite(signTtl) || signTtl < 1000 || signTtl > 3600000) throw new Error("Invalid hitlsignttl")
+  ow.loadServer()
+  return { key: Packages.io.jsonwebtoken.security.Keys.hmacShaKeyFor(bytes), ttl: signTtl, env: envName }
+}
+
+// Canonical argument digest that an OpenAF MCP server can recompute from the received arguments.
+MiniA._hitlArgsDigest = function(params) {
+  return sha256(stringify(sortMapKeys(isMap(params) ? params : {}, true), __, ""))
+}
+
+// The header value is the plain request ID, or a short-lived JWT bound to the tool and its arguments.
+MiniA.prototype._hitlApprovalToken = function(id, toolName, params) {
+  var h = this._hitl
+  if (!h || !h.sign) return id
+  var issued = new Date()
+  var claims = { tool: String(toolName), args_sha256: MiniA._hitlArgsDigest(params) }
+  if (isString(h.runId)) claims.run = h.runId
+  return ow.server.jwt.sign(h.sign.key, {
+    id: id,
+    issuer: "mini-a",
+    subject: String(toolName),
+    issuedAt: issued,
+    expiration: new Date(issued.getTime() + h.sign.ttl),
+    claims: claims
+  })
 }
 
 // Bind a restart to the original authority and take an exclusive execution lease.
@@ -177,7 +219,8 @@ MiniA.prototype._reviewKey = function(op, input, point) {
 }
 
 // Serialize prompts per agent. A grant is consumed before returning to the caller.
-MiniA.prototype._review = function(op, input, safe, checkpoint, required) {
+// An optional grant map receives the request ID after an explicit human approval.
+MiniA.prototype._review = function(op, input, safe, checkpoint, required, grant) {
   var h = this._hitl
   if (!h) return true
   var point = checkpoint || "action"
@@ -274,6 +317,7 @@ MiniA.prototype._review = function(op, input, safe, checkpoint, required) {
         return this._blockHitl(["alternative", "expired", "stale", "clarify"].indexOf(choice) >= 0 ? choice : choice === "cancel" ? "cancelled" : "rejected")
       }
       h.metrics.approvals++
+      if (isMap(grant)) grant.id = p.id
     } else if (h.id && !safe) {
       miniAReviewFile(h.root, h.id, function(r) { r.dispatched[effect] = true })
     }

@@ -115,6 +115,25 @@ try {
   } finally {
     manager.destroy()
   }
+
+  // Local children keep the parent's signing source and lifetime, never the secret itself.
+  var realGetEnv = MiniA._hitlEnv
+  MiniA._hitlEnv = function(name) { return name === "FIXTURE_HITL_KEY" ? "fixture-hitl-signing-secret-0123456789" : realGetEnv(name) }
+  try {
+    var signer = fixture("strict")
+    signer._initHitl({ hitl: "strict", hitlsign: true, hitlsignkeyenv: "FIXTURE_HITL_KEY", hitlsignttl: 5000 })
+    var signManager = new SubtaskManager({ forkpolicy: "legacy" }, { parentAgent: signer })
+    try {
+      var signChildId = signManager.submit("test", { hitlsign: false, hitlsignkeyenv: "OTHER" })
+      var signChild = signManager._buildChildArgs(signManager.subtasks[signChildId])
+      verify(signChild.hitlsign === true && signChild.hitlsignkeyenv === "FIXTURE_HITL_KEY" && signChild.hitlsignttl === 5000, "Inherited signing")
+      verify(stringify(signChild).indexOf("fixture-hitl-signing-secret") < 0, "Child args omit the secret")
+    } finally {
+      signManager.destroy()
+    }
+  } finally {
+    MiniA._hitlEnv = realGetEnv
+  }
   print("PASS " + checks + " HITL checks")
 } catch (error) {
   printErr(error)
