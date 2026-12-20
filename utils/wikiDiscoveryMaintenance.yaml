@@ -4,6 +4,10 @@ help:
     MINIA_DISCOVERY_PROFILE first. Only dream is offline. The other modes
     require separate online grants and limits. See docs/WIKI-DISCOVERY.md.
   expects:
+  - name: wikidiscoverydir
+    desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
+  - name: wikidiscoveryprofile
+    desc: Absolute Discovery profile path (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE
   - name: trigger
     desc: dream, scheduled, change, idle or onlineDream
     mandatory: true
@@ -20,6 +24,9 @@ jobs:
     var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
     loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
     loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
+    MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+    MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
     var trigger = args.trigger
     if (!["dream", "scheduled", "change", "idle", "onlineDream"].includes(trigger) ||
         isDef(args.dryrun) || isDef(args.libs)) throw "Invalid maintenance request"

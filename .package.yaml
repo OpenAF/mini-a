@@ -95,20 +95,20 @@ files:
 - docs/WEB-EMBED.md
 - docs/WEB-HANDOFF.md
 - docs/WHATS-NEW.md
+- docs/WIKI-ANSWER-CROSS-PAGE.md
+- docs/WIKI-ANSWER-PARAPHRASES.md
+- docs/WIKI-ANSWER-PHRASES.md
+- docs/WIKI-ANSWER-RETRIEVAL.md
+- docs/WIKI-ANSWER-TRANSFER.md
+- docs/WIKI-ANSWER-VOCABULARY.md
 - docs/WIKI-CONTAINERS.md
 - docs/WIKI-DISCOVERY-BASELINE.md
 - docs/WIKI-DISCOVERY-PROGRESS.md
 - docs/WIKI-DISCOVERY-REPORT.md
 - docs/WIKI-DISCOVERY.md
-- docs/WIKI-INTEGRATION.md
-- docs/WIKI-INTEGRATION-REPORT.md
-- docs/WIKI-ANSWER-RETRIEVAL.md
-- docs/WIKI-ANSWER-TRANSFER.md
-- docs/WIKI-ANSWER-CROSS-PAGE.md
-- docs/WIKI-ANSWER-PARAPHRASES.md
-- docs/WIKI-ANSWER-VOCABULARY.md
-- docs/WIKI-ANSWER-PHRASES.md
 - docs/WIKI-GRAPH-V2.md
+- docs/WIKI-INTEGRATION-REPORT.md
+- docs/WIKI-INTEGRATION.md
 - docs/WIKI-MEMORY.md
 - docs/WIKI-ONTOLOGY-SCREEN.md
 - docs/WIKI-QUICKSTART.md
@@ -225,6 +225,7 @@ files:
 - js/memory/mini-a-reflection-queue.js
 - js/mini-a-paths.js
 - js/session/.openaf_precompiled/.t8-20261214-j2
+- js/session/.openaf_precompiled/mini-a-con_js.jar
 - js/session/.openaf_precompiled/mini-a-session_js.jar
 - js/session/.openaf_precompiled/mini-a-wikiman_js.jar
 - js/session/mini-a-con.js
@@ -305,6 +306,7 @@ files:
 - js/wiki/.openaf_precompiled/mini-a-discovery-ontology_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-planner_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-policy_js.jar
+- js/wiki/.openaf_precompiled/mini-a-discovery-profile_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-tasks_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery_js.jar
 - js/wiki/.openaf_precompiled/mini-a-graph-connectivity_js.jar
@@ -326,6 +328,7 @@ files:
 - js/wiki/.openaf_precompiled/mini-a-wiki-folders_js.jar
 - js/wiki/.openaf_precompiled/mini-a-wiki-knowledge_js.jar
 - js/wiki/.openaf_precompiled/mini-a-wiki-maintenance_js.jar
+- js/wiki/.openaf_precompiled/mini-a-wiki-ontology_js.jar
 - js/wiki/.openaf_precompiled/mini-a-wiki-retrieval_js.jar
 - js/wiki/.openaf_precompiled/mini-a-wiki_js.jar
 - js/wiki/.openaf_precompiled/mini-a-wikiops_js.jar
@@ -336,6 +339,7 @@ files:
 - js/wiki/mini-a-discovery-ontology.js
 - js/wiki/mini-a-discovery-planner.js
 - js/wiki/mini-a-discovery-policy.js
+- js/wiki/mini-a-discovery-profile.js
 - js/wiki/mini-a-discovery-tasks.js
 - js/wiki/mini-a-discovery.js
 - js/wiki/mini-a-graph-connectivity.js
@@ -357,11 +361,12 @@ files:
 - js/wiki/mini-a-wiki-export.js
 - js/wiki/mini-a-wiki-folders.js
 - js/wiki/mini-a-wiki-knowledge.js
-- js/wiki/mini-a-wiki-ontology.js
 - js/wiki/mini-a-wiki-maintenance.js
+- js/wiki/mini-a-wiki-ontology.js
 - js/wiki/mini-a-wiki-retrieval.js
 - js/wiki/mini-a-wiki.js
 - js/wiki/mini-a-wikiops.js
+- mcps/.mcp-db.pid
 - mcps/CREATING.md
 - mcps/EXTERNAL-MCPS.md
 - mcps/README.md
@@ -490,6 +495,7 @@ files:
 - utils/wikiCompact.yaml
 - utils/wikiDiscover.yaml
 - utils/wikiDiscoveryMaintenance.yaml
+- utils/wikiDiscoveryProfile.yaml
 - utils/wikiDiscoveryWorker.yaml
 - utils/wikiDream.yaml
 - utils/wikiGraph.yaml
@@ -536,20 +542,28 @@ filesHash:
   docs/WEB-EMBED.md: d14cacb3559afb9923d23b8d4a35b392830f68ec
   docs/WEB-HANDOFF.md: ff8989dd84858b06d9a30d4efceb6c7c361312dd
   docs/WHATS-NEW.md: 6e21b008dd72cfead25f6676782e4b39d5b0509b
+  docs/WIKI-ANSWER-CROSS-PAGE.md: a40ba74c40e9262bc2937f138d1bd26efd5d1344
+  docs/WIKI-ANSWER-PARAPHRASES.md: 385ed4f9a646610b18117b88dd43b5b9af945b8f
+  docs/WIKI-ANSWER-PHRASES.md: abb46484e35c225346b37b4a8991b38498b0d236
+  docs/WIKI-ANSWER-RETRIEVAL.md: 9af634f0da136270b8c1e73c71f106d26d5ee1df
+  docs/WIKI-ANSWER-TRANSFER.md: 8a1d256669c7c386fc8ce20030d984d61564d596
+  docs/WIKI-ANSWER-VOCABULARY.md: 4546b7b09f0f196297fbf11275f04916286b6a83
   docs/WIKI-CONTAINERS.md: fd4e4f0adc6360f44d40c4a457a8ac721633810b
   docs/WIKI-DISCOVERY-BASELINE.md: d19a1ccf1905d15a6e9f67dc5c8ec9958c6a254a
   docs/WIKI-DISCOVERY-PROGRESS.md: a2152fbd88a8a09914d7e0c4694016cd905b29fa
   docs/WIKI-DISCOVERY-REPORT.md: 2649aa1699b3efa375c6085d705f5382c7d38301
-  docs/WIKI-DISCOVERY.md: 4aff17a2a6119d3984ef64d29f2e7c96401433fc
+  docs/WIKI-DISCOVERY.md: 393c434e2fb016033eb1f0849eae65aa4049f20b
   docs/WIKI-GRAPH-V2.md: faf246722c79c6c562c703e751cc3e57d8cca5de
+  docs/WIKI-INTEGRATION-REPORT.md: 7857d2eed9719bae96ab7b21ed1b370d000d09bc
+  docs/WIKI-INTEGRATION.md: ce898e42c48da6d34f71c6316d6190f32c02ff38
   docs/WIKI-MEMORY.md: 4aebd1e266ab3c1b1a740b1080d56140c3d547df
   docs/WIKI-ONTOLOGY-SCREEN.md: 97b28026f65fbf85e7a5d61b30449993b192c7eb
   docs/WIKI-QUICKSTART.md: e44a15892c3032da3bec349ff4ea7e63fbd2510f
   docs/WIKI-RETRIEVAL-CANDIDATES.md: 8adc7c6aed650a09160f03d64d076c3710f32886
   docs/WIKI-RETRIEVAL-V2.md: 81886f339c011c421b9ed0cffb74f635f8ab6260
   docs/WIKI-STUDIO-IMPLEMENTATION.md: 4f15b85733f7dff3b76beadd92f25358a4695a2a
-  docs/WIKI-STUDIO.md: 322996c14be893188f514f8464454604d8355bba
-  docs/WIKI.md: 3f9f2465e448d3631ceef98c94769f6736896d7b
+  docs/WIKI-STUDIO.md: 70b47c7ff63295fbfabfcf9e6ecb1f030264097f
+  docs/WIKI.md: f21b67efca9306de4e19256785a6d3b8d9272ed1
   docs/WORKERS-QUICKSTART.md: 937182afa0d804fd09ae0ec69508acbc853da2df
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
   docs/examples/embed-parent.html: 424f23db52096d9c01155656e8c607a20878ed04

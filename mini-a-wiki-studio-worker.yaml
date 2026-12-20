@@ -29,6 +29,8 @@ jobs:
     // Source revalidation and snapshots use the same launch quotas as the server.
     var home = WikiStudio.canonical(String(args.studiohome))
     var config = WikiStudio.json(home + "/config.json", {})
+    // Same launch-wide integration flags as the listener; the profile path arrives via environment.
+    MiniAWikiManager.setIntegrationDefaults(config.integration || {})
     wikiStudioRunWorker({
       home: home,
       base: base,

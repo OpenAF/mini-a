@@ -637,6 +637,41 @@ category comparisons with equivalent data tables when charts are unavailable.
 
 ### Discovery
 
+Administrators can configure each local wiki from Studio. Start with a private
+directory outside the allowroots.
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoverydir=/data/operator/discovery
+```
+
+Register the wiki with write access. Open **Discovery → Configure**, keep
+**Current wiki**, select the scope and exclusions, and review execution limits.
+Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**
+opens the same editor. In **Sources**, preview the scope, enter a run ID
+and optional focus, then confirm **Start discovery**. Review disputed claims
+and open the cited lines in **Findings**. See the [interactive guide](WIKI-DISCOVERY.md#configure-discovery-interactively)
+for import, rollback, private audiences, reindexing and optional model consent.
+
+An explicit operator-managed profile takes precedence on its bound root.
+For example,
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoveryprofile=/data/operator/discovery-profile.yaml
+```
+
+(`MINIA_DISCOVERY_PROFILE` works too; both must agree.) The **Ontology** tab
+needs `wikiontology=true`. Add `wikidiscoverygaps=review` for investigations.
+`wikiontologyingest`, `wikiontologydream` and `wikiunifiedretrieval` are also
+accepted. Launch flags apply to every registered wiki. Use
+[`MINIA_WIKI_INTEGRATION`](WIKI-INTEGRATION.md#configuration) to bind them to
+one root. **Settings → Discovery & ontology** explains why either tab is off.
+When the profile for this root is rejected, it shows the error code, for example
+`directory_required` or `scope_denied`. Without either startup setting it offers a sample to
+preview, copy or download. See
+[Create a starter profile](WIKI-DISCOVERY.md#create-a-starter-profile).
+
 With a [matching public profile](WIKI-DISCOVERY.md#configure-an-isolated-pilot),
 administrators can open **Discovery → Sources**. Choose a new run ID, select
 sources and preview the permitted reads. Confirm **Start discovery** to

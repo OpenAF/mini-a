@@ -3,14 +3,111 @@
 See [Wiki integration](WIKI-INTEGRATION.md) for linking approved runs to the
 primary Wiki, answering questions and reviewing gaps in Studio.
 
-This experimental local workflow collects identifier pairs from reviewed MCP
-templates or pinned local documents. It distinguishes documentation from samples, records citations
+This experimental local workflow collects identifier pairs from the current wiki,
+reviewed MCP templates or pinned local documents. It distinguishes documentation from samples, records citations
 and can create a Markdown snapshot. MCP collection needs a read-only gateway
 with an approved structured result contract. It cannot safely investigate an
 arbitrary MCP or operate software. Model use requires explicit local configuration.
 
 For the original runtime comparison, isolated replay and known baseline
 failures, see the [phase 0 baseline](WIKI-DISCOVERY-BASELINE.md).
+
+## Configure Discovery interactively
+
+Use a local filesystem wiki with write access and a current Retrieval V2 index.
+Choose a private absolute directory outside the wiki and all Studio allowroots.
+Studio and Wiki Manager can share it.
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoverydir=/data/operator/discovery
+
+mini-a wikiman=true wikiroot=/data/wikis/main wikiaccess=rw \
+  wikidiscoverydir=/data/operator/discovery
+```
+
+You can set `MINIA_DISCOVERY_DIR` instead. A matching explicit
+`wikidiscoveryprofile=` or `MINIA_DISCOVERY_PROFILE` takes precedence for its
+own wiki and stays operator-managed. Other roots use independent profiles.
+The managed directory holds a JSON profile, a previous revision, a metadata
+audit and a private store per canonical root, named using the root's SHA-256.
+Moving the root changes its identity. Child processes receive the directory
+through their environment. The directory is configured only at startup.
+
+1. In Studio open **Discovery → Configure** or **Settings → Discovery & ontology**.
+   In Wiki Manager open **Discovery → Manage profile**. Check the root and store.
+   Studio administrators manage public profiles. Use local Wiki Manager for
+   owner or shared profiles under the existing private-file rules.
+2. Keep **Current wiki** for an offline investigation. Select all pages, folders
+   such as `Billing`, or individual paths such as `Billing/Invoices.md`.
+   Exclusions accept both folders and files. Studio also offers **Browse paths**.
+   Hidden state, administrative pages, generated Discovery reports and excluded
+   pages are omitted. Use a reviewed document for selected lines pinned to a
+   SHA-256, or register a Studio import and review it for the run.
+   Managed MCP sources use approved IDs from `MINIA_DISCOVERY_CONNECTIONS`.
+   With catalog enforcement, use IDs for external sources alongside Current wiki.
+3. Set call, time, concurrency and freshness limits. Enable approval to pause
+   before collection. Review the full profile in Advanced for planner,
+   publication and maintenance settings. Publication and prose assistance start off.
+   YAML and JSON imports must match this root and store. Apply edited text before
+   saving. Browser file controls transfer files to or from your browser.
+4. Validate and review the comparison, then confirm **Save and activate**.
+   Each operation reads the latest policy. A concurrent edit requires a reload.
+   Finish or cancel running investigations before saving. Use **Rollback** to
+   restore the previous policy. A changed policy cannot read the earlier
+   checkpoint (`scope_changed`). Restore its policy or start with a new run ID.
+5. In **Sources** or **Discovery preview**, select source IDs and preview page
+   counts, exclusions, extraction methods and workload. If `wiki_reindex_required`
+   appears, use Studio Maintenance or Wiki Manager **Indexes & storage → Reindex**.
+   Repeat the preview after adding, moving or deleting files outside Mini-A.
+6. Start with a new run ID and optional focus. Words matching page paths rank
+   those pages first. Resume paused work with the same ID. Local extraction
+   checkpoints batches of up to 16 pages and pauses after 100 tasks per pass.
+   A changed selection or indexed revision requires a fresh investigation.
+7. Open **Findings** or **Discovery query**. Leave the question empty to list
+   claims. Inspect disputed alternatives, gaps and evidence. Studio can show
+   the cited line or open the page. Wiki Manager lists page, revision, line
+   and passage IDs. Reindex and refresh with incremental reuse to keep unchanged
+   observations and drop superseded ones. Approval requires a full refresh.
+
+The native source needs no MCP server or model. This equivalent source selects
+a single sub-wiki and excludes its draft folder.
+
+```yaml
+sources:
+  - id: current-wiki
+    domain: wiki
+    inventory: true
+    wiki:
+      scope: folders
+      include: [Billing]
+      exclude: [Billing/Drafts]
+      links: true
+      statements: true
+      modelAssistance: "off"
+```
+
+Use `scope: all` for the whole wiki or `scope: pages` with an array of page
+paths. Explicit lines such as `Invoice requires Record`, `Bill is an alias of
+Invoice`, `Invoice is a subtype of Document` and `Issue precedes Pay` use the
+Wiki Ontology grammar. Links produce references. A model inference remains
+a candidate even when its supporting line is present.
+
+### Optional prose extraction
+
+To permit page text to leave the process, the operator must configure a
+trusted loopback chat-completions gateway that enforces the declared token
+limits and zero cost. For example, before starting Studio or Wiki Manager, set
+
+```sh
+export MINIA_DISCOVERY_WIKI_MODEL='{"url":"http://127.0.0.1:8124/v1/chat/completions","model":"local","inputTokens":2048,"outputTokens":128,"terms":[],"enforcedLimits":true,"zeroCost":true}'
+```
+
+Then explicitly switch model assistance on for a public Current wiki source.
+A bounded prefix of each selected page may be sent, at most once per page,
+within the shared call ceiling and run deadline. Preview does not send prose.
+Only candidate identifiers present on the same cited line are accepted.
+This is separate from the optional planner.
 
 ## Try a disposable example
 
@@ -41,7 +138,48 @@ outside the wiki and outside Studio allowroots. Use existing directories,
 canonical absolute paths, and an administrator-controlled gateway. Do not
 put credentials in the profile, arguments, goals, identifiers or results.
 
-Set `MINIA_DISCOVERY_PROFILE` to an absolute path to a JSON file like this.
+### Create a starter profile
+
+Generate a profile with no sources. Its policy check passes and nothing external
+is contacted, so it is a safe way to turn on the Discovery workspace before you
+add reviewed gateways:
+
+```sh
+# Print a sample (YAML by default, format=json for JSON)
+ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main
+# Write it (format follows the extension; existing files are never overwritten)
+ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main \
+  store=/data/operator/discovery out=/data/operator/discovery-profile.yaml
+```
+
+The file is written `rw-------`. A missing store is created `rwx------` when its
+parent exists. Without `store=` both go under `~/.openaf-mini-a/discovery/<wiki>/`.
+The generator refuses paths inside the wiki. Keep both outside Studio allowroots too.
+`mini-a wikiman=true` offers the same flow under **🧭 Discovery setup** when no
+profile is configured. Studio **Settings → Discovery & ontology** shows why the
+tab is off and lets you preview, copy or download a sample. The sample workflow only downloads a file.
+
+### Point a process at the profile
+
+Name the profile on the operator's command line with
+`wikidiscoveryprofile=/abs/profile.yaml`, or set `MINIA_DISCOVERY_PROFILE`.
+If both are set they must name the same file; otherwise startup fails with
+`profile_conflict`. The argument is read only at startup by
+`ojob mini-a-wiki-studio.yaml`, the `mini-a` console (including `wikiman=true`
+and `wikidiscover=true`), `utils/wikiOps.yaml`, `utils/wikiDiscover.yaml`,
+`utils/wikiDiscoveryMaintenance.yaml` and `utils/wikiDiscoveryWorker.yaml`.
+`/set`, modes, web requests and worker APIs cannot change it. Child processes
+(Studio workers and wikiman utility jobs) receive it as `MINIA_DISCOVERY_PROFILE`.
+
+Profiles and `MINIA_DISCOVERY_CONNECTIONS` catalogs can be JSON (`.json`) or YAML
+(`.yaml`/`.yml`). YAML is parsed with the YAML 1.2 core schema, so unquoted `no`
+or `on` stay strings. Quote identifiers anyway. Anchors and aliases are refused
+(`yaml_alias_denied`). Every other check (1 MiB limit, key allowlist, root match,
+store and permission checks) is identical for both formats.
+
+### Profile reference
+
+The full JSON form looks like this.
 The gateway and paths are illustrative. No endpoint is enabled by default.
 
 ```json
@@ -473,7 +611,7 @@ Starting discovery never enables session capture, scheduling or Dream. See [main
 
 ## Inspect policy and inventory
 
-Use the local process's `MINIA_DISCOVERY_PROFILE`. For an administrator
+Use the local process's profile (`wikidiscoveryprofile=` or `MINIA_DISCOVERY_PROFILE`). For an administrator
 catalog set `MINIA_DISCOVERY_CONNECTIONS` to a separate canonical, absolute
 JSON file outside the wiki. Use the same file access restrictions as for the
 profile. The [example catalog](../examples/wiki-discovery-connections.json)

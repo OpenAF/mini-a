@@ -37,7 +37,10 @@ on both sides. A reverse lookup does not prove a reverse mapping.
 Each switch defaults to off. Supply individual arguments to WikiOps, the console
 or a manager, or give the operator process one JSON `MINIA_WIKI_INTEGRATION`
 value as above. The profile only applies to its exact canonical absolute root.
-Explicit switches take precedence. Run links come only from the host profile.
+Explicit switches take precedence. Wiki Studio also accepts these switches on
+its command line (`ojob mini-a-wiki-studio.yaml wikiontology=true ...`). There
+they apply to every registered wiki and its workers, rank after explicit
+arguments and before the root-bound profile. Run links come only from the host profile.
 Keep it outside Wiki content. A bad JSON profile disables the integration.
 
 | Setting | What it enables |

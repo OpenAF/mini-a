@@ -1,5 +1,6 @@
 // Resolve dependencies from this package before loading other modules.
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 // Author: Nuno Aguiar
 // License: Apache 2.0
@@ -215,6 +216,18 @@ function MiniAInteractiveSession(args, adapter) {
       virtualSkillTemplateRequested = isString(args[key]) && args[key].toLowerCase().trim() === "virtual"
       return true
     })
+  }
+
+  // The Discovery profile may be named on the operator's command line instead of MINIA_DISCOVERY_PROFILE.
+  // Only this startup path registers it; /set, modes and web requests cannot.
+  if (!adapter && isObject(args) && (isDef(args.wikidiscoveryprofile) || isDef(args.wikidiscoverydir))) {
+    try {
+      MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+      MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
+    } catch (e) {
+      logErr(String(e.message || e))
+      exit(1, true)
+    }
   }
 
   // Wiki lifecycle shortcuts run the utils/ jobs before any mode or launcher defaults are applied
@@ -1167,6 +1180,8 @@ function MiniAInteractiveSession(args, adapter) {
     discoveryoperation: { type: "string", description: "Wiki Discovery operation. Confirm explicit mutations with confirm=true." },
     discoveryparams: { type: "string", description: "Discovery parameters as JSON or SLON." },
     discoverypolicy: { type: "boolean", description: "With wikidiscover, inspect policy without connecting to sources." },
+    wikidiscoverydir: { type: "string", description: "Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)." },
+    wikidiscoveryprofile: { type: "string", description: "Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml." },
     discoverycalls : { type: "number", description: "Reduce the Wiki Discovery call ceiling." },
     discoveryintro : { type: "string", description: "Local ranking context for Wiki Discovery." },
     discoveryinteractive: { type: "boolean", description: "Prompt for queued discovery approvals and questions." },
@@ -1313,7 +1328,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "wikiontology wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover wikidiscoverydir wikidiscoveryprofile discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
     { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikipolicy dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
@@ -1998,7 +2013,7 @@ function MiniAInteractiveSession(args, adapter) {
 
   function getWikiSubcommandCompletions() {
     var completions = ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "mounts", "attach", "detach"]
-    if (!adapter && getEnv("MINIA_DISCOVERY_PROFILE")) completions.push("discovery")
+    if (!adapter && MiniADiscoveryProfile.configured()) completions.push("discovery")
     if (String(sessionOptions.wikiaccess || "").toLowerCase() === "rw") completions.push("write", "move", "delete", "init", "reindex", "compact")
     return completions
   }
@@ -7190,7 +7205,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
       { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
-    if (!adapter && getEnv("MINIA_DISCOVERY_PROFILE")) {
+    if (!adapter && MiniADiscoveryProfile.configured()) {
       helpCommands.push({ command: "/wiki discovery <operation> [params]", description: "Local discovery with JSON or SLON parameters. Confirm changes at the prompt." })
     }
     helpCommands.push(

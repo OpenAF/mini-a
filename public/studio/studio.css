@@ -639,3 +639,19 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
   .onto-edge text, .onto-node .onto-origin { font-size: 13px; }
   .onto-node text { font-size: 14px; }
 }
+
+/* Settings: Discovery & ontology status and sample profile */
+.discovery-settings p { overflow-wrap: anywhere; white-space: pre-line; }
+.discovery-settings-error > p:first-of-type { color: var(--error); }
+.discovery-sample { max-height: 320px; overflow: auto; padding: 10px; background: var(--field); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; white-space: pre; }
+
+.discovery-editor { overflow-wrap: anywhere; min-width: 0; }
+.discovery-editor fieldset { border: 0; padding: 0; min-width: 0; margin: 0; }
+.discovery-editor .row { flex-wrap: wrap; align-items: end; }
+.discovery-editor label { max-width: 100%; min-width: 0; }
+.discovery-editor textarea, .discovery-editor input { max-width: 100%; box-sizing: border-box; }
+.discovery-editor textarea { width: 100%; }
+.discovery-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.discovery-citation { white-space: pre-wrap; overflow-wrap: anywhere; }
+.discovery-citation:empty { display: none; }

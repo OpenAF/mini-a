@@ -4587,6 +4587,26 @@ MiniAWikiManager.prototype.wikiIntegration = function() {
   return MiniAWikiManager.integrationSettings(cfg, root)
 }
 
+// Capability flags shared by integration profiles, launch arguments and managers.
+MiniAWikiManager.INTEGRATION_KEYS = ["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps"]
+
+// Apply integration flags from a host's launch arguments to every wiki the process opens.
+// Hosts (Studio and its workers) call this once at startup; requests never reach it.
+MiniAWikiManager.setIntegrationDefaults = function(args) {
+  var defaults = {}
+  MiniAWikiManager.INTEGRATION_KEYS.forEach(function(k) {
+    if (isDef(args) && args !== null && isDef(args[k]) && args[k] !== null && String(args[k]) !== "") defaults[k] = String(args[k])
+  })
+  global.__miniAWikiIntegrationDefaults = defaults
+  return defaults
+}
+
+// True when any integration source could enable a capability without explicit arguments.
+MiniAWikiManager.integrationRequested = function() {
+  var defaults = global.__miniAWikiIntegrationDefaults
+  return !!getEnv("MINIA_WIKI_INTEGRATION") || (isMap(defaults) && Object.keys(defaults).length > 0)
+}
+
 // Resolve capability flags without opening a manager or creating a Wiki.
 MiniAWikiManager.integrationSettings = function(cfg, root) {
   var settings = {}
@@ -4600,8 +4620,10 @@ MiniAWikiManager.integrationSettings = function(cfg, root) {
       return settings
     }
   }
-  ;["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps"].forEach(function(k) {
-    var v = isDef(cfg[k]) ? cfg[k] : saved[k]
+  // Explicit arguments win, then launch-wide defaults, then the root-bound profile.
+  var defaults = isMap(global.__miniAWikiIntegrationDefaults) ? global.__miniAWikiIntegrationDefaults : {}
+  MiniAWikiManager.INTEGRATION_KEYS.forEach(function(k) {
+    var v = isDef(cfg[k]) ? cfg[k] : (isDef(defaults[k]) ? defaults[k] : saved[k])
     settings[k] = k === "wikidiscoverygaps" ? (["review", "auto"].includes(v) ? v : "off") : toBoolean(v) === true
   })
   settings.root = root

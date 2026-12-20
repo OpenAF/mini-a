@@ -19,6 +19,7 @@ var wikiStudioBootstrap = function(base) {
     "js/wiki/mini-a-wiki.js",
     "js/wiki/mini-a-wiki-knowledge.js",
     "js/wiki/mini-a-wikiops.js",
+    "js/wiki/mini-a-discovery-profile.js",
     "js/studio/wiki-studio-common.js",
     "js/studio/wiki-studio-registry.js",
     "js/studio/wiki-studio-api.js",

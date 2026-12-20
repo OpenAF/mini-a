@@ -508,5 +508,5 @@ var MiniAWikiOntology = (function() {
     }
   }
 
-  return { execute: execute }
+  return { execute: execute, extract: extract }
 })()

@@ -3,6 +3,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 
 // Guided wiki operations UI. No model is initialized to open these menus.
 loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 var MiniAWikiMan = function(args, ui) {
   this.args = MiniAWikiOps.settings(args || {})
@@ -28,7 +29,9 @@ MiniAWikiMan.menuLabel = function(label) {
     "Import content file": "📥", "Open configured external editor": "✏️",
     "Existing file or JSON/SLON": "📄", "Build a source selection": "🛠️",
     "Switch wiki": "📚", "Adjust session settings": "⚙️", "Attach read-only mount": "🔗",
-    "Detach mount": "🔓", "Run history / export": "🕒"
+    "Detach mount": "🔓", "Run history / export": "🕒",
+    "Discovery setup": "🧭", "Create sample profile": "✨", "Show launch commands": "💻",
+    "Public (shared snapshots)": "🌐", "Owner only (private, rw------- files)": "🔒"
   }
   var actions = {
     context: "ℹ️", indexstats: "📊", list: "📋", tree: "🌳", browse: "📂", read: "📖",
@@ -187,6 +190,131 @@ MiniAWikiMan.summary = function(value, depth) {
   }
   return value
 }
+// Manage a private root-bound draft without changing wiki access or launch arguments.
+MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
+  var self = this
+  var draft = clone(initial.profile)
+  var service = MiniADiscoveryProfile
+
+  function pick(title, labels) {
+    var choice = self.choose(title, labels.concat(["Back"]))
+    if (choice < 0 || choice >= labels.length) throw new Error("cancelled")
+    return choice
+  }
+
+  function paths(title, values) {
+    var value = self.input(title + " (comma separated, - clears)", (values || []).join(","))
+    return value === "-" ? [] : MiniAWikiOps.items(value)
+  }
+
+  // Commit a source to the draft only after every prompt succeeds.
+  function source() {
+    var labels = ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import"]
+    var index = pick("Sources", draft.sources.map(s => "Edit " + (s.id || s)).concat(["Add source"]))
+    var s = clone(draft.sources[index] || {})
+    if (index < draft.sources.length && pick("Source", ["Edit", "Remove"]) === 1) {
+      draft.sources.splice(index, 1)
+      return
+    }
+    var kind = index === draft.sources.length ? pick("Add source", labels) :
+      isString(s) ? 1 : s.wiki ? 0 : s.document ? 2 : 3
+    if (kind === 1) {
+      draft.sources[index] = self.input("Approved connection ID", isString(s) ? s : "")
+      return
+    }
+    s.id = self.input("Source ID", s.id || (kind === 0 ? "current-wiki" : "source-" + (index + 1)))
+    s.domain = self.input("Domain", s.domain || "wiki")
+    s.inventory = true
+    if (kind === 0) {
+      var w = s.wiki || {}
+      w.scope = ["all", "folders", "pages"][pick("Scope", ["Entire wiki", "Sub-wikis", "Selected pages"])]
+      if (w.scope !== "all") w.include = paths("Included paths", w.include)
+      w.exclude = paths("Excluded paths", w.exclude)
+      w.links = pick("Internal links", ["On", "Off"]) === 0
+      w.statements = pick("Explicit statements", ["On", "Off"]) === 0
+      w.modelAssistance = pick("Send prose to the operator-approved local model?", ["Off", "On"]) === 1 ? "on" : "off"
+      s.wiki = w
+    } else {
+      s.publicRelease = draft.audience === "public"
+      if (!s.publicRelease) s.ownerRelease = true
+      if (kind === 2) {
+        var doc = s.document || {}
+        doc.path = self.input("Absolute wiki page path", doc.path || draft.root + "/")
+        doc.sha256 = self.input("Reviewed SHA-256", doc.sha256)
+        doc.lineage = self.input("Lineage", doc.lineage || "manual")
+        doc.lines = paths("Reviewed lines", doc.lines).map(Number)
+        s.document = doc
+      } else {
+        var grant = s.studioImport || {}
+        grant.home = self.input("Studio home", grant.home)
+        grant.wikiId = self.input("Studio wiki ID", grant.wikiId)
+        grant.sourceId = self.input("Registered source ID", grant.sourceId)
+        s.studioImport = grant
+      }
+    }
+    draft.sources[index] = s
+  }
+
+  while (true) {
+    self.separator()
+    self.show({ wiki: draft.root, store: draft.store, active: initial.active, audience: draft.audience,
+      sources: draft.sources.map(s => s.id || s), calls: draft.calls, seconds: draft.seconds, last: initial.last })
+    self.separator()
+    var choice = self.choose("Manage profile", ["Validate and save", "General", "Sources", "Execution",
+      "Advanced JSON", "Import YAML or JSON", "Export YAML or JSON", "Rollback", "Back"])
+    if (choice < 0 || choice === 8) return
+    try {
+      if (choice === 1) {
+        var audiences = ["public", "owner", "shared"]
+        draft.audience = audiences[pick("Audience (private evidence requires local ownership)", audiences)]
+      } else if (choice === 2) source()
+      else if (choice === 3) {
+        var edited = clone(draft)
+        ;["calls", "seconds", "freshSeconds", "concurrency"].forEach(function(key) {
+          edited[key] = Number(self.input(key, draft[key] || 1))
+        })
+        edited.requireApproval = pick("Require approval", ["No", "Yes"]) === 1
+        draft = edited
+      } else if (choice === 4 || choice === 5) {
+        var content
+        var format = "json"
+        if (choice === 4) content = self.input("Advanced profile JSON", JSON.stringify(draft))
+        else {
+          var file = self.input("Local profile path")
+          self._fileAccess.assert(file)
+          if (new java.io.File(file).length() > 1048576) throw new Error("Profile exceeds 1 MiB")
+          content = io.readFileString(file)
+          format = service.formatOf(file)
+        }
+        draft = service.manage(cfg, { action: "validate", content: content, format: format }).profile
+      } else if (choice === 6) {
+        var out = self.input("New local .yaml or .json file")
+        self._fileAccess.assert(out)
+        var exported = service.manage(cfg, { action: "validate", profile: draft, format: service.formatOf(out) })
+        var target = new java.io.File(out)
+        if (String(target.getCanonicalPath()).startsWith(draft.root + "/") || !/\.(json|ya?ml)$/i.test(out)) throw new Error("Choose a profile path outside the wiki")
+        java.nio.file.Files.createFile(target.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")))
+        io.writeFileString(out, exported.content)
+        self.show("Exported " + out)
+      } else {
+        var rollback = choice === 7
+        if (rollback && !initial.rollback) throw new Error("No previous profile")
+        if (!rollback) {
+          var checked = service.manage(cfg, { action: "validate", profile: draft })
+          self.show({ valid: true, changes: checked.comparison })
+        }
+        if (cfg.access !== "rw") throw new Error("Open this wiki with wikiaccess=rw to activate")
+        if (!self.yes((rollback ? "Restore previous profile" : "Save and activate") + "? Changed policies require a new run ID.")) continue
+        service.manage(cfg, { action: rollback ? "rollback" : "save", profile: draft, confirm: true, revision: initial.revision })
+        self.show("Profile activated for subsequent runs on this wiki.")
+        return
+      }
+    } catch (e) {
+      if (String(e.message) !== "cancelled") self.show(e.discoveryCode || String(e.message || e))
+    }
+  }
+}
+
 MiniAWikiMan.prototype.category = function(group) {
   var self = this, last, advanced = false
   while (true) {
@@ -205,7 +333,26 @@ MiniAWikiMan.prototype.category = function(group) {
       var policy = MiniAWikiManager.dreamPolicy(runner.args)
       labels.unshift("Preserve existing pages · " + (policy === "preserve" ? "on" : "off"))
     }
+    var managed = false
+    if (group === "Discovery" && MiniADiscoveryProfile.directory() && !this.args.wikitarget) {
+      var cfg = runner.targetConfig()
+      if (cfg.backend === "fs" && MiniADiscoveryProfile.managed(cfg.root)) {
+        loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+        cfg.discoveryOwner = true
+        var info = MiniADiscoveryProfile.manage(cfg, { action: "get" })
+        this.separator()
+        this.show({ profile: info.active ? "Active" : "Setup required", sources: info.profile.sources.map(s => s.id || s), last: info.last })
+        this.separator()
+        labels.unshift("Manage profile")
+        managed = true
+      }
+    }
     var selected = this.choose(group, labels.concat(extras))
+    if (managed && selected === 0) {
+      this.manageDiscovery(cfg, info)
+      continue
+    }
+    if (managed) selected--
     if (group === "Dream" && selected === 0) {
       var pick = this.choose("Preserve existing pages (skip edits and structural repairs)", ["On", "Off", "Use wiki default", "Back"])
       if (pick === 2) delete this.args.dreamwikipolicy
@@ -252,6 +399,7 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
   var replay = runner.command(spec, gates)
   this.separator()
   this.ui.print(ansiColor("FG(41),BOLD", "▶ Running: " + spec.operation))
+  if (spec.operation.startsWith("discovery.") && MiniADiscoveryProfile.managed(runner.targetConfig().root)) gates = Object.assign({}, gates, { localOwner: true })
   var started = Date.now(), result = runner.execute(spec, gates)
   var record = { time: new Date(started).toISOString(), elapsed_ms: Date.now() - started, operation: spec.operation,
     target: runner.args.wikitarget || runner.args.wikiroot || runner.args.wikiurl || runner.args.wikibucket,
@@ -265,6 +413,14 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
     (result && result.ok === false ? "❌ Failed: " : "✅ Completed: ") + spec.operation))
   this.ui.print(ansiColor("FG(249),ITALIC", "⏱ " + record.elapsed_ms + " ms"))
   this.show((spec.operation === "wiki.compact" || spec.operation === "dream.auto") ? record.result : MiniAWikiMan.summary(record.result))
+  if (spec.operation === "discovery.query" && result.ok && isArray(result.evidence)) {
+    result.evidence.filter(o => o.passage).forEach(function(o) {
+      this.show({ page: o.page, line: o.line, passage: o.passage.passageId, revision: o.revision })
+    }, this)
+  }
+  if (result.error === "wiki_reindex_required") this.show("Run Reindex in Indexes & storage, then preview again.")
+  if (result.error === "wiki_refresh_required") this.show("Reindex and refresh the run to update its citations.")
+  if (result.error === "scope_changed") this.show("Use a new run ID or restore the original profile.")
   this.ui.print(ansiColor("FG(249)", "Full output: Show last result details, or Session → Run history / export."))
   return result
 }
@@ -283,16 +439,17 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
       var sources = this.input("Approved source IDs, comma separated (blank keeps selection)", "")
       if (sources.trim()) params.sources = MiniAWikiOps.items(sources)
     }
-    if (["start", "refresh"].includes(action)) {
+    if (["preview", "start", "refresh"].includes(action)) {
       var goal = this.input("Optional discovery focus", "")
       if (goal.trim()) params.goal = goal
-      var intro = this.input("Optional local ranking context", "")
+      var intro = action === "preview" ? "" : this.input("Optional local ranking context", "")
       if (intro.trim()) params.introduction = intro
     }
     if (["start", "refresh", "resume", "redirect", "preview"].includes(action)) {
       var calls = this.input("Maximum calls (blank keeps current ceiling)", "")
       if (calls.trim()) params.calls = Number(calls)
     }
+    if (action === "refresh" && this.yes("Reuse unchanged evidence?")) params.incremental = true
     if (action === "resume") {
       var approval = this.input("Approval ID from status if required", "")
       if (approval.trim()) params.approval = approval
@@ -536,7 +693,8 @@ MiniAWikiMan.prototype.organize = function() {
 MiniAWikiMan.prototype.run = function() {
   this.ui.print(ansiColor("BOLD", " ._ _ " + ansiColor("FG(41)", "o") + "._ " + ansiColor("FG(41)", "o") + "   _\n | | ||| ||~~(_|") + ansiColor("FG(218)", " Wiki operations manager"))
   var self = this, groups = ["Inspect", "Browse & organize", "Pages & structure", "Indexes & storage", "Graph", "Dream", "Ingestion & absorption", "Session", "Exit"]
-  if (getEnv("MINIA_DISCOVERY_PROFILE")) groups.splice(groups.indexOf("Session"), 0, "Discovery")
+  if (MiniADiscoveryProfile.configured()) groups.splice(groups.indexOf("Session"), 0, "Discovery")
+  else groups.splice(groups.indexOf("Session"), 0, "Discovery setup")
   if (MiniAWikiManager.integrationSettings(this.args, this.args.wikiroot).wikiontology) groups.splice(groups.indexOf("Session"), 0, "Ontology")
   try {
     try { this.runner().targetConfig(); if (!this.args.wikitarget && this.mounts().length > 0) this.selectTarget() } catch(e) { this.show(String(e.message || e)); this.setup() }
@@ -546,6 +704,7 @@ MiniAWikiMan.prototype.run = function() {
       if (selected < 0 || groups[selected] === "Exit") break
       try {
         if (groups[selected] === "Session") { this.session(); continue }
+        if (groups[selected] === "Discovery setup") { this.discoverySetup(); continue }
         if (groups[selected] === "Browse & organize") { this.organize(); continue }
         if (groups[selected] === "Dream") {
           var previous = this.args.dreamwikipolicy
@@ -559,6 +718,47 @@ MiniAWikiMan.prototype.run = function() {
     }
   } finally {
     this.tempFiles.forEach(function(file) { try { io.rm(file) } catch(ignore) {} })
+  }
+}
+
+// Without a profile, explain how Discovery is enabled and offer to write a starter profile.
+MiniAWikiMan.prototype.discoverySetup = function() {
+  var root = this.args.wikiroot
+  this.separator()
+  this.ui.print(ansiColor("BOLD", "🧭 Discovery is off") + ansiColor("FG(249)", " · no profile was given (wikidiscoveryprofile= or MINIA_DISCOVERY_PROFILE)"))
+  var backend = "fs"
+  try {
+    backend = String(this.runner().targetConfig().backend || "fs")
+  } catch (ignored) {
+  }
+  if (isUnDef(root) || backend !== "fs") {
+    this.ui.print(ansiColor("FG(214)", "⚠️ Discovery needs a local primary wiki (wikiroot=/path)."))
+    return
+  }
+  root = String(new java.io.File(String(root)).getCanonicalPath())
+  var pick = this.choose("Discovery setup", ["Create sample profile", "Show launch commands", "Back"])
+  if (pick === 1) {
+    this.show({ commands: MiniADiscoveryProfile.commands(__, root) })
+    return
+  }
+  if (pick !== 0) return
+
+  // Collect the few choices that matter; the profile starts with no sources.
+  var suggested = MiniADiscoveryProfile.suggest(root)
+  var out = this.input("Profile file (.yaml, .yml or .json; outside the wiki)", suggested.out)
+  var store = this.input("Discovery store directory (outside the wiki)", suggested.store)
+  var audience = ["public", "owner"][this.choose("Audience", ["Public (shared snapshots)", "Owner only (private, rw------- files)"])]
+  this.show({ profile: out, store: store, audience: audience, wiki: root, sources: "none (nothing external is contacted)" })
+  if (!this.yes("Write this profile? Missing private directories are created; existing files are never overwritten.")) return
+  try {
+    var result = MiniADiscoveryProfile.write({ root: root, store: store, out: out, audience: audience, createParents: true })
+    this.ui.print(ansiColor("FG(41)", "✅ Wrote " + result.path))
+    if (result.warnings.indexOf("owner_root_private") >= 0) this.ui.print(ansiColor("FG(214)", "⚠️ Owner profiles also need the wiki root to be rwx------ and owned by you, or the policy check fails with scope_denied."))
+    this.ui.print(ansiColor("FG(249)", "Restart with the profile to see the 🧭 Discovery menu:"))
+    this.show({ commands: MiniADiscoveryProfile.commands(result.path, root) })
+  } catch (e) {
+    var code = isMap(e) && isString(e.discoveryCode) ? e.discoveryCode : String(e.message || e)
+    this.ui.print(ansiColor("FG(196)", "❌ Profile not written: " + code))
   }
 }
 

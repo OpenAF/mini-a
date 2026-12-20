@@ -11,8 +11,12 @@ help:
     wikiaccess=rw. Use discoveryoperation=status to inspect a run.
   expects:
   - name: wikiroot
-    desc: Local primary wiki in MINIA_DISCOVERY_PROFILE
+    desc: Local primary wiki in the Discovery profile
     mandatory: false
+  - name: wikidiscoverydir
+    desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
+  - name: wikidiscoveryprofile
+    desc: Absolute Discovery profile path (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE
   - name: discoveryoperation
     desc: Shared discovery action. Explicit mutations require confirm=true.
   - name: discoveryparams
@@ -43,6 +47,8 @@ jobs:
     loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
     loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
     try {
+      MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+      MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
       MiniADiscovery.defaults(args)
     } catch (e) {
       print(JSON.stringify({ ok: false, error: e.discoveryCode || "invalid_profile" }))

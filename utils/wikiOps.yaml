@@ -6,7 +6,8 @@ help:
     Enable wikiontology=true for ontology.status, ontology.query, ontology.reconcile,
     ontology.gaps, ontology.review and ontology.investigate (one separately authorized online tick).
     Enable wikiunifiedretrieval=true for wiki.answer params='{"question":"What does Invoice require?"}'.
-    Discovery uses MINIA_DISCOVERY_PROFILE. Start with discovery.policy (offline) or discovery.preview (inventory only).
+    Discovery uses wikidiscoveryprofile=/abs/profile.yaml or MINIA_DISCOVERY_PROFILE (create one with
+    ojob utils/wikiDiscoveryProfile.yaml wikiroot=/path/to/wiki). Start with discovery.policy (offline) or discovery.preview (inventory only).
     With write access and confirm=true use discovery.start with optional goal, introduction, calls and defer.
     Use discovery.clarify with defer=true in params to defer a pending question.
     Read discovery.status or discovery.query with params='{"runId":"default"}'.
@@ -21,6 +22,10 @@ help:
     backupconfirmed=true dreamwikireorg=true dreamwikiapproval=auto.
     Secrets may be supplied using existing configuration or shell environment expansion.
   expects:
+  - name: wikidiscoverydir
+    desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
+  - name: wikidiscoveryprofile
+    desc: Absolute Discovery profile path (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE
   - name: operation
     desc: Namespaced operation (wiki.lint, graph.stats, dream.reorg, ingest.run, absorb.status, etc.)
     mandatory: true
@@ -50,6 +55,10 @@ jobs:
     loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
     __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
     loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+    loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
+    // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
+    MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+    MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
     var runner = new MiniAWikiOps(args, function(msg) { print(MiniAWikiOps.sanitize(msg, args)) })
     var spec = runner.spec(args.operation, args.params)
     var gates = { confirm: toBoolean(args.confirm) === true, backupconfirmed: toBoolean(args.backupconfirmed) === true }

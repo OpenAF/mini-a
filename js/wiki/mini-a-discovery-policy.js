@@ -31,6 +31,7 @@ var MiniADiscoveryPolicy = (function() {
   // Connection restrictions are necessary even for metadata reads.
   function restriction(source) {
     if (source.inventory !== true) return "inventory_denied"
+    if (source.wiki) return
     if (!source.document && source.readOnly !== true) return "read_restriction_required"
     if (!source.document && source.enforcedLimits !== true && source.enforcedLimits !== "lease-v1") return "workload_unbounded"
     if (source.publicRelease !== true && source.ownerRelease !== true) return "release_denied"
@@ -115,7 +116,7 @@ var MiniADiscoveryPolicy = (function() {
         return {
           id: source.id, domain: source.domain, inventory: source.inventory === true, inventoryNames: source.inventoryNames === true,
           importSource: source.studioImport ? source.studioImport.sourceId : __,
-          restriction: restriction(source), templates: source.document ? 1 : (source.allow || []).length, document: !!source.document,
+          wiki: source.wiki, restriction: restriction(source), templates: source.document ? 1 : (source.allow || []).length, document: !!source.document,
           perMinute: source.perMinute || 64, maxRows: source.maxRows || 100,
           maxResponseBytes: source.maxResponseBytes || 65536,
           maskedAtSource: source.maskedAtSource === true, minimumGroup: source.minimumGroup,

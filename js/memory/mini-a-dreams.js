@@ -1213,7 +1213,7 @@ MiniADreams.prototype._dispatchWiki = function(mode, opts) {
   var a = this._args
   if (result.ok && !result.dryrun && ["apply", "auto", "reindex", "rebuild", "reorg"].includes(mode) &&
       !toBoolean(a.dryrun) && !toBoolean(a.dreamwikidryrun) && (!opts || !toBoolean(opts.dryrun)) &&
-      (getEnv("MINIA_WIKI_INTEGRATION") || toBoolean(a.wikiontologydream) === true)) {
+      (MiniAWikiManager.integrationRequested() || toBoolean(a.wikiontologydream) === true)) {
     var reader
     try {
       var cfg = this._buildWikiConfig()

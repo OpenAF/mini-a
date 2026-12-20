@@ -59,6 +59,22 @@ transaction that rewrites links once (local filesystem wikis; one page uses the
 ordinary page move). Programmatic API: `createFolder`, `previewSelection`,
 `moveSelection`, `deleteSelection` on `MiniAWikiManager`.
 
+### Investigate current pages in Wiki Manager
+
+```sh
+mini-a wikiman=true wikiroot=/data/wikis/main wikiaccess=rw \
+  wikidiscoverydir=/data/operator/discovery
+```
+
+Use **Discovery → Manage profile**. Keep **Current wiki**, choose the whole
+wiki or specify page or folder paths under **Sources**, and adjust **Execution**
+if needed. Validate, review the comparison and confirm activation. Use
+**Discovery preview**, then **Discovery start** with a new run ID and optional
+focus. **Discovery query** with a blank question lists findings and citations.
+Use the same run ID to resume, inspect gaps or refresh after reindexing.
+Enter `/back` to cancel a prompt. See the [full workflow](WIKI-DISCOVERY.md#configure-discovery-interactively)
+for optional model consent, approved connections, YAML and JSON, and rollback.
+
 ### Ingest and synchronize
 
 Use [repeated ingestion](#safe-repeated-ingestion) for imported documents and source

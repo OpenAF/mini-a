@@ -4,6 +4,10 @@ help:
     Set MINIA_DISCOVERY_PROFILE and the dedicated MINIA_DISCOVERY_TOKEN_<id>.
     See docs/WIKI-DISCOVERY.md for the agent role and resource limits.
   expects:
+  - name: wikidiscoverydir
+    desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
+  - name: wikidiscoveryprofile
+    desc: Absolute Discovery profile path (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE
   - name: onport
     desc: Dedicated loopback port
     mandatory: true
@@ -21,6 +25,9 @@ jobs:
     var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
     loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
     loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
+    MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+    MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
     var port = Number(args.onport)
     if (!isNumber(port) || Math.floor(port) !== port || port < 1 || port > 65535) throw "Invalid port"
 

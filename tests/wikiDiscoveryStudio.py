@@ -43,6 +43,14 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
         manual = wikiStudioOntology.seed(profile, server)
     token = os.urandom(24).hex()
     env = dict(os.environ, STUDIO_TOKEN=token, MINIA_DISCOVERY_PROFILE=str(profile))
+    managed = os.getenv("DISCOVERY_MANAGED_TEST")
+    if managed:
+        del env["MINIA_DISCOVERY_PROFILE"]
+        env["MINIA_DISCOVERY_DIR"] = folder + "/operator"
+        wiki = root / "wiki"
+        (wiki / "Guide.md").write_text("# Guide\n\nInvoice requires Record\n")
+        subprocess.run(["ojob", "utils/wikiOps.yaml", "operation=wiki.reindex", "wikiaccess=rw",
+                        "wikiroot=" + str(wiki), "confirm=true"], stdout=subprocess.DEVNULL, check=True)
     integrated = os.getenv("WIKI_INTEGRATED_TEST")
     if integrated:
         from wikiIntegratedCases import fixture, DOMAINS
@@ -132,7 +140,10 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
                     assert error.code == status, error.code
             rejected = api(review, dict(params=dict(params, selection=invalid), confirm=True))
             assert rejected.get("error") == "invalid_review" and not list((root/"state").glob("*.import")), rejected
-        if integrated:
+        if managed:
+            subprocess.run(["node", str(base/"tests/wikiDiscoveryManagedStudio.js")], check=True, env=env, timeout=70)
+            assert not server.trace
+        elif integrated:
             subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
             assert not server.trace
         elif ontology:

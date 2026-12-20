@@ -503,7 +503,10 @@ MiniAWikiOps.prototype.utility = function(name, args) {
   command.add(MiniAWikiOps.basePath() + "/utils/" + name + ".yaml")
   Object.keys(args).forEach(function(k) { if (isDef(args[k])) command.add(k + "=" + String(args[k])) })
   try {
-    child = new java.lang.ProcessBuilder(command).redirectErrorStream(true).start()
+    var builder = new java.lang.ProcessBuilder(command).redirectErrorStream(true)
+    // A profile given as wikidiscoveryprofile= exists only in this process; pass it on.
+    if (typeof MiniADiscoveryProfile !== "undefined") MiniADiscoveryProfile.exportTo(builder)
+    child = builder.start()
     var reader = new java.io.BufferedReader(new java.io.InputStreamReader(child.getInputStream(), "UTF-8")), line, output = "", truncated = false
     try {
       while ((line = reader.readLine()) !== null) {

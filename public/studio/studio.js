@@ -1326,7 +1326,7 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
   for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
-  if (wiki.discovery || wiki.investigations) {
+  if (wiki.discoveryManaged || wiki.discovery || wiki.investigations) {
     navButton(nav, "Discovery", () => navigate("Discovery", true, undefined,
       activeView === "Ontology" ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
   }
@@ -1403,6 +1403,10 @@ async function showView(name, content, pane, path) {
     return sourcesView(form)
   }
   if (name === "Ontology" && (currentWiki.discovery || currentWiki.ontology)) return ontologyView(content, pane)
+  if (name === "Discovery" && currentWiki.discoveryManaged) {
+    discoveryEditor(currentWiki, content)
+    if (!currentWiki.discovery && !currentWiki.investigations) return
+  }
   if (name === "Discovery" && currentWiki.investigations) {
     investigationQueue(content)
     if (!currentWiki.discovery) return
@@ -1479,6 +1483,7 @@ async function showView(name, content, pane, path) {
     var graphEnabled = wiki.graph?.enabled === true
     setting("Knowledge graph", graphEnabled ? "Enabled" : "Disabled", graphEnabled ? "Disable graph" : "Enable graph",
       () => updateRegistration({ graph: { enabled: !graphEnabled } }), "graph")
+    discoverySettings(wiki, content)
     button(content, "Build web command", () => webCommandWizard(wiki.id), "open")
     technical(wiki, content)
     var removal = el("section", undefined, content)
@@ -1489,6 +1494,323 @@ async function showView(name, content, pane, path) {
   }
   if (window.studioToolsView) return window.studioToolsView(name, content);
   el("p", "This feature is unavailable in this build.", content);
+}
+// Explain why Discovery/Ontology tabs are on or off and offer a sample profile download.
+// The profile is an operator file: Studio only produces text for the browser, never writes it.
+var DISCOVERY_ERRORS = {
+  profile_required: "The profile file does not exist or the path is not absolute; check the wikidiscoveryprofile= path for typos.",
+  profile_conflict: "wikidiscoveryprofile and MINIA_DISCOVERY_PROFILE name different files.",
+  profile_parse_error: "The profile is not valid JSON or YAML.",
+  yaml_alias_denied: "YAML anchors and aliases are not allowed in profiles.",
+  scope_denied: "The profile root does not match this wiki, or the file is inside the wiki or has loose permissions.",
+  store_denied: "The store must be an existing canonical directory outside the wiki.",
+  directory_required: "The store or wiki directory does not exist.",
+  unsupported_policy: "The profile has keys Discovery does not support."
+}
+// Keep one draft per mounted editor, including fields only exposed in Advanced.
+async function discoveryEditor(wiki, host) {
+  var panel = el("section", undefined, host)
+  panel.className = "discovery-settings discovery-editor"
+  var title = el("p", "Loading Discovery profile…", panel)
+  var version = navigationVersion
+  var session = StudioApi.mcpSession
+  var active = () => panel.isConnected && wiki === currentWiki && version === navigationVersion && session === StudioApi.mcpSession
+  var request = body => StudioApi.request("wikis/" + encodeURIComponent(wiki.id) + "/discovery/profile", "POST", body)
+  var initial
+  try {
+    initial = await request({ action: "get" })
+  } catch (error) {
+    title.textContent = error.message
+    return
+  }
+  if (!active()) return
+  var draft = structuredClone(initial.profile)
+  title.textContent = (initial.active ? "Active" : "Setup required") + " · " + wiki.name +
+    (initial.last ? " · Last run " + initial.last.runId + " (" + initial.last.status + ")" : " · No runs yet")
+  title.className = "discovery-profile-status"
+  var toggle = el("disclosure", undefined, panel)
+  el("disclosure-toggle", "Configure", toggle)
+  toggle.open = !initial.active || activeView === "Settings"
+  var form = el("fieldset", undefined, toggle)
+  var general = el("div", undefined, form)
+  el("h4", "General", general)
+  el("p", draft.root + " → " + draft.store + " · Public evidence", general)
+  var sources = el("div", undefined, form)
+  var limits = el("div", undefined, form)
+  var advanced = advancedOptions(form)
+  var publication = check(advanced, "Publish reviewed documented findings as Markdown")
+  publication.onchange = function() {
+    draft.publish = publication.checked
+    sync()
+  }
+  el("p", "Planner, maintenance and other profile settings · YAML or JSON", advanced)
+  var editor = el("textarea", undefined, advanced)
+  editor.setAttribute("aria-label", "Advanced YAML or JSON profile")
+  editor.rows = 14
+  var actions = row(form)
+  var comparison = el("div", undefined, toggle)
+  var status = el("pre", "", toggle)
+  status.setAttribute("role", "status")
+  var pending = false
+
+  // Form changes update the full document. Unapplied source text blocks saves.
+  function sync() {
+    comparison.replaceChildren()
+    editor.value = JSON.stringify(draft, null, 2)
+    status.textContent = ""
+    pending = false
+  }
+  editor.oninput = function() {
+    pending = true
+    status.textContent = "Apply YAML or JSON before saving."
+    publication.disabled = sources.inert = limits.inert = true
+  }
+
+  function bind(parent, label, obj, key, choices, fallback) {
+    var value = obj[key] ?? fallback
+    var input = typeof value === "boolean" ? check(parent, label) : field(parent, label, choices, Array.isArray(value) ? value.join(", ") : value)
+    if (typeof value === "boolean") input.checked = value
+    if (typeof value === "number") {
+      input.type = "number"
+      input.min = "1"
+      input.max = String({ calls: 64, seconds: 300, concurrency: 4, freshSeconds: 31536000 }[key])
+    }
+    input.oninput = function() {
+      if (Array.isArray(value)) {
+        var parts = input.value.split(",").map(s => s.trim()).filter(Boolean)
+        obj[key] = key === "lines" ? parts.map(Number) : parts
+      } else if (typeof value === "boolean") obj[key] = input.checked
+      else obj[key] = typeof value === "number" ? Number(input.value) : input.value
+      sync()
+    }
+    return input
+  }
+
+  // Show only controls relevant to each selected source.
+  function render() {
+    publication.checked = draft.publish === true
+    publication.disabled = sources.inert = limits.inert = false
+    sources.replaceChildren()
+    limits.replaceChildren()
+    el("h4", "Sources", sources)
+    draft.sources.forEach(function(s, i) {
+      var card = el("section", undefined, sources)
+      card.className = "discovery-settings"
+      var bar = row(card)
+      el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : "Approved MCP connection", bar)
+      button(bar, "Remove", function() {
+        draft.sources.splice(i, 1)
+        render()
+      })
+      var fields = row(card)
+      if (typeof s === "string") {
+        bind(fields, "Catalog ID", draft.sources, i)
+        return
+      }
+      bind(fields, "Source ID", s, "id")
+      bind(fields, "Domain", s, "domain")
+      if (s.wiki) {
+        var scope = bind(fields, "Scope", s.wiki, "scope", ["all", "folders", "pages"])
+        scope.onchange = render
+        if (s.wiki.scope !== "all") {
+          var included = bind(fields, "Included paths, comma separated", s.wiki, "include", null, [])
+          var browse = el("div", undefined, card)
+          // Navigate only the current folder. Keep manual entry for bulk selections.
+          async function list(path) {
+            var items = await allItems(wikiPath("children?path=" + encodeURIComponent(path)))
+            if (!active() || !browse.isConnected) return
+            browse.replaceChildren()
+            var nav = row(browse)
+            if (path) button(nav, "Up", () => list(path.split("/").slice(0, -1).join("/")))
+            el("strong", "/" + path, nav)
+            items.forEach(function(item) {
+              var folder = item.kind === "folder"
+              if (!folder && s.wiki.scope === "folders") return
+              var line = row(browse)
+              if (folder) button(line, item.name, () => list(item.path), "folder")
+              if (folder === (s.wiki.scope === "folders")) {
+                var select = check(line, item.path)
+                select.checked = (s.wiki.include || []).includes(item.path)
+                select.onchange = function() {
+                  s.wiki.include = (s.wiki.include || []).filter(p => p !== item.path)
+                  if (select.checked) s.wiki.include.push(item.path)
+                  included.value = s.wiki.include.join(", ")
+                  sync()
+                }
+              }
+            })
+          }
+          button(fields, "Browse paths", () => list(""))
+        }
+        bind(fields, "Excluded paths, comma separated", s.wiki, "exclude", null, [])
+        bind(fields, "Internal links", s.wiki, "links", null, true)
+        bind(fields, "Explicit statements", s.wiki, "statements", null, true)
+        bind(fields, "Send prose to the operator-approved local model", s.wiki, "modelAssistance", ["off", "on"], "off")
+      } else if (s.document) {
+        bind(fields, "Absolute server page path", s.document, "path")
+        bind(fields, "SHA-256", s.document, "sha256")
+        bind(fields, "Lineage", s.document, "lineage")
+        bind(fields, "Reviewed lines", s.document, "lines")
+      } else if (s.studioImport) bind(fields, "Registered source ID", s.studioImport, "sourceId")
+    })
+    var add = row(sources)
+    var type = field(add, "Add source", ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import"])
+    button(add, "Add", function() {
+      var s = { id: "source-" + (draft.sources.length + 1), domain: "wiki", inventory: true }
+      if (type.selectedIndex === 0) s.wiki = { scope: "all", modelAssistance: "off" }
+      else if (type.selectedIndex === 1) s = ""
+      else {
+        s.publicRelease = true
+        if (type.selectedIndex === 2) s.document = { path: draft.root + "/", sha256: "", lineage: "manual", lines: [] }
+        else s.studioImport = { ...initial.binding, sourceId: "" }
+      }
+      draft.sources.push(s)
+      render()
+    })
+    el("h4", "Execution", limits)
+    var execution = row(limits)
+    bind(execution, "Maximum calls", draft, "calls", null, 4)
+    bind(execution, "Time limit (seconds)", draft, "seconds", null, 30)
+    bind(execution, "Freshness (seconds)", draft, "freshSeconds", null, 86400)
+    bind(execution, "Concurrency", draft, "concurrency", null, 1)
+    bind(execution, "Require approval", draft, "requireApproval", null, false)
+    sync()
+  }
+
+  async function submit(action, format, content) {
+    if (!active() || form.disabled || pending && content === undefined) return
+    var invalid = form.querySelector("input:invalid")
+    if (invalid && content === undefined && action !== "rollback") {
+      invalid.reportValidity()
+      return
+    }
+    form.disabled = true
+    status.textContent = "Checking profile…"
+    try {
+      var saving = action === "save" || action === "rollback"
+      var result = await request({ action: "validate", profile: draft, content, format })
+      if (!active()) return
+      if (content !== undefined) {
+        draft = result.profile
+        render()
+      }
+      comparison.replaceChildren()
+      result.comparison.forEach(function(change) {
+        var line = el("div", undefined, comparison)
+        el("strong", change.field + " · ", line)
+        el("span", (JSON.stringify(change.before) ?? "—") + " → " + (JSON.stringify(change.after) ?? "—"), line)
+      })
+      status.textContent = "Valid · " + (result.changes.length ? "Changed fields · " + result.changes.join(", ") : "No changes")
+      if (format && content === undefined) {
+        var link = document.createElement("a")
+        link.download = "discovery." + format
+        link.href = URL.createObjectURL(new Blob([result.content]))
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      }
+      if (!saving || !await askConfirmation((action === "rollback" ? "Restore previous profile" : "Save and activate profile") +
+          "? Changed policies require a new run ID. Existing checkpoints require their original policy.") || !active()) return
+      await request({ action, profile: draft, revision: initial.revision, confirm: true })
+      if (!active()) return
+      var refreshed = await StudioApi.request(wikiPath())
+      if (active()) await openWiki(refreshed, "Discovery", false)
+    } catch (error) {
+      status.textContent = error.message
+    } finally {
+      form.disabled = false
+    }
+  }
+  button(advanced, "Apply YAML or JSON", () => submit("validate", "yaml", editor.value))
+  var file = field(advanced, "Import YAML or JSON from browser")
+  file.type = "file"
+  file.accept = ".yaml,.yml,.json"
+  file.onchange = async function() {
+    if (file.files.length) await submit("validate", "yaml", await file.files[0].text())
+  }
+  button(actions, "Validate", () => submit("validate"))
+  button(actions, "Download YAML", () => submit("validate", "yaml"))
+  button(actions, "Download JSON", () => submit("validate", "json"))
+  if (wiki.access === "rw") {
+    button(actions, "Save and activate", () => submit("save"), "save")
+    if (initial.rollback) button(actions, "Rollback", () => submit("rollback"))
+  } else el("p", "Open with write access to activate a profile.", actions)
+  render()
+}
+
+async function discoverySettings(wiki, content) {
+  if (wiki.discoveryManaged) {
+    el("h4", "Discovery & ontology", content)
+    return discoveryEditor(wiki, content)
+  }
+  var section = el("section", undefined, content)
+  section.className = "discovery-settings"
+  withIcon(el("h4", "Discovery & ontology", section), "graph")
+  var status = el("p", "Checking Discovery profile…", section)
+  status.setAttribute("aria-live", "polite")
+  var session
+  try {
+    session = await StudioApi.request("session", "GET", undefined, { silent: true })
+  } catch (error) {
+    status.textContent = "Could not read Discovery status: " + error.message
+    return
+  }
+  if (currentWiki !== wiki) return
+  var profile = session.discoveryProfile || { configured: false }
+
+  // One line per capability, worded for the operator who controls the launch.
+  var lines = []
+  if (wiki.discovery) lines.push("Discovery is active for this wiki.")
+  else if (wiki.discoveryError) lines.push("Discovery profile rejected (" + wiki.discoveryError + "): " + (DISCOVERY_ERRORS[wiki.discoveryError] || "Run discovery.policy from the command line for details."))
+  else if (profile.configured && profile.error) lines.push("Discovery profile unreadable (" + profile.error + "): " + (DISCOVERY_ERRORS[profile.error] || "Check the file.") + (profile.path ? "\nProfile: " + profile.path : ""))
+  else if (profile.configured) lines.push("Discovery is configured for another wiki" + (profile.root ? " (" + profile.root + ")" : "") + ".")
+  else lines.push("Discovery is off: Studio was started without wikidiscoveryprofile= or MINIA_DISCOVERY_PROFILE.")
+  lines.push(wiki.ontology ? "Ontology is on" + (wiki.investigations ? " with investigations." : ".") : "Ontology is off: start Studio with wikiontology=true (add wikidiscoverygaps=review for investigations).")
+  status.textContent = lines[0]
+  lines.slice(1).forEach(text => el("p", text, section))
+  if (wiki.discoveryError || (profile.configured && profile.error)) section.classList.add("discovery-settings-error")
+  if (wiki.discovery) return
+
+  // Sample profile: choose a format and optional store path, then download or copy.
+  var form = row(section)
+  var format = field(form, "Format", ["yaml", "json"], "yaml")
+  var store = field(form, "Store directory (server path, optional)")
+  store.placeholder = "/absolute/path/outside/the/wiki"
+  var output = el("pre", undefined, section)
+  output.className = "discovery-sample"
+  output.hidden = true
+  var note = el("p", undefined, section)
+  note.setAttribute("aria-live", "polite")
+  var last
+  async function load() {
+    var query = "format=" + encodeURIComponent(format.value) + (store.value.trim().length > 0 ? "&store=" + encodeURIComponent(store.value.trim()) : "")
+    last = await StudioApi.wiki("discovery/sample?" + query)
+    output.textContent = last.content
+    output.hidden = false
+    var warnings = (last.warnings || []).map(w => w === "store_placeholder" ? "replace the store placeholder" : w === "owner_root_private" ? "make the wiki root rwx------" : w)
+    note.textContent = "Save it outside the wiki and Studio allowroots" + (warnings.length ? ", " + warnings.join(", ") : "") + ", then restart Studio with:\n" + last.commands[0]
+    return last
+  }
+  var actions = row(section)
+  button(actions, "Preview sample profile", load, "search")
+  button(actions, "Download sample profile", async function() {
+    var sample = await load()
+    var url = URL.createObjectURL(new Blob([sample.content], { type: sample.format === "json" ? "application/json" : "application/yaml" }))
+    var link = el("a", undefined, actions)
+    link.href = url
+    link.download = "discovery-profile." + sample.format
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }, "download")
+  button(actions, "Copy sample profile", async function() {
+    var sample = last || await load()
+    try {
+      await navigator.clipboard.writeText(sample.content)
+      note.textContent = "Sample profile copied. " + note.textContent
+    } catch (_) {
+      note.textContent = "Select the text above and copy it with Command-C / Ctrl-C."
+    }
+  }, "save")
 }
 function renderMarkdown(raw, parent) {
   studioMarkdown(raw, parent, async function(target, wikiLink) {
@@ -4449,7 +4771,7 @@ function discoveryView(content, graphOnly, pane) {
         box.value = source.id
         box.checked = picked === null || picked.includes(source.id)
         boxes.push(box)
-        var kind = source.importSource ? "Studio import · " + source.importSource : source.document ? "Document" : "MCP"
+        var kind = source.wiki ? "Current wiki · " + source.wiki.scope : source.importSource ? "Studio import · " + source.importSource : source.document ? "Document" : "MCP"
         el("span", kind + " · " + source.domain, entry).className = "muted"
         if (source.restriction) el("span", human(source.restriction), entry).className = "badge"
         box.onchange = function() {
@@ -4580,6 +4902,9 @@ function discoveryView(content, graphOnly, pane) {
     })
     var report = el("div", undefined, inputs)
     report.className = "discovery-estimate"
+    result.inventory.filter(item => item.methods).forEach(function(item) {
+      el("p", item.pages + " eligible pages · " + item.excluded + " excluded · " + item.batches + " batches · " + item.methods.join(", "), report)
+    })
     if (!result.eligible.length) {
       el("p", "No approved reads. Check source permissions or review the imported page for this run.", report)
     } else {
@@ -4601,6 +4926,8 @@ function discoveryView(content, graphOnly, pane) {
 
   // Keep the outcome and the next step visible before operational details.
   function renderRun(result) {
+    var profileStatus = content.querySelector(".discovery-profile-status")
+    if (profileStatus && result.runId) profileStatus.textContent = "Active · " + wiki.name + " · Run " + result.runId + " (" + result.status + ")"
     var counts = result.counts || {}
     var header = row(output)
     var badge = withIcon(el("span", human(result.status), header), STATE_ICONS[result.status] || "clock")
@@ -4706,6 +5033,21 @@ function discoveryView(content, graphOnly, pane) {
       ;(result.evidence || []).filter(o => c.evidence.includes(o.id))
         .forEach(function(o) {
           var citation = o.source + " / " + o.tool + " · " + o.lineage
+          if (o.passage) {
+            citation = o.page + " · Line " + o.line + " · " + o.revision.slice(0, 10)
+            button(links, "Open " + o.page, () => navigate("Pages", true, o.page), "pages")
+            el("p", "Passage " + o.passage.passageId, ids)
+            var excerpt = el("pre", "", body)
+            excerpt.className = "discovery-citation"
+            button(links, "Show line " + o.line, async function() {
+              var page = await StudioApi.wiki("page?path=" + encodeURIComponent(o.page))
+              if (!excerpt.isConnected || currentWiki !== wiki) return
+              var text = page.content.slice(o.passage.charStart, o.passage.charEnd)
+              var bytes = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text))
+              var hash = Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("")
+              excerpt.textContent = hash === o.passage.textHash ? text : "The cited line changed. Refresh this investigation."
+            }, "pages")
+          }
           if (o.imported) {
             el("p", "Imported revision " + o.imported.revision + " · reviewed by " + o.imported.reviewer + " (self-reported)", ids)
             citation = o.lineage + " · Line " + o.line + " · Reviewed by " + o.imported.reviewer + " (self-reported)"
@@ -4880,8 +5222,13 @@ function discoveryView(content, graphOnly, pane) {
     } catch (error) {
       if (!active()) return
       status.className = "error"
-      status.textContent = error.message === "run_missing" ?
-        "Run not found. Check the run ID or start a run from Sources." : error.message
+      var guidance = {
+        run_missing: "Run not found. Check the run ID or start a run from Sources.",
+        wiki_reindex_required: "Reindex this wiki in Maintenance, then preview again.",
+        wiki_refresh_required: "Wiki evidence changed. Reindex and refresh the run.",
+        scope_changed: "The profile changed. Choose a new run ID or restore the previous profile."
+      }
+      status.textContent = guidance[error.message] || error.message
     } finally {
       watching = false
       live.replaceChildren()
