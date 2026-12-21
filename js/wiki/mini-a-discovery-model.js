@@ -17,14 +17,23 @@ var MiniADiscoveryModel = (function() {
     check(isMap(config), "invalid_model")
     config = clone(config)
     var type = config.type
-    var name = config.model
+    // Bedrock reads its deployment and generation settings from options.
+    var provider = config
+    if (type === "bedrock") {
+      if (isUnDef(config.options)) config.options = {}
+      provider = config.options
+      check(isMap(provider), "invalid_model")
+      if (isUnDef(provider.model)) provider.model = config.model
+      if (isUnDef(provider.region)) provider.region = config.region
+    }
+    var name = provider.model
     check(isString(name) && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,191}$/.test(name), "invalid_model")
     var defaults = { openai: "https://api.openai.com", gemini: "https://generativelanguage.googleapis.com",
       anthropic: "https://api.anthropic.com" }
     var bedrock = type === "bedrock" && /anthropic\.|claude/.test(name)
     check(["openai", "ollama", "gemini", "anthropic"].includes(type) || bedrock, "unsupported_model")
     var endpoint = config.url || defaults[type]
-    if (bedrock && !endpoint && config.region) endpoint = "https://bedrock-runtime." + config.region + ".amazonaws.com"
+    if (bedrock && !endpoint && provider.region) endpoint = "https://bedrock-runtime." + provider.region + ".amazonaws.com"
     var uri = new java.net.URI(String(endpoint))
     check(uri.getHost() !== null && ["https", "http"].includes(String(uri.getScheme())), "invalid_model")
     var origin = String(uri.getScheme()) + "://" + String(uri.getHost()) + (uri.getPort() < 0 ? "" : ":" + uri.getPort())
@@ -50,9 +59,21 @@ var MiniADiscoveryModel = (function() {
 
   // Enforce an output cap on the provider request while retaining stricter configured limits.
   function bounded(config, outputTokens) {
-    var p = config.params || {}
+    var provider = config.type === "bedrock" ? config.options : config
+    var p = isDef(provider.params) ? provider.params : {}
     check(isMap(p), "invalid_model")
-    config.params = p
+    provider.params = p
+
+    // Converse can override max_tokens with either of these aliases.
+    if (config.type === "bedrock") {
+      var inference = p.inferenceConfig
+      var limits = [config.params?.max_tokens, p.max_output_tokens, inference?.maxTokens]
+      limits.forEach(function(limit) {
+        if (Number.isInteger(limit) && limit > 0) outputTokens = Math.min(outputTokens, limit)
+      })
+      delete p.max_output_tokens
+      if (isMap(inference)) delete inference.maxTokens
+    }
     var target = p
     var key = "max_tokens"
     if (config.type === "ollama") key = "num_predict"
@@ -79,11 +100,14 @@ var MiniADiscoveryModel = (function() {
     check(resolved && resolved.descriptor.recipient === model.recipient, "wiki_model_consent_required")
     var config = resolved.config
     var cap = bounded(config, model.outputTokens)
-    ;[config, config.params].forEach(function(params) {
+    var settings = [config, config.params]
+    if (config.type === "bedrock") settings.push(config.options, config.options.params)
+    settings.filter(isMap).forEach(function(params) {
       ;["tools", "tool_choice", "functions", "function_call", "messages", "input", "instructions", "system",
         "previous_response_id", "conversation", "stream", "debug", "debugCh", "mcp", "n", "best_of"].forEach(k => delete params[k])
     })
-    delete config.params.model
+    if (isMap(config.params)) delete config.params.model
+    if (config.type === "bedrock") delete config.options.params.model
     if (config.type === "gemini") config.params.generationConfig.candidateCount = 1
     var noJson = getEnv(model.role === "lc" ? "OAF_MINI_A_LCNOJSONPROMPT" : "OAF_MINI_A_NOJSONPROMPT")
     var plain = isDef(noJson) ? toBoolean(noJson) : config.type === "gemini"

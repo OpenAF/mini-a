@@ -46,10 +46,18 @@ jobs:
     var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
     loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
     loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    if (isDef(args.dryrun) && !["true", "false"].includes(String(args.dryrun).toLowerCase())) {
+      print(JSON.stringify({ ok: false, error: "invalid_dryrun" }))
+      exit(1)
+    }
+    if (isDef(args.discoverypolicy) && !["true", "false"].includes(String(args.discoverypolicy).toLowerCase())) {
+      print(JSON.stringify({ ok: false, error: "invalid_policy_flag" }))
+      exit(1)
+    }
     try {
       MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
       MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
-      if (["catalog", "profile"].includes(args.discoveryoperation) && isUnDef(args.dryrun) && isUnDef(args.discoverypolicy)) {
+      if (["catalog", "profile"].includes(args.discoveryoperation) && !toBoolean(args.dryrun) && !toBoolean(args.discoverypolicy)) {
         var cfg = new MiniAWikiOps(args).targetConfig()
         var request = MiniAWikiOps.parse(args.discoveryparams)
         request.confirm = String(args.confirm) === "true"
@@ -61,14 +69,6 @@ jobs:
       MiniADiscovery.defaults(args)
     } catch (e) {
       print(JSON.stringify({ ok: false, error: e.discoveryCode || "invalid_profile" }))
-      exit(1)
-    }
-    if (isDef(args.dryrun) && !["true", "false"].includes(String(args.dryrun).toLowerCase())) {
-      print(JSON.stringify({ ok: false, error: "invalid_dryrun" }))
-      exit(1)
-    }
-    if (isDef(args.discoverypolicy) && !["true", "false"].includes(String(args.discoverypolicy).toLowerCase())) {
-      print(JSON.stringify({ ok: false, error: "invalid_policy_flag" }))
       exit(1)
     }
     var runner = new MiniAWikiOps(args)

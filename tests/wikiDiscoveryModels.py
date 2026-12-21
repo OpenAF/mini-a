@@ -122,6 +122,9 @@ try {
 
 
 def exercise():
+    bounds = subprocess.check_output(["oaf", "-f", "tests/wikiDiscoveryBounds.js"], text=True, timeout=30)
+    assert "Discovery bounds PASS" in bounds, bounds
+
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         server.calls = []
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -139,6 +142,26 @@ def exercise():
                    OAF_LC_MODEL=f'(type: ollama, model: local, url: "{endpoint}", params: (num_predict: 128))')
         for key in ["MINIA_DISCOVERY_PROFILE", "MINIA_DISCOVERY_WIKI_MODEL", "OAF_MINI_A_WIKI_LEXICAL"]:
             env.pop(key, None)
+        # Exercise terminal routing before a managed profile exists.
+        cli = ["ojob", "utils/wikiDiscover.yaml", f"wikiroot={root}", "wikiaccess=rw"]
+        bedrock = dict(type="bedrock", options=dict(model="anthropic.claude-v2", region="eu-west-1"))
+        cli_env = dict(env, OAF_MODEL=json.dumps(bedrock))
+        for operation, flag, expected in [
+            ("catalog", "dryrun=false", "models"),
+            ("profile", "discoverypolicy=false", "profile"),
+            ("catalog", "dryrun=wrong", "invalid_dryrun"),
+            ("profile", "discoverypolicy=wrong", "invalid_policy_flag"),
+        ]:
+            cmd = cli + [f"discoveryoperation={operation}", 'discoveryparams={"action":"get"}', flag]
+            check = subprocess.run(cmd, text=True, capture_output=True, env=cli_env, timeout=30)
+            result = json.loads(check.stdout)
+            if expected.startswith("invalid_"):
+                assert check.returncode and result.get("error") == expected, result
+            else:
+                assert check.returncode == 0 and expected in result, result
+                if operation == "catalog":
+                    assert any(m["model"] == bedrock["options"]["model"] for m in result["models"]), result
+
         out = subprocess.check_output(["oaf", "-c", SCRIPT], text=True, env=env, timeout=100)
         results = {k: json.loads(v) for line in out.splitlines() if line.startswith("RESULT ")
                    for _, k, v in [line.split(" ", 2)]}

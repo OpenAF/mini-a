@@ -865,12 +865,15 @@ function __miniAReportedUsage(stats, requireCompleteTotal) {
   if (additional && isDef(input) && isDef(output)) total = Math.max(total, input + output)
   if (isArray(stats.rounds) && stats.rounds.length > 0) {
     var counts = {}
-    stats.rounds.forEach(function(round) {
-      var usage = __miniAReportedUsage(round, requireCompleteTotal)
+    // Strict accounting needs a consistent breakdown for every provider round.
+    for (var i = 0; i < stats.rounds.length; i++) {
+      var usage = __miniAReportedUsage(stats.rounds[i], requireCompleteTotal)
+      if (requireCompleteTotal && (!Number.isInteger(usage.input) || !Number.isInteger(usage.output) ||
+          usage.total !== usage.input + usage.output)) return {}
       Object.keys(usage).forEach(function(key) {
         if (isDef(usage[key])) counts[key] = (counts[key] || 0) + usage[key]
       })
-    })
+    }
     return counts
   }
   return { input: input, output: output, total: total }

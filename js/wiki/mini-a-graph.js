@@ -1027,13 +1027,19 @@ MiniAWikiGraph.prototype._currentEvidence = function(edge) {
 
 // Read a bounded set of local relationships and endpoint names under one shared reader lock.
 MiniAWikiGraph.prototype.groundedRelations = function(path, revision) {
-  var self = this
-  return (this._semanticByPage[path] || []).slice(0, 128)
-    .filter(edge => edge.props.revision === revision && !edge.props.supports && self._currentEvidence(edge))
-    .map(function(edge) {
-      return { from: edge.from, to: edge.to, type: edge.type, props: edge.props,
-        left: self._state.nodes[edge.from]?.props.name, right: self._state.nodes[edge.to]?.props.name }
-    })
+  var edges = this._semanticByPage[path] || []
+  var nodes = this._state.nodes
+  var current = []
+
+  // Deterministic mentions and stale assertions do not consume the model relationship limit.
+  for (var i = 0; i < edges.length && current.length < 128; i++) {
+    var edge = edges[i]
+    var props = edge.props
+    if (props.method !== "model" || props.revision !== revision || props.supports || !this._currentEvidence(edge)) continue
+    current.push({ from: edge.from, to: edge.to, type: edge.type, props: props,
+      left: nodes[edge.from]?.props.name, right: nodes[edge.to]?.props.name })
+  }
+  return current
 }
 
 // _semanticWork: per-build page facts computed once (hash, revision, sections with stable ids).
