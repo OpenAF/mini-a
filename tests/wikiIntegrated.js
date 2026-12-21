@@ -126,7 +126,21 @@ choices = [4, 1, 1]
 answers = ["Organization", "Tester", "Add class"]
 menu.runOperation("ontology.curate", false)
 expect(invoke("ontology.query", { subject: "Organization" }).edges[0].subject.kind === "type", "WikiMan class")
-choices = [7]
+// Check the identity review request without committing a change to this wiki.
+choices = [7, 0, 1]
+answers = ["Reviewer", "Different services"]
+var identity = menu.curate({
+  spec: function(id, query) {
+    expect(id === "ontology.query" && query.browse === "identities", query)
+    return query
+  },
+  execute: function() {
+    return { ok: true, snapshot: "snapshot", total: 1,
+      items: [{ id: "pair", name: "Service", decision: "auto", merged: true, pages: ["A.md", "B.md"] }] }
+  }
+})
+expect(identity.id === "pair" && identity.snapshot === "snapshot" && identity.decision === "separate", identity)
+choices = [8]
 try {
   menu.runOperation("ontology.curate", false)
   expect(false, "Back should cancel")

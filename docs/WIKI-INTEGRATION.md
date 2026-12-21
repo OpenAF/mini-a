@@ -605,8 +605,39 @@ Headers, fenced examples, indented code, generated Discovery snapshots and
 administrative index, log and AGENTS pages do not supply declarations. Pages
 with hidden HTML or code containers are conservatively skipped.
 
-The page identity scopes each local name. Two pages with the same spelling
-remain distinct. Aliases, directed mappings, source-specific evidence, cycles
+### Matching entities across pages
+
+Wiki-wide browsing groups exact, case-sensitive entity names across indexed
+pages. For example, `App requires Postgres` and `Postgres is a Database` on
+different pages share one Postgres node. Automatic matching requires one
+explicit type shared by every page that uses the name as a subject. Pages
+that only refer to the entity can join that definition. Missing sources,
+disputes, opposite mappings and conflicting types prevent automatic matching.
+Classes, aliases, independent manual entries and linked Discovery runs keep
+their own identities. The graph retains every claim and citation. A merged
+endpoint carries its original `localId` and `source` alongside the shared `id`.
+
+Select an entity in **Ontology → Wiki-wide → Evidence** to see matching pages.
+In **Edit mode**, use **Merge entities**, **Keep separate** or **Use automatic
+matching**. WikiMan offers **Resolve entities** in the manual edit menu.
+Each decision covers the exact set of pages shown and can be reversed in
+version history. Review again when the set changes. No rebuild is needed.
+
+For automation, query `ontology.query` with `{"browse":"identities"}` or
+`(browse: identities)`. Use the group ID and snapshot in `ontology.curate`.
+Choose `merge`, `separate` or `auto`.
+
+```json
+{"decision":"separate","id":"GROUP","snapshot":"SNAPSHOT","author":"Editor","note":"Different services"}
+```
+
+```slon
+(decision: separate, id: GROUP, snapshot: SNAPSHOT, author: Editor, note: "Different services")
+```
+
+Identical direct statements about an automatically matched subject can
+corroborate an answer across pages. Manual merging alone cannot establish
+a proof. Aliases, directed mappings, source-specific evidence, cycles
 and counterevidence use Discovery rules. The reader checks the declaration
 against its current passage before using it. It does not infer a production
 table read from a shared label or an executed workflow from documentation.

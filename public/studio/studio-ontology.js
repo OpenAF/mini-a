@@ -715,7 +715,7 @@ function ontologyView(content, pane) {
         var box = el("div", undefined, editor)
         box.className = "onto-version-change"
         var scope = change.before || change.after
-        el("small", scope.domain + " / " + scope.source, box)
+        el("small", scope.sources ? scope.sources.length + " wiki pages" : scope.domain + " / " + scope.source, box)
         if (change.before) describe(box, change.before, "− Current", "before")
         if (change.after) describe(box, change.after, "+ Restored", "after")
       })
@@ -888,17 +888,18 @@ function ontologyView(content, pane) {
   }
 
   // Bind the form to the displayed snapshot and keep drafts after validation failures.
-  function editRelationship(decision, claim, alias, kind) {
+  function editRelationship(decision, claim, alias, kind, identity) {
     if (changing || !stamp) return
     var ticket = serial
     reviewRequest++
     var params = { decision: decision, snapshot: stamp }
     var adding = decision === "add"
     var titles = { add: alias ? "Define alias" : "Add relationship", correct: "Correct relationship",
-      reject: "Reject relationship", restore: "Restore relationship" }
+      reject: "Reject relationship", restore: "Restore relationship",
+      merge: "Merge entities", separate: "Keep separate", auto: "Use automatic matching" }
     var declaration = ["Entity", "Class", "Predicate"].includes(kind) ? kind.toLowerCase() :
-      !adding && claim.predicate === "declaredAs" ? claim.object : undefined
-    var constraint = kind === "Constraint" || !adding && constraintNames.includes(claim.predicate)
+      !adding && claim?.predicate === "declaredAs" ? claim.object : undefined
+    var constraint = kind === "Constraint" || !adding && constraintNames.includes(claim?.predicate)
     if (kind) titles.add = "Create " + kind.toLowerCase()
     feedback.textContent = ""
     editor.replaceChildren()
@@ -952,6 +953,10 @@ function ontologyView(content, pane) {
           null, alias || preset ? claim?.subject || "" : adding ? "" : claim.object)
       }
       el("p", "Use identifiers of up to 64 letters, digits, hyphens or underscores. Manual statements are excluded from cited proofs.", editor).className = "muted"
+    } else if (identity) {
+      params.id = identity.id
+      el("p", identity.name + " · " + identity.pages.join(", "), editor)
+      el("p", "This applies to all listed pages. Manual merges cannot establish a cited answer.", editor)
     } else {
       el("p", decision === "reject" ? "Exclude this relationship from proofs. You can restore it later." :
         claim.state === "suppressed" ? "Undo the rejection." : "Discard the correction and return to the original relationship.", editor)
@@ -988,11 +993,12 @@ function ontologyView(content, pane) {
         var result = await StudioApi.wiki("knowledge/curate", "POST", { params: params, confirm: true })
         if (!active(ticket)) return
         if (!result.ok) throw new Error(result.error)
-        feedback.textContent = kind ? kind + " saved." : "Relationship saved."
+        feedback.textContent = identity ? "Entity matching saved." : kind ? kind + " saved." : "Relationship saved."
         show("Evidence")
-        await load(result.id)
+        await load(identity ? undefined : result.id, identity?.localId)
       } catch (error) {
         var errors = {
+          invalid_resolution: "Refresh the ontology and check that all sources are available.",
           hierarchy_cycle: "That parent would create a subclass cycle. Choose another class.",
           reserved_predicate: "Choose a new predicate name outside the built-in vocabulary.",
           predicate_in_use: "Remove or change the relationships and constraints using this predicate first.",
@@ -1220,7 +1226,7 @@ function ontologyView(content, pane) {
   }
 
   // Load compact edge pages. Never join pages from different assessments.
-  async function load(initial) {
+  async function load(initial, localId) {
     clear("Loading ontology…")
     var ticket = serial
     reload.disabled = true
@@ -1282,6 +1288,11 @@ function ontologyView(content, pane) {
         notice.textContent = "The selected relationship is unavailable in this snapshot. Load the run to browse all relationships."
         workspace.hidden = views.hidden = true
         return
+      }
+      // Keep focus on the same page occurrence when its shared identity changes.
+      if (localId) {
+        var occurrence = all.flatMap(link => [link.subject, link.object]).find(end => (end.localId || end.id) === localId)
+        if (occurrence) selected = occurrence.id
       }
       filter(initial)
     } catch (error) {
@@ -1629,6 +1640,26 @@ function ontologyView(content, pane) {
       else if (node.kind === "entity" && model.parents.has(selected)) kind = "Instance"
       el("p", (edge ? "Relationship" : kind) + " · " + origin.domain + " / " + (origin.sourceLabel || origin.source), inspector).className = "muted"
       if (!edge) {
+        // Include filtered pages in the review because decisions apply to the entire group.
+        if (wide && node.resolution) {
+          var match = node.resolution
+          var pages = new Set()
+          all.forEach(function(link) {
+            ;[link.subject, link.object].forEach(function(end) {
+              if (end.resolution?.id === match.id) pages.add(end.sourceLabel || end.source)
+            })
+          })
+          var identity = { id: match.id, name: node.value, pages: Array.from(pages).sort(), localId: node.localId || node.id }
+          var status = match.decision === "auto" ? match.merged ? "Matched automatically" : "Possible match" :
+            match.merged ? "Merged manually" : "Kept separate"
+          el("p", status + " · " + identity.pages.join(", "), inspector)
+          if (editing) {
+            var actions = row(inspector)
+            if (!match.merged) button(actions, "Merge entities", () => editRelationship("merge", null, false, null, identity))
+            if (match.decision !== "separate") button(actions, "Keep separate", () => editRelationship("separate", null, false, null, identity))
+            if (match.decision !== "auto") button(actions, "Use automatic matching", () => editRelationship("auto", null, false, null, identity))
+          }
+        }
         var relations = Array.from(model.incident.get(selected))
         related(inspector, "Relationships", relations, true)
         el("p", "Select a relationship to inspect its evidence and history.", inspector).className = "muted"

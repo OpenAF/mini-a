@@ -571,12 +571,13 @@ MiniAWikiMan.prototype.versionHistory = function(runner) {
 
 // Pick a visible relationship without copying opaque identifiers from the console.
 MiniAWikiMan.prototype.curate = function(runner) {
-  var decisions = ["add", "correct", "reject", "restore", "taxonomy", "suggestions", "versions"]
-  var decision = decisions[this.choose("Manual ontology edit", ["Add", "Correct", "Reject", "Restore", "Create taxonomy entry", "Review suggestions", "Version history", "Back"])]
+  var decisions = ["add", "correct", "reject", "restore", "taxonomy", "suggestions", "versions", "identities"]
+  var decision = decisions[this.choose("Manual ontology edit", ["Add", "Correct", "Reject", "Restore", "Create taxonomy entry", "Review suggestions", "Version history", "Resolve entities", "Back"])]
   if (!decision) throw new Error("cancelled")
   if (decision === "versions") return this.versionHistory(runner)
   if (decision === "suggestions") return this.reviewSuggestions(runner)
   var query = { browse: "index", limit: 30, offset: 0 }
+  if (decision === "identities") query.browse = "identities"
   var params = { decision: decision }
   var edge
   var predicates
@@ -591,6 +592,26 @@ MiniAWikiMan.prototype.curate = function(runner) {
     if (!query.offset) {
       predicates = page.predicates
       constraints = page.constraints
+    }
+    // Review the full source group before recording an identity override.
+    if (decision === "identities") {
+      if (page.partial) throw new Error("Refresh the ontology and check source access first.")
+      params.snapshot = page.snapshot
+      var names = page.items.map(item => item.name + " · " + (item.merged ? "merged" : "separate") + " · " + item.decision)
+      if (page.more) names.push("Next page")
+      var position = this.choose("Same-name entities (" + page.total + ")", names.concat("Back"))
+      if (position < 0 || position >= names.length) throw new Error("cancelled")
+      if (position === page.items.length) {
+        query.offset += page.items.length
+        continue
+      }
+      var group = page.items[position]
+      this.show(group)
+      var choices = ["merge", "separate", "auto"].filter(choice => choice !== group.decision)
+      params.decision = choices[this.choose("Apply to all listed pages", choices.concat("Back"))]
+      if (!params.decision) throw new Error("cancelled")
+      params.id = group.id
+      break
     }
     if (decision === "taxonomy") {
       var kinds = ["entity", "class", "subClassOf", "type", "predicate", "constraint"]

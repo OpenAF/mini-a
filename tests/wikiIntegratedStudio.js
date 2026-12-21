@@ -18,6 +18,32 @@ async function exercise() {
   try {
     await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
     await page.getByRole("button", { name: /Fixture ·/ }).click()
+    // Review the same entity across two wiki pages and reverse a split on mobile.
+    if (process.env.WIKI_IDENTITY_TEST) {
+      await button("Ontology").click()
+      await button("Edit mode").click()
+      var panel = page.locator(".onto-inspector")
+      var form = page.locator(".onto-editor")
+      await panel.getByText(/Matched automatically.*Billing.md.*Portal.md/).waitFor()
+      await capture("matched")
+      await panel.getByRole("button", { name: "Keep separate" }).click()
+      await form.getByLabel(/Author/).fill("Tester")
+      await form.getByLabel("Reason").fill("Separate meanings")
+      await form.getByRole("button", { name: "Keep separate" }).click()
+      await panel.getByText(/Kept separate/).waitFor()
+      await page.emulateMedia({ colorScheme: "dark" })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await button("Evidence").click()
+      await capture("separate")
+      await panel.getByRole("button", { name: "Use automatic matching" }).click()
+      await form.getByLabel(/Author/).fill("Tester")
+      await form.getByLabel("Reason").fill("Same invoice")
+      await form.getByRole("button", { name: "Use automatic matching" }).click()
+      await panel.getByText(/Matched automatically/).waitFor()
+      assert.deepEqual(errors, [])
+      console.log("Studio entity review passed")
+      return
+    }
     await page.getByLabel("Search mode").selectOption("Ask")
     await page.getByLabel("Search pages").fill("Is Bill a Document?")
     await button("Search").click()

@@ -522,6 +522,7 @@ var MiniAWikiOntology = (function() {
     var events = log.events
     var head = events.length
     var visible = new Set(original.claims.map(c => c.id))
+    data.groups.forEach(group => visible.add(group.id))
     events.forEach(function(e) {
       if (e.decision === "add" && (!e.anchor || visible.has(e.anchor))) visible.add(e.id)
     })
@@ -564,6 +565,10 @@ var MiniAWikiOntology = (function() {
       var map = new Map()
       graph.claims.forEach(c => map.set(c.id, { subject: c.subject, predicate: c.predicate, object: c.object,
         state: c.state, source: c.source, domain: c.domain }))
+      graph.groups.forEach(function(group) {
+        map.set(group.id, { subject: group.name, predicate: "identity", object: group.decision,
+          state: group.merged ? "merged" : "separate", sources: group.sources })
+      })
       return map
     }
     var before = values(data)
@@ -597,14 +602,87 @@ var MiniAWikiOntology = (function() {
     return { ok: true, decision: "rollback", version: events.length, target: target, changed: out.changes.length }
   }
 
+  // Resolve only visible wiki entities. Page-local claims remain the unit of evidence and editing.
+  function resolveEntities(data, events) {
+    var names = new Map()
+    var decisions = new Map()
+    var mappings = new Map()
+    var conflicts = new Set()
+    var groups = data.groups = new Map()
+    var members = data.members = new Map()
+    events.forEach(function(event) {
+      if (event.identity) decisions.set(event.id, event.decision)
+    })
+    data.claims.forEach(function(c) {
+      if (c.runId || c.domain !== "wiki" || !c.source.startsWith("page:") || c.targetSource ||
+          !["documented", "disputed"].includes(c.state)) return
+      // Opposite mappings can be documented independently on different pages.
+      if (c.predicate === "mapsTo" || c.predicate === "notMapsTo") {
+        var pair = JSON.stringify([c.subject, c.object])
+        if (mappings.has(pair) && mappings.get(pair) !== c.predicate) {
+          conflicts.add(c.subject)
+          conflicts.add(c.object)
+        }
+        mappings.set(pair, c.predicate)
+      }
+      rules.endpoints(c).forEach(function(node, side) {
+        if (node.kind !== "entity") return
+        if (!names.has(node.value)) names.set(node.value, new Map())
+        var sources = names.get(node.value)
+        if (!sources.has(node.source)) sources.set(node.source, { id: node.id, types: new Set() })
+        var entry = sources.get(node.source)
+        if (c.state === "disputed") entry.disputed = true
+        if (!side) {
+          entry.subject = true
+          if (c.predicate === "type") entry.types.add(c.object)
+        }
+      })
+    })
+
+    // A reference can inherit one clear definition. Independent subjects need matching explicit types.
+    names.forEach(function(sources, name) {
+      if (sources.size < 2) return
+      var entries = Array.from(sources.values())
+      var types = new Set()
+      entries.forEach(entry => entry.types.forEach(type => types.add(type)))
+      var automatic = !data.missing && !conflicts.has(name) && types.size === 1 &&
+        entries.every(entry => !entry.disputed && (!entry.subject || entry.types.size === 1))
+      var id = sha256(JSON.stringify(entries.map(entry => entry.id).sort()))
+      var decision = decisions.get(id) || "auto"
+      var merged = decision === "merge" || decision === "auto" && automatic
+      var group = { id: id, name: name, decision: decision, merged: merged, automatic: automatic,
+        sources: Array.from(sources.keys()).sort() }
+      groups.set(id, group)
+      entries.forEach(entry => members.set(entry.id, group))
+    })
+  }
+
+  // Keep the original endpoint available for source filters, evidence inspection and reversals.
+  function resolvedEdge(data, claim) {
+    var edge = MiniADiscovery.typedEdge(claim)
+    if (!data.members || claim.runId) return edge
+    ;[edge.subject, edge.object].forEach(function(node) {
+      var group = data.members.get(node.id)
+      if (!group) return
+      node.resolution = { id: group.id, decision: group.decision, merged: group.merged, automatic: group.automatic }
+      if (group.merged) {
+        node.localId = node.id
+        node.id = "urn:mini-a:wiki:entity:" + group.id
+      }
+    })
+    return edge
+  }
+
   // Replay only edits whose original source is still visible. Never persist copied observations.
   function curate(ctx, data, action, p) {
     var log = editLog(ctx)
-    if (!log.events.length && action !== "curate" && action !== "query" && action !== "status") return
+    if (!["answer", "query", "curate", "status"].includes(action) && !log.events.length) return
     var index = Object.create(null)
     var history = Object.create(null)
     data.claims.forEach(c => index[c.id] = c)
-    activeEvents(log).forEach(function(event) {
+    var active = activeEvents(log)
+    active.forEach(function(event) {
+      if (event.identity) return
       if (!history[event.id]) history[event.id] = []
       history[event.id].push(event)
     })
@@ -660,6 +738,7 @@ var MiniAWikiOntology = (function() {
         c.reason = "independent_target_required"
       }
     })
+    if (browsing || action === "answer") resolveEntities(data, active)
     if (!browsing) return
     taxonomy(data)
     data.snapshot = sha256(JSON.stringify([ctx.pin.generation, data.claims, log.events, log.reviews]))
@@ -676,6 +755,16 @@ var MiniAWikiOntology = (function() {
     check(p.snapshot === data.snapshot, "revision_conflict")
     check(isString(p.author) && p.author.trim() && p.author.length <= 80 &&
       isString(p.note) && p.note.trim() && p.note.length <= 500, "invalid_attribution")
+    // A decision applies only to this exact set of source identities.
+    if (["merge", "separate", "auto"].includes(p.decision)) {
+      check(Object.keys(p).every(k => ["decision", "snapshot", "id", "author", "note"].includes(k)), "invalid_params")
+      var group = data.groups.get(p.id)
+      check(group && !data.missing && group.decision !== p.decision, "invalid_resolution")
+      log.events.push({ identity: true, id: group.id, decision: p.decision, author: p.author.trim(),
+        note: p.note.trim(), recorded: now() })
+      storeEdits(ctx, log)
+      return { ok: true, id: group.id, decision: p.decision }
+    }
     if (["approve", "dismiss", "reopen"].includes(p.decision)) return decideSuggestion(ctx, data, p, log, index)
     check(["add", "correct", "reject", "restore"].includes(p.decision), "invalid_decision")
     var adding = p.decision === "add"
@@ -775,8 +864,17 @@ var MiniAWikiOntology = (function() {
     data.evidence.forEach(function(o) {
       if (o.page && !o.runId) labels[o.source] = o.page
     })
+    if (p.browse === "identities") {
+      check(Object.keys(p).every(k => ["browse", "offset", "limit"].includes(k)), "invalid_params")
+      out.total = data.groups.size
+      out.items = Array.from(data.groups.values()).slice(start, start + limit).map(function(group) {
+        return Object.assign({}, group, { pages: group.sources.map(source => labels[source] || source) })
+      })
+      out.more = start + out.items.length < out.total
+      return out
+    }
     out.edges = rows.slice(start, start + limit).map(function(c) {
-      var edge = MiniADiscovery.typedEdge(c)
+      var edge = resolvedEdge(data, c)
       if (c.violations) edge.violations = c.violations.length
       if (c.added) {
         edge.added = true
@@ -835,7 +933,19 @@ var MiniAWikiOntology = (function() {
     })
     var sources = {}
     rows.forEach(c => sources[[c.domain, c.source].join("/")] = true)
-    if (Object.keys(sources).length !== 1) return { status: rows.length ? "ambiguous" : "unknown", claims: [] }
+    if (!rows.length) return { status: "unknown", claims: [] }
+    if (Object.keys(sources).length !== 1) {
+      // Only corroborated direct statements qualify. Never infer a proof from a manual merge.
+      var first = rows[0]
+      var group = data.members && data.members.get(rules.endpoints(first)[0].id)
+      if (!group || !group.automatic || !group.merged || query.object || first.predicate === "aliasOf" ||
+          !rows.every(c => !c.runId && c.state === "documented" && c.predicate === first.predicate &&
+            c.object === first.object && group.sources.includes(c.source)) ||
+          query.instanceOf && (first.predicate !== "type" || first.object !== query.instanceOf)) {
+        return { status: "ambiguous", claims: [] }
+      }
+      return { status: "supported", claims: rows }
+    }
     if (rows.some(c => c.state === "disputed")) return { status: "disputed", claims: rows.filter(c => c.state === "disputed") }
     // Keep source ambiguity and disputes above. Only explicit curation can remove a sibling from a proof.
     function retained(c) {
@@ -1062,7 +1172,7 @@ var MiniAWikiOntology = (function() {
           return { id: o.id, runId: o.runId, source: o.source, page: o.page, line: o.line,
             revision: o.revision, passage: o.passage, tool: o.tool }
         })
-        out.claims = proof.claims.map(MiniADiscovery.typedEdge)
+        out.claims = proof.claims.map(c => resolvedEdge(data, c))
         out.answer = out.status === "disputed" ? "Conflicting evidence. The relationship is unresolved." :
           proof.claims.map(c => c.subject + " " + c.predicate + " " + c.object +
             " [" + c.evidence.map(id => ids.indexOf(id) + 1).join(", ") + "]").join("\n")

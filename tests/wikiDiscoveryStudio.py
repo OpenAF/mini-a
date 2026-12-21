@@ -62,6 +62,8 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
         from wikiIntegratedCases import fixture, DOMAINS
         wiki = root/"wiki"
         (wiki/"Billing.md").write_text(fixture(DOMAINS[0])[0])
+        if os.getenv("WIKI_IDENTITY_TEST"):
+            (wiki/"Portal.md").write_text("Portal requires INV12\n")
         env["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(wiki), wikiontology=True,
             wikiunifiedretrieval=True, wikidiscoverygaps="review", runs=[]))
         subprocess.run(["oaf", "-c", 'load("js/wiki/mini-a-wiki.js");var w=new MiniAWikiManager('
@@ -163,7 +165,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
             assert not server.trace
         elif integrated:
             subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
-            assert len(advisor.requests) == 4 and not server.trace
+            assert len(advisor.requests) == (0 if os.getenv("WIKI_IDENTITY_TEST") else 4) and not server.trace
         elif ontology:
             wikiStudioOntology.browser(base, env, server, manual)
         else:
