@@ -717,6 +717,7 @@ var MiniADiscovery = (function() {
     var state = JSON.parse(io.readFileString(path))
     requireSafe(state.version === 1, "unsupported_version")
     requireSafe(state.scope === policy.fingerprint && state.root === policy.root, "scope_changed")
+    requireSafe(!state.deleted, "run_deleted")
     if (policy.retentionSeconds) {
       requireSafe(!state.purged, "retention_expired")
       requireSafe(isNumber(state.retainUntil) && state.retainUntil <= state.started + policy.retentionSeconds * 1000, "invalid_retention")
@@ -735,6 +736,65 @@ var MiniADiscovery = (function() {
     }
     maintenance.trim(state, policy)
     return state
+  }
+
+  // Keep the run list local. Never return goals, evidence, credentials or store paths.
+  function runInfo(policy, state, path, linked) {
+    var id = state.runId
+    requireSafe(identifier(id) && path === policy.store + "/" + sha256(policy.root + "/" + id) + ".json" &&
+      isNumber(state.started) && ["running", "paused", "completed", "cancelled"].includes(state.status), "invalid_run")
+    var blocked
+    if (linked.includes(id) || [policy.maintenance, policy.assist, policy.enrichment].some(grant => grant && grant.runId === id)) {
+      blocked = "run_linked"
+    } else if (!["completed", "cancelled"].includes(state.status)) {
+      blocked = "run_active"
+    } else if (state.reservation || state.uncertain || state.approval) {
+      blocked = "run_unsettled"
+    } else if (state.publishPending || state.publication && state.publication.pending) {
+      blocked = "publication_pending"
+    }
+    return { runId: id, started: state.started, status: state.status, blocked: blocked, revision: sha256(JSON.stringify(state)) }
+  }
+
+  // Only current-scope checkpoints can be selected. A stale document can still be cleaned up.
+  function savedRuns(cfg, policy, p) {
+    requireSafe(isMap(p) && !Object.keys(p).length, "invalid_parameters")
+    var linked = MiniAWikiManager.integrationSettings(cfg, policy.root).runs || []
+    var items = []
+    io.listFiles(policy.store).files.forEach(function(entry) {
+      if (!/^[a-f0-9]{64}\.json$/.test(entry.filename)) return
+      var path = policy.store + "/" + entry.filename
+      if (!new java.io.File(path).isFile()) return
+      try {
+        var state = read(path, policy)
+        if (policy.enrichment && policy.enrichment.runId !== state.runId) return
+        items.push(runInfo(policy, state, path, linked))
+      } catch (e) {
+        // Other wikis, expired leases and malformed records do not belong in this picker.
+      }
+    })
+    requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
+    items.sort((a, b) => b.started - a.started || a.runId.localeCompare(b.runId))
+    return { ok: true, runs: items, control: policy.control === true && cfg.access === "rw",
+      fixedId: policy.enrichment && policy.enrichment.runId }
+  }
+
+  // Delete only the confirmed checkpoint. Keep the hashed filename occupied to prevent replay.
+  function deleteRun(cfg, policy, p) {
+    requireSafe(policy.control === true && cfg.access === "rw", "control_denied")
+    requireSafe(isMap(p) && Object.keys(p).length === 2 && identifier(p.runId) && isString(p.revision), "invalid_parameters")
+    requireSafe(!policy.enrichment || policy.enrichment.runId === p.runId, "enrichment_denied")
+    return locked(policy, function() {
+      requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
+      var path = policy.store + "/" + sha256(policy.root + "/" + p.runId) + ".json"
+      var state = read(path, policy)
+      var linked = MiniAWikiManager.integrationSettings(cfg, policy.root).runs || []
+      var info = runInfo(policy, state, path, linked)
+      requireSafe(info.revision === p.revision, "revision_conflict")
+      requireSafe(!info.blocked, info.blocked)
+      save(path, { version: 1, root: state.root, scope: state.scope, deleted: true })
+      return { ok: true, runId: p.runId, deleted: true }
+    })
   }
 
   // Project only bounded identifiers from a fixed structured result.
@@ -1838,7 +1898,8 @@ var MiniADiscovery = (function() {
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    if (isDef(p.createOnly)) requireSafe(action === "start" && p.createOnly === true, "invalid_parameters")
     if (isDef(p.generation)) requireSafe(["pause", "cancel"].includes(action) && isNumber(p.generation), "invalid_generation")
     if (Object.prototype.hasOwnProperty.call(p, "sources")) {
       requireSafe(["start", "refresh"].includes(action) && isArray(p.sources), "invalid_sources")
@@ -2003,6 +2064,7 @@ var MiniADiscovery = (function() {
 
     // A normal repeat start returns the existing receipt without source requests.
     if (action === "start" && io.fileExists(path)) {
+      requireSafe(!p.createOnly, "already_started")
       // A racing manual start owns its own publication recovery.
       requireSafe(!trigger, "revision_conflict")
       var existing = current()
@@ -2495,6 +2557,8 @@ var MiniADiscovery = (function() {
       var policy = profile(cfg)
       requireSafe(!policy.agent, "worker_only")
       var deadline = now() + policy.seconds * 1000
+      if (action === "runs") return savedRuns(cfg, policy, params)
+      if (action === "delete") return deleteRun(cfg, policy, params)
       if (action === "preview" || action === "policy") {
         var p = params || {}
         requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "goal", "calls", "sources"].indexOf(k) >= 0), "invalid_parameters")

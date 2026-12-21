@@ -45,6 +45,8 @@ jobs:
 - name: Operate discovery
   exec: |
     var binding = global.__discoveryOperator
+    // A single-run grant cannot enumerate or delete saved checkpoints.
+    if (["runs", "delete"].includes(args.action)) return { ok: false, error: "scope_denied" }
     if (!isString(binding.runId) || !binding.grants.includes(args.action)) return { ok: false, error: "scope_denied" }
     try {
       var params = isDef(args.parameters) ? args.parameters : {}

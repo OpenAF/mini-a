@@ -651,8 +651,8 @@ For model-guided discovery across the wiki and named MCP connections, see
 Register the wiki with write access. Open **Discovery → Configure**, keep
 **Current wiki**, select the scope and exclusions, and review execution limits.
 Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**
-opens the same editor. In **Sources**, preview the scope, enter a run ID
-and optional focus, then confirm **Start discovery**. Review disputed claims
+opens the same editor. In **Sources**, preview the scope, enter an optional
+focus, then confirm **Start discovery**. Review disputed claims
 and open the cited lines in **Findings**. See the [interactive guide](WIKI-DISCOVERY.md#configure-discovery-interactively)
 for import, rollback, private audiences, reindexing and optional model consent.
 
@@ -676,20 +676,50 @@ preview, copy or download. See
 [Create a starter profile](WIKI-DISCOVERY.md#create-a-starter-profile).
 
 With a [matching public profile](WIKI-DISCOVERY.md#configure-an-isolated-pilot),
-administrators can open **Discovery → Sources**. Choose a new run ID, select
+administrators can open **Discovery → Sources**. Choose **New run**, select
 sources and preview the permitted reads. Confirm **Start discovery** to
 collect evidence. **Run overview** shows progress and unresolved questions.
 Use **Findings** to inspect citations, **History** to review corrections and
 **Actions** to manage runs or download results. See the
 [operator guide](WIKI-DISCOVERY.md#operator-interfaces) for limits and controls.
 
+The **Run** selector opens the newest saved run for this wiki and active profile.
+Links to a specific run and approved imports keep their target. When there are
+no runs, Studio prepares the first draft automatically. **New run** generates
+an ID locally. To name it yourself, use **Advanced options → Custom run ID**.
+Previewing does not save a run. Use **Refresh evidence** to add a snapshot to
+an existing run. Graph → **Explore discovery evidence** uses the same selector.
+
+**Delete run** permanently removes the selected run's saved findings,
+corrections and snapshots after confirmation. The ID remains reserved.
+Published pages, import approvals and downloads remain. Finish or cancel active
+runs first. Studio protects unresolved reservations, pending publication and
+runs bound to automation or wiki integrations.
+
 ### Ontology
 
-When Discovery is enabled, open **Ontology** beside **Discovery**. Enter a saved
-run ID and choose **Load run**, or use **Open in ontology** on a relationship in
+When Discovery is enabled, open **Ontology** beside **Discovery**. Choose a saved
+run in **Run**, or use **Open in ontology** on a relationship in
 **Discovery → Findings**. **Snapshot** switches between the current assessment
 and retained generations of the same run. Source, relationship and status filters
 apply to the tree and graph. A source filter includes links in either direction.
+
+With **Wiki-wide** scope and write access, **Update from pages** refreshes
+changed pages while keeping investigation decisions. Two additional actions
+are available when a local ontology exists.
+
+- **Restart ontology** discards the saved projection and investigation decisions,
+  then extracts relationships from current indexed pages. Each pass handles up
+  to 100 pages. Choose **Update from pages** while pages remain pending.
+- **Delete ontology** removes the saved projection and decisions. A later update
+  or configured automatic maintenance can recreate it.
+
+**Warning** — Both actions are irreversible and require confirmation. Previously
+reviewed questions may return. Studio refuses changes during a reserved
+investigation or if the saved revision has changed. Wiki pages, the search
+index, graph data and Discovery runs remain intact. Linked runs can still
+supply relationships. A single-run ontology comes from that run's evidence
+and has no separate saved projection to delete.
 
 - **Explorer** groups concepts by domain and source. Expand a class or search for
   an instance or alias. Only documented parent relationships form branches.

@@ -509,6 +509,13 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 .discovery-toolbar > label { flex: 0 1 auto; flex-direction: row; align-items: center; font-size: 13px; }
 .discovery-toolbar input { width: 14em; }
 .discovery-toolbar select { width: 13em; }
+.discovery-toolbar > .discovery-picker, .onto-controls > .discovery-picker { flex: 1 1 22em; min-width: 0; grid-column: 1 / -1; }
+.discovery-picker select { flex: 1; min-width: 0; max-width: 100%; }
+.discovery-run-info { flex-basis: 100%; grid-column: 1 / -1; margin: 0; }
+.discovery-run-info:empty, .ontology-feedback:empty { display: none; }
+dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--error); overflow-wrap: anywhere; }
+.studio-danger p { line-height: 1.55; }
+.studio-danger .row { justify-content: flex-end; }
 .discovery-panel .discovery-compact { padding: 0; margin: 12px 0; border: 0; background: none; }
 .discovery-compact > .row:last-child { margin: 0; }
 .discovery-compact:not(:has([data-open=true])) { display: flex; align-items: center; gap: 16px; }

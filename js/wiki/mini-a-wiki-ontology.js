@@ -468,6 +468,28 @@ var MiniAWikiOntology = (function() {
       data.missing++
       return answer(ctx, data, p)
     }
+    // Bind destructive actions to the exact local projection, including review decisions.
+    var reset = action === "delete" || action === "restart"
+    var metadata
+    if (reset || action === "status" || action === "query" && p.browse === "index" && !p.offset) {
+      metadata = {
+        revision: sha256(JSON.stringify(state)),
+        saved: io.fileExists(ctx.file),
+        pages: Object.keys(state.pages).length,
+        decisions: Object.keys(state.decisions).length,
+        reserved: Object.values(state.decisions).includes("reserved")
+      }
+    }
+    if (reset) {
+      check(metadata.saved && metadata.revision === p.revision, "revision_conflict")
+      check(!metadata.reserved, "investigation_reserved")
+      if (action === "delete") {
+        java.nio.file.Files.delete(new java.io.File(ctx.file).toPath())
+        return { ok: true, deleted: true }
+      }
+      // Build in memory. Only replace the old generation once extraction succeeds.
+      state = { version: 1, wiki: pin.catalog.wikiId, pages: {}, decisions: {} }
+    }
     var eligible = []
     Object.keys(pin.catalog.pages).forEach(function(path) {
       check(now() < ctx.deadline, "time_limit")
@@ -477,28 +499,32 @@ var MiniAWikiOntology = (function() {
           engine._constraints(page, { applicability: p.applicability }) &&
           engine._active(page, pending, __, ctx.deadline, __, __, pin)) eligible.push(page)
     })
-    if (action === "reconcile") return refresh(wm, state, ctx.file, engine, pin, eligible)
+    if (action === "reconcile" || action === "restart") return refresh(wm, state, ctx.file, engine, pin, eligible)
     data = collect(wm, state, pin, eligible, ctx.deadline)
     if (isUnDef(p.applicability)) linked(ctx, data)
     if (action === "answer") return answer(ctx, data, p)
     data.snapshot = sha256(JSON.stringify([pin.generation, data.claims]))
     if (action === "status") {
-      return { ok: true, snapshot: data.snapshot, pending: data.missing, claims: data.claims.length,
+      return { ok: true, snapshot: data.snapshot, local: metadata, pending: data.missing, claims: data.claims.length,
         documented: data.claims.filter(c => c.state === "documented").length }
     }
-    if (action === "query") return browse(data, p)
+    if (action === "query") {
+      var result = browse(data, p)
+      if (metadata) result.local = metadata
+      return result
+    }
     return review(ctx, data, action, p)
   }
 
   // Never hold the Wiki writer or a retrieval pin during an investigative call.
   function execute(wm, settings, action, p) {
-    var write = ["reconcile", "review", "investigate"].includes(action)
+    var write = ["reconcile", "review", "investigate", "delete", "restart"].includes(action)
     var ctx = { wm: wm, settings: settings, deadline: now() + (write ? 30000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
     var lock
     try {
-      var fields = { reconcile: [], status: [], gaps: [], investigate: [], review: ["id", "revision", "decision"],
+      var fields = { reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: [], investigate: [], review: ["id", "revision", "decision"],
         answer: ["question", "applicability"],
         query: ["id", "subject", "predicate", "object", "domain", "source", "applicability", "offset", "limit", "browse"] }
       check(isArray(fields[action]) && isMap(p) && Object.keys(p).every(k => fields[action].includes(k)), "invalid_params")

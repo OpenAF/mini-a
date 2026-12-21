@@ -1293,14 +1293,22 @@ function outcome(parent, result) {
   technical(result,parent);
 }
 
-async function studioDialog(title, initial, confirmation) {
+async function studioDialog(title, initial, confirmation, danger) {
   const previous = document.activeElement, dialog = el("dialog", undefined, document.body), form = el("form", undefined, dialog);
   form.method = "dialog"; const heading = el("h3", title, form); heading.id = "studio-dialog-title"; dialog.setAttribute("aria-labelledby", heading.id);
+  if (danger) {
+    var warning = el("p", danger.message, form)
+    warning.id = "studio-dialog-warning"
+    dialog.setAttribute("aria-describedby", warning.id)
+    dialog.classList.add("studio-danger")
+  }
   let input;
   if (!confirmation) { const label = el("label", title, form); input = el("input", undefined, label); input.value = initial || ""; input.required = true; }
   const row = el("div", undefined, form); row.className = "row";
   const cancel = withIcon(el("button", "Cancel", row), "cross"); cancel.value = "cancel"; cancel.type = "button"; cancel.onclick = () => dialog.close("cancel");
-  const accept = withIcon(el("button", confirmation ? "Confirm" : "Continue", row), "check"); accept.value = "accept";
+  var accept = withIcon(el("button", danger ? danger.label : confirmation ? "Confirm" : "Continue", row), "check")
+  accept.value = "accept"
+  if (danger) accept.classList.add("danger")
   const result = new Promise(resolve => dialog.addEventListener("close", () => { const value = dialog.returnValue === "accept" ? confirmation ? true : input.value : confirmation ? false : null; dialog.remove(); previous?.focus(); resolve(value); }, { once: true }));
   dialog.showModal(); (input || cancel).focus(); if (input) input.select(); return result;
 }
@@ -1328,11 +1336,11 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
   if (wiki.discoveryManaged || wiki.discovery || wiki.investigations) {
     navButton(nav, "Discovery", () => navigate("Discovery", true, undefined,
-      activeView === "Ontology" ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
+      activeView === "Ontology" && currentOntologyRun() ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
   }
   if (wiki.discovery || wiki.ontology) {
     navButton(nav, "Ontology", () => navigate("Ontology", true, undefined,
-      wiki.ontology && activeView !== "Discovery" ? "@wiki" : currentOntologyRun())).dataset.view = "Ontology"
+      activeView === "Discovery" && currentOntologyRun() || (wiki.ontology ? "@wiki" : undefined))).dataset.view = "Ontology"
   }
   StudioIndicators.crumb(wiki.name, wiki.id)
   StudioIndicators.alert(false)
@@ -4827,7 +4835,43 @@ async function graphBuildControls(content, dream) {
   refresh()
 }
 
-// Keep configuration and evidence within the current authenticated wiki view.
+// A draft ID is local until the user confirms a start.
+function newDiscoveryId() {
+  var stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")
+  var suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), n => n.toString(16).padStart(2, "0")).join("")
+  return "run-" + stamp + "-" + suffix
+}
+
+// Use the same scoped list for Discovery, Graph and the single-run Ontology view.
+async function loadDiscoveryRuns(select, preferred, allowDraft, imported) {
+  var token = StudioApi.token
+  var session = StudioApi.mcpSession
+  var result = await knowledgeRead("runs", {}, true)
+  if (!result.ok) throw new Error(result.error)
+  if (!select.isConnected || token !== StudioApi.token || session !== StudioApi.mcpSession) return
+  select.replaceChildren()
+  result.runs.forEach(function(item) {
+    var label = item.runId + " · " + human(item.status) + " · " + new Date(item.started).toLocaleString()
+    el("option", label, select).value = item.runId
+  })
+  if (preferred && !result.runs.some(item => item.runId === preferred)) {
+    if (imported && allowDraft) {
+      result.draft = preferred
+    } else {
+      el("option", preferred + " · Unavailable", select).value = preferred
+    }
+  } else if (!result.runs.length && allowDraft && result.control) {
+    result.draft = result.fixedId || newDiscoveryId()
+  }
+  if (result.draft) el("option", "New · " + result.draft, select).value = result.draft
+  if (preferred) select.value = preferred
+  if (!select.options.length) el("option", "No saved runs", select).value = ""
+  select.disabled = !select.value
+  select.dataset.discoveryRun = result.draft ? "draft" : "true"
+  return result
+}
+
+// Keep the selected run independent of the action and its form.
 function discoveryView(content, graphOnly, pane) {
   var wiki = currentWiki
   var session = StudioApi.mcpSession
@@ -4838,8 +4882,19 @@ function discoveryView(content, graphOnly, pane) {
   toolbar.classList.add("discovery-toolbar")
   var sections = row(toolbar)
   var previous = /^run\/([A-Za-z0-9_-]+)$/.exec(pane || "")
-  var run = field(toolbar, "Run ID", null, approved ? approved[2] : previous ? previous[1] : "default")
-  run.dataset.discoveryRun = "true"
+  var run = field(toolbar, "Run", ["Loading runs…"])
+  run.parentElement.className = "discovery-picker"
+  run.disabled = true
+  var saved
+  var draft
+  var generated
+  var token = StudioApi.token
+  var version = navigationVersion
+  var attached = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
+    version === navigationVersion && token === StudioApi.token
+  var create = button(toolbar, "New run", newRun, "play")
+  var remove = button(toolbar, "Delete run", deleteRun)
+  create.hidden = remove.hidden = true
   var operations = {
     preview: ["Preview sources", "search"], start: ["Start discovery", "play"], status: ["Check status", "refresh"],
     query: ["Search findings", "search"], history: ["Load history", "clock"], policy: ["Check permissions", "lock"],
@@ -4879,6 +4934,104 @@ function discoveryView(content, graphOnly, pane) {
   var preview
   var tabs = {}
   var sourceList
+  var info = el("p", "", toolbar)
+  info.className = "muted discovery-run-info"
+  info.setAttribute("role", "status")
+  var receipt = el("p", "", toolbar)
+  receipt.className = "discovery-run-info"
+  receipt.setAttribute("role", "status")
+
+  // Keep the destructive action unavailable for protected or unfinished runs.
+  function runControls() {
+    if (!saved) return
+    var selected = saved.runs.find(item => item.runId === run.value)
+    var reasons = {
+      run_active: "Cancel or finish this run before deleting it.",
+      run_linked: "This run is used by a configured integration or automation.",
+      run_unsettled: "This run has an unsettled reservation.",
+      publication_pending: "Finish publication before deleting this run."
+    }
+    create.hidden = graphOnly || !saved.control || !!saved.fixedId
+    remove.hidden = graphOnly || !saved.control || !selected
+    remove.disabled = !!selected?.blocked
+    info.textContent = !remove.hidden && selected.blocked ? reasons[selected.blocked] : ""
+    if (!run.value) info.textContent = "No saved runs. Start a run in Discovery to explore its findings."
+    run.dataset.discoveryRun = draft ? "draft" : "true"
+    Array.from(operation.options).forEach(function(option) {
+      var name = option.value
+      if (name && name !== "policy") option.disabled = name === "start" ? !draft || !saved.control :
+        !selected || name !== "export" && !saved.control
+    })
+    Object.keys(tabs).forEach(function(key) {
+      if (key !== "preview") tabs[key].disabled = !selected
+    })
+    if (graphOnly) submit.disabled = !selected
+    var profile = content.querySelector(".discovery-profile-status")
+    var last = saved.runs[0]
+    if (profile) profile.textContent = "Active · " + wiki.name +
+      (last ? " · Last run " + last.runId + " (" + last.status + ")" : " · No runs yet")
+  }
+
+  // Discard all run-specific form state when changing the selection.
+  function selectRun() {
+    receipt.textContent = ""
+    revision = undefined
+    picked = approved && run.value === approved[2] ? [approved[1]] : null
+    draft = saved.draft && run.value === saved.draft
+    runControls()
+    if (graphOnly || draft || !run.value) {
+      choose(graphOnly ? "query" : "preview")
+      runControls()
+    } else {
+      openView("status")
+    }
+  }
+
+  // Regenerating a draft never dispatches a read or a write.
+  function newRun() {
+    if (pending || !saved?.control) return
+    if (saved.draft) Array.from(run.options).find(item => item.value === saved.draft)?.remove()
+    generated = saved.draft = newDiscoveryId()
+    el("option", "New · " + generated, run).value = generated
+    run.value = generated
+    selectRun()
+  }
+
+  // Confirm the exact checkpoint and reselect from a fresh inventory after deletion.
+  async function deleteRun() {
+    var item = saved?.runs.find(entry => entry.runId === run.value)
+    if (pending || !item || item.blocked) return
+    pending = true
+    var controls = panel.querySelectorAll("button:enabled, select:enabled, input:enabled")
+    controls.forEach(control => control.disabled = true)
+    try {
+      var accepted = await studioDialog("Delete run " + item.runId + " from " + wiki.name + "?", "", true, {
+        label: "Delete run",
+        message: "This permanently deletes findings, corrections and all snapshots for this run. Its ID stays reserved. Published pages, import approvals and downloads remain. This cannot be undone."
+      })
+      if (!accepted || !attached()) return
+      receipt.textContent = "Deleting run…"
+      var result = await request("delete", { runId: item.runId, revision: item.revision }, true, true)
+      if (!attached()) return
+      if (!result.ok) throw new Error("Run changed or is protected. Reopen Discovery and check its status.")
+      output.replaceChildren()
+      live.replaceChildren()
+      status.textContent = ""
+      var next = await loadDiscoveryRuns(run, undefined, true)
+      if (!attached()) return
+      saved = next
+      generated = saved.draft
+    } catch (error) {
+      if (attached()) receipt.textContent = result?.deleted ?
+        "Run deleted. Reopen Discovery to reload saved runs." : error.message
+      return
+    } finally {
+      controls.forEach(control => control.disabled = false)
+      pending = false
+    }
+    selectRun()
+    receipt.textContent = "Deleted " + item.runId + "."
+  }
 
   // Keep the main action and selected tab aligned with the visible form.
   function showAction(name) {
@@ -4909,7 +5062,7 @@ function discoveryView(content, graphOnly, pane) {
     host.textContent = "Checking configured sources…"
     try {
       // Share the Studio request queue with the adjacent investigation list for offline reads only.
-      var policy = wiki.investigations ? await knowledgeRead("policy", {}) : await request("policy", {}, false, true)
+      var policy = await knowledgeRead("policy", {}, true)
       if (!active()) return
       if (!policy.ok) throw new Error(policy.error)
       host.replaceChildren()
@@ -4917,9 +5070,7 @@ function discoveryView(content, graphOnly, pane) {
         host.textContent = "No sources configured. Add a source to the Discovery profile and reopen this wiki."
         return
       }
-      Array.from(operation.options).forEach(function(option) {
-        option.disabled = !policy.control && !["", "policy", "export"].includes(option.value)
-      })
+      runControls()
       if (action === "start" && !policy.control) {
         host.textContent = "Discovery is read-only. Choose Sources to preview access."
         return
@@ -4967,10 +5118,31 @@ function discoveryView(content, graphOnly, pane) {
     if (["preview", "start"].includes(action)) {
       el("h4", "Choose sources", inputs)
       el("p", action === "preview" ? "Find relationships and check their evidence. Preview lists available reads without running tools or changing the wiki." :
-        "Start a bounded run with the selected sources. Reuse a run ID to open its existing results.", inputs).className = "muted"
+        "Start a new run with the selected sources.", inputs).className = "muted"
+      if (draft && !saved.fixedId && (!approved || approved[2] !== saved.draft)) {
+        var custom = field(tuning, "Custom run ID", null, saved.draft === generated ? "" : saved.draft)
+        custom.placeholder = generated
+        custom.maxLength = 64
+        custom.oninput = function() {
+          var id = custom.value.trim() || generated
+          var option = run.selectedOptions[0]
+          if (saved.runs.some(item => item.runId === id) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) || /^(constructor|prototype)$/i.test(id)) {
+            custom.setCustomValidity("Use a new ID of up to 64 letters, numbers, underscores or hyphens, starting with a letter or number.")
+            return
+          }
+          custom.setCustomValidity("")
+          saved.draft = option.value = id
+          option.textContent = "New · " + id
+        }
+      }
       sourceList = el("div", undefined, inputs)
       sourceList.className = "discovery-sources"
       sourcePicker(sourceList)
+    }
+    if (run.value && !draft) {
+      var selectedId = field(tuning, "Selected run ID", null, run.value)
+      selectedId.readOnly = true
+      selectedId.onfocus = () => selectedId.select()
     }
     var main = row(inputs)
     if (action === "refresh") fields.sources = field(main, "Source IDs (comma separated)")
@@ -5077,9 +5249,11 @@ function discoveryView(content, graphOnly, pane) {
       var total = result.maxCalls + (result.maxCalls === 1 ? " read" : " reads")
       var publication = result.publish ? "Documented findings may be published to the wiki." : "Markdown publication is off."
       el("p", "Up to " + total + " · " + result.seconds + " seconds. " + (result.control ? publication : "Read only."), report)
-      if (result.control) {
+      if (result.control && draft) {
         showAction("start")
         if (result.requireApproval) el("p", "This run pauses for approval before reading.", report)
+      } else if (result.control) {
+        el("p", "Choose New run to start separately, or Refresh evidence to update the selected run.", report)
       }
     }
     if (result.modelRole) {
@@ -5096,8 +5270,6 @@ function discoveryView(content, graphOnly, pane) {
 
   // Keep the outcome and the next step visible before operational details.
   function renderRun(result) {
-    var profileStatus = content.querySelector(".discovery-profile-status")
-    if (profileStatus && result.runId) profileStatus.textContent = "Active · " + wiki.name + " · Run " + result.runId + " (" + result.status + ")"
     var counts = result.counts || {}
     var header = row(output)
     var badge = withIcon(el("span", human(result.status), header), STATE_ICONS[result.status] || "clock")
@@ -5221,7 +5393,7 @@ function discoveryView(content, graphOnly, pane) {
       var links = row(body)
       ;(result.evidence || []).filter(o => c.evidence.includes(o.id))
         .forEach(function(o) {
-          var citation = o.source + " / " + o.tool
+          var citation = o.source + " / " + o.tool + (o.lineage ? " · " + o.lineage : "")
           if (o.excerpt) el("pre", o.excerpt, body)
           if (o.witness) {
             el("strong", o.witness.page || o.witness.source + " / " + o.witness.tool, body)
@@ -5350,9 +5522,11 @@ function discoveryView(content, graphOnly, pane) {
 
   // Suppress stale completions and duplicate submissions, including during approval.
   async function dispatch() {
-    if (pending || submit.disabled) return
+    if (pending || submit.disabled || !saved) return
+    var invalid = tuning.querySelector("input:invalid")
+    if (invalid) return invalid.reportValidity()
     pending = true
-    var task = action === "preview" && preview?.control && preview.eligible.length ? "start" : action
+    var task = draft && action === "preview" && preview?.control && preview.eligible.length ? "start" : action
     var write = !["preview", "policy", "status", "history", "query", "export"].includes(task)
     var token = StudioApi.token
     var version = navigationVersion
@@ -5368,7 +5542,8 @@ function discoveryView(content, graphOnly, pane) {
       var params = JSON.parse(advanced.value)
       if (!params || Array.isArray(params) || typeof params !== "object") throw new Error("Provide a JSON object.")
       params.runId = run.value.trim()
-      if (!params.runId) throw new Error("Enter a run ID.")
+      if (task === "start") params.createOnly = true
+      if (!params.runId && !["policy", "preview"].includes(task)) throw new Error("Select a saved run.")
       if (sourceList) {
         if (!picked?.length) throw new Error("Choose at least one source.")
         if ("sources" in params) throw new Error("Choose sources with the checkboxes and remove sources from the additional parameters.")
@@ -5399,9 +5574,18 @@ function discoveryView(content, graphOnly, pane) {
       if (!active()) return
       status.textContent = task === "preview" ? "Checking available reads…" : write ? "Updating run…" : "Loading…"
       if (["start", "refresh", "resume"].includes(task)) watch(params.runId, () => watching && active())
-      var result = await request(task, params, write, false)
+      var result = ["status", "history", "policy"].includes(task) ? await knowledgeRead(task, params, true) :
+        await request(task, params, write, false)
       if (!active()) return
       if (!result.ok) throw new Error(result.error)
+      var selected = saved.runs.find(item => item.runId === params.runId)
+      if (write || task === "status" && selected && (selected.status !== result.status || selected.started !== result.generation)) {
+        watching = false
+        var updated = await loadDiscoveryRuns(run, params.runId, false)
+        if (!active()) return
+        saved = updated
+        draft = false
+      }
       if (write && typeof result.calls === "number") {
         action = "status"
         configure()
@@ -5417,17 +5601,21 @@ function discoveryView(content, graphOnly, pane) {
       if (!active()) return
       status.className = "error"
       var guidance = {
-        run_missing: "Run not found. Check the run ID or start a run from Sources.",
+        run_missing: "Run unavailable. Select another saved run or choose New run.",
+        run_deleted: "This run was deleted. Choose New run to start again.",
+        already_started: "That ID is already in use or reserved. Choose New run or enter a different ID.",
         wiki_reindex_required: "Reindex this wiki in Maintenance, then preview again.",
         wiki_refresh_required: "Wiki evidence changed. Reindex and refresh the run.",
         scope_changed: "The profile changed. Choose a new run ID or restore the previous profile."
       }
-      status.textContent = guidance[error.message] || error.message
+      status.textContent = write && result?.ok ? "Run updated. Reopen Discovery to reload saved runs." :
+        guidance[error.message] || error.message
     } finally {
       watching = false
       live.replaceChildren()
       pending = false
       elements.forEach(item => item.disabled = false)
+      if (active()) runControls()
     }
   }
 
@@ -5448,20 +5636,36 @@ function discoveryView(content, graphOnly, pane) {
     })
   }
   var fromOntology = /^history\/([A-Za-z0-9_-]+)\/([a-f0-9]{64})$/.exec(pane || "")
-  if (fromOntology && !graphOnly) {
-    run.value = fromOntology[1]
-    openView("history")
-  } else {
-    configure()
-  }
   operation.onchange = () => choose(operation.value || "preview")
   form.oninput = function() {
     if (action === "preview" && preview) clearPreview()
   }
-  run.oninput = function() {
-    revision = undefined
-    if (fields.revision) fields.revision.value = ""
-    if (fields.approval) fields.approval.value = ""
-    clearPreview()
+  run.onchange = selectRun
+
+  // Explicit links take precedence over the most recent saved run.
+  async function initializeRuns() {
+    form.hidden = true
+    operation.disabled = true
+    sections.querySelectorAll("button").forEach(control => control.disabled = true)
+    status.textContent = "Loading runs…"
+    try {
+      var preferred = approved ? approved[2] : previous ? previous[1] : fromOntology ? fromOntology[1] : undefined
+      saved = await loadDiscoveryRuns(run, preferred, !graphOnly, !!approved)
+      if (!attached()) return
+      generated = saved.draft
+      operation.disabled = false
+      sections.querySelectorAll("button").forEach(control => control.disabled = false)
+      if (fromOntology && !graphOnly) {
+        runControls()
+        openView("history")
+      } else {
+        selectRun()
+      }
+    } catch (error) {
+      if (!attached()) return
+      status.textContent = "Cannot load saved runs. " + error.message
+      button(status, "Retry", initializeRuns, "refresh")
+    }
   }
+  return initializeRuns()
 }

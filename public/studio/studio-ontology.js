@@ -1,6 +1,6 @@
 // As with background reads, a short Studio lock can delay a read. Never retry a mutation.
-async function knowledgeRead(op, params) {
-  var path = wikiPath(op === "policy" ? "discovery/policy" : "knowledge/" + op)
+async function knowledgeRead(op, params, discovery) {
+  var path = wikiPath((discovery ? "discovery/" : "knowledge/") + op)
   var token = StudioApi.token
   var version = navigationVersion
   for (var attempt = 0; ; attempt++) {
@@ -120,8 +120,8 @@ function investigationQueue(parent) {
 
 // Keep run selection in the active view. No evidence is stored across sessions.
 function currentOntologyRun() {
-  var id = document.querySelector("#view [data-discovery-run]")?.value.trim()
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) ? id : "default"
+  var id = document.querySelector('#view [data-discovery-run="true"]')?.value.trim()
+  return id && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) ? id : undefined
 }
 
 // Relationships retain the engine's direction and role-specific identifiers.
@@ -260,7 +260,7 @@ function ontologyView(content, pane) {
   var session = StudioApi.mcpSession
   var token = StudioApi.token
   var version = navigationVersion
-  var route = String(pane || "default").split("/")
+  var route = String(pane || "").split("/")
   var root = el("div", undefined, content)
   root.className = "ontology"
   var controls = row(root)
@@ -268,30 +268,93 @@ function ontologyView(content, pane) {
   var wide = wiki.ontology && (!wiki.discovery || !pane || route[0] === "@wiki")
   if (wiki.ontology && wiki.discovery) {
     var scope = field(controls, "Scope", ["Wiki-wide", "Discovery run"], wide ? "Wiki-wide" : "Discovery run")
-    scope.onchange = () => navigate("Ontology", true, undefined, scope.value === "Wiki-wide" ? "@wiki" : "default")
+    scope.onchange = () => navigate("Ontology", true, undefined, scope.value === "Wiki-wide" ? "@wiki" : "@runs")
   }
-  var run = field(controls, "Run ID", null, route[0])
+  var run = field(controls, "Run", [wide ? "@wiki" : "Loading runs…"])
+  if (!wide) run.options[0].value = ""
+  run.parentElement.className = "discovery-picker"
   run.parentElement.hidden = !!wide
-  run.dataset.discoveryRun = "true"
+  run.disabled = true
   var generation = field(controls, "Snapshot", ["Current"])
   generation.parentElement.hidden = !!wide
   var source = field(controls, "Source", ["All sources"])
   var relation = field(controls, "Relationship", ["All relationships"])
   var state = field(controls, "Status", ["All statuses"])
-  var reload = button(controls, wide ? "Refresh" : "Load run", () => load(), "refresh")
+  var reload = button(controls, wide ? "Refresh" : "Load run", () => loadRuns(run.value), "refresh")
+  if (!wide && wiki.access === "rw") {
+    var manage = button(controls, "Manage run in Discovery", function() {
+      navigate("Discovery", true, undefined, run.value ? "run/" + run.value : undefined)
+    }, "open")
+    manage.title = "This ontology comes from a Discovery run. Start a new run or delete the selected run in Discovery."
+    manage.disabled = true
+  }
+  var local
+  var changing = false
   if (wide && wiki.access === "rw") {
-    var rebuild = button(controls, "Update from pages", async function() {
-      rebuild.disabled = true
-      var ticket = serial
-      try {
-        var r = await StudioApi.wiki("knowledge/reconcile", "POST", { params: {}, confirm: true })
-        if (!active(ticket)) return
-        if (!r.ok) return clear("Update unavailable. Check the V2 index and pending writes.")
-        await load()
-      } finally {
-        rebuild.disabled = false
+    var maintenance = row(root)
+    var update = button(maintenance, "Update from pages", () => changeOntology("reconcile"), "sync")
+    var restart = button(maintenance, "Restart ontology", () => changeOntology("restart"), "refresh")
+    restart.classList.add("danger")
+    var remove = button(maintenance, "Delete ontology", () => changeOntology("delete"))
+    var feedback = el("p", "", root)
+    feedback.setAttribute("role", "status")
+    feedback.className = "ontology-feedback"
+  }
+
+  // Destructive actions apply only to the local wiki projection, never to a linked run.
+  function maintenanceState() {
+    if (!maintenance) return
+    update.disabled = changing || reload.disabled
+    restart.hidden = remove.hidden = !local?.saved
+    restart.disabled = remove.disabled = update.disabled || !!local?.reserved
+    if (local?.reserved) feedback.textContent = "An investigation is reserved. Resolve it before restarting or deleting the ontology."
+  }
+
+  // Hold the displayed revision across confirmation. Recheck it under the wiki writer lock.
+  async function changeOntology(action) {
+    if (changing || reload.disabled) return
+    var ticket = serial
+    var params = {}
+    var deleting = action === "delete"
+    var label = deleting ? "Delete ontology" : "Restart ontology"
+    changing = true
+    maintenanceState()
+    try {
+      if (action !== "reconcile") {
+        if (!local?.saved || local.reserved) return
+        params.revision = local.revision
+        var warning = "This permanently removes the saved ontology for " + local.pages + (local.pages === 1 ? " page" : " pages") +
+          " and " + local.decisions + (local.decisions === 1 ? " investigation decision." : " investigation decisions.") +
+          " This cannot be undone. " +
+          (local.decisions ? "Previously reviewed questions can return to the queue. " : "") +
+          (deleting ? "Later updates or automatic maintenance can recreate it. " :
+            "Studio will rebuild from current indexed pages, up to 100 pages in this pass. ") +
+          "Wiki pages, graph data and Discovery runs stay intact. Linked runs can still contribute relationships."
+        if (!await studioDialog(label + " for " + wiki.name + "?", "", true, { message: warning, label: label }) || !active(ticket)) return
       }
-    }, "sync")
+      reload.disabled = true
+      feedback.textContent = deleting ? "Deleting ontology…" : "Updating ontology…"
+      var result = await StudioApi.wiki("knowledge/" + action, "POST", { params: params, confirm: true })
+      if (!active(ticket)) return
+      if (!result.ok) throw new Error(result.error)
+      feedback.textContent = deleting ? "Saved ontology deleted." :
+        (action === "restart" ? "Ontology restarted. " : "Ontology updated. ") + result.statements +
+          (result.statements === 1 ? " statement · " : " statements · ") +
+          result.skipped + " skipped." + (result.pending ? " " + result.pending + " pages pending. Choose Update from pages to continue." : "")
+      await load()
+    } catch (error) {
+      if (!active(ticket)) return
+      var errors = {
+        revision_conflict: "The ontology changed. Refresh before trying again.",
+        investigation_reserved: "An investigation is reserved. Resolve it before trying again.",
+        pending_writes: "Finish pending wiki writes before trying again."
+      }
+      feedback.textContent = errors[error.message] || "Operation unavailable. Refresh and check the wiki index and write access."
+    } finally {
+      changing = false
+      if (active(ticket)) reload.disabled = false
+      maintenanceState()
+    }
   }
   var notice = el("p", undefined, root)
   notice.setAttribute("role", "status")
@@ -403,8 +466,8 @@ function ontologyView(content, pane) {
 
   // Avoid returning raw server errors, paths or stale content.
   function failed(error) {
-    var missing = error.message === "run_missing"
-    clear(missing ? "No run with this ID. Enter a saved run ID or start a run in Discovery." :
+    var missing = ["run_missing", "run_deleted"].includes(error.message)
+    clear(missing ? "Run unavailable. Choose a saved run or start a run in Discovery." :
       "This snapshot is unavailable or changed. Check access and load the run again.")
     if (missing) button(notice, "Open Discovery", () => navigate("Discovery"), "graph")
   }
@@ -415,6 +478,26 @@ function ontologyView(content, pane) {
     control.disabled = false
   }
 
+  // Retain explicit links, including historical claim selections.
+  async function loadRuns(id, initial) {
+    if (wide) {
+      if (feedback) feedback.textContent = ""
+      return load(initial)
+    }
+    clear("Loading saved runs…")
+    reload.disabled = run.disabled = true
+    if (manage) manage.disabled = true
+    var ticket = serial
+    try {
+      await loadDiscoveryRuns(run, id === "@runs" ? undefined : id, false)
+      if (!active(ticket)) return
+      if (manage) manage.disabled = false
+      await load(initial)
+    } catch (error) {
+      if (active(ticket)) clear("Cannot load saved runs. Choose Load run to retry.")
+    }
+  }
+
   // Load compact edge pages. Never join pages from different assessments.
   async function load(initial) {
     clear("Loading ontology…")
@@ -422,11 +505,14 @@ function ontologyView(content, pane) {
     reload.disabled = true
     var generations
     try {
-      if (!run.value.trim()) return clear("Enter a Discovery run ID.")
+      local = undefined
+      maintenanceState()
+      if (!wide && !run.value) return clear("No saved runs. Start a run in Discovery.")
       var page
       do {
         page = await request({ browse: "index", offset: all.length })
         if (!active(ticket)) return
+        if (wide && !stamp) local = page.local
         if (stamp && stamp !== page.snapshot) throw new Error("revision_conflict")
         stamp = page.snapshot
         generations = page.generations
@@ -474,6 +560,8 @@ function ontologyView(content, pane) {
       filter(initial)
     } catch (error) {
       if (active(ticket)) failed(error)
+    } finally {
+      maintenanceState()
     }
   }
 
@@ -899,13 +987,10 @@ function ontologyView(content, pane) {
   }
 
   // Changes of context discard old data immediately, before the next request.
-  run.oninput = function() {
+  run.onchange = function() {
     time = undefined
     selected = undefined
-    clear("Load this run to explore its ontology.")
-  }
-  run.onkeydown = function(event) {
-    if (event.key === "Enter" && !reload.disabled) load()
+    load()
   }
   generation.onchange = function() {
     time = Number(generation.value) || undefined
@@ -918,7 +1003,7 @@ function ontologyView(content, pane) {
     }
   })
   search.oninput = () => drawTree(false)
-  load(route[1])
+  loadRuns(route[0], route[1])
 }
 
 

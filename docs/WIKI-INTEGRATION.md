@@ -96,8 +96,9 @@ per-reader ACL inside Markdown. An applicability filter omits external runs.
   provides no additional tools. No control operations are added to either server.
 * JavaScript callers use `wm.answer(question)` or `wm.ontology("query", { subject: "INV12" })`.
   WikiOps uses the identical payloads via `wiki.answer`, `ontology.query`,
-  `ontology.status`, `ontology.gaps`, `ontology.reconcile`, `ontology.review`
-  and `ontology.investigate`. The last three require writable access and confirmation.
+  `ontology.status`, `ontology.gaps`, `ontology.reconcile`, `ontology.review`,
+  `ontology.investigate`, `ontology.restart` and `ontology.delete`. The last five
+  require writable access and confirmation.
   Filter query edges by subject, object, predicate, domain or source. Use offset
   and limit up to 500 edges per page, then `{browse:"detail", id:edge.claim}`.
   Restart paging if the snapshot changes.
@@ -200,6 +201,14 @@ reservation. No daemon is installed. Publish Markdown only through the existing
 reviewed Discovery workflow.
 
 ## Disable or recover
+
+For an existing, readable local projection, [Studio → Wiki-wide Ontology](WIKI-STUDIO.md#ontology)
+offers **Restart ontology** and **Delete ontology**. Both permanently discard
+investigation decisions. Restart extracts from current indexed pages in the
+usual bounded pass. Delete leaves the projection absent until a later update.
+WikiOps callers must pass the `local.revision` returned by `ontology.status`
+as `params.revision`. Outstanding investigation reservations block both operations.
+The actions preserve Markdown, search and graph data, and linked Discovery runs.
 
 Stop external ticks, unset the two integration and capture environment switches,
 disable explicit options and restart long-lived clients. Existing Markdown,

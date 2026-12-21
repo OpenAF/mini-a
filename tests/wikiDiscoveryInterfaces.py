@@ -77,7 +77,10 @@ def exercise(path, server):
         catalog = subprocess.check_output(["oaf", "-c",
             'load("js/wiki/mini-a-wikiops.js");print(JSON.stringify(MiniAWikiOps.catalog.filter(o=>o.id.startsWith("discovery.")).map(o=>o.id.slice(10))))'],
             text=True, timeout=30)
-        assert sorted(actions) == sorted(json.loads(catalog.strip().splitlines()[-1])) and len(actions) == 15
+        # Listing and deleting checkpoints are outside the bound STDIO contract.
+        local = {"runs", "delete"}
+        assert not local.intersection(actions) and len(actions) == 15
+        assert set(actions) | local == set(json.loads(catalog.strip().splitlines()[-1]))
 
         def call(action, **args):
             result = rpc("tools/call", {"name": tool["name"], "arguments": dict(action=action, **args)})

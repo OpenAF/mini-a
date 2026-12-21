@@ -97,6 +97,10 @@ MiniAWikiOps.catalog = (function() {
   add("ontology.query", "Ontology", "Browse assertions", false)
   add("ontology.status", "Ontology", "Check freshness", false)
   add("ontology.reconcile", "Ontology", "Refresh from current Wiki passages", true)
+  add("ontology.restart", "Ontology", "Restart wiki ontology", true, [["revision", "Ontology revision from status"]], {},
+    "Permanently discard existing ontology and investigation decisions. Rebuild from current indexed pages.")
+  add("ontology.delete", "Ontology", "Delete wiki ontology", true, [["revision", "Ontology revision from status"]], {},
+    "Permanently delete local ontology and investigation decisions. Wiki pages and Discovery runs remain.")
   add("ontology.gaps", "Ontology", "Review investigations", false)
   add("ontology.review", "Ontology", "Decide investigation", true,
     [["id", "Gap ID"], ["revision", "Queue revision"], ["decision", "approved, deferred or dismissed"]])
@@ -157,6 +161,10 @@ MiniAWikiOps.catalog = (function() {
     add("absorb." + op, "Ingestion & absorption", "Absorption: " + op, op !== "show", [["id", "Plan ID"]], {}, op === "delete" || op === "cancel" ? "Deletes the plan, not previously written pages. Pending recovery plans cannot be deleted." : "")
   })
   // Discovery controls pass through the same primary-wiki mutation gates.
+  add("discovery.runs", "Discovery", "List saved runs", false)
+  add("discovery.delete", "Discovery", "Delete a saved run", true,
+    [["runId", "Run ID"], ["revision", "Revision from saved runs"]], {},
+    "Permanently delete findings and history. The ID stays reserved and published pages remain.")
   ;["policy", "preview", "start", "refresh", "status", "pause", "resume", "cancel", "redirect", "clarify", "correct", "review", "query", "history", "export"].forEach(function(action) {
     var write = ["policy", "preview", "status", "query", "history", "export"].indexOf(action) < 0
     var fields = action === "preview" || action === "policy" ? [] : [["runId", "Run ID", "default"]]

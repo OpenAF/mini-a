@@ -25,7 +25,8 @@ failures, see the [phase 0 baseline](WIKI-DISCOVERY-BASELINE.md).
    For a wiki-only run use **Autonomous exploration** in Studio or the general
    profile settings in WikiMan. Leave sharing disabled and select **Discover
    topics and Graph V2 concepts** for local extraction without model calls.
-4. Preview sources and start with a new run ID. Leave the goal blank for broad
+4. Preview sources and start a run. Studio supplies a fresh ID for **New run**
+   and prepares the first draft automatically. Leave the goal blank for broad
    discovery or ask a question such as “Which habitats occur in both catalogs
    and our field notes?” Review coverage, gaps, tentative matches and citations
    in **Findings** and **Ontology**. A completed run can have incomplete coverage.
@@ -278,7 +279,8 @@ through their environment. The directory is configured only at startup.
    counts, exclusions, extraction methods and workload. If `wiki_reindex_required`
    appears, use Studio Maintenance or Wiki Manager **Indexes & storage → Reindex**.
    Repeat the preview after adding, moving or deleting files outside Mini-A.
-6. Start with a new run ID and optional focus. Words matching page paths rank
+6. In Studio, choose **New run** for a fresh ID or use the first draft.
+   Enter an optional focus. Words matching page paths rank
    those pages first. Resume paused work with the same ID. Local extraction
    checkpoints batches of up to 16 pages and pauses after 100 tasks per pass.
    A changed selection or indexed revision requires a fresh investigation.
@@ -523,7 +525,7 @@ you changed its environment and reopen the wiki after editing the profile.
    behaviour. For prose such as “Payment may require verification”, choose
    **Add a tentative relationship** and enter its line, `Payment`, `requires`
    and `Verification`. This remains a candidate. Nothing is preselected.
-3. Enter a self-reported reviewer ID and a fresh run ID. **Approve for
+3. Enter a self-reported reviewer ID and keep or edit the generated run ID. **Approve for
    Discovery** saves a local receipt. Studio opens Discovery with that run
    and source selected. Choose **Preview sources** and check for
    `manual/document` under **Available reads and exclusions**.
@@ -965,8 +967,10 @@ selects a fresh named run. The default ID is `default`.
 | Operation suffix | Use |
 | --- | --- |
 | policy | Inspect effective settings and local restrictions offline. |
+| runs | List saved runs for the current wiki and profile, newest first. Each entry includes a revision and a deletion restriction when applicable. |
+| delete | Supply an explicit runId and its revision from runs. Permanently remove the confirmed run and all its snapshots, retaining an ID reservation. |
 | preview | Inspect eligibility, skipped sources and call ceiling without investigation or writes. |
-| start | Optional goal, introduction, deferral and a reduced calls ceiling. A repeated ID returns the existing receipt. |
+| start | Optional goal, introduction, deferral and a reduced calls ceiling. A repeated ID returns the existing receipt unless createOnly is true, as in Studio. |
 | status | Inspect budget, deadline, observations, pending questions and publication. |
 | pause, resume, cancel | Use another process while a call is running. Pause allows an in-flight reply to finish. Cancel discards it. Resume keeps the original deadline. |
 | redirect, clarify | Set goal and optionally calls for an active queue. Clarify can also defer a question. Use refresh for a new investigation. |
@@ -1016,9 +1020,13 @@ invalidates the old scope. Preview again and start with a fresh ID.
 Redirect ranks remaining tasks. Refresh accepts new context. Resume checks
 the queue and ceilings before increasing an eligible call budget.
 
-In Studio, open **Discovery** on a matching public wiki with an administrator
-session. Use a fresh **Run ID** for a new investigation. Reusing an existing
-ID with the same scope returns the saved run.
+In [Wiki Studio](WIKI-STUDIO.md#discovery), open **Discovery** on a matching public
+wiki with an administrator session. The **Run** selector opens the newest run by
+default. **New run** generates an ID, with a custom ID available under
+**Advanced options**. **Delete run** removes only finished or cancelled
+runs without active dependencies. Published Markdown, import approvals and
+downloads remain. Deleted IDs cannot be reused in the same wiki store.
+The single-run STDIO servers do not expose listing or deletion.
 
 - **Sources** lists the local profile. Select sources, optionally enter a goal
   and choose **Preview sources**. Review eligible reads, exclusions and limits.

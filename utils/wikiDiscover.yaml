@@ -78,7 +78,10 @@ jobs:
     var explicit = isDef(args.discoveryoperation)
     if (explicit && !toBoolean(args.discoverypolicy) && !toBoolean(args.dryrun)) action = String(args.discoveryoperation)
     var params = MiniAWikiOps.parse(args.discoveryparams)
-    if (isUnDef(params.runId)) params.runId = args.runid || "default"
+    if (action !== "runs" && isUnDef(params.runId)) {
+      if (isDef(args.runid)) params.runId = args.runid
+      else if (action !== "delete") params.runId = "default"
+    }
     if (isDef(args.discoverygoal)) params.goal = args.discoverygoal
     if (isDef(args.discoverycalls)) params.calls = Number(args.discoverycalls)
     if (["start", "refresh"].includes(action) && isDef(args.discoveryintro)) params.introduction = args.discoveryintro

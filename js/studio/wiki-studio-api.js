@@ -208,7 +208,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       WikiStudio.authorize(role, "admin")
       this.registry.verify(w)
       var operation = p[5]
-      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile"].includes(operation), 400, "invalid_operation", "Unknown operation")
+      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile", "restart", "delete"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
       var runner = this.discoveryRunner(w)
       var spec = runner.spec(operation === "answer" ? "wiki.answer" : "ontology." + operation, body.params || {})
