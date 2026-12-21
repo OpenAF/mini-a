@@ -1,5 +1,6 @@
 """Loopback web -> OpenAF MCP transport regression. No provider or external MCP required."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -127,12 +128,12 @@ oJob("{tmp}/fixture.yaml", {json.dumps(options)})
     env = dict(os.environ, OAF_MODEL=model, OAF_LC_MODEL=model, OAF_VAL_MODEL=model, OAF_DECIDE_MODEL=model, OAF_VISUAL_MODEL=model)
     users = [(str(uuid.uuid4()), 'secret-alpha'), (str(uuid.uuid4()), 'secret-beta')]
 
-    def request(route, session, token=None, **data):
+    def request(route, session_id, token=None, **data):
         headers = {'Content-Type': 'application/json', 'X-Mini-A-Token': 'fixture-web', 'X-Route': 'private-route'}
         if token:
             headers['Token'] = token
             headers['Authorization'] = 'Bearer ' + token
-        payload = json.dumps(dict(uuid=session, **data)).encode()
+        payload = json.dumps(dict(uuid=session_id, **data)).encode()
         req = urllib.request.Request(base + route, data=payload, headers=headers)
         with urllib.request.urlopen(req, timeout=15) as response:
             raw = response.read().decode()
@@ -152,7 +153,7 @@ oJob("{tmp}/fixture.yaml", {json.dumps(options)})
                 receipt = request('prompt', session, token, prompt=goal)
                 assert receipt.get('runId'), receipt
             for _ in range(200):
-                data = request('result', session)
+                data = request('result', session, token)
                 if data.get('status') == 'finished' and data.get('runId') and (goal == 'write' or data['runId'] == receipt['runId']):
                     assert data['outcome'] == ('failure' if goal == 'reject' else 'success'), data
                     break
@@ -165,33 +166,67 @@ oJob("{tmp}/fixture.yaml", {json.dumps(options)})
         settings = request('advanced', session, token, action='snapshot')['settings']
         assert next(row for row in settings if row['name'] == 'mcpheaders')['readOnly']
 
-    with (tmp / 'server.log').open('w+') as log:
-        proc = subprocess.Popen(['oaf', '-f', str(tmp / 'fixture.js')], cwd=ROOT, env=env,
-                                stdout=log, stderr=subprocess.STDOUT)
-        try:
-            for _ in range(150):
-                try:
-                    request('result', users[0][0])
-                    break
-                except (urllib.error.URLError, json.JSONDecodeError):
-                    if proc.poll() is not None:
-                        raise AssertionError('Server exited')
-                    time.sleep(.1)
-            assert 'error' in request('prepare', users[0][0])
-            assert 'error' in request('prompt', users[0][0], prompt='read')
-            assert not seen
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                list(pool.map(run, users))
-        except Exception:
-            print((tmp / 'server.log').read_text()[-1500:])
-            raise
-        finally:
-            proc.terminate()
+    @contextmanager
+    def server():
+        with (tmp / 'server.log').open('a+') as log:
+            proc = subprocess.Popen(['oaf', '-f', str(tmp / 'fixture.js')], cwd=ROOT, env=env,
+                                    stdout=log, stderr=subprocess.STDOUT)
             try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+                for _ in range(150):
+                    try:
+                        request('result', users[0][0])
+                        break
+                    except (urllib.error.URLError, json.JSONDecodeError):
+                        if proc.poll() is not None:
+                            raise AssertionError('Server exited')
+                        time.sleep(.1)
+                else:
+                    raise AssertionError('Server did not start')
+                yield
+            except Exception:
+                print((tmp / 'server.log').read_text()[-1500:])
+                raise
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+    with server():
+        assert 'error' in request('prepare', users[0][0])
+        assert 'error' in request('prompt', users[0][0], prompt='read')
+        assert not seen
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(run, users))
+        session, token = users[0]
+        other, changed = users[1]
+        for invalid in [None, changed]:
+            for action in ['snapshot', 'sessions', 'result', 'trace', 'stop']:
+                response = request('advanced', session, invalid, action=action, sequence=1)
+                assert 'MCP' in response.get('error', ''), response
+            for route, data in [('result', {}), ('result', {'request': 'stop'}),
+                                ('load-history', {'history': []}), ('clear', {'force': True})]:
+                assert 'MCP' in request(route, session, invalid, **data).get('error', '')
+        # An unauthorized stream must fail before emitting ready or replaying events.
+        headers = {'X-Mini-A-Token': 'fixture-web', 'Token': changed,
+                   'Authorization': 'Bearer ' + changed, 'X-Route': 'private-route'}
+        stream = urllib.request.Request(base + 'stream?uuid=' + session, headers=headers)
+        with urllib.request.urlopen(stream, timeout=5) as response:
+            assert b'error' in response.readline()
+        listing = request('advanced', session, token, action='sessions')
+        assert [item['uuid'] for item in listing['sessions']] == [session], listing
+        assert 'error' in request('advanced', session, token, action='session-preview', session=other)
+
+    # Restart with empty in-memory bindings and both journals on disk.
+    with server():
+        assert 'error' in request('prepare', session, changed)
+        assert 'error' in request('advanced', session, changed, action='snapshot')
+        assert 'error' in request('prompt', session, changed, prompt='read')
+        assert request('advanced', session, token, action='snapshot')['sequence'] > 0
+        (tmp / 'advanced' / '.mcp-owners' / other).unlink()
+        assert 'error' in request('advanced', other, token, action='snapshot')
 
     for path in tmp.rglob('*'):
         if path.is_file():

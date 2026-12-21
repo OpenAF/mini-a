@@ -160,6 +160,12 @@ MiniAAdvanced.prototype._get = function(uuid) {
       return io.fileExists(legacy) ? legacy : directory + "/c-" + uuid + ".json"
     },
     historyDirectories: [self.root],
+    // Apply the same restriction to console history commands and pruning.
+    canReadHistory: function(filename) {
+      if (!global.__webMcpHeaders) return true
+      var match = filename.match(/^c-([a-f0-9-]+)\.json$/i)
+      return !!(match && state.mcpTransport && state.mcpTransport.owns(match[1]))
+    },
     protectHistory: function(path) {
       var protectedPath = Object.keys(self.sessions).some(function(id) {
         var runtime = self.sessions[id].runtime, agent = runtime.agent()
@@ -421,12 +427,17 @@ MiniAAdvanced.prototype.request = function(data, headers) {
     if (typeof MiniAPluginManager !== "function") loadLib(__miniAPath("js/skills/mini-a-plugins.js"))
     return this.safe(new MiniAPluginManager(this.args).request(data.plugin || { op: "list" }))
   }
+  // Authenticate before loading a journal, returning a cached receipt or stopping work.
+  var transport = global.__webMcpHeaders && global.__webMcpHeaders.bind(data.uuid, headers)
+  if (data.action === "stop" && typeof MiniAWebArtifacts !== "undefined" && MiniAWebArtifacts.enabled()) MiniAWebArtifacts.cancel(data.uuid)
   var self = this, state = this.get(data.uuid)
+  if (transport) state.mcpTransport = transport
   var after = Math.max(0, Math.floor(Number(data.after) || 0))
   if (!isFinite(after)) throw new Error("Invalid cursor")
   if (data.action === "sessions" || data.action === "session-preview") {
     function preview(id) {
       if (!isString(id) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error("Invalid conversation id")
+      if (transport && !transport.owns(id)) throw new Error("Saved conversation not found")
       var file = self.root + "/" + id + ".json"
       if (!io.fileExists(file)) throw new Error("Saved conversation not found")
       var saved = io.readFileJSON(file)
@@ -437,7 +448,8 @@ MiniAAdvanced.prototype.request = function(data, headers) {
     var offset = isDef(data.offset) ? Number(data.offset) : 0, limit = isDef(data.limit) ? Number(data.limit) : 100
     if (!isFinite(offset) || offset < 0 || offset % 1 || !isFinite(limit) || limit < 1 || limit > 100 || limit % 1) throw new Error("Invalid history page")
     var matching = io.listFiles(this.root).files.filter(function(file) {
-      return file.isFile && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/i.test(file.filename)
+      return file.isFile && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/i.test(file.filename) &&
+        (!transport || transport.owns(file.filename.slice(0, -5)))
     }).map(function(file) { return { uuid: file.filename.replace(/\.json$/, ""), updated: file.lastModified } }).sort(function(a,b) { return b.updated - a.updated || a.uuid.localeCompare(b.uuid) }).map(function(item) {
       try { item.title = preview(item.uuid).title } catch(ignorePreview) { item.unavailable = true }
       return item
@@ -503,7 +515,6 @@ MiniAAdvanced.prototype.request = function(data, headers) {
     try {
       var pending = state.pending
       if (!pending || data.id !== pending.id || state.cancelled || state.closed || isDef(pending.runId) && pending.runId !== global.__runTokens[state.uuid]) throw new Error("Interaction is no longer pending")
-      if (global.__webMcpHeaders) global.__webMcpHeaders.bind(state.uuid, headers)
       if (pending.type === "input") this.validateInput(pending.choices, data.answer)
       if (stringify(data.answer, __, "").length > 120000) throw new Error("Answer is too long")
       if (pending.type === "choice" && (!isNumber(data.answer) || data.answer < 0 || data.answer >= pending.choices.length || data.answer % 1)) throw new Error("Invalid choice")
@@ -526,7 +537,6 @@ MiniAAdvanced.prototype.request = function(data, headers) {
   if (state.closed) throw new Error("Session ended. Start a new conversation.")
   if (!isString(data.requestId) || !/^[a-zA-Z0-9-]{1,80}$/.test(data.requestId)) throw new Error("A requestId is required")
   if (state.receipts[data.requestId]) {
-    if (global.__webMcpHeaders) global.__webMcpHeaders.bind(state.uuid, headers)
     return state.receipts[data.requestId]
   }
   // Snapshot before asynchronous command expansion, without persisting it as a setting.
@@ -539,15 +549,6 @@ MiniAAdvanced.prototype.request = function(data, headers) {
   if (binaryAttachments.length && (data.action !== "command" || /^\s*[/$]/.test(data.command))) throw new Error("Binary attachments require an ordinary goal, not a slash or skill command")
   var token = global._mini_a_web_reserve(state.uuid)
   if (isUnDef(token)) return { busy: true }
-  // Authenticate the command before expansion. The synthetic prompt must carry the same identity.
-  if (global.__webMcpHeaders) {
-    try {
-      state.mcpTransport = global.__webMcpHeaders.bind(state.uuid, headers)
-    } catch (error) {
-      global._mini_a_web_release(state.uuid, token)
-      throw error
-    }
-  }
   var receipt = { accepted: true, requestId: data.requestId, view: data.action === "command" ? this.safe(state.runtime.commandView(data.command), __, true) : { name: "settings", params: {} } }
   state.receipts[data.requestId] = receipt
   var receiptKeys = Object.keys(state.receipts)

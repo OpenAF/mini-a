@@ -603,7 +603,7 @@ isolated.run(cleanup, c)
 assert.equal(call('prompt', firstPrompt, secondHeaders).error, undefined)
 pending.shift()()
 assert.equal(transport(g.__conversations['first-mcp'], remote).options.requestHeaders.token, 'secret-two')
-call('clear', { uuid: 'first-mcp', force: true })
+call('clear', { uuid: 'first-mcp', force: true }, secondHeaders)
 assert.equal(call('prompt', firstPrompt, firstHeaders).error, undefined)
 pending.shift()()
 for (const name of ['Mcp-Session-Id', 'Mcp-Protocol-Version', 'mcp-param-test', 'hitl-approval-id',
@@ -613,3 +613,40 @@ for (const name of ['Mcp-Session-Id', 'Mcp-Protocol-Version', 'mcp-param-test', 
 assert.equal(c.MiniAWebMcpHeaders({ mcp: local, mcpheaders: 'token' }), undefined)
 assert.equal(c.MiniAWebMcpHeaders({ mcp: serverMcp, mcpheaders: '' }), undefined)
 print('Web MCP header binding, destination restrictions, isolation, expiry and clear checks passed.')
+
+// Expiry releases the live transport but preserves the owner of retained history.
+const historyRoot = String(java.nio.file.Files.createTempDirectory("mini-a-owner"))
+const retainedId = genUUID()
+try {
+  g.__historypath = historyRoot
+  g.__usehistory = true
+  g.__historykeep = true
+  c.io = io
+  c.java = java
+  c.sha384 = sha384
+  const headers = c.MiniAWebMcpHeaders(g.maArgs)
+  g.__webMcpHeaders = headers
+  const original = headers.bind(retainedId, firstHeaders)
+  io.writeFileString(historyRoot + '/c-' + retainedId + '.json', '{}')
+  g.__lastActivity[retainedId] = 0
+  isolated.run(cleanup, c)
+  assert.ok(!headers.current(retainedId, original))
+  assert.throws(() => headers.bind(retainedId, secondHeaders))
+  assert.ok(headers.bind(retainedId, firstHeaders).owns(retainedId))
+} finally {
+  io.rm(historyRoot + '/.mcp-owners/' + retainedId)
+  io.rm(historyRoot + '/.mcp-owners')
+  io.rm(historyRoot + '/c-' + retainedId + '.json')
+  io.rm(historyRoot)
+}
+
+// Log exclusions are independent of whether the server has any remote transport.
+const configureHeaders = yaml.slice(yaml.indexOf('    global.__webMcpHeaders = __'), yaml.indexOf('    global.maArgs = merge(args, {})'))
+c.loadLib = function() {}
+for (const mcp of [undefined, local]) {
+  c.args = { mcp, mcpheaders: ' Authorization, X-Tenant ' }
+  g.__logpromptheaders = ['authorization', 'x-tenant', 'x-public']
+  isolated.run(configureHeaders, c)
+  assert.equal(g.__webMcpHeaders, undefined)
+  assert.deepEqual(g.__logpromptheaders, ['x-public'])
+}

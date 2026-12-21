@@ -10078,6 +10078,7 @@ MiniA.prototype._gcSessionNamespaces = function(args) {
 // startup subtasks, conversation mutation, or model calls run before submission.
 MiniA.prepareWebSession = function(uuid, headers) {
   if (toBoolean(global.maArgs.sessionprewarm) === false) return { prepared: false }
+  var transport = global.__webMcpHeaders && global.__webMcpHeaders.bind(uuid, headers)
   // Resolve Advanced settings without holding the conversation registry lock.
   var state = global.__advanced ? global.__advanced.get(uuid) : __
   var args = state ? merge(global.maArgs, state.runtime.options()) : merge({}, global.maArgs)
@@ -10088,7 +10089,6 @@ MiniA.prepareWebSession = function(uuid, headers) {
     var existing = global.__conversations[uuid] || global.__preparedConversations[uuid]
     // Bound speculative resources independently of conversation/history retention.
     if (!existing && Object.keys(global.__preparedConversations).length >= 16) return { prepared: false }
-    var transport = global.__webMcpHeaders && global.__webMcpHeaders.bind(uuid, headers)
     if (existing) return { prepared: true }
     var agent = new MiniA()
     if (transport) agent._webMcpTransport = transport

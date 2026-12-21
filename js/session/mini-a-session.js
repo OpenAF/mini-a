@@ -3065,6 +3065,7 @@ function MiniAInteractiveSession(args, adapter) {
       dirEntries.files.forEach(function(fileEntry) {
         if (!isObject(fileEntry) || fileEntry.isFile !== true) return
         if (!isString(fileEntry.filename) || fileEntry.filename.toLowerCase().slice(-5) !== ".json") return
+        if (adapter && isFunction(adapter.canReadHistory) && !adapter.canReadHistory(fileEntry.filename)) return
         var filePath = canonicalizePath(fileEntry.canonicalPath || (conversationHistoryDirPath + "/" + fileEntry.filename))
         var payload = loadConversationPayload(filePath)
         var stamps = getConversationTimestamps(payload, fileEntry)

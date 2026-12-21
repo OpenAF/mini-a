@@ -691,7 +691,8 @@ Configure `mcpheaders` on the web server. For example, a gateway that authentica
   mcp='{"type":"remote","url":"https://tools.example.org/mcp","options":{"requestHeaders":{"X-App":"mini-a"}}}'
 ```
 
-- Have the gateway replace untrusted client headers and supply every configured value on `/prepare`, `/prompt`, and Advanced commands, settings, preset changes and replies. The first accepted request binds the trimmed values in memory to the session UUID. A missing, blank or changed value rejects the request. Start a new session when credentials change. Rebuilding the agent retains its binding until session deletion, expiry or server restart.
+- Have the gateway replace untrusted client headers and supply every configured value on every session request, including result polling, streaming, history, downloads and Advanced actions. The first accepted request binds the trimmed values in memory to the session UUID. A missing, blank or changed value rejects the request. Start a new session when credentials change.
+- When sessions can persist, Mini-A stores a per-session digest in `.mcp-owners` under `webadvancedpath` (Advanced) or `historypath` (Simple). Protect and retain this directory with the history, including when using S3. Expiry and restarts discard the raw headers. Only matching headers can reopen a saved session. Older sessions without a verifier cannot be resumed.
 - Every matching HTTP connection in the server’s `mcp=` receives the same values. Only configure trusted destinations. Supported forms include `remote`, `http`, `sse`, `streamable-http` and a URL without a command. Local tools, plugins and new or modified Advanced destinations receive no forwarded values. Forwarded requests do not follow redirects.
 - Names match case-insensitively. Values replace matching `options.requestHeaders` entries and preserve other headers such as `X-App`. Forwarding `Authorization` overrides configured authentication. Mini-A excludes these names from `logpromptheaders` and keeps the values out of settings, history and review records.
 - Protocol and control headers such as `Host`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `X-Mini-A-Token` and `hitl-approval-id` are reserved. Keep `memorysessionheader` separate. Only a reviewed call receives an approval ID.
@@ -5418,6 +5419,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `mcptest` | boolean | `false` | Start the MCP tester. Supply `onport=<port>` for the browser interface. |
 | `mcptestmaxresultmib` | number | `6` | Maximum serialized response size in MiB for the MCP browser tester. Use 0 for unlimited. |
 | `mcptestreport` | boolean | `false` | With `mcptest=true mcp=...`, print a non-interactive MCP feature report and exit non-zero on failure. |
+| `mcpheaders` | string | unset | Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session. |
 
 ### Tools and permissions — MCP proxy and programmatic calls
 
@@ -5456,7 +5458,6 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
 | `memorysessionheader` | string | unset | Request header name used to derive a web memory session id. |
-| `mcpheaders` | string | unset | Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session. |
 | `memorywritemax` | number | `20` | Maximum memory_write calls allowed per run |
 | `usememorywrite` | boolean | `true` | Let the model record durable typed memory via the memory_write action (preference, environment, procedure, pitfall, reference) |
 

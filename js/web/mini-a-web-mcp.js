@@ -31,6 +31,40 @@ function MiniAWebMcpHeaders(args) {
   }
   var sessions = Object.create(null)
 
+  // Keep a UUID-specific verifier alongside persistent storage, never the gateway credentials.
+  var advanced = global.__advanced
+  var persistent = isDef(advanced) || global.__usehistory || toBoolean(args.historyvm) || toBoolean(args.historyvmshadow) || toBoolean(args.webartifacts)
+  var directory = (advanced ? advanced.root : global.__historypath) + "/.mcp-owners"
+  if (persistent) io.mkdir(directory)
+
+  // A missing verifier must never allow adoption of pre-existing journals or conversations.
+  function retained(uuid) {
+    var file = "/c-" + uuid + ".json"
+    var paths = [global.__historypath + file]
+    if (advanced) {
+      var home = isString(args.homedir) && args.homedir.trim().length > 0 ? args.homedir.trim() : (isDef(__gHDir) ? __gHDir() : java.lang.System.getProperty("user.home"))
+      paths.push(advanced.root + file, home + "/.openaf-mini-a/history" + file)
+      if (io.fileExists(advanced.root + "/" + uuid + ".json") || io.fileExists(advanced.root + "/" + uuid + ".ndjson")) return true
+    }
+    if (paths.some(path => io.fileExists(path) || io.fileExists(path + ".historyvm"))) return true
+    if (toBoolean(args.webartifacts) && MiniAWebArtifacts.hasSession(uuid)) return true
+    return global.__historys3enabled && global._mini_a_web_historyExists(uuid)
+  }
+
+  // Check other sessions without creating bindings or exposing their existence in history lists.
+  function owns(uuid, values, create) {
+    if (!global._mini_a_web_isValidUuid(uuid)) return false
+    if (!persistent) return true
+    var path = directory + "/" + uuid.toLowerCase()
+    var digest = sha384(JSON.stringify([uuid, names.slice().sort().map(name => [name, values[name]])]))
+    if (io.fileExists(path)) return io.readFileString(path) === digest
+    if (!create || retained(uuid)) return false
+
+    // Exclusive creation also protects two web processes sharing a history directory.
+    java.nio.file.Files.write(java.nio.file.Paths.get(path), new java.lang.String(digest).getBytes("UTF-8"), java.nio.file.StandardOpenOption.CREATE_NEW)
+    return true
+  }
+
   // OpenAF clones plain REST maps (including functions) but retains class instances.
   // Give each RPC its own copy so protocol headers and approvals never survive a call.
   function RequestOptions(http, headers, url) {
@@ -54,7 +88,7 @@ function MiniAWebMcpHeaders(args) {
 
   // Keep the values private to the client factory. Never add them to agent arguments or tool metadata.
   function binding(values) {
-    return {
+    var client = {
       matches: function(candidate) {
         return names.every(name => values[name] === candidate[name])
       },
@@ -84,10 +118,13 @@ function MiniAWebMcpHeaders(args) {
         return names
       }
     }
+    client.transport.owns = function(id) { return owns(id, values, false) }
+    return client
   }
 
   // Reject ambiguous or incomplete requests before reserving any external resources.
   function bind(uuid, headers) {
+    if (!global._mini_a_web_isValidUuid(uuid)) throw new Error("Invalid session id")
     var values = {}
     Object.keys(headers || {}).forEach(function(key) {
       var name = key.toLowerCase()
@@ -102,6 +139,7 @@ function MiniAWebMcpHeaders(args) {
       if (sessions[uuid]) {
         if (!sessions[uuid].matches(values)) throw new Error("MCP identity changed. Start a new session.")
       } else {
+        if (!owns(uuid, values, true)) throw new Error("MCP identity changed. Start a new session.")
         sessions[uuid] = binding(values)
         global.__lastActivity[uuid] = Date.now()
       }
@@ -114,9 +152,14 @@ function MiniAWebMcpHeaders(args) {
   return {
     names: names,
     bind: bind,
+    // A connected reader must not follow a replacement binding after clear or expiry.
+    current: function(uuid, transport) {
+      return sessions[uuid] && sessions[uuid].transport === transport
+    },
     forget: function(uuid) {
       global.__sessionLock.lock()
       try {
+        if (global.__sseQueues) delete global.__sseQueues[uuid]
         delete sessions[uuid]
       } finally {
         global.__sessionLock.unlock()

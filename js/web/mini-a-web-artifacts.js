@@ -197,6 +197,7 @@ var MiniAWebArtifacts = (function() {
       var raw = request.files.postData
       if (!isString(raw) || raw.length > 500) fail('Invalid artifact request')
       var data = jsonParse(raw), session = uuid(data.uuid)
+      if (global.__webMcpHeaders) global.__webMcpHeaders.bind(session, request.header)
       cleanup()
       lock.lock()
       try {
@@ -232,5 +233,10 @@ var MiniAWebArtifacts = (function() {
     Object.keys(fns).forEach(function(key) { var fn=fns[key];fns[key]=function(p) { try { return fn(p||{}) } catch(e) { logEvent('rejected',{session:binding.session});return {error:'Artifact operation unavailable, rejected or over quota'} } } })
     return {id:'mini-a-artifacts',type:'dummy',options:{name:'mini-a-artifacts',fns:fns,fnsMeta:meta}}
   }
-  return {init:init,protect:protect,begin:begin,config:config,finish:finish,cancel:cancel,remove:remove,cleanup:cleanup,route:route,guardAdvanced:guardAdvanced,enabled:function(){return enabled}}
+  // Deny adoption of retained artifacts without an ownership record.
+  function hasSession(session) {
+    return records().some(item => item.session === session)
+  }
+
+  return {hasSession:hasSession,init:init,protect:protect,begin:begin,config:config,finish:finish,cancel:cancel,remove:remove,cleanup:cleanup,route:route,guardAdvanced:guardAdvanced,enabled:function(){return enabled}}
 })()
