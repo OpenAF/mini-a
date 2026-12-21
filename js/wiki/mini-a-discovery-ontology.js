@@ -140,6 +140,15 @@ var MiniADiscoveryOntology = (function() {
     if (c.predicate === "aliasOf") left = "alias"
     if (c.predicate === "subClassOf") left = "type"
     if (c.predicate === "type" || c.predicate === "subClassOf") right = "type"
+    // Manual vocabulary declarations use distinct typed identities even for equal names.
+    if (c.added && c.predicate === "declaredAs") {
+      left = c.object === "class" ? "type" : c.object
+      right = "role"
+    }
+    if ((c.added || c.original) && ["domainClass", "rangeClass"].includes(c.predicate)) {
+      left = "predicate"
+      right = "type"
+    }
     if (c.predicate === "maxCardinality") {
       left = "predicate"
       right = /^(0|[1-9][0-9]{0,8})$/.test(c.object) ? "integer" : "invalid"

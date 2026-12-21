@@ -45,6 +45,14 @@ function showWikiAnswer(parent, result) {
   if (result.claims.length && currentWiki.ontology) {
     button(parent, "Inspect evidence", () => navigate("Ontology", true, undefined, "@wiki/" + result.claims[0].claim), "ontology")
   }
+  if (result.guidance) {
+    el("h4", "Curated lead", parent)
+    el("p", "Passage [" + result.guidance.relatedPassage + "] mentions related terms. The manual steps still need verification.", parent)
+    result.guidance.steps.forEach(function(edge) {
+      var label = human(edge.state) + " · " + edge.subject.value + " " + ontologyRelation(edge.predicate) + " " + edge.object.value
+      button(parent, label, () => navigate("Ontology", true, undefined, "@wiki/" + edge.claim), "ontology")
+    })
+  }
   if (result.leads?.length) {
     el("h4", "Tentative relationships", parent)
     result.leads.forEach(function(lead) {
@@ -128,7 +136,8 @@ function currentOntologyRun() {
 function ontologyRelation(name) {
   var names = new Map([
     ["subClassOf", "subclass of"], ["type", "instance of"], ["aliasOf", "alias of"],
-    ["nextStep", "precedes"], ["maxCardinality", "maximum"], ["notMapsTo", "does not map to"]
+    ["declaredAs", "declared as"], ["domainClass", "subject class"], ["rangeClass", "object class"],
+    ["nextStep", "precedes"], ["maxCardinality", "maximum targets"], ["notMapsTo", "does not map to"]
   ])
   return names.get(name) || name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
 }
@@ -194,7 +203,8 @@ function ontologyIndex(edges, members = ontologyMembers(edges)) {
     nodes.set(b.id, b)
     add(incident, a.id, edge)
     add(incident, b.id, edge)
-    if (edge.state === "documented" && ["type", "subClassOf", "aliasOf"].includes(edge.predicate)) {
+    if (edge.state === "documented" && ["type", "subClassOf", "aliasOf"].includes(edge.predicate) ||
+        edge.state === "manual" && ["type", "subClassOf"].includes(edge.predicate)) {
       add(children, b.id, a.id)
       add(parents, a.id, b.id)
     }
@@ -208,7 +218,7 @@ function ontologyIndex(edges, members = ontologyMembers(edges)) {
     }
     if (parents.has(node.id)) return
     var group = node.kind === "type" ? "Classes" : node.kind === "entity" ? "Other entities" :
-      node.kind === "alias" ? "Aliases" : "Constraints"
+      node.kind === "alias" ? "Aliases" : node.kind === "role" ? "Declaration kinds" : node.kind === "predicate" ? "Predicates" : "Constraints"
     var scope = node.domain + " / " + (node.sourceLabel || node.source)
     if (!roots.has(scope)) roots.set(scope, new Map())
     add(roots.get(scope), group, node.id)
@@ -280,31 +290,741 @@ function ontologyView(content, pane) {
   var source = field(controls, "Source", ["All sources"])
   var relation = field(controls, "Relationship", ["All relationships"])
   var state = field(controls, "Status", ["All statuses"])
-  var reload = button(controls, wide ? "Refresh" : "Load run", () => loadRuns(run.value), "refresh")
+  var actions = el("div", undefined, controls)
+  actions.className = "onto-actions"
+  var reload = button(actions, wide ? "Refresh" : "Load run", () => loadRuns(run.value), "refresh")
   if (!wide && wiki.access === "rw") {
-    var manage = button(controls, "Manage run in Discovery", function() {
+    var manage = button(actions, "Manage run in Discovery", function() {
       navigate("Discovery", true, undefined, run.value ? "run/" + run.value : undefined)
     }, "open")
     manage.title = "This ontology comes from a Discovery run. Start a new run or delete the selected run in Discovery."
     manage.disabled = true
   }
   var local
+  var predicates
+  var constraintNames
   var changing = false
+  var reviewRequest = 0
   if (wide && wiki.access === "rw") {
+    ontologySourcePicker(root, function() {
+      return root.isConnected && wiki === currentWiki && version === navigationVersion &&
+        token === StudioApi.token && session === StudioApi.mcpSession
+    }, () => load())
     var maintenance = row(root)
     var update = button(maintenance, "Update from pages", () => changeOntology("reconcile"), "sync")
     var restart = button(maintenance, "Restart ontology", () => changeOntology("restart"), "refresh")
     restart.classList.add("danger")
     var remove = button(maintenance, "Delete ontology", () => changeOntology("delete"))
+    var editing = false
+    var toggle = button(maintenance, "Edit mode", function() {
+      editing = !editing
+      toggle.setAttribute("aria-pressed", String(editing))
+      additions.hidden = !editing
+      if (!editing) closeEditor()
+      if (model) filter(claimId)
+    })
+    toggle.setAttribute("aria-pressed", "false")
+    var additions = row(root)
+    additions.hidden = true
+    button(additions, "Add relationship", () => editRelationship("add"))
+    button(additions, "Define alias", () => editRelationship("add", undefined, true))
+    button(additions, "Version history", () => versionHistory(0), "clock")
+    button(additions, "Suggestions", () => reviewSuggestions(false, 0), "graph")
+    if (wiki.ontologyAdvisor) button(additions, "Suggest ontology", () => openAdvisor(), "graph")
+    var creation = field(additions, "Taxonomy", ["Entity", "Class", "Subclass", "Instance", "Predicate", "Constraint"])
+    button(additions, "Create", () => editRelationship("add", undefined, false, creation.value), "add")
+    var editor = el("section", undefined, root)
+    editor.className = "onto-editor"
+    editor.hidden = true
     var feedback = el("p", "", root)
     feedback.setAttribute("role", "status")
     feedback.className = "ontology-feedback"
   }
 
+  // Review a temporary model draft. Only an explicit decision can change the wiki.
+  function openAdvisor(draft, options) {
+    if (changing || !stamp || !editing) return
+    var ticket = serial
+    var requestId = ++reviewRequest
+    editor.replaceChildren()
+    editor.hidden = false
+    editor.oninput = null
+    if (!draft) feedback.textContent = ""
+    var heading = row(editor)
+    el("h4", "Ontology advisor", heading)
+    button(heading, "Close advisor", closeEditor, "cross")
+    var message = el("p", "", editor)
+    message.setAttribute("role", "status")
+    var fields = row(editor)
+    var scope = field(fields, "Analysis scope", ["Sample or selected pages", "Whole wiki", "Incremental update"],
+      options?.maxTokens ? "Incremental update" : options?.scope === "wiki" ? "Whole wiki" : "Sample or selected pages")
+    var calls = field(fields, "Maximum model calls", null, String(options?.maxCalls || 8))
+    calls.type = "number"
+    calls.min = "1"
+    calls.max = "32"
+    var tokens = field(fields, "Total token budget", null, String(options?.maxTokens || 32768))
+    tokens.type = "number"
+    tokens.min = "1"
+    tokens.max = "655360"
+    var seconds = field(fields, "Time budget (seconds)", null, String(options?.maxSeconds || 120))
+    seconds.type = "number"
+    seconds.min = "1"
+    seconds.max = "1800"
+    var paths = field(fields, "Indexed pages (comma separated)", null, options?.pages?.join(", ") || "")
+    paths.placeholder = "First 12 eligible pages"
+    var guidance = field(fields, "Optional guidance", null, options?.guidance || "")
+    guidance.maxLength = 500
+    var limit = field(fields, "Maximum proposals", null, String(options?.limit || 12))
+    limit.type = "number"
+    limit.min = "1"
+    limit.max = "24"
+    var disclosure = el("p", "", editor)
+    disclosure.className = "muted"
+    var controls = row(editor)
+    var generateButton = button(controls, "Generate proposals", () => generate(false), "graph")
+    button(controls, "Review cached proposals", () => generate(true), "open")
+    scope.onchange = function() {
+      var whole = scope.value === "Whole wiki"
+      var update = scope.value === "Incremental update"
+      paths.parentElement.hidden = whole || update
+      calls.parentElement.hidden = !whole && !update
+      if (!options?.maxCalls) calls.value = update ? "4" : "8"
+      tokens.parentElement.hidden = seconds.parentElement.hidden = !update
+      guidance.parentElement.hidden = limit.parentElement.hidden = update
+      generateButton.title = update ? "Update the persistent proposal cache" : "Create a temporary draft"
+      if (update) {
+        disclosure.textContent = "Send uncached pages and consolidation evidence to the main model. Charges may apply. Progress is saved for later review. Reviewing cached proposals makes no model calls."
+        return
+      }
+      disclosure.textContent = (whole ? "All eligible indexed passages are sent in batches for consolidation." :
+        "One request sends sampled passages and guidance to the main model.") + " Charges may apply. Drafts expire after 15 minutes."
+    }
+    scope.onchange()
+    var review = el("div", undefined, editor)
+    if (draft) renderDraft()
+
+    // Ignore results after scope changes or a newer editor request.
+    function current() {
+      return requestId === reviewRequest && active(ticket)
+    }
+
+    // Prevent duplicate requests while keeping entered values available for a retry.
+    function busy(value) {
+      changing = value
+      reload.disabled = value
+      editor.inert = value
+      additions.inert = value
+      maintenanceState()
+    }
+
+    async function generate(pending) {
+      if (!current() || changing) return
+      var action = pending ? "pending" : scope.value === "Incremental update" ? "incremental" : "advise"
+      var params = {}
+      if (pending) {
+        if (draft?.proposals.length && !await askConfirmation("Replace this draft with cached proposals?")) return
+      } else if (action === "incremental") {
+        if (![calls, tokens, seconds].every(input => input.value && input.checkValidity())) {
+          message.textContent = "Choose 1–32 calls, 1–655360 tokens and 1–1800 seconds."
+          return
+        }
+        params = { maxCalls: Number(calls.value), maxTokens: Number(tokens.value), maxSeconds: Number(seconds.value) }
+        if (!await askConfirmation("Send uncached passages from " + wiki.name + " and consolidation evidence in up to " +
+          params.maxCalls + " calls? This saves review candidates and replaces the pending draft.")) return
+      } else {
+        var pages = paths.value.split(",").map(s => s.trim()).filter(Boolean)
+        params = { guidance: guidance.value.trim(), limit: Number(limit.value) }
+        if (scope.value === "Whole wiki") {
+          if (!calls.value || !calls.checkValidity()) {
+            message.textContent = "Choose a maximum of 1–32 calls."
+            return
+          }
+          params.scope = "wiki"
+          params.maxCalls = Number(calls.value)
+          pages = []
+        }
+        if (pages.length) params.pages = pages
+        if (new Set(pages).size !== pages.length || pages.length > 12 || !limit.value || !limit.checkValidity()) {
+          message.textContent = "Choose up to 12 distinct page paths and a limit from 1 to 24."
+          return
+        }
+        var sending = params.scope === "wiki" ? "Send all eligible passages in up to " + params.maxCalls + " calls from " : "Send passages from "
+        if (!await askConfirmation(sending + wiki.name + " to the main model and replace any pending draft?") || !current()) return
+      }
+      if (!current() || changing) return
+      busy(true)
+      feedback.textContent = ""
+      message.textContent = pending ? "Checking cached proposals…" : "Generating proposals…"
+      try {
+        var result = await StudioApi.wiki("knowledge/" + action, "POST", { params: params, confirm: !pending })
+        if (!current()) return
+        if (!result.ok) throw new Error(result.error)
+        if (!pending) options = params
+        draft = result
+        message.textContent = ""
+        renderDraft()
+      } catch (error) {
+        if (!current()) return
+        var errors = {
+          advisor_call_limit: "The whole wiki exceeds this call limit. Increase the limit or select specific pages.",
+          advisor_no_evidence: "No eligible passages. Check page selection and refresh the V2 index.",
+          advisor_scope_unavailable: "Check that every path is accessible and indexed, including the .md extension.",
+          advisor_model_required: "Configure OAF_MODEL on the Studio host.",
+          advisor_invalid_response: "The model returned an invalid draft. Try fewer proposals.",
+          advisor_stale: "Sources changed. Refresh and generate a new draft."
+        }
+        message.textContent = errors[error.message] || "Could not generate proposals. Check model access, usage reporting and the wiki index."
+      } finally {
+        busy(false)
+      }
+    }
+
+    // Present the source text separately from the model's interpretation.
+    function renderDraft() {
+      review.replaceChildren()
+      el("p", draft.model + " · " + draft.modelCalls + (draft.modelCalls === 1 ? " call · " : " calls · ") +
+        draft.pages + (draft.pages === 1 ? " page · " : " pages · ") + draft.passages + (draft.passages === 1 ? " excerpt · " : " excerpts · ") + draft.inputTokens + " input / " +
+        draft.outputTokens + " output tokens" + (typeof draft.costMicros === "number" ?
+          " · $" + (draft.costMicros / 1000000).toFixed(6) : "") + (draft.partial ? " · Partial coverage" : ""), review)
+      if (draft.budget) {
+        el("p", draft.cacheHits + (draft.cacheHits === 1 ? " cached batch reused · " : " cached batches reused · ") + draft.remaining + " pending", review)
+        if (draft.remaining) el("p", "Choose Incremental update to continue." + (draft.stopReason === "maxTokens" ?
+          " Increase the token budget if no request fits." : ""), review)
+      }
+      if (draft.merged || draft.omitted) el("p", draft.merged + " duplicates merged · " + draft.omitted + " above the proposal limit", review)
+      if (draft.rejected.length) {
+        var checks = el("details", undefined, review)
+        el("summary", draft.rejected.length + " proposals filtered", checks)
+        draft.rejected.forEach(r => el("p", "Call " + r.call + " · #" + (r.index + 1) + " · " + human(r.reason), checks))
+      }
+      if (!draft.proposals.length) {
+        el("p", "No pending proposals. Try a different selection or focus.", review)
+        return
+      }
+      el("p", "Approvals create independent manual entries, excluded from cited proofs. Dismissal leaves relationships unchanged.", review)
+      var labels = draft.proposals.map((i, n) => (n + 1) + ". " + i.value.subject + " · " +
+        ontologyRelation(i.value.predicate) + " · " + i.value.object)
+      var select = field(review, "Pending proposals (" + labels.length + ")", labels)
+      // Build a separate view from proposed edges and existing manual neighbours.
+      var preview = el("details", undefined, review)
+      el("summary", "Preview graph", preview)
+      el("p", "Dashed links are proposals. Select a node to explore its neighbours or a proposed link to inspect its evidence.", preview)
+      var graphPreview = el("div", undefined, preview)
+      graphPreview.className = "onto-canvas"
+      var proposed = draft.proposals.map(i => i.edge)
+      var graphModel = ontologyIndex(proposed.concat(all.filter(e => e.state === "manual" && e.subject.source === "manual:wiki")))
+      preview.ontoggle = () => {
+        if (preview.open) drawPreview()
+      }
+
+      function drawPreview(node) {
+        graphPreview.replaceChildren()
+        var focus = proposed[select.selectedIndex]
+        var centre = node || focus.subject.id
+        var edges = Array.from(graphModel.incident.get(centre)).slice(0, 40)
+        ontologyDiagram(graphPreview, graphModel, centre, edges, new Map([["manual:wiki", ontologyColour(0)]]),
+          focus.claim, function(next, id) {
+            var index = proposed.findIndex(edge => edge.claim === id)
+            if (index >= 0) {
+              select.selectedIndex = index
+              showProposal()
+            } else if (!id) drawPreview(next)
+          }, portrait.matches)
+      }
+
+      // Require explicit visibility of every prerequisite before confirmation.
+      var group = el("details", undefined, review)
+      el("summary", "Approve multiple entries", group)
+      el("p", "Select original proposals. Required declarations are checked automatically. Review each entry before saving.", group)
+      var checksById = new Map()
+      draft.proposals.forEach(function(entry, i) {
+        var label = el("label", undefined, group)
+        label.className = "check-field onto-batch-item"
+        var box = el("input", undefined, label)
+        box.type = "checkbox"
+        checksById.set(entry.id, box)
+        el("span", labels[i], label)
+        box.onchange = function() {
+          if (box.checked) {
+            entry.requires.forEach(id => {
+              if (checksById.has(id)) checksById.get(id).checked = true
+            })
+          } else {
+            draft.proposals.filter(other => other.requires.includes(entry.id)).forEach(other => checksById.get(other.id).checked = false)
+          }
+          updateBatch()
+        }
+      })
+      var batchInfo = el("p", "", group)
+      var batchFields = row(group)
+      var batchAuthor = field(batchFields, "Batch author")
+      var batchNote = field(batchFields, "Batch reason")
+      var applyBatch = button(group, "Approve selected", () => submitBatch(), "check")
+      var batchStatus = el("p", "", group)
+      batchStatus.setAttribute("role", "status")
+      var chosen
+      updateBatch()
+
+      function updateBatch() {
+        chosen = draft.proposals.filter(i => checksById.get(i.id).checked)
+        var blocked = chosen.some(i => i.requires.some(id => !checksById.get(id)?.checked))
+        batchInfo.textContent = blocked ? "A required declaration is unavailable. Regenerate the draft." :
+          chosen.length + " selected · Declarations will be saved first."
+        applyBatch.disabled = blocked || !chosen.length
+      }
+
+      async function submitBatch() {
+        if (changing || !current() || applyBatch.disabled) return
+        var params = { decision: "acceptBatch", snapshot: draft.snapshot, ids: chosen.map(i => i.id),
+          author: batchAuthor.value.trim(), note: batchNote.value.trim() }
+        if (!params.author || !params.note) {
+          batchStatus.textContent = "Enter a batch author and reason."
+          return
+        }
+        var names = chosen.map(i => [i.value.subject, i.value.predicate, i.value.object].join(" ")).join(" · ")
+        if (!await askConfirmation("Save " + chosen.length + " manual entries together? " + names) || !current()) return
+        await commit(params, batchStatus)
+      }
+
+      // Refresh exactly once after a successful atomic write.
+      async function commit(params, status) {
+        busy(true)
+        status.textContent = "Saving decision…"
+        try {
+          var result = await StudioApi.wiki("knowledge/curate", "POST", { params: params, confirm: true })
+          if (!current()) return
+          if (!result.ok) throw new Error(result.error)
+          var ids = params.ids || [params.id]
+          var dismiss = params.decision === "dismissAdvice"
+          draft.snapshot = result.snapshot
+          draft.proposals = draft.proposals.filter(i => !ids.includes(i.id))
+          if (!dismiss && !params.subject) draft.proposals.forEach(i => i.requires = i.requires.filter(id => !ids.includes(id)))
+          feedback.textContent = dismiss ? "Proposal dismissed." : params.ids ? ids.length + " manual entries saved." : "Manual entry saved."
+          var next = serial + 1
+          await load()
+          if (active(next) && stamp && editing) {
+            busy(false)
+            openAdvisor(draft, options)
+          }
+        } catch (error) {
+          if (current()) status.textContent = ["advisor_stale", "advisor_scope_unavailable", "suggestion_unavailable"].includes(error.message) ?
+            "The draft expired or sources changed. Generate a new draft." : error.message === "advisor_dependency_required" ?
+              "Approve the required declarations first or include them in a batch." :
+              "Unable to save. Check the names, predicate, hierarchy and write access."
+        } finally {
+          busy(false)
+        }
+      }
+
+      var detail = el("div", undefined, review)
+      select.onchange = showProposal
+      showProposal()
+
+      // Keep the original value visible while editing the proposed manual entry.
+      function showProposal() {
+        var item = draft.proposals[select.selectedIndex]
+        detail.replaceChildren()
+        if (preview.open) drawPreview()
+        if (item.requires.length) el("p", "Requires " + item.requires.map(id =>
+          draft.proposals.find(i => i.id === id)?.value.subject || "a removed declaration").join(", "), detail)
+        el("p", item.rationale, detail)
+        item.evidence.forEach(function(e) {
+          var p = e.passage
+          el("strong", p.page + " · " + p.startLine + (p.endLine === p.startLine ? "" : "–" + p.endLine), detail)
+          el("blockquote", e.quote, detail).className = "onto-advisor-quote"
+        })
+        var values = row(detail)
+        var subject = field(values, "Subject", null, item.value.subject)
+        var predicate = field(values, "Predicate", Array.from(new Set(predicates.concat("declaredAs", item.value.predicate))), item.value.predicate)
+        Array.from(predicate.options).forEach(o => o.textContent = ontologyRelation(o.value))
+        var object = field(values, "Object", null, item.value.object)
+        var attribution = row(detail)
+        var author = field(attribution, "Reviewer (self-reported)")
+        var note = field(attribution, "Reason")
+        author.maxLength = 80
+        note.maxLength = 500
+        var controls = row(detail)
+        button(controls, "Approve entry", () => decide(false), "check")
+        button(controls, "Dismiss proposal", () => decide(true), "cross")
+        var status = el("p", "", detail)
+        status.setAttribute("role", "status")
+
+        // Submit only the draft identifiers and any deliberate changes.
+        async function decide(dismiss) {
+          if (!current() || changing) return
+          var params = { decision: dismiss ? "dismissAdvice" : "acceptAdvice", snapshot: draft.snapshot,
+            id: item.id, author: author.value.trim(), note: note.value.trim() }
+          if (!params.author || !params.note) {
+            status.textContent = "Enter a reviewer and reason."
+            return
+          }
+          var value = { subject: subject.value.trim(), predicate: predicate.value, object: object.value.trim() }
+          if (!dismiss && Object.keys(value).some(k => value[k] !== item.value[k])) Object.assign(params, value)
+          if (!await askConfirmation(dismiss ? "Dismiss the original proposal?" :
+            "Save manual entry " + [value.subject, value.predicate, value.object].join(" · ") + "?") || !current()) return
+          await commit(params, status)
+        }
+      }
+    }
+  }
+
+  // Bind history, diff and confirmation to one wiki and one displayed snapshot.
+  async function versionHistory(offset, target) {
+    if (changing || !stamp || !editing) return
+    var ticket = serial
+    var requestId = ++reviewRequest
+    var limit = 10
+    var comparing = typeof target === "number"
+    editor.hidden = false
+    editor.textContent = comparing ? "Comparing versions…" : "Loading versions…"
+
+    // Navigation and newer editor requests supersede this view.
+    function current() {
+      return active(ticket) && requestId === reviewRequest
+    }
+
+    try {
+      var page = await request(comparing ? { browse: "diff", version: target } : { browse: "versions", offset: offset, limit: limit })
+      if (!current()) return
+      if (page.snapshot !== stamp) throw new Error("revision_conflict")
+      editor.replaceChildren()
+      var header = row(editor)
+      el("h4", comparing ? "Current v" + page.current + " → v" + target : "Edit history · v" + page.current, header)
+      if (comparing) button(header, "Back to versions", () => versionHistory(offset))
+      button(header, "Close", closeEditor)
+      if (!comparing) {
+        if (!page.current) el("p", "No relationship edits yet.", editor)
+        page.items.forEach(function(item) {
+          var line = row(editor)
+          var title = item.version ? human(item.decision) + (item.count > 1 ? " × " + item.count : "") : "Before edits"
+          if (item.decision === "rollback") title += " to v" + item.target
+          el("strong", "v" + item.version + " · " + title, line)
+          if (item.version) {
+            el("small", new Date(item.recorded).toLocaleString() + " · " + item.author + " (self-reported)", line)
+            el("span", item.note, line)
+          }
+          if (item.version !== page.current) button(line, "Compare v" + item.version, () => versionHistory(offset, item.version))
+        })
+        if (offset) button(editor, "Newer versions", () => versionHistory(offset - limit))
+        if (page.more) button(editor, "Older versions", () => versionHistory(offset + limit))
+        return
+      }
+      if (!page.changes.length) return el("p", "No relationship changes.", editor)
+      el("p", "This restores manual edits only. Pages, linked sources and dismissals stay unchanged.", editor)
+      page.changes.forEach(function(change) {
+        var box = el("div", undefined, editor)
+        box.className = "onto-version-change"
+        var scope = change.before || change.after
+        el("small", scope.domain + " / " + scope.source, box)
+        if (change.before) describe(box, change.before, "− Current", "before")
+        if (change.after) describe(box, change.after, "+ Restored", "after")
+      })
+      var fields = row(editor)
+      var author = field(fields, "Author (self-reported)")
+      var note = field(fields, "Reason")
+      var message = el("p", "", editor)
+      message.setAttribute("role", "status")
+      button(editor, "Restore v" + target, restore)
+    } catch (error) {
+      if (!current()) return
+      editor.textContent = "Version unavailable. Refresh the ontology and check source access."
+      button(editor, "Close", closeEditor)
+    }
+
+    // Render values as text, with explicit labels in both themes.
+    function describe(box, value, label, side) {
+      var line = el("div", label + " · " + value.subject + " " + ontologyRelation(value.predicate) +
+        " " + value.object + " · " + human(value.state), box)
+      line.className = side
+    }
+
+    // Require explicit confirmation after the diff, without replaying failed writes.
+    async function restore() {
+      if (changing || !current()) return
+      if (!author.value.trim() || !note.value.trim()) {
+        message.textContent = "Enter an author and reason."
+        return
+      }
+      changing = reload.disabled = editor.inert = true
+      maintenanceState()
+      try {
+        if (!await studioDialog("Restore v" + target + "?", "", true, { label: "Confirm rollback",
+          message: "Apply " + page.changes.length + " changes as a new version of " + wiki.name + "?" }) || !current()) return
+        message.textContent = "Restoring edits…"
+        var params = { decision: "rollback", version: target, diffToken: page.diffToken, snapshot: page.snapshot,
+          author: author.value.trim(), note: note.value.trim() }
+        var result = await StudioApi.wiki("knowledge/curate", "POST", { params: params, confirm: true })
+        if (!current()) return
+        if (!result.ok) throw new Error(result.error)
+        feedback.textContent = "Restored v" + target + " as v" + result.version + "."
+        await load()
+      } catch (error) {
+        if (current()) message.textContent = "Rollback failed. Check access and attribution, then refresh and compare again."
+      } finally {
+        changing = editor.inert = false
+        if (active(ticket)) reload.disabled = false
+        maintenanceState()
+      }
+    }
+  }
+
+  // Review one local proposal at a time, keeping source inspection separate from the decision.
+  async function reviewSuggestions(dismissed, offset) {
+    if (changing || !stamp || !editing) return
+    var ticket = serial
+    feedback.textContent = ""
+    var requestId = ++reviewRequest
+    var browse = dismissed ? "dismissed" : "suggestions"
+    var limit = 20
+    editor.hidden = false
+    editor.textContent = "Checking current relationships…"
+    try {
+      var page = await request({ browse: browse, offset: offset, limit: limit })
+      if (!active(ticket) || requestId !== reviewRequest) return
+      if (page.snapshot !== stamp) return failed(new Error("revision_conflict"))
+      editor.replaceChildren()
+      var header = row(editor)
+      el("h4", (dismissed ? "Dismissed suggestions" : "Suggestions") + " (" + page.total + ")", header)
+      button(header, dismissed ? "Pending suggestions" : "Dismissed suggestions", () => reviewSuggestions(!dismissed, 0))
+      button(header, "Close", closeEditor)
+      if (page.partial) el("p", "Some sources are unavailable. Suggestions use visible relationships only.", editor)
+      if (!page.items.length) {
+        el("p", dismissed ? "No current suggestions are dismissed." : "No pending suggestions for this snapshot.", editor)
+        return
+      }
+      var actions = { add: "Add", adopt: "Adopt as manual", reject: "Suppress" }
+      var reasons = {
+        contradiction: "The same mapping is affirmed and denied. Review both before choosing which to suppress.",
+        competing_targets: "This relationship has competing targets. Check the alternatives before suppressing one.",
+        cardinality_exceeded: "This subject has more targets than the limit allows. Check the limit and all targets first.",
+        tentative_relationship: "The source suggests this relationship. Adopting it records a manual assertion without promoting the evidence.",
+        subject_type_missing: "The subject lacks the required class. Confirm membership before adding it.",
+        object_type_missing: "The object lacks the required class. Confirm membership before adding it."
+      }
+      var picker = field(editor, "Proposed change", [])
+      page.items.forEach(function(item, i) {
+        var v = item.value
+        var title = actions[item.action] + " · " + v.subject + " " + ontologyRelation(v.predicate) + " " + v.object
+        el("option", (offset + i + 1) + ". " + title, picker).value = String(i)
+      })
+      if (offset || page.more) {
+        var pages = row(editor)
+        if (offset) button(pages, "Previous suggestions", () => reviewSuggestions(dismissed, offset - limit))
+        if (page.more) button(pages, "More suggestions", () => reviewSuggestions(dismissed, offset + limit))
+      }
+      var details = el("div", undefined, editor)
+      var attribution = row(editor)
+      var author = field(attribution, "Reviewer (self-reported)")
+      var note = field(attribution, "Reason")
+      author.maxLength = 80
+      note.maxLength = 500
+      var controls = row(editor)
+      var message = el("p", "", editor)
+      message.setAttribute("role", "status")
+
+      // Explain the proposed effect and make all contributing statements inspectable.
+      function display() {
+        var item = page.items[picker.selectedIndex]
+        details.replaceChildren()
+        controls.replaceChildren()
+        note.value = ""
+        message.textContent = ""
+        el("p", reasons[item.reason], details)
+        el("strong", picker.selectedOptions[0].textContent, details)
+        el("p", item.domain + " / " + (item.page || item.source), details).className = "muted"
+        related(details, "Review supporting relationships", all.filter(e => item.basis.includes(e.claim)), true)
+        if (item.reason === "cardinality_exceeded") {
+          related(details, "Other targets", all.filter(e => e.subject.source === item.source && e.subject.domain === item.domain &&
+            e.subject.value === item.value.subject && e.predicate === item.value.predicate && e.claim !== item.basis[0] &&
+            ["documented", "manual"].includes(e.state)), true)
+        }
+        if (item.dismissed) {
+          el("p", "Dismissed by " + item.dismissed.author + " (self-reported) · " + item.dismissed.note, details)
+          button(controls, "Reopen suggestion", () => decide("reopen"))
+        } else {
+          button(controls, item.action === "reject" ? "Approve suppression" : "Approve suggestion", () => decide("approve"))
+          button(controls, "Dismiss suggestion", () => decide("dismiss"))
+          el("small", "Dismissal hides this suggestion and leaves the relationships unchanged.", details)
+        }
+      }
+
+      // Never replay a decision against a changed snapshot or a different selection.
+      async function decide(decision) {
+        if (changing || !active(ticket) || requestId !== reviewRequest) return
+        var item = page.items[picker.selectedIndex]
+        var params = { decision: decision, id: item.id, snapshot: page.snapshot, author: author.value.trim(), note: note.value.trim() }
+        if (!params.author || !params.note) {
+          message.textContent = "Enter a reviewer and reason."
+          return
+        }
+        changing = reload.disabled = true
+        maintenanceState()
+        editor.inert = true
+        message.textContent = "Saving decision…"
+        try {
+          var result = await StudioApi.wiki("knowledge/curate", "POST", { params: params, confirm: true })
+          if (!active(ticket) || requestId !== reviewRequest) return
+          if (!result.ok) throw new Error(result.error)
+          feedback.textContent = { approve: "Suggestion approved.", dismiss: "Suggestion dismissed.", reopen: "Suggestion reopened." }[decision]
+          show("Evidence")
+          await load(result.id)
+        } catch (error) {
+          if (active(ticket)) message.textContent = error.message === "revision_conflict" ?
+            "The ontology changed. Refresh and review the current suggestion." : "Decision unavailable. Check the source, constraints and write access."
+        } finally {
+          changing = editor.inert = false
+          if (active(ticket)) reload.disabled = false
+          maintenanceState()
+        }
+      }
+      picker.onchange = display
+      display()
+      picker.focus()
+    } catch (error) {
+      if (!active(ticket) || requestId !== reviewRequest) return
+      editor.textContent = "Suggestions unavailable. Refresh and check your access."
+      button(editor, "Close", closeEditor)
+    }
+  }
+
+  // Bind the form to the displayed snapshot and keep drafts after validation failures.
+  function editRelationship(decision, claim, alias, kind) {
+    if (changing || !stamp) return
+    var ticket = serial
+    reviewRequest++
+    var params = { decision: decision, snapshot: stamp }
+    var adding = decision === "add"
+    var titles = { add: alias ? "Define alias" : "Add relationship", correct: "Correct relationship",
+      reject: "Reject relationship", restore: "Restore relationship" }
+    var declaration = ["Entity", "Class", "Predicate"].includes(kind) ? kind.toLowerCase() :
+      !adding && claim.predicate === "declaredAs" ? claim.object : undefined
+    var constraint = kind === "Constraint" || !adding && constraintNames.includes(claim.predicate)
+    if (kind) titles.add = "Create " + kind.toLowerCase()
+    feedback.textContent = ""
+    editor.replaceChildren()
+    editor.hidden = false
+    el("h4", titles[decision], editor)
+    if (claim) {
+      if (!adding) params.id = claim.id
+      else if (!claim.added) params.anchor = claim.id
+      else if (claim.anchor) params.anchor = claim.anchor
+      el("p", claim.subject + " " + ontologyRelation(claim.predicate) + " " + claim.object + " · " + claim.source, editor)
+    }
+    if (adding || decision === "correct") {
+      if (!claim && constraint) el("p", "Checks independent entries. To check a page or run, select a relationship in Evidence and choose Add constraint.", editor)
+      else if (!claim && !kind) el("p", "Independent wiki entry. To use an existing source, choose Add related or Add alias in Evidence.", editor)
+      else if (adding && params.anchor) el("p", "Visible while the selected source relationship is available.", editor)
+      var fields = row(editor)
+      var subject
+      var predicate
+      var object
+      if (declaration) {
+        subject = field(fields, "Name", null, claim?.subject || "")
+        params.predicate = "declaredAs"
+        params.object = declaration
+        el("p", declaration === "predicate" ? "This name becomes available in the relationship and constraint menus." :
+          "Use this exact name in the same source to connect relationships. Entity and class names have separate identities.", editor)
+      } else if (constraint) {
+        var propertyName = claim?.predicate === "declaredAs" ? claim.subject : claim?.predicate
+        subject = field(fields, "Constrained predicate", predicates, adding ? propertyName || predicates[0] : claim.subject)
+        predicate = field(fields, "Constraint", constraintNames, adding ? "maxCardinality" : claim.predicate)
+        Array.from(predicate.options).forEach(o => o.textContent = ontologyRelation(o.value))
+        object = field(fields, "Maximum targets", null, adding ? "" : claim.object)
+
+        // Keep the expected value clear when switching between numeric and type checks.
+        function constraintLabel() {
+          var numeric = predicate.value === "maxCardinality"
+          object.parentElement.firstChild.textContent = numeric ? "Maximum targets" : "Required class"
+          object.inputMode = numeric ? "numeric" : "text"
+          object.placeholder = numeric ? "0–999999999" : "Class name"
+        }
+        constraintLabel()
+        predicate.onchange = constraintLabel
+        el("p", "Checks apply within this source. Violations are flagged for review and do not block a save.", editor)
+      } else {
+        var preset = kind === "Subclass" ? "subClassOf" : kind === "Instance" ? "type" : ""
+        subject = field(fields, alias ? "Alias" : preset ? kind : "Subject", null, alias || preset ? "" : claim?.subject || "")
+        var selectedPredicate = claim?.predicate === "declaredAs" && claim.object === "predicate" ? claim.subject : "requires"
+        predicate = field(fields, "Predicate", predicates, alias ? "aliasOf" : preset || (adding ? selectedPredicate : claim.predicate))
+        Array.from(predicate.options).forEach(o => o.textContent = ontologyRelation(o.value))
+        predicate.disabled = !!alias || !!preset
+        object = field(fields, alias ? "Canonical name" : preset === "type" ? "Class" : preset ? "Parent class" : "Object",
+          null, alias || preset ? claim?.subject || "" : adding ? "" : claim.object)
+      }
+      el("p", "Use identifiers of up to 64 letters, digits, hyphens or underscores. Manual statements are excluded from cited proofs.", editor).className = "muted"
+    } else {
+      el("p", decision === "reject" ? "Exclude this relationship from proofs. You can restore it later." :
+        claim.state === "suppressed" ? "Undo the rejection." : "Discard the correction and return to the original relationship.", editor)
+    }
+    var attribution = row(editor)
+    var author = field(attribution, "Author (self-reported)")
+    var note = field(attribution, "Reason")
+    author.maxLength = 80
+    note.maxLength = 500
+    var controls = row(editor)
+    var save = button(controls, adding ? kind ? "Save " + kind.toLowerCase() : alias ? "Save alias" : "Save relationship" :
+      decision === "correct" ? "Save correction" : titles[decision], submit)
+    var cancel = button(controls, "Cancel", closeEditor)
+    var message = el("p", "", editor)
+    message.setAttribute("role", "status")
+    editor.oninput = () => message.textContent = ""
+    ;(subject || author).focus()
+
+    // Keep the draft and report conflicts without retrying against a newer revision.
+    async function submit() {
+      if (changing || !active(ticket)) return
+      params.author = author.value.trim()
+      params.note = note.value.trim()
+      if (subject) {
+        params.subject = subject.value.trim()
+        if (predicate) params.predicate = predicate.value
+        if (object) params.object = object.value.trim()
+      }
+      changing = true
+      save.disabled = cancel.disabled = reload.disabled = true
+      maintenanceState()
+      message.textContent = "Saving…"
+      try {
+        var result = await StudioApi.wiki("knowledge/curate", "POST", { params: params, confirm: true })
+        if (!active(ticket)) return
+        if (!result.ok) throw new Error(result.error)
+        feedback.textContent = kind ? kind + " saved." : "Relationship saved."
+        show("Evidence")
+        await load(result.id)
+      } catch (error) {
+        var errors = {
+          hierarchy_cycle: "That parent would create a subclass cycle. Choose another class.",
+          reserved_predicate: "Choose a new predicate name outside the built-in vocabulary.",
+          predicate_in_use: "Remove or change the relationships and constraints using this predicate first.",
+          invalid_cardinality: "Enter a whole number from 0 to 999999999 without leading zeros.",
+          constraint_exists: "This predicate already has that constraint. Correct it instead.",
+          unknown_predicate: "Choose an active predicate.",
+          invalid_attribution: "Enter an author and reason.",
+          invalid_relationship: "Check both identifiers. Start with a letter or digit and use distinct names.",
+          duplicate_relationship: "This relationship already exists in this source.",
+          revision_conflict: "The ontology changed. Refresh and review the current relationship before saving."
+        }
+        if (active(ticket)) message.textContent = errors[error.message] || "Unable to save. Check write access and refresh the ontology."
+      } finally {
+        changing = false
+        if (active(ticket)) save.disabled = cancel.disabled = reload.disabled = false
+        maintenanceState()
+      }
+    }
+  }
+
+  // Clear a draft when leaving its authorized snapshot.
+  function closeEditor() {
+    if (!editor) return
+    reviewRequest++
+    editor.hidden = true
+    editor.replaceChildren()
+  }
+
   // Destructive actions apply only to the local wiki projection, never to a linked run.
   function maintenanceState() {
     if (!maintenance) return
-    update.disabled = changing || reload.disabled
+    toggle.disabled = update.disabled = changing || reload.disabled
     restart.hidden = remove.hidden = !local?.saved
     restart.disabled = remove.disabled = update.disabled || !!local?.reserved
     if (local?.reserved) feedback.textContent = "An investigation is reserved. Resolve it before restarting or deleting the ontology."
@@ -329,7 +1049,7 @@ function ontologyView(content, pane) {
           (local.decisions ? "Previously reviewed questions can return to the queue. " : "") +
           (deleting ? "Later updates or automatic maintenance can recreate it. " :
             "Studio will rebuild from current indexed pages, up to 100 pages in this pass. ") +
-          "Wiki pages, graph data and Discovery runs stay intact. Linked runs can still contribute relationships."
+          "Manual edits, wiki pages, graph data and Discovery runs stay intact. Linked runs can still contribute relationships."
         if (!await studioDialog(label + " for " + wiki.name + "?", "", true, { message: warning, label: label }) || !active(ticket)) return
       }
       reload.disabled = true
@@ -381,7 +1101,7 @@ function ontologyView(content, pane) {
   var portrait = matchMedia("(max-width: 600px)")
   var mode = "Explorer"
   var neighbors = 8
-  var typeNames = { entity: "Entity", type: "Class", alias: "Alias", predicate: "Property", integer: "Integer", invalid: "Invalid value" }
+  var typeNames = { role: "Declaration kind", entity: "Entity", type: "Class", alias: "Alias", predicate: "Property", integer: "Integer", invalid: "Invalid value" }
 
   // The pane switch is only needed on narrow screens.
   function show(name) {
@@ -443,6 +1163,7 @@ function ontologyView(content, pane) {
   function clear(message) {
     serial++
     inspection++
+    closeEditor()
     stamp = undefined
     model = undefined
     all = []
@@ -512,7 +1233,11 @@ function ontologyView(content, pane) {
       do {
         page = await request({ browse: "index", offset: all.length })
         if (!active(ticket)) return
-        if (wide && !stamp) local = page.local
+        if (wide && !stamp) {
+          local = page.local
+          predicates = page.predicates
+          constraintNames = page.constraints || []
+        }
         if (stamp && stamp !== page.snapshot) throw new Error("revision_conflict")
         stamp = page.snapshot
         generations = page.generations
@@ -545,6 +1270,7 @@ function ontologyView(content, pane) {
       Array.from(sources).sort().forEach((name, i) => colors.set(name, ontologyColour(i)))
       choices(relation, new Set(all.map(e => e.predicate)), ontologyRelation)
       choices(state, new Set(all.map(e => e.state)), displayStatus)
+      if (wide && all.some(e => e.violations)) el("option", "Constraint issues", state).value = "@issues"
       reload.disabled = false
       if (!all.length) {
         notice.textContent = "No relationships recorded for this snapshot."
@@ -572,7 +1298,8 @@ function ontologyView(content, pane) {
     loadCount.clear()
     preferredPath = undefined
     var rows = all.filter(e => (!source.selectedIndex || [e.subject.source, e.object.source].includes(source.value)) &&
-      (!state.selectedIndex || e.state === state.value) && (!relation.selectedIndex || e.predicate === relation.value))
+      (state.value === "@issues" ? e.violations : state.selectedIndex ? e.state === state.value : editing || e.state !== "suppressed") &&
+      (!relation.selectedIndex || e.predicate === relation.value))
     model = ontologyIndex(rows, members)
     var edge = model.links.get(initial)
     if (!rows.length) {
@@ -671,6 +1398,11 @@ function ontologyView(content, pane) {
         item.setAttribute("aria-selected", String(!!chosen))
         if (chosen) current = item
         ontologyGlyph(title, node.kind, colors.get(node.source))
+        if (wide) {
+          var states = new Set(Array.from(model.incident.get(node.id)).map(e => e.state))
+          if (states.has("manual")) el("small", " · Manual", line)
+          else if (states.has("suppressed")) el("small", " · Suppressed", line)
+        }
         line.title = model.label(node) + " · " + node.domain + " / " + node.source + " · " + node.value
       } else {
         withIcon(title, path.length ? "folder" : "tokens")
@@ -830,7 +1562,7 @@ function ontologyView(content, pane) {
       ontologyGlyph(entry, kind, "currentColor")
       entry.append(document.createTextNode(typeNames[kind]))
     })
-    el("p", "Arrows show direction. Solid lines are documented, dashed lines tentative, red lines disputed and dotted lines inactive. Select a node to explore its neighbours.", legend)
+    el("p", "Arrows show direction. Double-dashed lines are manual, solid lines documented, dashed lines tentative, red lines disputed and dotted lines inactive. Select a node to explore its neighbours.", legend)
   }
 
 
@@ -856,11 +1588,12 @@ function ontologyView(content, pane) {
             source.selectedIndex = relation.selectedIndex = state.selectedIndex = 0
             model = ontologyIndex(all, members)
           }
+          if (editor?.contains(control)) show("Evidence")
           select(edge.subject.id, edge.claim, true)
         }, "graph")
         control.className = "onto-related"
         control.title = edge.subject.domain + " / " + edge.subject.source + " · " + displayStatus(edge.state)
-        el("small", displayStatus(edge.state), control)
+        el("small", displayStatus(edge.state) + (edge.violations ? " · ⚠ " + edge.violations : ""), control)
       })
       offset += slice.length
       if (offset < edges.length) {
@@ -899,12 +1632,34 @@ function ontologyView(content, pane) {
         var relations = Array.from(model.incident.get(selected))
         related(inspector, "Relationships", relations, true)
         el("p", "Select a relationship to inspect its evidence and history.", inspector).className = "muted"
-        var names = relations.filter(e => e.predicate === "aliasOf" && e.state === "documented").map(e => e.subject.value)
+        var names = relations.filter(e => e.predicate === "aliasOf" && ["documented", "manual"].includes(e.state)).map(e => e.subject.value)
         if (names.length && node.kind !== "alias") el("p", "Aliases · " + names.join(", "), inspector)
         if (relations.length !== 1) return
         el("h4", relationship(anchor), inspector)
       }
       var claim = response.claim
+      if (editing) {
+        var edits = row(inspector)
+        if (claim.state !== "suppressed") {
+          if (claim.predicate === "declaredAs" && claim.object === "class") {
+            button(edits, "Add subclass", () => editRelationship("add", claim, false, "Subclass"))
+            button(edits, "Add instance", () => editRelationship("add", claim, false, "Instance"))
+          } else if (!constraintNames.includes(claim.predicate)) {
+            button(edits, "Add related", () => editRelationship("add", claim))
+            if (claim.predicate !== "declaredAs" || claim.object === "entity") {
+              button(edits, "Add alias", () => editRelationship("add", claim, true))
+            }
+            if (predicates.includes(claim.predicate) || claim.predicate === "declaredAs" && claim.object === "predicate") {
+              button(edits, "Add constraint", () => editRelationship("add", claim, false, "Constraint"))
+            }
+          }
+          button(edits, "Correct", () => editRelationship("correct", claim))
+          button(edits, "Reject", () => editRelationship("reject", claim))
+        }
+        if (claim.state === "suppressed" || claim.original || claim.corrected) {
+          button(edits, "Restore", () => editRelationship("restore", claim))
+        }
+      }
       var badge = el("span", displayStatus(claim.state), inspector)
       badge.className = "badge"
       badge.dataset.state = claim.state === "documented" ? "completed" : claim.state === "disputed" ? "failed" : "running"
@@ -922,6 +1677,7 @@ function ontologyView(content, pane) {
         not_observed: "This relationship was no longer observed. Its earlier evidence is shown below."
       }
       if (claim.kind) el("p", human(claim.kind) + " · Confidence " + Math.round(claim.confidence * 100) + "%", inspector)
+      if (claim.anchor) button(inspector, "Inspect source relationship", () => load(claim.anchor))
       if (claim.reason) el("p", reasons[claim.reason] || human(claim.reason), inspector)
       if (claim.targetSource) el("p", "Target · " + claim.targetDomain + " / " + claim.targetSource, inspector)
 
@@ -951,19 +1707,47 @@ function ontologyView(content, pane) {
           if (o.imported) el("small", "Reviewed by " + o.imported.reviewer + " (self-reported)", card)
         })
       }
-      citations("Supporting evidence", claim.evidence)
+      if (claim.original) {
+        var old = claim.original
+        el("p", "Original · " + old.subject + " " + ontologyRelation(old.predicate) + " " + old.object + " · " + displayStatus(old.state), inspector)
+      }
+      citations(claim.original ? "Original evidence" : "Supporting evidence", claim.evidence)
       citations("Counterevidence", claim.counterevidence)
       response.links.forEach(function(link) {
         var path = link.document.slice(4)
         button(inspector, link.claim ? "Open summary" : "Open source", () => navigate("Pages", true, path), "pages").title = path
       })
-      var constraints = all.filter(e => e.predicate === "maxCardinality" && e.subject.value === claim.predicate &&
+      if (claim.violations?.length) {
+        var issues = new Set(claim.violations.map(v => v.reason))
+        var messages = { cardinality_exceeded: "Too many targets for one subject.",
+          subject_type_missing: "Required subject class not established.", object_type_missing: "Required object class not established." }
+        issues.forEach(issue => el("p", messages[issue], inspector).className = "warning")
+        var affected = new Set(claim.violations.map(v => v.id))
+        related(inspector, "Constraint issues", all.filter(e => affected.has(e.claim)), true)
+      }
+      if (claim.predicate === "declaredAs" && claim.object === "predicate") {
+        related(inspector, "Uses", all.filter(e => e.predicate === claim.subject && e.state !== "suppressed"), true)
+      }
+      var constraints = all.filter(e => e.predicate === "maxCardinality" && e.state !== "suppressed" && e.subject.value === claim.predicate &&
         e.subject.domain === claim.domain && e.subject.source === claim.source)
       related(inspector, "Cardinality constraints", constraints, true)
+      related(inspector, "Class constraints", all.filter(e => ["domainClass", "rangeClass"].includes(e.predicate) &&
+        e.state !== "suppressed" && e.subject.value === claim.predicate && e.subject.source === claim.source &&
+        e.subject.domain === claim.domain), true)
       related(inspector, "Violating claims", all.filter(e => claim.counterclaims?.includes(e.claim)), true)
       related(inspector, "Dependencies", all.filter(e => claim.dependencies?.includes(e.claim)), false)
       withIcon(el("h4", "History", inspector), "clock")
       el("p", "Observed " + new Date(claim.observed).toLocaleString(), inspector).className = "muted"
+      ;(response.history || []).forEach(function(event) {
+        if (event.proposal) {
+          el("p", "Approved suggestion · " + human(event.proposal.reason), inspector)
+          related(inspector, "Proposal basis", all.filter(e => e.claim !== claim.id && event.proposal.basis.includes(e.claim)), false)
+        }
+        var value = event.value
+        var text = value ? " · " + value.subject + " " + ontologyRelation(value.predicate) + " " + value.object : ""
+        el("p", human(event.decision) + text + " · " + event.author + " (self-reported) · " +
+          new Date(event.recorded).toLocaleString() + " · " + event.note, inspector)
+      })
       response.changes.forEach(function(change) {
         var title = (change.from ? displayStatus(change.from) + " → " : "") + displayStatus(change.state)
         var event = el("div", undefined, inspector)
@@ -1006,6 +1790,118 @@ function ontologyView(content, pane) {
   loadRuns(route[0], route[1])
 }
 
+// Edit the source selection without changing the saved Wiki-wide view until Save succeeds.
+function ontologySourcePicker(root, active, reload) {
+  var panel = el("details", undefined, root)
+  panel.className = "onto-source-picker"
+  el("summary", "Ontology sources", panel)
+  el("p", "Wiki-wide Ontology and the wiki MCP use this selection. Discovery runs require a public profile accessible to both.", panel)
+  var inputs = el("fieldset", undefined, panel)
+  el("legend", "Include evidence from", inputs)
+  var pages = option(inputs, "Wiki pages")
+  var runs = el("div", undefined, inputs)
+  var actions = row(panel)
+  var preview = button(actions, "Preview sources", () => submit(false), "search")
+  var save = button(actions, "Save sources", () => submit(true), "save")
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  var revision
+  var busy = false
+
+  // Keep each checkbox associated with its visible source name.
+  function option(parent, name) {
+    var label = el("label", undefined, parent)
+    label.className = "check-field"
+    var input = el("input", undefined, label)
+    input.type = "checkbox"
+    label.append(document.createTextNode(name))
+    return input
+  }
+
+  // Load the run catalog only when the user opens the editor.
+  panel.ontoggle = async function() {
+    if (!panel.open || busy || revision) return
+    setBusy(true)
+    status.textContent = "Loading sources…"
+    try {
+      var result = await knowledgeRead("sources", {})
+      if (!active()) return
+      if (!result.ok) throw new Error(result.error)
+      revision = result.revision
+      pages.checked = result.selection.pages
+      runs.replaceChildren()
+      var available = new Set(result.runs.map(item => item.runId))
+      var ids = new Set([...available, ...result.selection.runs])
+      ids.forEach(function(id) {
+        var input = option(runs, available.has(id) ? id : id + " (unavailable)")
+        input.value = id
+        input.checked = result.selection.runs.includes(id)
+      })
+      status.textContent = result.discoveryAvailable ?
+        (ids.size ? "" : "There are no saved Discovery runs.") : "No public Discovery profile is available to this wiki."
+    } catch (error) {
+      if (active()) status.textContent = "Sources could not be loaded. Reopen Ontology sources to retry."
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Keep the draft stable while preview or save is in flight.
+  function setBusy(value) {
+    busy = value
+    inputs.disabled = preview.disabled = save.disabled = busy || !revision
+  }
+
+  inputs.onchange = function() {
+    status.textContent = "Selection has unsaved changes."
+  }
+  setBusy(false)
+
+  // Show evidence counts and availability before the user commits a selection.
+  async function submit(write) {
+    if (busy || !revision || !active()) return
+    var selected = Array.from(runs.querySelectorAll("input:checked"), input => input.value)
+    if (selected.length > 8 || (!pages.checked && !selected.length)) {
+      status.textContent = "Choose at least one source and up to eight Discovery runs."
+      return
+    }
+    var params = { pages: pages.checked, runs: selected }
+    if (write) params.revision = revision
+    setBusy(true)
+    status.textContent = write ? "Saving sources…" : "Checking sources…"
+    try {
+      var result = write ? await StudioApi.wiki("knowledge/saveSources", "POST", { params: params, confirm: true }) :
+        await knowledgeRead("previewSources", params)
+      if (!active()) return
+      if (!result.ok) throw new Error(result.error)
+      if (write) {
+        revision = result.revision
+        status.textContent = "Sources saved."
+        await reload()
+        return
+      }
+      var counts = [result.claims + " relationships · " + result.disputed + " disputed"]
+      if (params.pages) counts.push("Wiki pages: " + result.pageClaims + " relationships, " + result.pagePending + " pages pending")
+      result.runs.forEach(function(run) {
+        counts.push(run.runId + (run.available ? ": " + run.claims + " relationships, " +
+          run.documented + " documented, " + run.stale + " stale" : ": unavailable"))
+      })
+      status.textContent = counts.join(" · ")
+    } catch (error) {
+      if (!active()) return
+      var messages = {
+        revision_conflict: "The saved selection changed. Reopen Ontology to load the latest selection.",
+        ontology_run_unavailable: "A selected run is unavailable. Preview the sources and remove unavailable runs.",
+        v2_required: "Reindex this wiki in Maintenance before selecting ontology sources.",
+        pending_writes: "Finish pending wiki writes before trying again."
+      }
+      status.textContent = messages[error.message] || "Could not check or save sources. Check the wiki index and Discovery access."
+    } finally {
+      setBusy(false)
+    }
+  }
+}
+
 
 // Measure with the Studio font even when a narrow layout has the graph hidden.
 // Prefer breaks at qualifiers and word boundaries, falling back to character wraps.
@@ -1045,6 +1941,7 @@ function ontologyTextLayout(svg, portrait) {
 
 // A deterministic radial neighbourhood keeps direction and parallel claims legible.
 function ontologyDiagram(parent, model, centre, edges, colors, active, select, portrait) {
+  var markerPrefix = parent.closest(".onto-editor") ? "advisor-arrow-" : "onto-arrow-"
   var svg = ontologySvg(parent, "svg", { role: "group", "aria-label": "Semantic relationships" })
   var defs = ontologySvg(svg, "defs", {})
   var layer = ontologySvg(svg, "g", {})
@@ -1129,10 +2026,10 @@ function ontologyDiagram(parent, model, centre, edges, colors, active, select, p
     group.dataset.state = edge.state
     group.dataset.kind = ["type", "subClassOf"].includes(edge.predicate) ? "hierarchy" : edge.predicate
     group.setAttribute("aria-pressed", String(edge.claim === active))
-    var marker = ontologySvg(defs, "marker", { id: "onto-arrow-" + index, viewBox: "0 0 10 10",
+    var marker = ontologySvg(defs, "marker", { id: markerPrefix + index, viewBox: "0 0 10 10",
       refX: 9, refY: 5, orient: "auto", markerWidth: 6, markerHeight: 6 })
     ontologySvg(marker, "path", { d: "M0 0L10 5 0 10Z", fill: "context-stroke" })
-    var path = ontologySvg(group, "path", { "marker-end": "url(#onto-arrow-" + index + ")" })
+    var path = ontologySvg(group, "path", { "marker-end": "url(#" + markerPrefix + index + ")" })
     var tag = ontologySvg(group, "g", {})
     var caption = label.length > 18 ? label.slice(0, 17) + "…" : label
     var labelWidth = caption.length * (portrait ? 7 : 6.2) + 14

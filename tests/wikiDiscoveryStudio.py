@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
     launch = []
     if managed:
         from wikiDiscoveryAutonomous import connections
-        launch = ["mcp=" + json.dumps(connections(Path(folder), server)[:1])]
+        launch = ["mcp=" + json.dumps(connections(Path(folder), server)[:1]), "wikiontology=true"]
         env["MINIA_DISCOVERY_WIKI_MODEL"] = json.dumps(dict(model="fixture",
             url=f"http://127.0.0.1:{server.server_port}/v1/chat/completions",
             zeroCost=True, enforcedLimits=True, terms=[], inputTokens=8192, outputTokens=256))
@@ -70,6 +70,14 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
     for k in list(env):
         if k.startswith("OAF_") and "MODEL" in k:
             del env[k]
+    if integrated:
+        from wikiOntologyAdvisor import Provider
+        advisor = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        advisor.requests = []
+        threading.Thread(target=advisor.serve_forever, daemon=True).start()
+        launch.append("wikiontologyadvisor=true")
+        env["OAF_MODEL"] = json.dumps(dict(type="openai", model="studio-advisor", key="fake-studio-secret",
+            url=f"http://127.0.0.1:{advisor.server_port}"))
     if managed:
         env["OAF_MODEL"] = json.dumps(dict(type="openai", model="studio-main", key="fake-studio-secret",
             url="https://models.invalid/v1", pricing=dict(input_per_million=2, output_per_million=4)))
@@ -155,7 +163,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
             assert not server.trace
         elif integrated:
             subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
-            assert not server.trace
+            assert len(advisor.requests) == 4 and not server.trace
         elif ontology:
             wikiStudioOntology.browser(base, env, server, manual)
         else:
@@ -206,6 +214,9 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as folder, ThreadingHTTPSer
         if live:
             assert sum(m == "tools/call" for m, _ in server.trace) == 2, "duplicate call or unexpected preview dispatch"
     finally:
+        if integrated:
+            advisor.shutdown()
+            advisor.server_close()
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(timeout=10)

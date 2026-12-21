@@ -133,6 +133,17 @@ async function exercise() {
     await page.getByLabel("Find a concept").fill("INV-1042")
     await tree.getByText("INV-1042 · handbook", { exact: true }).click()
     await ready()
+
+    // A long snapshot option must fit its column, even when the page itself does not overflow.
+    await page.setViewportSize({ width: 320, height: 844 })
+    assert(await page.getByLabel("Snapshot").evaluate(control => {
+      return control.getBoundingClientRect().right <= control.parentElement.getBoundingClientRect().right + 1
+    }), "Snapshot selector extends beyond its column")
+    var loadBox = await button("Load run").boundingBox()
+    var manageBox = await button("Manage run in Discovery").boundingBox()
+    assert.equal(loadBox.y, manageBox.y)
+    assert.equal(loadBox.height, manageBox.height)
+
     await page.setViewportSize({ width: 390, height: 844 })
     await button("Explorer").click()
     await capture("mobile-tree")

@@ -94,8 +94,18 @@ MiniAWikiOps.catalog = (function() {
   add("wiki.read", "Inspect", "Read a page (bounded)", false, [["path", "Page path"]], { startLine: 1, maxLines: 100 })
   add("wiki.search", "Inspect", "Search", false, [["query", "Search query"]], { limit: 20 })
   add("wiki.answer", "Inspect", "Ask with citations", false, [["question", "Question"]])
+  add("ontology.advise", "Ontology", "Suggest ontology", false, [], {},
+    "Requires wikiontologyadvisor=true. Sends selected wiki passages to the main model. No edits are saved.")
+  add("ontology.incremental", "Ontology", "Update advisor cache", true, [], {},
+    "Send changed passages to the main model and save review candidates. Never applies edits.")
+  add("ontology.pending", "Ontology", "Review cached proposals", false)
   add("ontology.query", "Ontology", "Browse assertions", false)
+  add("ontology.curate", "Ontology", "Edit relationships and aliases or review suggestions", true, [], {},
+    "Save a manual wiki decision. Source pages and Discovery records stay intact.")
   add("ontology.status", "Ontology", "Check freshness", false)
+  add("ontology.sources", "Ontology", "List ontology sources", false)
+  add("ontology.previewSources", "Ontology", "Preview ontology sources", false)
+  add("ontology.saveSources", "Ontology", "Save ontology sources", true)
   add("ontology.reconcile", "Ontology", "Refresh from current Wiki passages", true)
   add("ontology.restart", "Ontology", "Restart wiki ontology", true, [["revision", "Ontology revision from status"]], {},
     "Permanently discard existing ontology and investigation decisions. Rebuild from current indexed pages.")
@@ -324,6 +334,12 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
       var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
       if (!integration[group === "ontology" ? "wikiontology" : "wikiunifiedretrieval"]) return { ok: false, error: "disabled" }
       cfg.skipBootstrap = true
+      if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id) || id === "ontology.curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) {
+        if (toBoolean(a.wikiontologyadvisor) !== true) return { ok: false, error: "advisor_disabled" }
+        cfg.wikiontologyadvisor = true
+        // The host owns the draft. Request parameters never supply the original proposal.
+        if (this.advisorSession) cfg.advisorSession = () => self.advisorSession
+      }
     }
 
     if (group === "discovery") {
@@ -367,7 +383,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     }
     if (group === "dream") {
       global.__mini_a_dreams_lib_mode = true
-      loadLib(__miniAPath("mini-a-dreams.js"))
+      loadLib(__miniAPath("js/memory/mini-a-dreams.js"), true)
       // Only mounted plan is read-only; carry its exact configuration into Dream.
       var dream = new MiniADreams(a, this.log)
       var originalConfig = dream._buildWikiConfig
@@ -423,7 +439,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
         this.log(af.toSLON(settings))
         if (p.extraction === "semantic" && p.modelHelp === "auto") {
           global.__mini_a_dreams_lib_mode = true
-          loadLib(__miniAPath("mini-a-dreams.js"))
+          loadLib(__miniAPath("js/memory/mini-a-dreams.js"), true)
           var graphDream = new MiniADreams(a, this.log)
           wm._graph._cfg.modelExtractors = graphDream._graphExtractors()
           wm._graph._cfg.decisionExtractor = graphDream._graphDecisionExtractor()

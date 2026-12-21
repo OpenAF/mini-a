@@ -505,12 +505,13 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 .discovery-panel .disclosure-toggle { min-height: 36px; padding: 8px 0; font-size: 13px; }
 .discovery-panel .row:first-child { margin-top: 0; }
 .discovery-panel .row:last-child { margin-bottom: 0; }
+.discovery-toolbar { align-items: end; }
 .discovery-toolbar > .row { margin: 0 auto 0 0; }
-.discovery-toolbar > label { flex: 0 1 auto; flex-direction: row; align-items: center; font-size: 13px; }
-.discovery-toolbar input { width: 14em; }
-.discovery-toolbar select { width: 13em; }
-.discovery-toolbar > .discovery-picker, .onto-controls > .discovery-picker { flex: 1 1 22em; min-width: 0; grid-column: 1 / -1; }
-.discovery-picker select { flex: 1; min-width: 0; max-width: 100%; }
+.discovery-toolbar > label { flex: 0 1 13rem; }
+:is(.discovery-toolbar, .onto-controls) > label { font-size: 13px; flex-wrap: nowrap; }
+:is(.discovery-toolbar, .onto-controls) > label > select { width: 100%; min-width: 0; }
+.discovery-toolbar > .discovery-picker, .onto-controls > .discovery-picker { flex: 1 1 18rem; }
+.discovery-toolbar > button { align-self: end; }
 .discovery-run-info { flex-basis: 100%; grid-column: 1 / -1; margin: 0; }
 .discovery-run-info:empty, .ontology-feedback:empty { display: none; }
 dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--error); overflow-wrap: anywhere; }
@@ -518,7 +519,8 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .studio-danger .row { justify-content: flex-end; }
 .discovery-panel .discovery-compact { padding: 0; margin: 12px 0; border: 0; background: none; }
 .discovery-compact > .row:last-child { margin: 0; }
-.discovery-compact:not(:has([data-open=true])) { display: flex; align-items: center; gap: 16px; }
+.discovery-compact:not(:has([data-open=true])) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.discovery-compact > div:has(> .row:only-child:empty) { display: none; }
 .discovery-panel input[type=checkbox] { accent-color: var(--green); }
 .discovery-panel .muted { font-size: 13px; }
 
@@ -551,16 +553,20 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .discovery-gap strong { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 .discovery-gap span { flex: 1 1 240px; }
 .discovery-panel .disclosure-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+@media (max-width: 1240px) {
+  .discovery-toolbar > .row { flex-basis: 100%; margin: 0; }
+}
 @media (max-width: 800px) {
-  .discovery-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .discovery-toolbar > .row { grid-column: 1 / -1; margin: 0; }
-  .discovery-toolbar > label { display: grid; gap: 4px; }
-  .discovery-toolbar :is(input, select) { width: 100%; }
   .discovery-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .discovery-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .discovery-metrics section { padding: 12px; }
   .discovery-metrics strong { font-size: 22px; }
   .discovery-edge > div { padding-left: 0; }
+}
+@media (max-width: 760px) {
+  .discovery-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .discovery-toolbar > :is(.row, label) { grid-column: 1 / -1; }
+  .discovery-toolbar > button { align-self: stretch; }
 }
 @media (max-width: 530px) {
   .discovery-toolbar > .row:not(:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -571,9 +577,15 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 /* A run's logical structure shares selection across the three ontology panes. */
 .ontology { overflow-wrap: anywhere; }
 .ontology :is(label, select, input, div, section) { min-width: 0; }
-.ontology .onto-controls { align-items: end; gap: 12px; }
-.onto-controls > label { flex: 1 1 134px; font-size: 13px; }
-.onto-controls > label:nth-child(2) { flex-grow: 1.4; }
+.onto-controls { align-items: end; gap: 12px; }
+.onto-controls > label { flex: 1 1 8rem; }
+.onto-actions { display: flex; gap: 8px; }
+.onto-actions > button { min-height: 36px; text-align: left; }
+.onto-source-picker { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.onto-source-picker summary { cursor: pointer; }
+.onto-source-picker fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
+.onto-source-picker fieldset > div { max-height: 15rem; overflow: auto; }
+.onto-source-picker p:last-child { margin-bottom: 0; }
 .ontology [role=status]:empty, .ontology .onto-switch { display: none; }
 .ontology [role=status] button { margin-left: 12px; }
 .onto-workspace { display: grid; grid-template-columns: minmax(210px, 20%) minmax(0, 1fr) minmax(286px, 25%); gap: 14px; align-items: start; }
@@ -616,6 +628,15 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-edge > path { stroke: var(--muted); stroke-width: 1.6; fill: none; }
 .onto-edge[data-kind=hierarchy] > path { stroke: var(--green); stroke-width: 2; }
 .onto-edge[data-kind=aliasOf] > path { stroke: var(--accent); }
+.onto-editor { background: var(--panel); padding: 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.onto-advisor-quote { margin: 8px 0 14px; padding: 8px 12px; border-left: 3px solid var(--line); white-space: pre-wrap; }
+.onto-editor .onto-batch-item { flex-wrap: nowrap; margin: 6px 0; padding: 4px 0; cursor: pointer; }
+.onto-editor .onto-batch-item input { width: auto; flex: none; }
+.onto-editor .onto-edge[data-state="candidate"] path { stroke-dasharray: 6 4; }
+.onto-editor label { flex: 1 1 160px; min-width: 0; }
+.onto-editor :is(input, select) { width: 100%; }
+.onto-edge[data-state=manual] > path { stroke: var(--accent); stroke-dasharray: 9 3 3 3; }
+.onto-edge[data-state=suppressed] > path { stroke-dasharray: 2 4; }
 .onto-edge[data-state=candidate] > path { stroke-dasharray: 6 4; stroke: var(--warning); }
 .onto-edge[data-state=disputed] > path { stroke: var(--error); stroke-width: 2.2; }
 .onto-edge:is([data-state=rejected], [data-state=withdrawn], [data-state=stale]) > path { stroke-dasharray: 2 4; }
@@ -628,19 +649,22 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-wide [data-panel=Explorer], .onto-wide [data-panel=Evidence] { display: none; }
 .onto-wide .onto-canvas > svg { height: 72vh; }
 @media (max-width: 1000px) {
+  .onto-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .onto-controls > .discovery-picker { grid-column: span 2; }
+  .onto-actions { grid-column: 1 / -1; }
   .onto-workspace { display: block; }
   .ontology .onto-switch { display: flex; }
   .onto-workspace > section { display: none; }
   .ontology .onto-workspace[data-view=Explorer] [data-panel=Explorer],
   .ontology .onto-workspace[data-view=Graph] [data-panel=Graph],
   .ontology .onto-workspace[data-view=Evidence] [data-panel=Evidence] { display: block; }
-  .onto-controls > label { flex-basis: 135px; }
   .onto-workspace .onto-inspector, .onto-workspace [role=tree] { max-height: none; }
 }
 @media (max-width: 600px) {
-  .ontology .onto-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .ontology .onto-switch { gap: 5px; }
-  .onto-switch > button { flex: 1; justify-content: center; padding-inline: 5px; }
+  .onto-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .onto-actions > button { flex: 1 1 0; min-width: 0; }
+  .ontology .onto-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 5px; }
+  .onto-switch > button { align-self: stretch; justify-content: center; padding-inline: 5px; }
   .onto-workspace > section { padding: 12px; }
   .onto-canvas > svg { height: auto; aspect-ratio: 458 / 610; }
   .onto-edge text, .onto-node .onto-origin { font-size: 13px; }
@@ -654,12 +678,29 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 
 .discovery-editor { overflow-wrap: anywhere; min-width: 0; }
 .discovery-editor fieldset { border: 0; padding: 0; min-width: 0; margin: 0; }
-.discovery-editor .row { flex-wrap: wrap; align-items: end; }
-.discovery-editor label { max-width: 100%; min-width: 0; }
+.discovery-editor .row > button { align-self: center; }
+.discovery-editor .row:has(> label:not(.check-field)) { align-items: end; }
+.discovery-editor .row:has(> label:not(.check-field)) > button { align-self: end; }
+.discovery-editor .row > .check-field { flex: 0 1 auto; flex-wrap: nowrap; }
+.discovery-editor label { min-width: 0; }
 .discovery-editor select { width: 100%; }
 .discovery-editor textarea, .discovery-editor select, .discovery-editor input { max-width: 100%; box-sizing: border-box; }
 .discovery-editor textarea { width: 100%; }
 .discovery-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Keep compact controls the same height as Studio inputs on touch screens. */
+@media (pointer: coarse) {
+  :is(.discovery-panel, .discovery-editor, .ontology) .row > button,
+  .ontology .onto-actions > button,
+  .ontology .tree-label,
+  :is(.discovery-panel, .ontology) .studio-disclosure > .disclosure-toggle { min-height: 44px; }
+}
+
 .discovery-citation { white-space: pre-wrap; overflow-wrap: anywhere; }
 .discovery-citation:empty { display: none; }
+
+/* Pair current and restored statements without relying on color alone. */
+.onto-version-change { margin: 10px 0; overflow-wrap: anywhere }
+.onto-version-change div { padding: 6px 10px; border-inline-start: 3px solid }
+.onto-version-change .before { border-color: var(--error); background: var(--accent-bg) }
+.onto-version-change .after { border-color: var(--green); background: var(--success-bg) }

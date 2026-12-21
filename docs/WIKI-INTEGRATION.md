@@ -85,6 +85,16 @@ per-reader ACL inside Markdown. An applicability filter omits external runs.
   The latter retains historical snapshots and corrections. **Update from pages**
   refreshes the derived index on writable Wikis. Discovery → Investigations
   shows pending decisions. Studio never starts the online tick.
+* In **Ontology → Wiki-wide → Ontology sources**, select wiki pages, up to eight
+  Discovery runs, or both. **Preview sources** reports counts, conflicts, and
+  unavailable runs. **Save sources** stores the selection in
+  `.mini-a-wiki-state/ontology-sources.json` for Studio and the trusted wiki MCP.
+  Until a selection is saved, the wiki uses its page ontology and any runs in
+  `MINIA_WIKI_INTEGRATION`. The MCP server still needs both feature flags and
+  access to the same public Discovery profile and store. For Studio-managed
+  profiles, set `MINIA_DISCOVERY_DIR` on MCP to the same directory Studio uses.
+  Linked runs are checked and merged on read, with their original citations.
+  **Update from pages** continues to maintain `ontology.json` independently.
 * In the console use `/wiki answer Is Bill a Document?` or `/wiki ontology INV12`.
   WikiMan exposes Inspect and Ontology operations. Existing agent sessions with
   both Wiki and unified retrieval enabled can use the first-step untrusted
@@ -141,6 +151,448 @@ Explicit Lucene expressions retain
 the previous selection path. No model or application calls
 occur during the answer operation. The reader targets two seconds, five
 citations and a 16,000-byte response. Time checks are cooperative.
+
+### Follow aliases and retrieve curated leads
+
+Enable `wikiunifiedretrieval=true` and `wikiontology=true` and refresh the page
+ontology. In Studio use **Pages → Ask → Ontology reasoning**. In WikiMan
+choose **Inspect → Ask with citations**. The trusted answer MCP tool,
+`wm.answer(question, { reasoning: "both" })` and WikiOps accept the same modes.
+
+| `reasoning` | Effect when an exact question has no proof |
+|---|---|
+| `off` | Default. Use existing typed proof and passage search. |
+| `documented` | Follow up to three unique documented aliases within one local page, then check the target relationship or type hierarchy. |
+| `curated` | Use a manual relationship or alias path to locate a related passage. Keep the answer unknown. |
+| `both` | Enable both paths. Preserve existing proofs, ambiguity and disputes. |
+
+```sh
+ojob utils/wikiOps.yaml operation=wiki.answer wikiroot="$wiki" wikiontology=true wikiunifiedretrieval=true \
+  params='{"question":"What does Bill require?","reasoning":"both"}'
+ojob utils/wikiOps.yaml operation=wiki.answer wikiroot="$wiki" wikiontology=true wikiunifiedretrieval=true \
+  params='(question: "What does Bill require?", reasoning: both)'
+```
+
+For example, if the same page documents `Bill is an alias of INV12` and
+`INV12 requires Payment`, the answer cites both statements. If an editor
+instead adds the alias, the optional `guidance.steps` identifies the manual
+step. The one-based `guidance.relatedPassage` points into `citations`. It
+shows where to check the destination. A shared line mentioning both names
+does not establish the manual claim. Reviewed advisor entries have the same
+status as other manual entries. Pending suggestions never enter either path.
+
+Curated lookup first checks existing excerpts. With a free citation slot it
+can make one additional local retrieval of at most three passages within
+250 ms and the existing answer deadline. It verifies the current source
+and range and excludes retired lines. No manual leads are returned for
+applicability-filtered requests. The five-citation and 16,000-byte response
+limits still apply. See the [paired evaluation](WIKI-REASONING-EVALUATION.md).
+
+## Curate relationships and aliases
+
+With `wikiontology=true` on a writable local wiki, open **Ontology → Wiki-wide →
+Edit mode** in Studio. Choose **Add relationship** or **Define alias** for an
+independent entry. To connect an entry to an existing source, select a
+relationship in **Evidence** and choose **Add related** or **Add alias**.
+For example, enter `Bill` as the alias and `INV12` as its canonical name.
+An anchored entry is visible only while its source relationship is available.
+Use **Correct** to replace a relationship or **Reject** to suppress it.
+Filter by **Suppressed** to find rejected relationships. **Restore** undoes a
+rejection first, then lets you revert a correction to the original statement.
+
+Each save records a time, self-reported author and reason in the relationship's
+history. Treat notes as visible to wiki readers. Manual statements appear in the
+explorer and graph. They cannot establish a cited answer. Correcting or rejecting
+a statement withholds it from typed proofs. If a page says Launch requires
+VHF, OutdatedChart and Pilot, rejecting OutdatedChart still lets Mini-A cite
+VHF and Pilot. Source ambiguity, disputes and unresolved dependencies still
+limit proofs.
+
+With ontology enabled, answer excerpts omit recognized rejected or replaced
+declarations on the edited page, including duplicates. Each remaining excerpt
+cites a contiguous range in the original Markdown. Mini-A also checks current
+grounded graph quotes when available. It cannot identify arbitrary paraphrases.
+Ordinary search and the evidence inspector still show the original text.
+Restoring the original statement makes it eligible again.
+Updates, Dream, restart and deletion of the page projection preserve
+`.mini-a-wiki-state/ontology-edits.json`. Back up this file alongside your wiki.
+Edits never rewrite Markdown or a Discovery run.
+
+WikiMan offers **Ontology → Edit relationships and aliases**. For automation,
+read the current snapshot before saving. Replace `SNAPSHOT` with that value.
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.query wikiroot="$wiki" wikiontology=true params='{"browse":"index"}'
+ojob utils/wikiOps.yaml operation=ontology.curate wikiroot="$wiki" wikiontology=true wikiaccess=rw confirm=true \
+  params='{"snapshot":"SNAPSHOT","decision":"add","subject":"Bill","predicate":"aliasOf","object":"INV12","author":"Editor","note":"Billing glossary"}'
+```
+
+The equivalent SLON payload is
+`(snapshot: SNAPSHOT, decision: add, subject: Bill, predicate: aliasOf, object: INV12, author: Editor, note: "Billing glossary")`.
+Use the first index page's `predicates` list. Identifiers start with a letter
+or digit and allow up to 64 ASCII letters, digits, underscores and hyphens.
+For `add`, optionally supply an original edge's `claim` as `anchor`. Use the
+edge's `claim` as `id` for `correct`, `reject` or `restore`. Omit subject,
+predicate and object for the last two. On `revision_conflict`, reload and
+review the current data. To inspect history, query with
+`{"browse":"detail","id":"CLAIM"}`.
+
+With ontology enabled, `mcps/mcp-wiki-ops.yaml` advertises `ontology_query`
+and, for writable managers only, `ontology_curate`. Pass the same payload
+inside `params` and set `confirm: true` alongside it only after approval.
+The standard reader and restricted MCP servers have no curation tools.
+
+### Compare and restore manual versions
+
+In Studio open **Ontology → Edit mode → Version history**. Choose **Compare**
+to see current and restored values, states and sources. Supply an author and
+reason and confirm the rollback. WikiMan offers **Version history** in the
+manual edit menu. The author is self-reported.
+
+Each version represents a saved relationship or taxonomy change. A new
+advisor batch is one version, so version numbers may skip. Older logs without
+batch identifiers use individual event boundaries. Version 0 precedes all
+manual relationships. A rollback appends a version. Compare with the
+previous head to undo it. Suggestion dismissals, page contents, the source
+selection and Discovery runs are independent. History is evaluated against
+current permissions and evidence. Refresh the index and check source access
+if affected claims are unavailable.
+
+Use the same WikiOps options as above, with these parameter payloads in order.
+
+| Operation | JSON | SLON |
+|---|---|---|
+| `ontology.query` | `{"browse":"versions","limit":10,"offset":0}` | `(browse: versions, limit: 10, offset: 0)` |
+| `ontology.query` | `{"browse":"diff","version":0}` | `(browse: diff, version: 0)` |
+| `ontology.curate` | `{"decision":"rollback","version":0,"snapshot":"SNAPSHOT","diffToken":"TOKEN","author":"Editor","note":"Undo import"}` | `(decision: rollback, version: 0, snapshot: SNAPSHOT, diffToken: TOKEN, author: Editor, note: "Undo import")` |
+
+Review the changes and copy both `snapshot` and `diffToken` from the diff.
+Use `wikiaccess=rw confirm=true` to apply. Stale previews fail. The first
+rollback upgrades the edit log to format 2, which older readers cannot
+replay. Upgrade all readers before using rollback. History shares the
+existing bounded edit log and a full log rejects further changes.
+
+### Create a taxonomy
+
+In **Edit mode**, choose a kind under **Taxonomy** and select **Create**.
+WikiMan has the same choices under **Edit relationships and aliases → Create
+taxonomy entry**. Start with a class, add a subclass, then assign an instance.
+Names are case sensitive. An entity and a class can share a name and remain
+distinct. Declaring an existing name gives it a separate declaration history.
+Correcting a declaration changes only that statement. It does not rename
+references or merge entities.
+
+Each example below is one `ontology.curate` addition. Keep the snapshot,
+author and note fields from the earlier example and refresh the snapshot
+after every save.
+
+| Create | subject | predicate | object |
+| --- | --- | --- | --- |
+| Entity | Acme | declaredAs | entity |
+| Class | Company | declaredAs | class |
+| Subclass | Supplier | subClassOf | Company |
+| Instance | Acme | type | Supplier |
+| Predicate | supplies | declaredAs | predicate |
+| Relationship | Acme | supplies | Widget |
+| Subject class constraint | supplies | domainClass | Company |
+| Object class constraint | supplies | rangeClass | Product |
+| Maximum distinct targets per subject | supplies | maxCardinality | 1 |
+
+For example, the predicate declaration in JSON is
+`{"snapshot":"SNAPSHOT","decision":"add","subject":"supplies","predicate":"declaredAs","object":"predicate","author":"Editor","note":"Purchasing vocabulary"}`.
+In SLON use
+`(snapshot: "SNAPSHOT", decision: add, subject: supplies, predicate: declaredAs, object: predicate, author: Editor, note: "Purchasing vocabulary")`.
+
+Custom predicates are declared in the independent wiki source and become
+available in the relationship menu. Built-in names are reserved. Change or
+reject active uses before retiring a predicate. Hierarchy cycles are blocked.
+
+Constraints are advisory and apply within one source and domain. Use **Add
+constraint** on a relationship in Evidence to check its page or run. Checks
+consider documented and manual statements, including inherited classes.
+In this example, Acme qualifies as a Company through Supplier. Widget still
+needs a Product type. Choose **Status → Constraint issues** to inspect the
+affected statements. Adding `Widget type Product` clears the warning. A missing
+class indicates insufficient type information. The original evidence stays
+unchanged.
+
+The first index page lists `predicates` and `constraints`. Each affected edge
+has a `violations` count. Detail returns `claim.violations` with related claim IDs
+and reasons. Maximum cardinality accepts a decimal string from `"0"` through
+`"999999999"` without leading zeros. Each predicate can have one active
+constraint of each kind per source. Use **Correct** to change a limit.
+
+### Review suggestions
+
+Open **Ontology → Wiki-wide → Edit mode → Suggestions** in Studio. In WikiMan,
+choose **Ontology → Edit relationships and aliases or review suggestions →
+Review suggestions**. Each option shows the proposed change and its basis.
+Inspect the contributing relationships and evidence before deciding.
+
+| Finding | Proposed action |
+| --- | --- |
+| A subject or object lacks a class required by a constraint | Add a manual instance relationship in the same source. Confirm the type first. The rule alone does not establish membership. |
+| A tentative relationship has evidence, including an existing grounded graph extraction | Adopt it as a manual assertion. The original observation stays tentative. |
+| Opposing mappings, competing targets or excess targets | Review alternatives individually. Approving suppression excludes the selected relationship from typed proofs. It does not certify the other side. |
+
+Mini-A derives suggestions on demand from the visible snapshot. It does not
+call a model, start an investigation, modify a page or apply a fix during
+review. For example, if Acme supplies Widget and the object class for
+`supplies` is Product, the editor can propose `Widget type Product`. An
+existing class inherited through a subclass already satisfies the check.
+
+**Approve** records a manual decision with the proposal ID, reason and basis
+in the relationship history. **Dismiss** hides only that proposal. Use
+**Dismissed suggestions → Reopen suggestion** to return it to the queue.
+Changes in the supporting statements or evidence can generate new proposals.
+Decisions require a reviewer name and reason. Names are self-reported.
+Use the normal rejection or restoration controls to undo an approved change.
+
+For CLI review, use the returned suggestion `id` and `snapshot` after inspecting
+the proposed action. The IDs in `basis` are claim IDs for detail queries.
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.query wikiroot="$wiki" wikiontology=true \
+  params='{"browse":"suggestions","offset":0,"limit":20}'
+ojob utils/wikiOps.yaml operation=ontology.curate wikiroot="$wiki" wikiontology=true wikiaccess=rw confirm=true \
+  params='{"decision":"approve","snapshot":"SNAPSHOT","id":"SUGGESTION_ID","author":"Editor","note":"Checked the product catalog"}'
+```
+
+Equivalent SLON parameters are `(browse: suggestions, offset: 0, limit: 20)`
+and `(decision: approve, snapshot: "SNAPSHOT", id: "SUGGESTION_ID", author: Editor, note: "Checked the product catalog")`.
+Use `dismiss` for pending suggestions and `reopen` for items from
+`{"browse":"dismissed"}`. The operations MCP tools use the same parameters.
+Pass only the five review fields. The writer recomputes the proposal under
+lock and refuses stale snapshots or substituted edits. Reload after every
+decision. A partial response covers only currently accessible sources.
+
+### Ask the model for an ontology draft
+
+Use `ontology.advise` on a local primary wiki with a current V2 index.
+Explicitly set `wikiontology=true wikiontologyadvisor=true` on the WikiOps
+command. The advisor sends selected passage text, declarations in that selection
+and your guidance to the main model configured through `OAF_MODEL` or
+`model=`. Choose a provider authorized to receive that material. The operation
+can incur model charges even though it never saves proposals, updates the
+projection, edits pages or changes answers.
+
+For example, to suggest vocabulary and relationships for two pages, use JSON
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.advise wikiroot="$wiki" \
+  wikiontology=true wikiontologyadvisor=true \
+  params='{"pages":["Guide.md","Ships.md"],"guidance":"Focus on maritime terminology","limit":8}'
+```
+
+The same request in SLON
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.advise wikiroot="$wiki" \
+  wikiontology=true wikiontologyadvisor=true \
+  params="(pages: ['Guide.md' | 'Ships.md'], guidance: Focus on maritime terminology, limit: 8)"
+```
+
+- `pages` takes 1–12 distinct, exact, indexed page paths. An unavailable
+  selection fails before inference. Omit it to sample the first 12 eligible
+  pages sorted by path. Linked Discovery runs and mounts are excluded.
+- By default the advisor samples up to two passages per page, 1,200 UTF-16 units each,
+  with at most 24 excerpts. `partial` flags truncated coverage. Narrow the
+  page selection to focus the request. Guidance is limited to 500 characters.
+- `limit` defaults to 12 proposals and accepts 1–24. Only dry runs are
+  supported. Each isolated model request has a 60-second deadline and an
+  output cap of 4,096 tokens or the provider's lower configured limit.
+  The provider must report usage. Responses above 16,384 reported input
+  tokens are rejected after inference. Results include input and output token
+  counts and `costMicros` in millionths of a US dollar when pricing is known.
+
+Each candidate has a `value` triple, rationale and exact quoted evidence with
+page, revision, passage, line and character offsets. `declaredAs` proposes a
+class, entity or predicate. Relationships can use built-in predicates and approved or proposed custom predicates.
+The validator checks quoted names, duplicates, conflicting declarations,
+opposing mappings and subclass cycles. A quote verifies that the names occur.
+A reviewer still needs to judge whether the relationship follows from the text.
+
+Inspect `rejected` for zero-based proposal indexes and reasons. If the sample
+changes during inference, `advisor_stale` discards the response. Refresh the
+index if needed and run again. The advisor snapshot identifies this draft only.
+The standalone WikiOps command is a preview. Use Studio or WikiMan to
+generate and review a draft interactively.
+
+### Review advisor proposals
+
+Set `OAF_MODEL` on the host. Enable the advisor explicitly at launch.
+Studio administrators can use **Ontology → Edit mode → Suggest ontology**
+on writable wikis.
+
+```sh
+ojob mini-a-wiki-studio.yaml wikiontology=true wikiontologyadvisor=true
+```
+
+For WikiMan, choose **Ontology → Suggest ontology**. Read-only mode allows
+inspection. To save decisions launch with write access.
+
+```sh
+mini-a wikiman=true wikiroot="$wiki" wikiaccess=rw wikiontology=true wikiontologyadvisor=true
+```
+
+1. Enter indexed paths separated by commas or leave the selection blank to
+   sample up to 12 pages. Add optional guidance and choose the proposal limit.
+2. Confirm sending the sample to the main model. Review the usage, rationale
+   and exact source quotes. The selected proposal can be edited before approval.
+3. Enter a reviewer name and reason, then confirm **Approve** or **Dismiss**.
+   Approval saves an independent manual entry with its proposal ID and evidence
+   hashes in history. Dismissal leaves the source relationships unchanged.
+   Neither action calls the model or establishes documentary proof.
+
+Interactive review drafts are temporary. Studio keeps one active draft per wiki,
+so another generation replaces it. WikiMan keeps the draft for the current
+menu visit. Drafts expire after 15 minutes. A competing edit or changed
+sample requires regeneration. Previously approved and dismissed proposals
+are filtered on subsequent runs with the same evidence. Changed evidence
+can cause a proposal to appear again. To add a dismissed entry directly,
+use the manual editor.
+
+### Consolidate a whole wiki
+
+Choose **Whole wiki** in Studio or enter `*` at WikiMan’s page prompt.
+This sends **all eligible indexed passages** from the local primary wiki
+to the configured provider. It can cost more than a sample. The default
+scope remains a single sampled request. To preview a full run from WikiOps
+use either JSON or SLON.
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.advise wikiroot="$wiki" \
+  wikiontology=true wikiontologyadvisor=true \
+  params='{"scope":"wiki","maxCalls":8,"limit":20}'
+
+ojob utils/wikiOps.yaml operation=ontology.advise wikiroot="$wiki" \
+  wikiontology=true wikiontologyadvisor=true \
+  params='(scope: wiki, maxCalls: 8, limit: 20)'
+```
+
+Whole-wiki mode excludes mounts, linked Discovery runs and pages outside
+the active ontology scope. It cannot be combined with `pages`. Long passages
+are split into consecutive excerpts of up to 1,200 UTF-16 units. Each call
+processes up to 24 excerpts. For multiple batches, reserve one additional
+call to compare up to 48 distinct candidates using verified quotes. The
+advisor interleaves batches, merges identical triples and preserves distinct
+citations. It gives proposed cross-page connections priority in the final
+list and places their prerequisites first. Review any inferred links for
+homonyms and misleading similarities.
+
+`maxCalls` defaults to 8 and accepts 1–32. If the run cannot fit, it returns
+`advisor_call_limit` before sending any text. Raise the limit or select
+specific pages. The advisor rechecks evidence and access between calls.
+Usage totals include consolidation. `merged` counts duplicate proposals,
+and `omitted` counts candidates beyond the final `limit`.
+
+### Preview and approve a batch
+
+**Preview graph** in Studio shows the selected proposal alongside its
+neighbours. Dashed links are proposals. Select a node to explore or a
+proposed edge to inspect its evidence. WikiMan shows numbered, directed
+relationships and their prerequisites.
+
+Choose **Approve multiple entries**, then select proposals or enter their
+numbers in WikiMan. Selecting a relationship includes any required class,
+entity or predicate declarations in the draft. Check the full selection,
+supply a reviewer and reason, then confirm. Batch approval uses the original
+proposal values. Save individual amendments separately. If a prerequisite
+was dismissed or renamed, regenerate the draft before approving dependents.
+
+The server checks the current draft and validates every entry in dependency
+order under one writer lock. It publishes the entire batch in one atomic
+edit-log update. A missing dependency, duplicate ID, conflict or stale
+snapshot leaves the log unchanged. Every approved entry is manual and has
+its own history. Preview and approval make no additional model calls.
+
+### Resume incremental ontology analysis
+
+In Studio choose **Ontology → Edit mode → Suggest ontology → Incremental
+update**. In WikiMan choose **Ontology → Update advisor cache**. Both
+require the same explicit advisor opt-in as a temporary draft and a writable
+local primary wiki. The first update can send all eligible indexed pages
+to the main model across multiple runs. Subsequent updates send uncached
+page batches and any changed cross-page consolidation evidence.
+
+Run either of these equivalent JSON and SLON commands again to resume.
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.incremental wikiroot="$wiki" \
+  wikiaccess=rw confirm=true wikiontology=true wikiontologyadvisor=true \
+  params='{"maxCalls":4,"maxTokens":32768,"maxSeconds":120}'
+
+ojob utils/wikiOps.yaml operation=ontology.incremental wikiroot="$wiki" \
+  wikiaccess=rw confirm=true wikiontology=true wikiontologyadvisor=true \
+  params='(maxCalls: 4, maxTokens: 32768, maxSeconds: 120)'
+```
+
+| Per-run budget | Default | Range | Dream argument |
+| --- | ---: | ---: | --- |
+| `maxCalls` including consolidation | 4 | 1–32 | `wikiontologyadvisorcalls` |
+| `maxTokens` for input plus output | 32,768 | 1–655,360 | `wikiontologyadvisorbudget` |
+| `maxSeconds` for model work | 120 | 1–1,800 | `wikiontologyadvisorseconds` |
+
+The advisor reserves room for the prompt and a bounded completion before
+each request and checks provider-reported usage afterwards. Provider
+charges can still apply on failed or over-budget responses. Each request
+also has a 60-second timeout. Index validation and local processing can
+extend elapsed time. The current whole-wiki inventory supports up to 744
+excerpts. Incremental mode uses one page per batch, splitting long pages
+after 24 excerpts. Review shows up to 24 proposals at a time.
+
+Check `cacheHits`, `modelCalls`, `remaining` and `stopReason`. When the
+budget runs out, completed batches remain available. Rerun to process
+outstanding batches and then consolidate. If no request fits, raise the
+token budget. Unchanged batches consume no model tokens.
+
+**Review cached proposals** in Studio or WikiMan opens a fresh 15-minute
+review draft. The following CLI command inspects candidates without
+calling the model or writing to the cache.
+
+```sh
+ojob utils/wikiOps.yaml operation=ontology.pending wikiroot="$wiki" \
+  wikiontology=true wikiontologyadvisor=true
+```
+
+Use the same model configuration as the update. Cache identity covers
+the wiki, provider configuration, page identity and revision, selected
+text and prompt. Evidence is rebuilt from current authorized passages.
+Changed or unavailable pages cannot supply stale citations. The local
+`.mini-a-wiki-state/ontology-advisor.json` file holds candidate identifiers,
+rationales, offsets and hashes. Treat it as sensitive wiki data. It is
+bounded to 8 MiB. A completed update prunes obsolete cache entries.
+Only explicit review can add manual ontology entries.
+
+### Opt in to advisor updates during Dream
+
+The advisor is off by default. To run it after successful writable Dream
+maintenance and a complete ontology refresh, supply both advisor switches
+alongside the ontology switches. This example preserves source pages.
+
+```sh
+ojob utils/wikiOps.yaml operation=dream.apply wikiroot="$wiki" \
+  wikiaccess=rw confirm=true dreamwikipolicy=preserve dreamwikillm=true \
+  wikiontology=true wikiontologydream=true wikiontologyadvisor=true \
+  wikiontologyadvisordream=true wikiontologyadvisorcalls=4 \
+  wikiontologyadvisorbudget=32768 wikiontologyadvisorseconds=120
+```
+
+Plans, dry runs, read-only targets and `dreamwikillm=false` skip the
+advisor. Dream reports usage, pending work and any advisor error separately
+from maintenance. It never approves a candidate. Review the cached
+proposals afterwards with the same model configuration.
+
+### Evaluate curation
+
+Run `python3 -B tests/wikiCurationBenchmark.py` from the checkout root for a
+local paired comparison. The [curation evaluation](WIKI-CURATION-EVALUATION.md)
+reports proof precision and recall, abstentions, obsolete text in fallback
+excerpts, latency and estimated context tokens across 16 configurations.
+
+The [advisor evaluation](WIKI-ADVISOR-EVALUATION.md) compares automatic
+extraction and manual suppression with pending and reviewed LLM suggestions.
+It includes offline regression checks and an opt-in local model benchmark.
 
 ## What becomes evidence
 

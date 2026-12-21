@@ -5,6 +5,28 @@ help:
     ojob utils/wikiOps.yaml operation=wiki.reindex wikiroot=/path/to/wiki wikiaccess=rw confirm=true
     Enable wikiontology=true for ontology.status, ontology.query, ontology.reconcile,
     ontology.gaps, ontology.review and ontology.investigate (one separately authorized online tick).
+    For ontology.advise set wikiontology=true wikiontologyadvisor=true. A dry run
+    sends indexed local passages to the main model. No edits are saved. Optional example
+    params='{"pages":["Guide.md"],"guidance":"Suggest classes and aliases","limit":8}'.
+    Whole-wiki mode sends all eligible indexed passages in batches and consolidates proposals.
+    Use params='{"scope":"wiki","maxCalls":8,"limit":20}' or params='(scope: wiki, maxCalls: 8, limit: 20)'.
+    With the same switches, ontology.incremental requires wikiaccess=rw confirm=true and
+    saves review candidates. Repeat to resume with params='{"maxCalls":4,"maxTokens":32768,"maxSeconds":120}'.
+    Use ontology.pending to inspect current cached proposals without inference. Dream updates
+    require wikiontologydream=true wikiontologyadvisordream=true and model access.
+    For ontology.curate, pass the current ontology.query snapshot, decision (add, correct,
+    reject or restore), author and note. Include id for existing claims and subject, predicate
+    and object for additions or corrections. Use predicate=aliasOf for aliases.
+    Declare an entity, class or predicate with predicate=declaredAs and the kind as object.
+    Use type for instances and subClassOf for subclasses. Constraints use a predicate name
+    as subject and maxCardinality, domainClass or rangeClass as predicate.
+    Review ontology.query params='{"browse":"suggestions"}' or params='{"browse":"dismissed"}'.
+    After review use ontology.curate with decision=approve, dismiss or reopen in params,
+    the suggestion id, current snapshot, author and note. Do not send replacement fields.
+    Use ontology.query with browse=versions, then browse=diff and a numeric version.
+    Confirm ontology.curate with decision=rollback, version, snapshot, diffToken, author and note.
+    With wikiontology=true the optional wiki.answer reasoning modes are documented, curated, both and off (default).
+    Curated leads are unverified. Only documented alias paths can extend proofs.
     Enable wikiunifiedretrieval=true for wiki.answer params='{"question":"What does Invoice require?"}'.
     Discovery uses wikidiscoveryprofile=/abs/profile.yaml or MINIA_DISCOVERY_PROFILE (create one with
     ojob utils/wikiDiscoveryProfile.yaml wikiroot=/path/to/wiki). Start with discovery.policy (offline) or discovery.preview (inventory only).
@@ -22,6 +44,8 @@ help:
     backupconfirmed=true dreamwikireorg=true dreamwikiapproval=auto.
     Secrets may be supplied using existing configuration or shell environment expansion.
   expects:
+  - name: wikiontologyadvisor
+    desc: Enable advisor model requests and cached review (default false)
   - name: wikidiscoverydir
     desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
   - name: wikidiscoveryprofile

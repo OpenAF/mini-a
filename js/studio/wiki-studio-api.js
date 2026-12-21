@@ -22,6 +22,12 @@ WikiStudioServer.prototype.auth = function(headers, method) {
 // Use the same host registry for the navigation check, profiles, runs and answers.
 WikiStudioServer.prototype.discoveryRunner = function(w) {
   var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
+  if (this.config.ontologyAdvisor && w.access === "rw") {
+    runner.args.wikiontologyadvisor = true
+    if (!this.advisorSessions) this.advisorSessions = Object.create(null)
+    if (!this.advisorSessions[w.id]) this.advisorSessions[w.id] = {}
+    runner.advisorSession = this.advisorSessions[w.id]
+  }
   runner.discoveryOptions = () => this.config.mcpOptions
   runner.discoveryMcp = () => Object.values(this.mcpConnections || {})
   return runner
@@ -35,6 +41,7 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
     if (MiniAWikiManager.integrationRequested()) {
       var integration = MiniAWikiManager.integrationSettings({}, w.root)
       if (integration.wikiontology) result.ontology = true
+      if (integration.wikiontology && this.config.ontologyAdvisor && w.access === "rw") result.ontologyAdvisor = true
       if (integration.wikiunifiedretrieval) result.answers = true
       if (integration.wikiontology && ["review", "auto"].includes(integration.wikidiscoverygaps)) result.investigations = true
     }
@@ -208,9 +215,14 @@ WikiStudioServer.prototype.dispatch = function(req) {
       WikiStudio.authorize(role, "admin")
       this.registry.verify(w)
       var operation = p[5]
-      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile", "restart", "delete"].includes(operation), 400, "invalid_operation", "Unknown operation")
+      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile", "restart", "delete",
+        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
       var runner = this.discoveryRunner(w)
+      if (operation === "advise" || operation === "incremental") {
+        WikiStudio.authorize(role, "admin", w)
+        WikiStudio.assert(this.config.ontologyAdvisor && body.confirm === true, 403, "advisor_disabled", "Confirm model access")
+      }
       var spec = runner.spec(operation === "answer" ? "wiki.answer" : "ontology." + operation, body.params || {})
       var writes = MiniAWikiOps.mutates(spec)
       if (writes) WikiStudio.authorize(role, "admin", w)

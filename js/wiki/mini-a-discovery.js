@@ -860,6 +860,13 @@ var MiniADiscovery = (function() {
     })
   }
 
+  // Share the exact source-scoped identity with wiki evidence filtering.
+  function claimId(o) {
+    var identity = [o.domain, o.source, o.subject, o.predicate, o.object]
+    if (o.targetSource) identity.push(o.targetDomain, o.targetSource)
+    return sha256(JSON.stringify(identity))
+  }
+
   // Preserve direction and domain. Only the approved source contract can
   // distinguish documentation from a candidate suggested by overlapping labels.
   function assertions(state) {
@@ -867,9 +874,7 @@ var MiniADiscovery = (function() {
     // Prefer direct documentation when copies share an origin.
     var ordered = state.observations.slice().sort((a, b) => Number(b.support === "documented") - Number(a.support === "documented"))
     ordered.forEach(function(o) {
-      var identity = [o.domain, o.source, o.subject, o.predicate, o.object]
-      if (o.targetSource) identity.push(o.targetDomain, o.targetSource)
-      var id = sha256(JSON.stringify(identity))
+      var id = claimId(o)
       var claim = claims[id]
       if (!claim) {
         claim = {
@@ -2636,6 +2641,6 @@ var MiniADiscovery = (function() {
 
   // Share the claim rules with revision-checked Wiki observations without granting transport access.
   return { checkPrivate: ownerOnly, validateProfile: profile, execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask,
-    reviewImport: reviewImport, assertions: assertions, typedEdge: typedEdge, investigationScope: investigationScope,
+    reviewImport: reviewImport, assertions: assertions, claimId: claimId, typedEdge: typedEdge, investigationScope: investigationScope,
     workflow: workflow }
 })()

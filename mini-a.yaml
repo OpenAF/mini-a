@@ -1252,6 +1252,21 @@ help:
   - name     : wikiontology
     desc     : "Enable revision-bound Wiki ontology (default false)"
     mandatory: false
+  - name     : wikiontologyadvisor
+    desc     : "Allow explicit advisor model requests (default false)"
+    mandatory: false
+  - name     : wikiontologyadvisordream
+    desc     : "Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled"
+    mandatory: false
+  - name     : wikiontologyadvisorbudget
+    desc     : "Dream advisor total token budget per run (default 32768)"
+    mandatory: false
+  - name     : wikiontologyadvisorcalls
+    desc     : "Dream advisor maximum model calls per run (default 4)"
+    mandatory: false
+  - name     : wikiontologyadvisorseconds
+    desc     : "Dream advisor model time budget in seconds (default 120)"
+    mandatory: false
   - name     : wikiontologyingest
     desc     : "Refresh the enabled ontology after successful ingestion"
     mandatory: false
@@ -2041,6 +2056,11 @@ jobs:
         wikiartifactrefreshsecs: wikiartifactrefreshsecs
         wikiretrievalv2: wikiretrievalv2
         wikiontology: wikiontology
+        wikiontologyadvisor: wikiontologyadvisor
+        wikiontologyadvisordream: wikiontologyadvisordream
+        wikiontologyadvisorbudget: wikiontologyadvisorbudget
+        wikiontologyadvisorcalls: wikiontologyadvisorcalls
+        wikiontologyadvisorseconds: wikiontologyadvisorseconds
         wikiontologyingest: wikiontologyingest
         wikiontologydream: wikiontologydream
         wikiunifiedretrieval: wikiunifiedretrieval
@@ -2384,6 +2404,11 @@ jobs:
       wikiartifactrefreshsecs: toNumber.isNumber.default(__)
       wikiretrievalv2: toBoolean.isBoolean.default(__)
       wikiontology: toBoolean.isBoolean.default(__)
+      wikiontologyadvisor: toBoolean.isBoolean.default(__)
+      wikiontologyadvisordream: toBoolean.isBoolean.default(__)
+      wikiontologyadvisorbudget: toNumber.isNumber.default(__)
+      wikiontologyadvisorcalls: toNumber.isNumber.default(__)
+      wikiontologyadvisorseconds: toNumber.isNumber.default(__)
       wikiontologyingest: toBoolean.isBoolean.default(__)
       wikiontologydream: toBoolean.isBoolean.default(__)
       wikiunifiedretrieval: toBoolean.isBoolean.default(__)

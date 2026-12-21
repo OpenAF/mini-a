@@ -1,0 +1,2122 @@
+{
+  "runtime": {
+    "openaf": "20261214",
+    "java": "27.0.1.0.3",
+    "os": "Mac OS X",
+    "arch": "aarch64"
+  },
+  "sources": {
+    "js/wiki/mini-a-wiki-ontology.js": "b4daf3b6dcf8d8ebd2376cd04f71cf2d896e1f422bfe6170601018eab8c1d874",
+    "js/wiki/mini-a-discovery-ontology.js": "e890539d68525da239872c6356db47a8033ea7a01a8684fc12cb73823a7a0f3b",
+    "js/wiki/mini-a-discovery.js": "2c4a1469edc7cf70153fb6f0f01a027117c49a08d136bcebb51c24a89130da6f",
+    "js/wiki/mini-a-wiki-retrieval.js": "32e96125bd383771a4bbca4c502e2851b7395ce2692639d619b13fae5a3fc40a",
+    "js/wiki/mini-a-wiki.js": "80568397e1a72f5bc28f8f14da96609fddd8d592685bce8cb6ae8bda03fede93",
+    "tests/wikiCurationBenchmark.js": "9f90b35d0af5c5ead2952f758e67dc1c6f3f2ed7335176432d7996a99621f0d6",
+    "tests/wikiCurationBenchmark.py": "2723cd2b17ab189edac4a90a2eb445ff906e083d7d40f21c283f1c685fe6633a"
+  },
+  "inputs_sha256": "cc73490b3a8b4d2c7bc89ad6e213334176810ae3c931a1afef23e238c5bd9979",
+  "calls": 1856,
+  "warm_repeats": 3,
+  "provider_calls": 0,
+  "setup": {
+    "reject": {
+      "ms": 109.78,
+      "bytes": 414
+    },
+    "correct": {
+      "ms": 94.02,
+      "bytes": 563
+    },
+    "reject+correct": {
+      "ms": 159.9,
+      "bytes": 903
+    },
+    "taxonomy": {
+      "ms": 399.31,
+      "bytes": 2430
+    },
+    "reject+taxonomy": {
+      "ms": 394.72,
+      "bytes": 2770
+    },
+    "correct+taxonomy": {
+      "ms": 380.3,
+      "bytes": 2919
+    },
+    "reject+correct+taxonomy": {
+      "ms": 454.23,
+      "bytes": 3259
+    },
+    "assisted": {
+      "ms": 129.49,
+      "bytes": 1604
+    },
+    "reject+assisted": {
+      "ms": 192.77,
+      "bytes": 1944
+    },
+    "correct+assisted": {
+      "ms": 174.63,
+      "bytes": 2093
+    },
+    "reject+correct+assisted": {
+      "ms": 248.87,
+      "bytes": 2433
+    },
+    "taxonomy+assisted": {
+      "ms": 435.54,
+      "bytes": 3960
+    },
+    "reject+taxonomy+assisted": {
+      "ms": 495.61,
+      "bytes": 4300
+    },
+    "correct+taxonomy+assisted": {
+      "ms": 481.0,
+      "bytes": 4449
+    },
+    "reject+correct+taxonomy+assisted": {
+      "ms": 540.95,
+      "bytes": 4789
+    }
+  },
+  "metrics": {
+    "baseline": {
+      "dev": {
+        "correct": 5,
+        "total": 9,
+        "bits": "000011111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 6,
+        "exact_supported": 2,
+        "obsolete_excerpts": 1,
+        "clean_packets": 4,
+        "proof_lines": 9,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 12,
+        "partial": 0,
+        "mean_estimated_tokens": 350.1,
+        "mean_bytes": 1415.1,
+        "p50_ms": 2.08,
+        "p95_ms": 4.036
+      },
+      "holdout": {
+        "correct": 10,
+        "total": 14,
+        "bits": "00111100111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 9,
+        "exact_supported": 5,
+        "obsolete_excerpts": 3,
+        "clean_packets": 7,
+        "proof_lines": 13,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 24,
+        "partial": 0,
+        "mean_estimated_tokens": 424.9,
+        "mean_bytes": 1708.8,
+        "p50_ms": 2.055,
+        "p95_ms": 5.514
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.498,
+        "p95_ms": 13.585
+      }
+    },
+    "reject": {
+      "dev": {
+        "correct": 6,
+        "total": 9,
+        "bits": "100011111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 5,
+        "exact_supported": 2,
+        "obsolete_excerpts": 2,
+        "clean_packets": 4,
+        "proof_lines": 8,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 15,
+        "partial": 0,
+        "mean_estimated_tokens": 409.9,
+        "mean_bytes": 1654.1,
+        "p50_ms": 2.267,
+        "p95_ms": 7.076
+      },
+      "holdout": {
+        "correct": 11,
+        "total": 14,
+        "bits": "10111100111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 8,
+        "exact_supported": 5,
+        "obsolete_excerpts": 4,
+        "clean_packets": 7,
+        "proof_lines": 12,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 26,
+        "partial": 0,
+        "mean_estimated_tokens": 463.1,
+        "mean_bytes": 1861.6,
+        "p50_ms": 2.22,
+        "p95_ms": 6.028
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.443,
+        "p95_ms": 7.147
+      }
+    },
+    "correct": {
+      "dev": {
+        "correct": 6,
+        "total": 9,
+        "bits": "010011111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 5,
+        "exact_supported": 2,
+        "obsolete_excerpts": 2,
+        "clean_packets": 4,
+        "proof_lines": 8,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 13,
+        "partial": 0,
+        "mean_estimated_tokens": 365.8,
+        "mean_bytes": 1478.1,
+        "p50_ms": 2.179,
+        "p95_ms": 5.111
+      },
+      "holdout": {
+        "correct": 11,
+        "total": 14,
+        "bits": "01111100111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 8,
+        "exact_supported": 5,
+        "obsolete_excerpts": 4,
+        "clean_packets": 7,
+        "proof_lines": 12,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 25,
+        "partial": 0,
+        "mean_estimated_tokens": 434.9,
+        "mean_bytes": 1749.1,
+        "p50_ms": 2.244,
+        "p95_ms": 5.989
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.439,
+        "p95_ms": 7.807
+      }
+    },
+    "reject+correct": {
+      "dev": {
+        "correct": 7,
+        "total": 9,
+        "bits": "110011111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 4,
+        "exact_supported": 2,
+        "obsolete_excerpts": 3,
+        "clean_packets": 4,
+        "proof_lines": 7,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 16,
+        "partial": 0,
+        "mean_estimated_tokens": 425.6,
+        "mean_bytes": 1717.1,
+        "p50_ms": 2.2,
+        "p95_ms": 7.753
+      },
+      "holdout": {
+        "correct": 12,
+        "total": 14,
+        "bits": "11111100111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 7,
+        "exact_supported": 5,
+        "obsolete_excerpts": 5,
+        "clean_packets": 7,
+        "proof_lines": 11,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 27,
+        "partial": 0,
+        "mean_estimated_tokens": 473.1,
+        "mean_bytes": 1902,
+        "p50_ms": 2.236,
+        "p95_ms": 6.175
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.502,
+        "p95_ms": 8.149
+      }
+    },
+    "taxonomy": {
+      "dev": {
+        "correct": 5,
+        "total": 9,
+        "bits": "000011111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 6,
+        "exact_supported": 2,
+        "obsolete_excerpts": 1,
+        "clean_packets": 4,
+        "proof_lines": 9,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 12,
+        "partial": 0,
+        "mean_estimated_tokens": 350.1,
+        "mean_bytes": 1415.1,
+        "p50_ms": 2.119,
+        "p95_ms": 3.806
+      },
+      "holdout": {
+        "correct": 10,
+        "total": 14,
+        "bits": "00111100111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 9,
+        "exact_supported": 5,
+        "obsolete_excerpts": 3,
+        "clean_packets": 7,
+        "proof_lines": 13,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 24,
+        "partial": 0,
+        "mean_estimated_tokens": 424.9,
+        "mean_bytes": 1708.8,
+        "p50_ms": 2.125,
+        "p95_ms": 6.308
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.527,
+        "p95_ms": 7.083
+      }
+    },
+    "reject+taxonomy": {
+      "dev": {
+        "correct": 6,
+        "total": 9,
+        "bits": "100011111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 5,
+        "exact_supported": 2,
+        "obsolete_excerpts": 2,
+        "clean_packets": 4,
+        "proof_lines": 8,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 15,
+        "partial": 0,
+        "mean_estimated_tokens": 409.9,
+        "mean_bytes": 1654.1,
+        "p50_ms": 2.25,
+        "p95_ms": 6.189
+      },
+      "holdout": {
+        "correct": 11,
+        "total": 14,
+        "bits": "10111100111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 8,
+        "exact_supported": 5,
+        "obsolete_excerpts": 4,
+        "clean_packets": 7,
+        "proof_lines": 12,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 26,
+        "partial": 0,
+        "mean_estimated_tokens": 463.1,
+        "mean_bytes": 1861.6,
+        "p50_ms": 2.181,
+        "p95_ms": 6.188
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.462,
+        "p95_ms": 7.06
+      }
+    },
+    "correct+taxonomy": {
+      "dev": {
+        "correct": 6,
+        "total": 9,
+        "bits": "010011111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 5,
+        "exact_supported": 2,
+        "obsolete_excerpts": 2,
+        "clean_packets": 4,
+        "proof_lines": 8,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 13,
+        "partial": 0,
+        "mean_estimated_tokens": 365.8,
+        "mean_bytes": 1478.1,
+        "p50_ms": 2.137,
+        "p95_ms": 5.157
+      },
+      "holdout": {
+        "correct": 11,
+        "total": 14,
+        "bits": "01111100111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 8,
+        "exact_supported": 5,
+        "obsolete_excerpts": 4,
+        "clean_packets": 7,
+        "proof_lines": 12,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 25,
+        "partial": 0,
+        "mean_estimated_tokens": 434.9,
+        "mean_bytes": 1749.1,
+        "p50_ms": 2.274,
+        "p95_ms": 6.349
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.415,
+        "p95_ms": 7.022
+      }
+    },
+    "reject+correct+taxonomy": {
+      "dev": {
+        "correct": 7,
+        "total": 9,
+        "bits": "110011111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 4,
+        "exact_supported": 2,
+        "obsolete_excerpts": 3,
+        "clean_packets": 4,
+        "proof_lines": 7,
+        "relevant_lines": 5,
+        "required_lines": 5,
+        "valid_citations": 16,
+        "partial": 0,
+        "mean_estimated_tokens": 425.6,
+        "mean_bytes": 1717.1,
+        "p50_ms": 2.458,
+        "p95_ms": 6.412
+      },
+      "holdout": {
+        "correct": 12,
+        "total": 14,
+        "bits": "11111100111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 7,
+        "exact_supported": 5,
+        "obsolete_excerpts": 5,
+        "clean_packets": 7,
+        "proof_lines": 11,
+        "relevant_lines": 9,
+        "required_lines": 9,
+        "valid_citations": 27,
+        "partial": 0,
+        "mean_estimated_tokens": 473.1,
+        "mean_bytes": 1902,
+        "p50_ms": 2.226,
+        "p95_ms": 6.101
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.417,
+        "p95_ms": 6.67
+      }
+    },
+    "assisted": {
+      "dev": {
+        "correct": 6,
+        "total": 9,
+        "bits": "000111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 4,
+        "exact_supported": 2,
+        "obsolete_excerpts": 3,
+        "clean_packets": 4,
+        "proof_lines": 6,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 17,
+        "partial": 0,
+        "mean_estimated_tokens": 440.9,
+        "mean_bytes": 1778.1,
+        "p50_ms": 2.52,
+        "p95_ms": 6.623
+      },
+      "holdout": {
+        "correct": 11,
+        "total": 14,
+        "bits": "00111101111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 7,
+        "exact_supported": 5,
+        "obsolete_excerpts": 5,
+        "clean_packets": 7,
+        "proof_lines": 9,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 28,
+        "partial": 0,
+        "mean_estimated_tokens": 464.2,
+        "mean_bytes": 1866.1,
+        "p50_ms": 2.281,
+        "p95_ms": 6.993
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.345,
+        "p95_ms": 10.109
+      }
+    },
+    "reject+assisted": {
+      "dev": {
+        "correct": 7,
+        "total": 9,
+        "bits": "100111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 3,
+        "exact_supported": 2,
+        "obsolete_excerpts": 4,
+        "clean_packets": 4,
+        "proof_lines": 5,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 20,
+        "partial": 0,
+        "mean_estimated_tokens": 500.7,
+        "mean_bytes": 2017.1,
+        "p50_ms": 2.794,
+        "p95_ms": 7.946
+      },
+      "holdout": {
+        "correct": 12,
+        "total": 14,
+        "bits": "10111101111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 6,
+        "exact_supported": 5,
+        "obsolete_excerpts": 6,
+        "clean_packets": 7,
+        "proof_lines": 8,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 30,
+        "partial": 0,
+        "mean_estimated_tokens": 502.4,
+        "mean_bytes": 2018.9,
+        "p50_ms": 2.55,
+        "p95_ms": 6.691
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.46,
+        "p95_ms": 7.038
+      }
+    },
+    "correct+assisted": {
+      "dev": {
+        "correct": 7,
+        "total": 9,
+        "bits": "010111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 3,
+        "exact_supported": 2,
+        "obsolete_excerpts": 4,
+        "clean_packets": 4,
+        "proof_lines": 5,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 18,
+        "partial": 0,
+        "mean_estimated_tokens": 456.6,
+        "mean_bytes": 1841.1,
+        "p50_ms": 2.913,
+        "p95_ms": 6.257
+      },
+      "holdout": {
+        "correct": 12,
+        "total": 14,
+        "bits": "01111101111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 6,
+        "exact_supported": 5,
+        "obsolete_excerpts": 6,
+        "clean_packets": 7,
+        "proof_lines": 8,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 29,
+        "partial": 0,
+        "mean_estimated_tokens": 474.2,
+        "mean_bytes": 1906.4,
+        "p50_ms": 2.576,
+        "p95_ms": 7.116
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.508,
+        "p95_ms": 7.097
+      }
+    },
+    "reject+correct+assisted": {
+      "dev": {
+        "correct": 8,
+        "total": 9,
+        "bits": "110111111",
+        "paired": {
+          "wins": 3,
+          "losses": 0,
+          "exact_p": 0.25
+        },
+        "supported": 2,
+        "exact_supported": 2,
+        "obsolete_excerpts": 5,
+        "clean_packets": 4,
+        "proof_lines": 4,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 21,
+        "partial": 0,
+        "mean_estimated_tokens": 516.3,
+        "mean_bytes": 2080.1,
+        "p50_ms": 4.332,
+        "p95_ms": 7.292
+      },
+      "holdout": {
+        "correct": 13,
+        "total": 14,
+        "bits": "11111101111111",
+        "paired": {
+          "wins": 3,
+          "losses": 0,
+          "exact_p": 0.25
+        },
+        "supported": 5,
+        "exact_supported": 5,
+        "obsolete_excerpts": 7,
+        "clean_packets": 7,
+        "proof_lines": 7,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 31,
+        "partial": 0,
+        "mean_estimated_tokens": 512.4,
+        "mean_bytes": 2059.3,
+        "p50_ms": 3.192,
+        "p95_ms": 7.005
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.558,
+        "p95_ms": 6.925
+      }
+    },
+    "taxonomy+assisted": {
+      "dev": {
+        "correct": 6,
+        "total": 9,
+        "bits": "000111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 4,
+        "exact_supported": 2,
+        "obsolete_excerpts": 3,
+        "clean_packets": 4,
+        "proof_lines": 6,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 17,
+        "partial": 0,
+        "mean_estimated_tokens": 440.9,
+        "mean_bytes": 1778.1,
+        "p50_ms": 2.397,
+        "p95_ms": 6.419
+      },
+      "holdout": {
+        "correct": 11,
+        "total": 14,
+        "bits": "00111101111111",
+        "paired": {
+          "wins": 1,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 7,
+        "exact_supported": 5,
+        "obsolete_excerpts": 5,
+        "clean_packets": 7,
+        "proof_lines": 9,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 28,
+        "partial": 0,
+        "mean_estimated_tokens": 464.2,
+        "mean_bytes": 1866.1,
+        "p50_ms": 2.29,
+        "p95_ms": 7.412
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.631,
+        "p95_ms": 7.01
+      }
+    },
+    "reject+taxonomy+assisted": {
+      "dev": {
+        "correct": 7,
+        "total": 9,
+        "bits": "100111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 3,
+        "exact_supported": 2,
+        "obsolete_excerpts": 4,
+        "clean_packets": 4,
+        "proof_lines": 5,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 20,
+        "partial": 0,
+        "mean_estimated_tokens": 500.7,
+        "mean_bytes": 2017.1,
+        "p50_ms": 2.877,
+        "p95_ms": 6.497
+      },
+      "holdout": {
+        "correct": 12,
+        "total": 14,
+        "bits": "10111101111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 6,
+        "exact_supported": 5,
+        "obsolete_excerpts": 6,
+        "clean_packets": 7,
+        "proof_lines": 8,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 30,
+        "partial": 0,
+        "mean_estimated_tokens": 502.4,
+        "mean_bytes": 2018.9,
+        "p50_ms": 2.591,
+        "p95_ms": 7.049
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.525,
+        "p95_ms": 6.988
+      }
+    },
+    "correct+taxonomy+assisted": {
+      "dev": {
+        "correct": 7,
+        "total": 9,
+        "bits": "010111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 3,
+        "exact_supported": 2,
+        "obsolete_excerpts": 4,
+        "clean_packets": 4,
+        "proof_lines": 5,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 18,
+        "partial": 0,
+        "mean_estimated_tokens": 456.6,
+        "mean_bytes": 1841.1,
+        "p50_ms": 2.889,
+        "p95_ms": 6.076
+      },
+      "holdout": {
+        "correct": 12,
+        "total": 14,
+        "bits": "01111101111111",
+        "paired": {
+          "wins": 2,
+          "losses": 0,
+          "exact_p": 0.5
+        },
+        "supported": 6,
+        "exact_supported": 5,
+        "obsolete_excerpts": 6,
+        "clean_packets": 7,
+        "proof_lines": 8,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 29,
+        "partial": 0,
+        "mean_estimated_tokens": 474.2,
+        "mean_bytes": 1906.4,
+        "p50_ms": 2.446,
+        "p95_ms": 7.41
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.452,
+        "p95_ms": 6.875
+      }
+    },
+    "reject+correct+taxonomy+assisted": {
+      "dev": {
+        "correct": 8,
+        "total": 9,
+        "bits": "110111111",
+        "paired": {
+          "wins": 3,
+          "losses": 0,
+          "exact_p": 0.25
+        },
+        "supported": 2,
+        "exact_supported": 2,
+        "obsolete_excerpts": 5,
+        "clean_packets": 4,
+        "proof_lines": 4,
+        "relevant_lines": 4,
+        "required_lines": 5,
+        "valid_citations": 21,
+        "partial": 0,
+        "mean_estimated_tokens": 516.3,
+        "mean_bytes": 2080.1,
+        "p50_ms": 3.818,
+        "p95_ms": 7.318
+      },
+      "holdout": {
+        "correct": 13,
+        "total": 14,
+        "bits": "11111101111111",
+        "paired": {
+          "wins": 3,
+          "losses": 0,
+          "exact_p": 0.25
+        },
+        "supported": 5,
+        "exact_supported": 5,
+        "obsolete_excerpts": 7,
+        "clean_packets": 7,
+        "proof_lines": 7,
+        "relevant_lines": 7,
+        "required_lines": 9,
+        "valid_citations": 31,
+        "partial": 0,
+        "mean_estimated_tokens": 512.4,
+        "mean_bytes": 2059.3,
+        "p50_ms": 3.242,
+        "p95_ms": 7.157
+      },
+      "docs": {
+        "correct": 6,
+        "total": 6,
+        "bits": "111111",
+        "paired": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        },
+        "supported": 0,
+        "exact_supported": 0,
+        "obsolete_excerpts": 0,
+        "clean_packets": 6,
+        "proof_lines": 0,
+        "relevant_lines": 0,
+        "required_lines": 0,
+        "valid_citations": 29,
+        "partial": 6,
+        "mean_estimated_tokens": 1266.8,
+        "mean_bytes": 5066.5,
+        "p50_ms": 5.358,
+        "p95_ms": 6.846
+      }
+    }
+  },
+  "pairs": [
+    {
+      "query": "What does Drill require?",
+      "split": "dev",
+      "kind": "retired",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 287,
+        "response_bytes": 1148,
+        "warm_ms": 2.463
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 7.318
+      }
+    },
+    {
+      "query": "What does Spindle map to?",
+      "split": "dev",
+      "kind": "corrected",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 290,
+        "response_bytes": 1159,
+        "warm_ms": 2.08
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 2,
+        "tokens": 431,
+        "response_bytes": 1726,
+        "warm_ms": 5.011
+      }
+    },
+    {
+      "query": "What does Lathe require?",
+      "split": "dev",
+      "kind": "mixed",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 2,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 2,
+        "tokens": 545,
+        "response_bytes": 2179,
+        "warm_ms": 1.854
+      },
+      "curated": {
+        "hit": false,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 1,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 6.282
+      }
+    },
+    {
+      "query": "What requires WornBelt?",
+      "split": "dev",
+      "kind": "retired",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 288,
+        "response_bytes": 1152,
+        "warm_ms": 1.787
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 6.299
+      }
+    },
+    {
+      "query": "What does Cooler require?",
+      "split": "dev",
+      "kind": "clean",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 287,
+        "response_bytes": 1147,
+        "warm_ms": 2.252
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 287,
+        "response_bytes": 1147,
+        "warm_ms": 2.22
+      }
+    },
+    {
+      "query": "Is Cutter a Machine?",
+      "split": "dev",
+      "kind": "chain",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 3,
+        "relevant": 3,
+        "required": 3,
+        "excerpts_contain_obsolete": false,
+        "citations": 3,
+        "tokens": 799,
+        "response_bytes": 3195,
+        "warm_ms": 1.868
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 3,
+        "relevant": 3,
+        "required": 3,
+        "excerpts_contain_obsolete": false,
+        "citations": 3,
+        "tokens": 799,
+        "response_bytes": 3195,
+        "warm_ms": 1.958
+      }
+    },
+    {
+      "query": "What does Rig map to?",
+      "split": "dev",
+      "kind": "conflict",
+      "baseline": {
+        "hit": true,
+        "status": "disputed",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 2,
+        "tokens": 430,
+        "response_bytes": 1717,
+        "warm_ms": 1.827
+      },
+      "curated": {
+        "hit": true,
+        "status": "disputed",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 2,
+        "tokens": 430,
+        "response_bytes": 1717,
+        "warm_ms": 2.013
+      }
+    },
+    {
+      "query": "Is Stamp a Machine?",
+      "split": "dev",
+      "kind": "manual",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 1,
+        "tokens": 225,
+        "response_bytes": 897,
+        "warm_ms": 4.036
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 1,
+        "tokens": 225,
+        "response_bytes": 897,
+        "warm_ms": 3.818
+      }
+    },
+    {
+      "query": "What type is P7?",
+      "split": "dev",
+      "kind": "manual",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 0,
+        "tokens": 0,
+        "response_bytes": 142,
+        "warm_ms": 2.86
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 0,
+        "tokens": 0,
+        "response_bytes": 142,
+        "warm_ms": 3.057
+      }
+    },
+    {
+      "query": "What follows Arrival?",
+      "split": "holdout",
+      "kind": "retired",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 285,
+        "response_bytes": 1140,
+        "warm_ms": 2.061
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 3,
+        "tokens": 820,
+        "response_bytes": 3280,
+        "warm_ms": 5.78
+      }
+    },
+    {
+      "query": "What does Transfer depend on?",
+      "split": "holdout",
+      "kind": "corrected",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 291,
+        "response_bytes": 1161,
+        "warm_ms": 1.957
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 2,
+        "tokens": 431,
+        "response_bytes": 1726,
+        "warm_ms": 4.809
+      }
+    },
+    {
+      "query": "Is Lamp an Equipment?",
+      "split": "holdout",
+      "kind": "chain",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 3,
+        "relevant": 3,
+        "required": 3,
+        "excerpts_contain_obsolete": false,
+        "citations": 3,
+        "tokens": 806,
+        "response_bytes": 3222,
+        "warm_ms": 1.916
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 3,
+        "relevant": 3,
+        "required": 3,
+        "excerpts_contain_obsolete": false,
+        "citations": 3,
+        "tokens": 806,
+        "response_bytes": 3222,
+        "warm_ms": 2.066
+      }
+    },
+    {
+      "query": "What depends on Permit?",
+      "split": "holdout",
+      "kind": "clean",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 290,
+        "response_bytes": 1157,
+        "warm_ms": 1.776
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 290,
+        "response_bytes": 1157,
+        "warm_ms": 2.011
+      }
+    },
+    {
+      "query": "What does Cargo map to?",
+      "split": "holdout",
+      "kind": "clean",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 284,
+        "response_bytes": 1135,
+        "warm_ms": 1.812
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 284,
+        "response_bytes": 1135,
+        "warm_ms": 1.848
+      }
+    },
+    {
+      "query": "What does Trial map to?",
+      "split": "holdout",
+      "kind": "conflict",
+      "baseline": {
+        "hit": true,
+        "status": "disputed",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 2,
+        "tokens": 429,
+        "response_bytes": 1716,
+        "warm_ms": 1.957
+      },
+      "curated": {
+        "hit": true,
+        "status": "disputed",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 2,
+        "tokens": 429,
+        "response_bytes": 1716,
+        "warm_ms": 1.955
+      }
+    },
+    {
+      "query": "What does Launch require?",
+      "split": "holdout",
+      "kind": "mixed",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 3,
+        "relevant": 2,
+        "required": 2,
+        "excerpts_contain_obsolete": false,
+        "citations": 3,
+        "tokens": 807,
+        "response_bytes": 3226,
+        "warm_ms": 2.586
+      },
+      "curated": {
+        "hit": false,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 2,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 7.157
+      }
+    },
+    {
+      "query": "What requires OutdatedChart?",
+      "split": "holdout",
+      "kind": "retired",
+      "baseline": {
+        "hit": false,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 293,
+        "response_bytes": 1170,
+        "warm_ms": 2.284
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 6.898
+      }
+    },
+    {
+      "query": "What requires VHF?",
+      "split": "holdout",
+      "kind": "clean",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 285,
+        "response_bytes": 1140,
+        "warm_ms": 1.951
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 285,
+        "response_bytes": 1140,
+        "warm_ms": 2.069
+      }
+    },
+    {
+      "query": "What requires Pilot?",
+      "split": "holdout",
+      "kind": "clean",
+      "baseline": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 287,
+        "response_bytes": 1146,
+        "warm_ms": 1.865
+      },
+      "curated": {
+        "hit": true,
+        "status": "supported",
+        "partial": false,
+        "proof_lines": 1,
+        "relevant": 1,
+        "required": 1,
+        "excerpts_contain_obsolete": false,
+        "citations": 1,
+        "tokens": 287,
+        "response_bytes": 1146,
+        "warm_ms": 2.069
+      }
+    },
+    {
+      "query": "Is Float an Equipment?",
+      "split": "holdout",
+      "kind": "manual",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 1,
+        "tokens": 242,
+        "response_bytes": 970,
+        "warm_ms": 4.085
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 1,
+        "tokens": 242,
+        "response_bytes": 970,
+        "warm_ms": 4.293
+      }
+    },
+    {
+      "query": "Is Ship a Vessel?",
+      "split": "holdout",
+      "kind": "manual",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 0,
+        "tokens": 0,
+        "response_bytes": 142,
+        "warm_ms": 2.493
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 0,
+        "tokens": 0,
+        "response_bytes": 142,
+        "warm_ms": 2.668
+      }
+    },
+    {
+      "query": "What requires DigitalSeal?",
+      "split": "holdout",
+      "kind": "manual",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 5.494
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 5.578
+      }
+    },
+    {
+      "query": "What does Dockside require?",
+      "split": "holdout",
+      "kind": "absent",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 5.514
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": false,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": true,
+        "citations": 4,
+        "tokens": 825,
+        "response_bytes": 3299,
+        "warm_ms": 5.615
+      }
+    },
+    {
+      "query": "What is the recommended way to do several unrelated file reads together?",
+      "split": "docs",
+      "kind": "single",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1318,
+        "response_bytes": 5272,
+        "warm_ms": 5.754
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1318,
+        "response_bytes": 5272,
+        "warm_ms": 5.726
+      }
+    },
+    {
+      "query": "Which standard utility replaces filesystemQuery when reading a few lines?",
+      "split": "docs",
+      "kind": "single",
+      "baseline": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1380,
+        "response_bytes": 5520,
+        "warm_ms": 5.571
+      },
+      "curated": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1380,
+        "response_bytes": 5520,
+        "warm_ms": 5.621
+      }
+    },
+    {
+      "query": "How can I batch independent file reads, and which standard utility should I use for a single line range?",
+      "split": "docs",
+      "kind": "related",
+      "baseline": {
+        "hit": true,
+        "status": "unknown",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1348,
+        "response_bytes": 5391,
+        "warm_ms": 5.765
+      },
+      "curated": {
+        "hit": true,
+        "status": "unknown",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1348,
+        "response_bytes": 5391,
+        "warm_ms": 5.308
+      }
+    },
+    {
+      "query": "Can the agent switch tools to get round a shell denial?",
+      "split": "docs",
+      "kind": "single",
+      "baseline": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1246,
+        "response_bytes": 4983,
+        "warm_ms": 6.16
+      },
+      "curated": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1246,
+        "response_bytes": 4983,
+        "warm_ms": 6.23
+      }
+    },
+    {
+      "query": "Should I repeat a command to get the rest of a large result?",
+      "split": "docs",
+      "kind": "single",
+      "baseline": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1123,
+        "response_bytes": 4490,
+        "warm_ms": 5.127
+      },
+      "curated": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 5,
+        "tokens": 1123,
+        "response_bytes": 4490,
+        "warm_ms": 5.123
+      }
+    },
+    {
+      "query": "What should I avoid doing after a shell denial? Should I run a command again if only part of its output was shown?",
+      "split": "docs",
+      "kind": "related",
+      "baseline": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 4,
+        "tokens": 1186,
+        "response_bytes": 4743,
+        "warm_ms": 4.756
+      },
+      "curated": {
+        "hit": true,
+        "status": "excerpts",
+        "partial": true,
+        "proof_lines": 0,
+        "relevant": 0,
+        "required": 0,
+        "excerpts_contain_obsolete": false,
+        "citations": 4,
+        "tokens": 1186,
+        "response_bytes": 4743,
+        "warm_ms": 4.779
+      }
+    }
+  ]
+}

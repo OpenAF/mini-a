@@ -1222,8 +1222,26 @@ MiniADreams.prototype._dispatchWiki = function(mode, opts) {
         if (integration.wikiontology && integration.wikiontologydream) {
           cfg.skipBootstrap = true
           cfg.usegraph = false
+          // A writing Dream may refresh the proposal cache only with separate model consent.
+          var advisor = toBoolean(a.wikiontologyadvisor) === true && toBoolean(a.wikiontologyadvisordream) === true &&
+            toBoolean(a.dreamwikillm) !== false && a.wikiaccess === "rw" && !a.wikitarget
+          if (advisor) {
+            cfg.wikiontologyadvisor = true
+            cfg.discoveryOptions = () => a
+          }
           reader = new MiniAWikiManager(cfg, function() {})
           reader.enrichOntology("dream", result)
+          if (advisor && result.ontology && result.ontology.ok && !result.ontology.pending) {
+            var budget = {}
+            if (isDef(a.wikiontologyadvisorbudget)) budget.maxTokens = Number(a.wikiontologyadvisorbudget)
+            if (isDef(a.wikiontologyadvisorcalls)) budget.maxCalls = Number(a.wikiontologyadvisorcalls)
+            if (isDef(a.wikiontologyadvisorseconds)) budget.maxSeconds = Number(a.wikiontologyadvisorseconds)
+            var report = reader.ontology("incremental", budget)
+            // Keep page text and model-generated content out of Dream reports.
+            result.advisor = { ok: report.ok, error: report.error, modelCalls: report.modelCalls, cacheHits: report.cacheHits,
+              remaining: report.remaining, stopReason: report.stopReason, proposals: (report.proposals || []).length,
+              inputTokens: report.inputTokens, outputTokens: report.outputTokens, costMicros: report.costMicros }
+          }
         }
       }
     } catch (ignore) {

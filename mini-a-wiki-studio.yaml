@@ -73,6 +73,10 @@ help:
     example  : "true"
     mandatory: false
     options  : ["true", "false"]
+  - name     : wikiontologyadvisor
+    desc     : "Allow administrators to send selected wiki passages to OAF_MODEL for ontology suggestions (default false)"
+    mandatory: false
+    options  : ["true", "false"]
   - name     : wikiontologyingest
     desc     : "Run the ontology pass after ingestion (requires wikiontology=true)"
     example  : "true"

@@ -592,8 +592,9 @@ jobs:
     if (global.__wikiManager.wikiIntegration().wikiunifiedretrieval) {
       args.fns.answer = "Wiki cited answer"
       args.fnsMeta.answer = {
-        name: "answer", description: "Ask a question of the primary wiki. Cite returned passages and preserve disputes and unknowns.",
-        inputSchema: { type: "object", properties: { question: { type: "string", maxLength: 1000 } },
+        name: "answer", description: "Ask a question of the primary wiki. Cite returned passages and preserve disputes and unknowns. Optional reasoning follows documented aliases or retrieves unverified curated leads. Never treat guidance as proof.",
+        inputSchema: { type: "object", properties: { question: { type: "string", maxLength: 1000 },
+          reasoning: { type: "string", enum: ["off", "documented", "curated", "both"] } },
           required: ["question"], additionalProperties: false },
         annotations: { title: "answer", readOnlyHint: true, idempotentHint: true }
       }
@@ -604,7 +605,7 @@ jobs:
     in:
       question: isString
   exec: | #js
-    return global.__wikiManager.answer(args.question)
+    return global.__wikiManager.answer(args.question, { reasoning: args.reasoning })
 
 - name : Init
   check:

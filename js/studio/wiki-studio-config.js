@@ -120,6 +120,8 @@ var wikiStudioConfig = function(args, base) {
     homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir,
     pricing: args.pricing, secpass: args.secpass, policy: args.policy, policyfile: args.policyfile, _inheritedPolicies: args._inheritedPolicies
   }
+  // Model access belongs to the interactive listener only.
+  c.ontologyAdvisor = toBoolean(args.wikiontologyadvisor) === true
   c.directories = directories
   // Launch-wide integration flags reach the listener and every worker through config.json.
   c.integration = {}

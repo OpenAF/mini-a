@@ -4653,7 +4653,8 @@ MiniAWikiManager.prototype.enrichOntology = function(trigger, result) {
 
 // The agent and trusted MCP share one bounded, read-only answer path.
 MiniAWikiManager.prototype.answer = function(question, options) {
-  return this.ontology("answer", { question: question, applicability: options && options.applicability })
+  return this.ontology("answer", { question: question, applicability: options && options.applicability,
+    reasoning: options && options.reasoning })
 }
 
 MiniAWikiManager.prototype.retrieve = function(query, options) {

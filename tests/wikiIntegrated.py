@@ -36,7 +36,54 @@ def mcp(folder, root):
             if answer:
                 result = rpc("tools/call", {"name": answer[0], "arguments": {"question": "Is Bill a Document?"}}, modern=False)
                 assert "supported" in str(result) and "citations" in str(result), result
+                result = rpc("tools/call", {"name": answer[0], "arguments": {
+                    "question": "What does Bill require?", "reasoning": "documented"}}, modern=False)
+                assert "documented-alias" in str(result) and "Deposit" in str(result), result
     print("Trusted, disabled and restricted STDIO passed", flush=True)
+    for access in ["ro", "rw"]:
+        flags = ["wikiretrievalv2=true", "wikiontology=true", "wikiaccess=" + access]
+        with server(folder, "mcp-wiki-ops", extra=flags, root=root) as rpc:
+            rpc("initialize", dict(protocolVersion="2025-03-26", capabilities={},
+                                   clientInfo=dict(name="fixture", version="1")), modern=False)
+            tools = [t["name"] for t in rpc("tools/list", modern=False)["tools"]]
+            assert ("kb-ontology_curate" in tools) == (access == "rw"), tools
+
+            def call(tool, **args):
+                result = rpc("tools/call", dict(name="kb-ontology_" + tool, arguments=args), modern=False)
+                return json.loads(result["content"][0]["text"])
+
+            view = call("query", params=dict(browse="index"))
+            assert view["ok"] and "supplies" in view["predicates"] and "rangeClass" in view["constraints"], view
+            review = call("query", params=dict(browse="suggestions", limit=1))
+            assert review["ok"] and review["items"] and review["items"][0]["statements"], review
+            if access == "rw":
+                dismiss = dict(snapshot=review["snapshot"], id=review["items"][0]["id"], decision="dismiss",
+                               author="Tester", note="Keep original")
+                assert not call("curate", params=dismiss, confirm=False)["ok"]
+                assert call("curate", params=dismiss, confirm=True)["ok"]
+                view = call("query", params=dict(browse="dismissed"))
+                assert view["items"][0]["id"] == dismiss["id"]
+                edit = dict(snapshot=view["snapshot"], decision="add", subject="Voucher", predicate="aliasOf",
+                            object="INV12", author="Tester", note="Reviewed")
+                assert not call("curate", params=edit, confirm=False)["ok"]
+                result = call("curate", params=edit, confirm=True)
+                assert result["ok"], result
+                detail = call("query", params=dict(browse="detail", id=result["id"]))
+                assert detail["claim"]["state"] == "manual" and not detail["evidence"], detail
+                rule = dict(edit, snapshot=detail["snapshot"], subject="requires", predicate="maxCardinality", object="2")
+                saved = call("curate", params=rule, confirm=True)
+                assert saved["ok"], saved
+                constraints = call("query", params=dict(predicate="maxCardinality"))
+                assert any(e["claim"] == saved["id"] and e["object"]["value"] == 2 for e in constraints["edges"])
+                versions = call("query", params=dict(browse="versions"))
+                diff = call("query", params=dict(browse="diff", version=versions["items"][1]["version"]))
+                assert diff["ok"] and len(diff["changes"]) == 1, diff
+                rollback = dict(decision="rollback", version=diff["version"], snapshot=diff["snapshot"],
+                                diffToken=diff["diffToken"], author="Tester", note="Remove test constraint")
+                assert not call("curate", params=rollback, confirm=False)["ok"]
+                assert call("curate", params=rollback, confirm=True)["ok"]
+                assert not call("curate", params=rollback, confirm=True)["ok"]
+    print("Read-only and writable ontology operations passed", flush=True)
 
 
 def investigations(folder, gateway, mode):
@@ -73,6 +120,31 @@ def investigations(folder, gateway, mode):
         os.environ["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(config, runs=["test", "other"]))
         conflict, = op(root, req)
         assert conflict["status"] == "disputed" and len(conflict["citations"]) == 2, conflict
+        # A saved choice replaces the launch default and is visible in a separate MCP process.
+        original = (root/".mini-a-wiki-state/ontology.json").read_bytes()
+        sources, = op(root, ["ontology.sources"])
+        only = dict(pages=False, runs=["test"])
+        preview, unavailable, saved, stale, answer = op(root,
+            ["ontology.previewSources", only],
+            ["ontology.saveSources", dict(only, runs=["absent"], revision=sources["revision"])],
+            ["ontology.saveSources", dict(only, revision=sources["revision"])],
+            ["ontology.saveSources", dict(only, revision=sources["revision"])],
+            req)
+        assert preview["ok"] and preview["pageClaims"] == 0 and preview["runs"][0]["available"], preview
+        assert unavailable.get("error") == "ontology_run_unavailable", unavailable
+        assert saved["ok"] and stale.get("error") == "revision_conflict", (saved, stale)
+        assert answer["status"] == "supported" and "x19" in answer["answer"], answer
+        assert original == (root/".mini-a-wiki-state/ontology.json").read_bytes()
+        flags = ["wikiretrievalv2=true", "wikiontology=true", "wikiunifiedretrieval=true"]
+        with server(folder, extra=flags, root=root) as rpc:
+            rpc("initialize", dict(protocolVersion="2025-03-26", capabilities={},
+                                   clientInfo=dict(name="fixture", version="1")), modern=False)
+            result = rpc("tools/call", {"name": "kb-answer", "arguments": req[1]}, modern=False)
+            assert "x19" in str(result) and "rival" not in str(result) and "runId" in str(result), result
+        selected, = op(root, ["ontology.sources"])
+        merged, answer = op(root, ["ontology.saveSources", dict(pages=True, runs=["test", "other"],
+            revision=selected["revision"])], req)
+        assert merged["ok"] and answer["status"] == "disputed", (merged, answer)
         print("Unlinked run excluded, conflicting linked runs disputed", flush=True)
     policy["sources"][0]["inventory"] = False
     profile.write_text(json.dumps(policy))

@@ -1809,10 +1809,13 @@ async function discoveryEditor(wiki, host) {
           button(fields, "Browse paths", () => list(""))
         }
         bind(fields, "Excluded paths, comma separated", s.wiki, "exclude", null, [])
-        bind(fields, "Internal links", s.wiki, "links", null, true)
-        bind(fields, "Explicit statements", s.wiki, "statements", null, true)
-        if (!draft.exploration) bind(fields, "Discover topics and Graph V2 concepts", s.wiki, "semantic", null, false)
         if (!draft.exploration) bind(fields, "Send prose to the operator-approved local model", s.wiki, "modelAssistance", ["off", "on"], "off")
+
+        // Keep evidence checkboxes together below the source fields.
+        var checks = row(card)
+        bind(checks, "Internal links", s.wiki, "links", null, true)
+        bind(checks, "Explicit statements", s.wiki, "statements", null, true)
+        if (!draft.exploration) bind(checks, "Discover topics and Graph V2 concepts", s.wiki, "semantic", null, false)
       } else if (s.document) {
         bind(fields, "Absolute server page path", s.document, "path")
         bind(fields, "SHA-256", s.document, "sha256")
@@ -1841,7 +1844,7 @@ async function discoveryEditor(wiki, host) {
     bind(execution, "Time limit (seconds)", draft, "seconds", null, 30)
     bind(execution, "Freshness (seconds)", draft, "freshSeconds", null, 86400)
     bind(execution, "Concurrency", draft, "concurrency", null, 1)
-    bind(execution, "Require approval", draft, "requireApproval", null, false)
+    bind(limits, "Require approval", draft, "requireApproval", null, false)
     sync()
   }
 
@@ -2116,6 +2119,10 @@ async function pagesView(content, requestedPath, pane) {
   if (currentWiki.answers) searchModes.push("Ask")
   var mode = field(toolbar, "Search mode", searchModes, searchModes.includes(state.mode) ? state.mode : "Index")
   mode.parentElement.classList.add("page-search-mode")
+  var reasoningModes = ["off", "documented", "curated", "both"]
+  var reasoning = field(toolbar, "Ontology reasoning", ["Off", "Documented aliases", "Curated leads", "Both"])
+  reasoning.title = "Only documented steps can support an answer. Curated leads retrieve related passages."
+  reasoning.onchange = searchOptionsChanged
   button(toolbar, "Search", () => searchPages())
   var scope = field(searchTuning.box, "Search in", ["This wiki", "All registered wikis"], state.scope === "All registered wikis" ? state.scope : "This wiki")
   el("p", "All-wiki search examines at most 100 hits per wiki.", searchTuning.box).className = "muted"
@@ -2128,6 +2135,7 @@ async function pagesView(content, requestedPath, pane) {
       option.disabled = option.value === "Ask" ? scope.value !== "This wiki" : indexOnly && option.value !== "Index"
     })
     if (mode.selectedOptions[0]?.disabled || !searchModes.includes(mode.value)) mode.value = "Index"
+    reasoning.parentElement.hidden = mode.value !== "Ask" || !currentWiki.ontology
     search.placeholder = mode.value === "Ask" ? "Ask a question about this wiki" : ""
     mode.title = indexOnly
       ? "Graph is disabled for this wiki in Settings. Index search is available."
@@ -2534,7 +2542,9 @@ async function pagesView(content, requestedPath, pane) {
       var wiki = currentWiki
       el("p", "Checking evidence…", results)
       try {
-        var response = await knowledgeRead("answer", { question: query })
+        var params = { question: query }
+        if (wiki.ontology && reasoning.selectedIndex > 0) params.reasoning = reasoningModes[reasoning.selectedIndex]
+        var response = await knowledgeRead("answer", params)
         if (version !== searchVersion || !results.isConnected || token !== StudioApi.token || currentWiki !== wiki) return
         results.replaceChildren()
         if (!response.ok) return el("p", "Unable to check evidence. Verify access and the Wiki index.", results)
