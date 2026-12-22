@@ -56,7 +56,11 @@ isolated.run(readFixture('js/web/mini-a-web-embed.js'), c)
 c.MiniAWebEmbed.config = { enabled: true, contextRequired: true, fields: { customerId: { type: 'string', required: true } } }
 const helpers = yaml.slice(yaml.indexOf('    global._mini_a_web_reserve ='), yaml.indexOf('    global.__webtoken =')).replace(/^    /gm, '')
 isolated.run(helpers, c)
-function call(name, data) { c.request = { files: { postData: JSON.stringify(data) }, header: { 'x-session': ' selected ' } }; return isolated.run('(function(){' + route(name) + '})()', c) }
+// Exercise the real request header map as supplied by the HTTP route.
+function call(name, data, header) {
+  c.request = { files: { postData: JSON.stringify(data) }, header: header || { 'x-session': ' selected ' } }
+  return isolated.run('(function(){' + route(name) + '})()', c)
+}
 const browser = { viewportWidth: 777 }
 assert.equal(call('prompt', { uuid: 'a', prompt: 'first\r\nline', browserContext: browser }).uuid, 'a')
 assert.equal(call('prompt', { uuid: 'a', prompt: 'overlap' }).error, 'session busy')
@@ -528,5 +532,121 @@ call('prompt', { uuid: 'primary-failure', prompt: 'generate' })
 pending.shift()()
 fail = false
 assert.match(call('result', { uuid: 'primary-failure' }).error, /init fixture failure/)
-delete c.MiniAWebArtifacts
+c.MiniAWebArtifacts = undefined
 print('Atomic transcript snapshots and finalization failure checks passed.')
+
+// Bind credentials before prewarm or prompt startup, without modifying the server or agent arguments.
+isolated.run(readFixture('js/core/mini-a-mcp-helpers.js'), c)
+c.clone = value => value
+isolated.run(readFixture('js/web/mini-a-web-mcp.js'), c)
+const remote = { type: 'remote', url: 'http://mcp/mcp', options: {
+  timeout: 123, requestHeaders: { ToKeN: 'static', TOKEN: 'duplicate', Keep: 'unchanged' }
+} }
+const local = [{ cmd: 'local' }, { type: 'ojob', options: { job: 'local.yaml' } }, { type: 'dummy' }]
+const serverMcp = JSON.stringify([remote].concat(local))
+g.maArgs.mcp = serverMcp
+g.maArgs.mcpheaders = ' Product-URL, Token, token '
+g.__preparedConversations = {}
+g.__webMcpHeaders = c.MiniAWebMcpHeaders(g.maArgs)
+const firstHeaders = { 'product-url': ' http://product ', ToKen: 'secret-one' }
+const secondHeaders = { 'product-url': 'http://product', token: 'secret-two' }
+const firstPrompt = { uuid: 'first-mcp', prompt: 'first' }
+assert.match(call('prompt', firstPrompt, {}).error, /Missing/)
+assert.match(call('prompt', firstPrompt, { token: 'secret-one' }).error, /Missing/)
+assert.match(call('prompt', firstPrompt, { ...firstHeaders, ToKen: '   ' }).error, /Missing/)
+assert.match(call('prompt', firstPrompt, { ...firstHeaders, token: 'other' }).error, /Invalid/)
+assert.equal(g.__busy['first-mcp'], undefined)
+assert.equal(call('prepare', firstPrompt, firstHeaders).prepared, true)
+const preparedMcp = g.__preparedConversations['first-mcp']
+assert.equal(preparedMcp.preparedArgs.mcp, serverMcp)
+assert.match(call('prompt', firstPrompt, secondHeaders).error, /identity changed/)
+assert.equal(call('prompt', firstPrompt, firstHeaders).error, undefined)
+assert.equal(call('prompt', { uuid: 'second-mcp', prompt: 'second' }, secondHeaders).error, undefined)
+pending.pop()()
+pending.shift()()
+assert.equal(g.__conversations['first-mcp'], preparedMcp)
+
+// Only exact server descriptors receive the private transport copy, including when a tool reuses an ID.
+function transport(agent, config) {
+  var options = JSON.parse(JSON.stringify(config))
+  agent._webMcpTransport(config, options)
+  return options
+}
+const firstOptions = transport(preparedMcp, remote).options
+assert.equal(firstOptions.timeout, 123)
+assert.equal(firstOptions.requestHeaders.token, 'secret-one')
+assert.equal(firstOptions.requestHeaders['product-url'], 'http://product')
+assert.equal(firstOptions.requestHeaders.Keep, 'unchanged')
+assert.equal(Object.keys(firstOptions.requestHeaders).length, 3)
+assert.equal(transport(g.__conversations['second-mcp'], remote).options.requestHeaders.token, 'secret-two')
+assert.equal(JSON.stringify([remote].concat(local)), serverMcp)
+assert.equal(g.maArgs.mcp, serverMcp)
+assert.equal(preparedMcp.args.mcp, serverMcp)
+assert.ok(!JSON.stringify(g.__res).includes('secret-one'))
+for (const config of local.concat([{ ...remote, url: 'http://other/mcp' }, { ...remote, type: 'dummy' },
+  { ...remote, options: { timeout: 1 } }, { ...remote, id: 'plugin:dynamic' }])) {
+  assert.equal(JSON.stringify(transport(preparedMcp, config)), JSON.stringify(config))
+}
+assert.equal(call('prompt', firstPrompt, firstHeaders).error, undefined)
+pending.shift()()
+assert.equal(g.__conversations['first-mcp'], preparedMcp)
+assert.match(call('prompt', firstPrompt, {}).error, /Missing/)
+assert.match(call('prompt', firstPrompt, secondHeaders).error, /identity changed/)
+assert.equal(g.__conversations['first-mcp'], preparedMcp)
+assert.equal(pending.length, 0)
+
+// Disposing an agent for a settings change preserves the identity. Expiry or deletion releases it.
+g._mini_a_web_dispose('first-mcp')
+assert.match(call('prompt', firstPrompt, secondHeaders).error, /identity changed/)
+g.__lastActivity['first-mcp'] = 0
+isolated.run(cleanup, c)
+assert.equal(call('prompt', firstPrompt, secondHeaders).error, undefined)
+pending.shift()()
+assert.equal(transport(g.__conversations['first-mcp'], remote).options.requestHeaders.token, 'secret-two')
+call('clear', { uuid: 'first-mcp', force: true }, secondHeaders)
+assert.equal(call('prompt', firstPrompt, firstHeaders).error, undefined)
+pending.shift()()
+for (const name of ['Mcp-Session-Id', 'Mcp-Protocol-Version', 'mcp-param-test', 'hitl-approval-id',
+  'X-Mini-A-Token', 'Host', 'Connection', 'Content-Length', 'bad header', 'x-session']) {
+  assert.throws(() => c.MiniAWebMcpHeaders({ mcp: serverMcp, mcpheaders: name }))
+}
+assert.equal(c.MiniAWebMcpHeaders({ mcp: local, mcpheaders: 'token' }), undefined)
+assert.equal(c.MiniAWebMcpHeaders({ mcp: serverMcp, mcpheaders: '' }), undefined)
+print('Web MCP header binding, destination restrictions, isolation, expiry and clear checks passed.')
+
+// Expiry releases the live transport but preserves the owner of retained history.
+const historyRoot = String(java.nio.file.Files.createTempDirectory("mini-a-owner"))
+const retainedId = genUUID()
+try {
+  g.__historypath = historyRoot
+  g.__usehistory = true
+  g.__historykeep = true
+  c.io = io
+  c.java = java
+  c.sha384 = sha384
+  const headers = c.MiniAWebMcpHeaders(g.maArgs)
+  g.__webMcpHeaders = headers
+  const original = headers.bind(retainedId, firstHeaders)
+  io.writeFileString(historyRoot + '/c-' + retainedId + '.json', '{}')
+  g.__lastActivity[retainedId] = 0
+  isolated.run(cleanup, c)
+  assert.ok(!headers.current(retainedId, original))
+  assert.throws(() => headers.bind(retainedId, secondHeaders))
+  assert.ok(headers.bind(retainedId, firstHeaders).owns(retainedId))
+} finally {
+  io.rm(historyRoot + '/.mcp-owners/' + retainedId)
+  io.rm(historyRoot + '/.mcp-owners')
+  io.rm(historyRoot + '/c-' + retainedId + '.json')
+  io.rm(historyRoot)
+}
+
+// Log exclusions are independent of whether the server has any remote transport.
+const configureHeaders = yaml.slice(yaml.indexOf('    global.__webMcpHeaders = __'), yaml.indexOf('    global.maArgs = merge(args, {})'))
+c.loadLib = function() {}
+for (const mcp of [undefined, local]) {
+  c.args = { mcp, mcpheaders: ' Authorization, X-Tenant ' }
+  g.__logpromptheaders = ['authorization', 'x-tenant', 'x-public']
+  isolated.run(configureHeaders, c)
+  assert.equal(g.__webMcpHeaders, undefined)
+  assert.deepEqual(g.__logpromptheaders, ['x-public'])
+}

@@ -72,6 +72,10 @@ help:
     desc     : Optional HTTP header name to derive memorysessionid when usememory=true
     example  : "x-session-id"
     mandatory: false
+  - name     : mcpheaders
+    desc     : "Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session."
+    example  : "product-url,token,user-name"
+    mandatory: false
   - name     : usehistory
     desc     : "Boolean to enable/disable history (default: false)"
     example  : "true"
@@ -1563,11 +1567,10 @@ todo:
       if (!isString(raw) || raw.length > MiniAWebAttachments.maxRequestChars) throw "Invalid advanced request"
       var data = jsonParse(raw)
       if (typeof MiniAWebArtifacts !== "undefined" && MiniAWebArtifacts.enabled()) {
-        if (data.action === "stop") MiniAWebArtifacts.cancel(data.uuid)
         MiniAWebArtifacts.guardAdvanced(data)
       }
       if (raw.length > 150000 && (!isArray(data.attachments) || !data.attachments.length)) throw "Invalid advanced request"
-      return ow.server.httpd.reply(global.__advanced.request(data))
+      return ow.server.httpd.reply(global.__advanced.request(data, request.header))
     } catch(e) { return ow.server.httpd.reply({ error: String(e) }) }
 
 # Clear a session
@@ -1582,6 +1585,7 @@ todo:
       if (isDef(postData.uuid) && !global._mini_a_web_isValidUuid(postData.uuid)) {
         return ow.server.httpd.reply({ error: "invalid uuid" })
       }
+      if (global.__webMcpHeaders) global.__webMcpHeaders.bind(postData.uuid, request.header)
       var mutationToken = global._mini_a_web_reserve(postData.uuid)
       if (isUnDef(mutationToken)) return ow.server.httpd.reply({ error: "session busy", uuid: postData.uuid, busy: true })
       if (typeof MiniAWebArtifacts !== "undefined" && (postData.force || (!global.__usehistory && isUnDef(global.__advanced)))) MiniAWebArtifacts.remove(postData.uuid)
@@ -1634,6 +1638,7 @@ todo:
             }
           }
         }
+        if (global.__webMcpHeaders) global.__webMcpHeaders.forget(postData.uuid)
       }
       global._mini_a_web_dispose(postData.uuid)
       return ow.server.httpd.reply({ status: "cleared" })
@@ -1655,7 +1660,7 @@ todo:
       if (!isString(raw) || raw.length > 1024) return ow.server.httpd.reply({ error: "invalid request" })
       var data = jsonParse(raw)
       if (!isMap(data) || !global._mini_a_web_isValidUuid(data.uuid)) return ow.server.httpd.reply({ error: "invalid uuid" })
-      return ow.server.httpd.reply(MiniA.prepareWebSession(data.uuid))
+      return ow.server.httpd.reply(MiniA.prepareWebSession(data.uuid, request.header))
     } catch(e) {
       return ow.server.httpd.reply({ error: "unable to prepare session" })
     }
@@ -1685,6 +1690,7 @@ todo:
         return ow.server.httpd.reply({ error: "invalid uuid" })
       }
 
+      if (global.__webMcpHeaders) global.__webMcpHeaders.bind(postData.uuid, request.header)
       if (isDef(postData.request) && postData.request == "stop") {
         if (typeof MiniAWebArtifacts !== "undefined") MiniAWebArtifacts.cancel(postData.uuid)
         global.__attachmentStops = global.__attachmentStops || {}
@@ -1896,6 +1902,7 @@ todo:
         writer.write("error", { message: "invalid uuid" })
         return
       }
+      var streamBinding = global.__webMcpHeaders && global.__webMcpHeaders.bind(uuid, request.header)
       if (isUnDef(global.__sseQueues[uuid])) {
         global.__sseQueues[uuid] = { events: [], closed: false, updated: Date.now() }
       }
@@ -1905,7 +1912,7 @@ todo:
       writer.write("ready", { status: "ok", uuid: uuid })
       while (true) {
         var queue = global.__sseQueues[uuid]
-        if (isUnDef(queue)) break
+        if (isUnDef(queue) || streamBinding && !global.__webMcpHeaders.current(uuid, streamBinding)) break
         // A new run replaces the queue; its events start at index zero.
         if (queue !== readerQueue) {
           readerQueue = queue
@@ -1994,6 +2001,7 @@ todo:
         return ow.server.httpd.reply({ error: "history must be an array" })
       }
 
+      if (global.__webMcpHeaders) global.__webMcpHeaders.bind(postData.uuid, request.header)
       var mutationToken = global._mini_a_web_reserve(postData.uuid)
       if (isUnDef(mutationToken)) return ow.server.httpd.reply({ error: "session busy", uuid: postData.uuid, busy: true })
 
@@ -2191,6 +2199,7 @@ jobs:
       showthinking    : toBoolean().isBoolean().default(false)
       logpromptheaders: isString().default("")
       memorysessionheader: isString().default("")
+      mcpheaders      : isString().default("")
       rpm             : toNumber().isNumber().default(__)
       tpm             : toNumber().isNumber().default(__)
       maxsteps        : toNumber().isNumber().default(__)
@@ -2687,12 +2696,23 @@ jobs:
     else if (toBoolean(args.webartifacts) === true) throw new Error("Artifact broker unavailable")
     if (isUnDef(args.maxcontext) && isDef(args.maxcontent)) args.maxcontext = Number(args.maxcontent)
     if (isUnDef(args.maxcontext) && !args.maxcontextdiscovery) args.maxcontext = 200000
+    global.__webMcpHeaders = __
+    // Redact configured names even when no HTTP MCP transport is active.
+    if (args.mcpheaders.trim().length > 0) {
+      var privateHeaders = args.mcpheaders.split(",").map(name => name.trim().toLowerCase())
+      global.__logpromptheaders = global.__logpromptheaders.filter(name => privateHeaders.indexOf(name) < 0)
+      loadLib(__miniAPath("js/web/mini-a-web-mcp.js"))
+      global.__webMcpHeaders = MiniAWebMcpHeaders(args)
+    }
     global.maArgs = merge(args, {})
     var needsWorkerRegBootstrap = isNumber(args.workerreg)
     if (needsWorkerRegBootstrap) {
       var _ma = new MiniA()
       try {
-        _ma.init( merge( global.maArgs, { mcpdynamic: false } ) )
+        // The worker registry has no originating web request.
+        var bootstrapArgs = merge(global.maArgs, { mcpdynamic: false })
+        if (global.__webMcpHeaders) delete bootstrapArgs.mcp
+        _ma.init(bootstrapArgs)
         if (needsWorkerRegBootstrap) global.__bootstrapAgent = _ma
       } finally {
         if (global.__bootstrapAgent !== _ma) _ma._stopAgentResources()
@@ -3122,6 +3142,7 @@ jobs:
           logErr(cleanErr)
         }
       }
+      if (global.__webMcpHeaders) global.__webMcpHeaders.forget(uuid)
       log("Cleaned up session " + uuid)
       } finally { global._mini_a_web_release(uuid, expiryToken) }
     }

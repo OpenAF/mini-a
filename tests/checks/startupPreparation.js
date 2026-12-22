@@ -76,6 +76,8 @@ MiniA.prototype._normalizeMcpJobPaths = mcp => ({ mcp })
 MiniA.prototype._configureMcpClient = client => client
 MiniA.prototype.fnI = (level, message) => events.push([level, message])
 MiniA.prototype._trace = (kind, data) => events.push([kind, data])
+// Provider instrumentation calls through the trace wrapper outside the extracted startup methods.
+MiniA.prototype._withTraceModel = function(role, fn) { return fn() }
 function manager(root) {
   return { _backendType: 'fs', _mounts: [], _getIndexRoot: () => root, _getGraphPath: () => root + '/graph', close() { wikiCloses++ } }
 }
@@ -215,3 +217,21 @@ assert.equal(pending.length, 2, 'only two workers are scheduled')
 drain()
 parallel._closeStartupPreparation()
 print('PASS independent MCP readiness and bounded worker scheduling')
+
+// A prewarmed web transport receives its private headers before initialization and keeps them at adoption.
+isolated.run(readFixture('js/core/mini-a-mcp-helpers.js'), context)
+const bound = new MiniA()
+const urlOnly = { url: 'http://fixture' }
+bound._webMcpTransport = function(descriptor, options) {
+  assert.equal(descriptor.pwd, undefined)
+  options.options = { requestHeaders: { 'x-tenant': 'tenant-one' } }
+  return ['x-tenant']
+}
+bound.prepareSession({ mcp: JSON.stringify(urlOnly) })
+drain()
+const client = bound._startupMcpClient(urlOnly, {})
+assert.equal(client.__miniAPreinitialized, true)
+assert.equal(client.config.options.requestHeaders['x-tenant'], 'tenant-one')
+assert.equal(client.__miniABoundHeaders[0], 'x-tenant')
+assert.equal(urlOnly.options, undefined)
+bound._closeStartupPreparation()

@@ -51,6 +51,16 @@ function MiniAWebPrompt(request) {
       return ow.server.httpd.reply({ error: "session busy", uuid: _res.uuid, busy: true })
     }
 
+    // Validate every submission before changing the transcript, logging or scheduling work.
+    var mcpTransport
+    if (global.__webMcpHeaders) {
+      try {
+        mcpTransport = global.__webMcpHeaders.bind(_res.uuid, request.header)
+      } catch (error) {
+        global._mini_a_web_release(_res.uuid, runToken)
+        return ow.server.httpd.reply({ error: error.message, uuid: _res.uuid })
+      }
+    }
     _res.runId = runToken
     global.__attachmentStops = global.__attachmentStops || {}
     delete global.__attachmentStops[_res.uuid]
@@ -154,6 +164,7 @@ function MiniAWebPrompt(request) {
         // Initialize MiniA
         lma = global.__preparedConversations && global.__preparedConversations[uuid] || new MiniA()
         if (global.__preparedConversations) delete global.__preparedConversations[uuid]
+        if (mcpTransport) lma._webMcpTransport = mcpTransport
         lma._beginStartupTiming(startArgs)
         global.__conversations[uuid] = lma
         var pendingProxyThought = __

@@ -50,7 +50,7 @@ MiniA.prototype.start = function(args) {
 };
 '''
         libraries = ['js/core/mini-a.js', 'js/web/mini-a-web-attachments.js', 'js/web/mini-a-web-session.js',
-                     'js/web/mini-a-web-embed.js', 'js/artifacts/mini-a-artifact-policy.js', 'js/web/mini-a-web-artifacts.js']
+                     'js/web/mini-a-web-embed.js', 'js/web/mini-a-web-handoff.js', 'js/artifacts/mini-a-artifact-policy.js', 'js/web/mini-a-web-artifacts.js']
         loader = 'loadLib(' + json.dumps(str(ROOT / 'js/mini-a-paths.js')) + '); __miniAPackageRoot = ' + json.dumps(str(ROOT)) + ';' + json.dumps(libraries) + '.forEach(function(p) { loadLib(__miniAPath(p), true) });' + patch
         script = '\n'.join([
             'var config = io.readFileYAML(' + json.dumps(str(ROOT / 'mini-a-web.yaml')) + ')',

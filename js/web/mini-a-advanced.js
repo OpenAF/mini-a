@@ -18,6 +18,7 @@ MiniAAdvanced.prototype.removeSession = function(uuid) {
   var state = this.sessions[uuid]
   if (state) { state.cancelled = true; state.closed = true; state.pending = null; state.runtime.dispose() }
   delete this.sessions[uuid]
+  if (global.__webMcpHeaders) global.__webMcpHeaders.forget(uuid)
   global._mini_a_web_dispose(uuid)
   global._mini_a_web_transcript(uuid, "clear")
   delete global.__lastActivity[uuid]
@@ -38,7 +39,7 @@ MiniAAdvanced.prototype.pruneHistory = function() {
 }
 
 MiniAAdvanced.prototype.isServerOption = function(key) {
-  return /^(web|onport|historypath|historys3|historyretention|ssequeuetimeout|memorysessionheader|logpromptheaders|homedir|conversation|useeditor|editor|maxpromptchars|path$|useattach$|fileallow$)/.test(key)
+  return /^(web|onport|historypath|historys3|historyretention|ssequeuetimeout|memorysessionheader|mcpheaders|logpromptheaders|homedir|conversation|useeditor|editor|maxpromptchars|path$|useattach$|fileallow$)/.test(key)
 }
 
 MiniAAdvanced.prototype.isPromptOption = function(key) {
@@ -93,6 +94,9 @@ MiniAAdvanced.prototype.mergeOptions = function(base, override) {
       if (isMap(previous) && isMap(next) && previous.type === next.type && previous.url === next.url) out[key] = stringify(merge(previous, next), __, "")
     } catch(ignore) {}
   })
+  // Saved settings must reflect the current server's header policy.
+  if (isDef(this.args.mcpheaders)) out.mcpheaders = this.args.mcpheaders
+  else delete out.mcpheaders
   // Persisted sessions and presets cannot widen the server's filesystem boundary.
   if (isDef(this.args.fileallow)) out.fileallow = this.args.fileallow
   else delete out.fileallow
@@ -146,12 +150,22 @@ MiniAAdvanced.prototype._get = function(uuid) {
   function emit(type, value) { self.emit(state, type, value) }
   state.runtime = MiniAInteractiveSession(options, {
     callFlow: state.callFlow,
+    // Slash commands can bootstrap delegation before the first prompt.
+    configureAgent: function(agent) {
+      if (state.mcpTransport) agent._webMcpTransport = state.mcpTransport
+    },
     safeTrace: function(payload) { return self.safe(payload) },
     conversationPath: function(directory) {
       var legacy = self.root + "/c-" + uuid + ".json"
       return io.fileExists(legacy) ? legacy : directory + "/c-" + uuid + ".json"
     },
     historyDirectories: [self.root],
+    // Apply the same restriction to console history commands and pruning.
+    canReadHistory: function(filename) {
+      if (!global.__webMcpHeaders) return true
+      var match = filename.match(/^c-([a-f0-9-]+)\.json$/i)
+      return !!(match && state.mcpTransport && state.mcpTransport.owns(match[1]))
+    },
     protectHistory: function(path) {
       var protectedPath = Object.keys(self.sessions).some(function(id) {
         var runtime = self.sessions[id].runtime, agent = runtime.agent()
@@ -407,18 +421,23 @@ MiniAAdvanced.prototype.snapshot = function(state, after) {
   }
 }
 
-MiniAAdvanced.prototype.request = function(data) {
+MiniAAdvanced.prototype.request = function(data, headers) {
   if (typeof MiniAWebArtifacts !== "undefined") MiniAWebArtifacts.guardAdvanced(data)
   if (data.action === "plugins") {
     if (typeof MiniAPluginManager !== "function") loadLib(__miniAPath("js/skills/mini-a-plugins.js"))
     return this.safe(new MiniAPluginManager(this.args).request(data.plugin || { op: "list" }))
   }
+  // Authenticate before loading a journal, returning a cached receipt or stopping work.
+  var transport = global.__webMcpHeaders && global.__webMcpHeaders.bind(data.uuid, headers)
+  if (data.action === "stop" && typeof MiniAWebArtifacts !== "undefined" && MiniAWebArtifacts.enabled()) MiniAWebArtifacts.cancel(data.uuid)
   var self = this, state = this.get(data.uuid)
+  if (transport) state.mcpTransport = transport
   var after = Math.max(0, Math.floor(Number(data.after) || 0))
   if (!isFinite(after)) throw new Error("Invalid cursor")
   if (data.action === "sessions" || data.action === "session-preview") {
     function preview(id) {
       if (!isString(id) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error("Invalid conversation id")
+      if (transport && !transport.owns(id)) throw new Error("Saved conversation not found")
       var file = self.root + "/" + id + ".json"
       if (!io.fileExists(file)) throw new Error("Saved conversation not found")
       var saved = io.readFileJSON(file)
@@ -429,7 +448,8 @@ MiniAAdvanced.prototype.request = function(data) {
     var offset = isDef(data.offset) ? Number(data.offset) : 0, limit = isDef(data.limit) ? Number(data.limit) : 100
     if (!isFinite(offset) || offset < 0 || offset % 1 || !isFinite(limit) || limit < 1 || limit > 100 || limit % 1) throw new Error("Invalid history page")
     var matching = io.listFiles(this.root).files.filter(function(file) {
-      return file.isFile && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/i.test(file.filename)
+      return file.isFile && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/i.test(file.filename) &&
+        (!transport || transport.owns(file.filename.slice(0, -5)))
     }).map(function(file) { return { uuid: file.filename.replace(/\.json$/, ""), updated: file.lastModified } }).sort(function(a,b) { return b.updated - a.updated || a.uuid.localeCompare(b.uuid) }).map(function(item) {
       try { item.title = preview(item.uuid).title } catch(ignorePreview) { item.unavailable = true }
       return item
@@ -516,7 +536,9 @@ MiniAAdvanced.prototype.request = function(data) {
   }
   if (state.closed) throw new Error("Session ended. Start a new conversation.")
   if (!isString(data.requestId) || !/^[a-zA-Z0-9-]{1,80}$/.test(data.requestId)) throw new Error("A requestId is required")
-  if (state.receipts[data.requestId]) return state.receipts[data.requestId]
+  if (state.receipts[data.requestId]) {
+    return state.receipts[data.requestId]
+  }
   // Snapshot before asynchronous command expansion, without persisting it as a setting.
   var embedSnapshot = null
   if (Object.prototype.hasOwnProperty.call(data, "embed")) {
@@ -626,14 +648,20 @@ MiniAAdvanced.prototype.request = function(data) {
       state.operation = null
       try { self.persist(state) } finally { global._mini_a_web_release(state.uuid, token) }
       if (global.__preparedConversations && isDef(previousOptions) && previousOptions !== stringify(afterOptions, __, "") && !state.goal && !state.cancelled && !state.closed) {
-        MiniA.prepareWebSession(state.uuid)
+        MiniA.prepareWebSession(state.uuid, headers)
       }
       if (state.goal && !state.cancelled && !state.closed) {
         var goal = state.goal
         state.goal = null
         var promptData = { uuid: state.uuid, prompt: goal.prompt, skillUsage: goal.skillUsage, displayPrompt: goal.displayPrompt, advancedRequestId: data.requestId, attachments: data.attachments }
         if (embedSnapshot) promptData.embed = embedSnapshot
-        self.submitPrompt({ header: { "x-mini-a-token": global.__webtoken }, files: { postData: stringify(promptData, __, "") } })
+        var promptHeaders = { "x-mini-a-token": global.__webtoken }
+        if (global.__webMcpHeaders) {
+          Object.keys(headers).forEach(function(key) {
+            if (global.__webMcpHeaders.names.indexOf(key.toLowerCase()) >= 0) promptHeaders[key] = headers[key]
+          })
+        }
+        self.submitPrompt({ header: promptHeaders, files: { postData: stringify(promptData, __, "") } })
       }
     }
   }).catch(function(e) { state.operation = null; global._mini_a_web_release(state.uuid, token); self.emit(state, "error", String(e)) })
