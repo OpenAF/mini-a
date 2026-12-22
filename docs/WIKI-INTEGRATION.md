@@ -656,6 +656,30 @@ is stored atomically under `.mini-a-wiki-state/ontology.json` with version 1.
 The view stores local rows and opaque queue decisions. Linked observations stay
 in Discovery. No supported refresh writes Markdown or assigns Graph V2 IDs.
 
+## Merge a Discovery snapshot
+
+[Studio’s merge workflow](WIKI-STUDIO.md#merge-discovery-objects) is also
+available through WikiOps. Use a public Discovery profile and a writable wiki
+with ontology enabled. Read operations accept these parameters.
+
+| Operation | Parameters |
+| --- | --- |
+| `ontology.mergeCandidates` | `runId`, optional `asOf` completion timestamp |
+| `ontology.mergePreview` | Same source, returned `snapshot`, and `all:true` or `selected` claim IDs and/or `entities` endpoint IDs |
+| `ontology.mergeHistory` | Empty object |
+
+Preview also accepts `tentative:true`, `disputed` (claim IDs explicitly
+accepted as disputed) and `mappings` (pairs of `from` and `to` entity IDs).
+Use the original preview parameters plus the returned `token` for
+`ontology.mergeApply` when `ready` is true. For `ontology.mergeUndo` pass the
+batch `id` and the current history `revision`. Both mutations require
+`confirm=true`. Refresh and review again after a revision conflict.
+
+The atomic audit log in `.mini-a-wiki-state/ontology-merges.json` is limited
+to 8 MiB. It retains public assertions, evidence identifiers and provenance,
+including undone batches. Back it up alongside manual edits. Restarting or
+deleting the page projection leaves the log intact.
+
 ## Investigate under policy
 
 Use the [maintenance contract](WIKI-DISCOVERY.md#session-observations-and-offline-dream)

@@ -18,6 +18,31 @@ async function exercise() {
   try {
     await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
     await page.getByRole("button", { name: /Fixture ·/ }).click()
+    // Inspect a real Discovery run and reverse a selective merge on mobile.
+    if (process.env.WIKI_MERGE_TEST) {
+      await button("Ontology").click()
+      await page.locator(".onto-controls label").filter({ hasText: /^Scope/ }).locator("select").selectOption("Discovery run")
+      await button("Select for merge").last().click()
+      await page.getByRole("button", { name: /Merge into wiki-wide/ }).click()
+      await button("Preview merge").click()
+      await button("Apply merge").waitFor()
+      await capture("merge-preview")
+      await button("Apply merge").click()
+      await button("Open wiki-wide ontology").click()
+      await page.locator(".onto-controls label").filter({ hasText: /^Origin/ }).locator("select").selectOption("Merged Discovery objects")
+      await page.getByText(/Merged from orders/).waitFor()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.emulateMedia({ colorScheme: "dark" })
+      await button("Merge history").click()
+      await page.locator(".onto-merge summary").click()
+      await capture("merge-history")
+      await button("Undo merge").click()
+      await button("Remove contributions").click()
+      await page.getByText("Merge undone.").waitFor()
+      assert.deepEqual(errors, [])
+      console.log("Studio merge and undo passed")
+      return
+    }
     // Review the same entity across two wiki pages and reverse a split on mobile.
     if (process.env.WIKI_IDENTITY_TEST) {
       await button("Ontology").click()

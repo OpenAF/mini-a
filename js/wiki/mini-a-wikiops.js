@@ -103,6 +103,11 @@ MiniAWikiOps.catalog = (function() {
   add("ontology.curate", "Ontology", "Edit relationships and aliases or review suggestions", true, [], {},
     "Save a manual wiki decision. Source pages and Discovery records stay intact.")
   add("ontology.status", "Ontology", "Check freshness", false)
+  add("ontology.mergeCandidates", "Ontology", "List Discovery merge candidates", false)
+  add("ontology.mergePreview", "Ontology", "Preview Discovery merge", false)
+  add("ontology.mergeApply", "Ontology", "Merge Discovery objects", true)
+  add("ontology.mergeHistory", "Ontology", "List Discovery merges", false)
+  add("ontology.mergeUndo", "Ontology", "Undo Discovery merge", true)
   add("ontology.sources", "Ontology", "List ontology sources", false)
   add("ontology.previewSources", "Ontology", "Preview ontology sources", false)
   add("ontology.saveSources", "Ontology", "Save ontology sources", true)

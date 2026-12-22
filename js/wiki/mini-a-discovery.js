@@ -1232,6 +1232,8 @@ var MiniADiscovery = (function() {
     if (cfg.wikiProjection === true && action === "query") {
       requireSafe(claims.length <= 4096 && snapshot.observations.length <= 8192, "projection_limit")
       return { ok: true, claims: claims, evidence: snapshot.observations,
+        generation: selected.started, completed: selected.completed, complete: selected.status === "completed" || selected !== state,
+        snapshot: browseOntology(state, versions, selected, claims, { browse: "index", limit: 1, asOf: p.asOf }, cfg, policy, deadline).snapshot,
         links: graphLinks(state, selected, snapshot.observations, claims, cfg) }
     }
     if (p.browse) return browseOntology(state, versions, selected, claims, p, cfg, policy, deadline)

@@ -722,6 +722,37 @@ run in **Run**, or use **Open in ontology** on a relationship in
 and retained generations of the same run. Source, relationship and status filters
 apply to the tree and graph. A source filter includes links in either direction.
 
+#### Merge Discovery objects
+
+With both scopes enabled on a writable wiki, choose a completed public run and
+open **Merge into wiki-wide…**. Choose **All eligible objects**, **Current
+filtered results** or **Selected objects**. To build a selection as you browse,
+click a node or relationship in the tree or graph and use **Select for merge**
+in Evidence. Changing the run or snapshot clears that selection.
+
+* Relationships include both endpoints and required proof dependencies.
+  Selecting a node alone creates a manual declaration. Enable connected
+  relationships to include its immediate links. An explicit mapping adds a
+  manual relationship and keeps the original identities distinct.
+* **Preview merge** lists required assertions, duplicates, exclusions and
+  conflicts. Skip competing relationships or explicitly keep both as disputed.
+  Cycles and missing dependencies block the batch. Tentative claims require
+  opt-in and stay tentative. Historical snapshots must still have matching
+  current evidence.
+* **Apply merge** saves the reviewed batch independently of live links in
+  **Ontology sources**. No model or source tool is called. The **Origin**
+  filter and Evidence panel show the contributions in **Wiki-wide**.
+* **Merge history** shows the objects in each batch. **Undo merge** removes
+  that contribution from the active view. Other batches, linked sources and
+  edit history remain. Edits whose anchors disappear become inactive.
+
+Merged assertions and their provenance remain in the wiki after a run is
+deleted, including the audit history of undone batches. Raw source responses
+stay in Discovery. If evidence becomes unavailable, a merged assertion can
+still be inspected as stale but cannot support a cited answer.
+
+#### Maintain the page projection
+
 With **Wiki-wide** scope and write access, **Update from pages** refreshes
 changed pages while keeping investigation decisions. Two additional actions
 are available when a local ontology exists.
@@ -735,7 +766,7 @@ are available when a local ontology exists.
 **Warning** — Both actions are irreversible and require confirmation. Previously
 reviewed questions may return. Studio refuses changes during a reserved
 investigation or if the saved revision has changed. Wiki pages, the search
-index, graph data and Discovery runs remain intact. Linked runs can still
+index, graph data, merged objects and Discovery runs remain intact. Linked runs can still
 supply relationships. A single-run ontology comes from that run's evidence
 and has no separate saved projection to delete.
 

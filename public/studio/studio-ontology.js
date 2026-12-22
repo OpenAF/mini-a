@@ -289,6 +289,7 @@ function ontologyView(content, pane) {
   generation.parentElement.hidden = !!wide
   var source = field(controls, "Source", ["All sources"])
   var relation = field(controls, "Relationship", ["All relationships"])
+  var originFilter = wide ? field(controls, "Origin", ["All origins"]) : undefined
   var state = field(controls, "Status", ["All statuses"])
   var actions = el("div", undefined, controls)
   actions.className = "onto-actions"
@@ -339,6 +340,275 @@ function ontologyView(content, pane) {
     var feedback = el("p", "", root)
     feedback.setAttribute("role", "status")
     feedback.className = "ontology-feedback"
+  }
+
+  // Keep the draft across tree and graph navigation within one snapshot.
+  var picked = new Set()
+  var concepts = new Set()
+  var mergeBusy = false
+  if (wiki.ontology && wiki.access === "rw") {
+    if (wide) button(maintenance, "Merge history", () => mergePanel(true), "clock")
+    else {
+      var mergeButton = button(actions, "Merge into wiki-wide…", () => mergePanel(false), "add")
+      mergeButton.disabled = true
+      var editor = el("section", undefined, root)
+      editor.className = "onto-editor"
+      editor.hidden = true
+    }
+  }
+
+  // Show explicit source identities when equal display names occur.
+  function mergeLabel(edge) {
+    return edge.subject.source + " · " + edge.subject.value + " " + ontologyRelation(edge.predicate) + " " +
+      (edge.object.source !== edge.subject.source ? edge.object.source + " / " : "") + edge.object.value
+  }
+
+  // Share the inspector action between the graph, tree and relationship list.
+  function pickForMerge(parent, item, edge) {
+    var set = edge ? picked : concepts
+    var id = edge ? item.claim : item.id
+    if (!edge && !["entity", "type", "predicate"].includes(item.kind)) return
+    var toggle = button(parent, "", function() {
+      if (set.has(id)) set.delete(id)
+      else set.add(id)
+      closeEditor()
+      update()
+    })
+
+    // Reflect the selection immediately without losing the explored node.
+    function update() {
+      toggle.textContent = set.has(id) ? "Remove from merge" : "Select for merge"
+      toggle.setAttribute("aria-pressed", String(set.has(id)))
+      mergeButton.textContent = "Merge into wiki-wide… (" + (picked.size + concepts.size) + ")"
+    }
+    toggle.dataset.mergeId = id
+    update()
+  }
+
+  // Bind preview, apply and undo to the active authenticated view.
+  async function mergePanel(history) {
+    if (mergeBusy) return
+    closeEditor()
+    var ticket = serial
+    var requestId = reviewRequest
+    editor.hidden = false
+    el("h3", history ? "Merge history" : "Merge into wiki-wide ontology", editor)
+    var panel = el("fieldset", undefined, editor)
+    panel.className = "onto-merge"
+    var status = el("p", "Loading…", editor)
+    status.setAttribute("role", "status")
+    button(editor, "Close", closeEditor)
+    editor.scrollIntoView({ block: "nearest" })
+    var base = { runId: run.value, asOf: time, snapshot: stamp }
+
+    // Only the confirmed commands can change persistent state.
+    async function send(op, params, write) {
+      if (mergeBusy || !active(ticket) || requestId !== reviewRequest) return
+      mergeBusy = panel.disabled = true
+      status.textContent = write ? "Saving…" : "Loading…"
+      try {
+        var result = write ? await StudioApi.wiki("knowledge/" + op, "POST", { params: params, confirm: true }) :
+          await knowledgeRead(op, params)
+        if (!active(ticket) || requestId !== reviewRequest) return
+        if (!result.ok) throw new Error(result.error)
+        status.textContent = ""
+        return result
+      } catch (error) {
+        if (active(ticket) && requestId === reviewRequest) status.textContent = ({
+          revision_conflict: "The source or wiki changed. Reload and preview again.",
+          ontology_run_unavailable: "Choose a completed snapshot from an accessible public run.",
+          merge_limit: "The ontology storage limit was reached. Select fewer objects."
+        })[error.message] || "Could not complete the request. Check access and refresh the ontology."
+      } finally {
+        mergeBusy = panel.disabled = false
+      }
+    }
+
+    if (history) {
+      var log = await send("mergeHistory", {})
+      if (!log) return
+      if (!log.items.length) el("p", "No Discovery merges yet.", panel)
+      log.items.forEach(function(batch) {
+        var details = el("details", undefined, panel)
+        el("summary", batch.runId + " · " + new Date(batch.recorded).toLocaleString() + " · " +
+          batch.edges.length + " objects" + (batch.undone ? " · Undone" : ""), details)
+        el("p", "Source snapshot · " + new Date(batch.generation).toLocaleString(), details)
+        batch.edges.forEach(edge => el("p", mergeLabel(edge), details))
+        if (batch.undone) return
+        button(details, "Undo merge", async function() {
+          if (!await studioDialog("Undo merge from " + batch.runId + "?", "", true, {
+            message: "Edits that depend on removed objects will be hidden. Other sources and edit history are preserved.",
+            label: "Remove contributions"
+          })) return
+          if (await send("mergeUndo", { id: batch.id, revision: log.revision }, true)) {
+            await load()
+            feedback.textContent = "Merge undone."
+          }
+        })
+      })
+      return
+    }
+
+    var sourceData = await send("mergeCandidates", base)
+    if (!sourceData) return
+    el("p", run.value + " · " + new Date(sourceData.generation).toLocaleString() +
+      " · Objects survive run deletion. Citations require accessible, current evidence.", panel)
+    var tools = row(panel)
+    var mode = field(tools, "Include", ["Selected objects", "All eligible objects", "Current filtered results"],
+      picked.size + concepts.size ? "Selected objects" : "All eligible objects")
+    var find = field(tools, "Search objects")
+    find.type = "search"
+    var tentative = checkbox(panel, "Include tentative relationships", false)
+    var connected = checkbox(panel, "Include relationships connected to selected entities", false)
+    var list = el("div", undefined, panel)
+    list.className = "onto-merge-list"
+    var nodes = new Map()
+    sourceData.edges.forEach(function(edge) {
+      ;[edge.subject, edge.object].forEach(function(n) {
+        if (["entity", "type", "predicate"].includes(n.kind)) nodes.set(n.id, n)
+      })
+    })
+    var mappings = new Map()
+    var disputed = new Set()
+    var controls = row(panel)
+    button(controls, "Clear selection", function() {
+      picked.clear()
+      concepts.clear()
+      mappings.clear()
+      mode.selectedIndex = 0
+      render()
+    })
+    button(controls, "Preview merge", preview)
+    var review = el("div", undefined, panel)
+    mode.onchange = tentative.onchange = connected.onchange = render
+    find.oninput = render
+    render()
+
+    // Use native checkboxes and labels so every selection works from the keyboard.
+    function checkbox(parent, text, checked) {
+      var label = el("label", undefined, parent)
+      label.className = "check-field onto-batch-item"
+      var input = el("input", undefined, label)
+      input.type = "checkbox"
+      input.checked = checked
+      label.append(document.createTextNode(text))
+      return input
+    }
+
+    // The filter mode uses the exact edges currently drawn in the explorer.
+    function selectedEdges() {
+      return sourceData.edges.filter(function(e) {
+        if (e.state !== "documented" && !(tentative.checked && e.state === "candidate")) return false
+        if (mode.selectedIndex === 1) return true
+        if (mode.selectedIndex === 2) return model.links.has(e.claim)
+        return picked.has(e.claim) || connected.checked && (concepts.has(e.subject.id) || concepts.has(e.object.id))
+      })
+    }
+
+    // Changing any input invalidates the previously reviewed token.
+    function render() {
+      review.replaceChildren()
+      list.replaceChildren()
+      disputed.clear()
+      var term = find.value.toLowerCase()
+      inspector.querySelectorAll("[data-merge-id]").forEach(function(control) {
+        var checked = picked.has(control.dataset.mergeId) || concepts.has(control.dataset.mergeId)
+        control.textContent = checked ? "Remove from merge" : "Select for merge"
+        control.setAttribute("aria-pressed", String(checked))
+      })
+      var ids = new Set(selectedEdges().map(e => e.claim))
+      var custom = mode.selectedIndex === 0
+      var total = picked.size + concepts.size
+      mergeButton.textContent = "Merge into wiki-wide… (" + total + ")"
+      nodes.forEach(function(n) {
+        if (!custom) return
+        var name = n.source + " · " + n.value + " · " + typeNames[n.kind]
+        if (!name.toLowerCase().includes(term)) return
+        checkbox(list, name, concepts.has(n.id)).onchange = function() {
+          if (this.checked) concepts.add(n.id)
+          else {
+            concepts.delete(n.id)
+            mappings.delete(n.id)
+          }
+          render()
+        }
+        if (concepts.has(n.id) && n.kind === "entity") {
+          var mapping = field(list, "Map " + n.value + " to", ["Keep separate"])
+          sourceData.targets.forEach(function(target) {
+            if (target.id !== n.id) el("option", target.source + " · " + target.value, mapping).value = target.id
+          })
+          if (mappings.has(n.id)) mapping.value = mappings.get(n.id)
+          mapping.onchange = function() {
+            if (mapping.selectedIndex) mappings.set(n.id, mapping.value)
+            else mappings.delete(n.id)
+            render()
+          }
+        }
+      })
+      sourceData.edges.forEach(function(e) {
+        var name = mergeLabel(e) + " · " + displayStatus(e.state)
+        if (!name.toLowerCase().includes(term) || mode.selectedIndex === 2 && !model.links.has(e.claim)) return
+        var choice = checkbox(list, name, ids.has(e.claim))
+        choice.disabled = !custom || e.state !== "documented" && !(tentative.checked && e.state === "candidate") ||
+          connected.checked && (concepts.has(e.subject.id) || concepts.has(e.object.id))
+        choice.onchange = function() {
+          if (choice.checked) picked.add(e.claim)
+          else picked.delete(e.claim)
+          render()
+        }
+      })
+      if (!list.children.length) el("p", "No matching objects.", list)
+      status.textContent = ids.size + " relationships selected. Endpoints and required evidence are included automatically."
+    }
+
+    // Require a second preview after accepting a conflict.
+    async function preview() {
+      review.replaceChildren()
+      var params = { ...base, selected: selectedEdges().map(e => e.claim), tentative: tentative.checked,
+        entities: mode.selectedIndex ? [] : Array.from(concepts), disputed: Array.from(disputed),
+        mappings: mode.selectedIndex ? [] : Array.from(mappings, ([from, to]) => ({ from, to })) }
+      var result = await send("mergePreview", params)
+      if (!result) return
+      el("h4", "Preview · " + result.count + " contributions", review)
+      var changes = el("div", undefined, review)
+      changes.className = "onto-merge-list"
+      result.rows.forEach(function(item) {
+        el("p", mergeLabel(item.edge) + " · " + item.result + (item.required ? " · required" : ""), changes)
+        if (item.rival || item.result === "cycle" || item.result === "missing dependency") {
+          button(changes, "Skip this relationship", function() {
+            var remaining = selectedEdges().filter(e => e.claim !== item.edge.claim)
+            mode.selectedIndex = 0
+            connected.checked = false
+            picked = new Set(remaining.map(e => e.claim))
+            if (item.edge.state === "manual") mappings.delete(item.edge.subject.id)
+            render()
+            preview()
+          }).disabled = !!item.required
+        }
+        if (!item.rival) return
+        el("p", "Conflicts with " + mergeLabel(item.rival), changes)
+        checkbox(changes, "Keep both as disputed", item.accepted).onchange = function() {
+          if (this.checked) disputed.add(item.edge.claim)
+          else disputed.delete(item.edge.claim)
+          preview()
+        }
+      })
+      if (!result.ready) {
+        status.textContent = result.count ? "Resolve conflicts or deselect blocked relationships and preview again." : "Nothing new to merge."
+        return
+      }
+      button(review, "Apply merge", async function() {
+        var saved = await send("mergeApply", { ...params, token: result.token }, true)
+        if (!saved) return
+        closeEditor()
+        picked.clear()
+        concepts.clear()
+        mergeButton.textContent = "Merge into wiki-wide…"
+        notice.textContent = "Merged " + saved.count + " objects. "
+        button(notice, "Open wiki-wide ontology", () => navigate("Ontology", true, undefined, "@wiki"))
+        if (model) filter(claimId)
+      })
+    }
   }
 
   // Review a temporary model draft. Only an explicit decision can change the wiki.
@@ -1055,7 +1325,7 @@ function ontologyView(content, pane) {
           (local.decisions ? "Previously reviewed questions can return to the queue. " : "") +
           (deleting ? "Later updates or automatic maintenance can recreate it. " :
             "Studio will rebuild from current indexed pages, up to 100 pages in this pass. ") +
-          "Manual edits, wiki pages, graph data and Discovery runs stay intact. Linked runs can still contribute relationships."
+          "Manual edits, merged objects, wiki pages, graph data and Discovery runs stay intact. Linked runs can still contribute relationships."
         if (!await studioDialog(label + " for " + wiki.name + "?", "", true, { message: warning, label: label }) || !active(ticket)) return
       }
       reload.disabled = true
@@ -1170,6 +1440,12 @@ function ontologyView(content, pane) {
     serial++
     inspection++
     closeEditor()
+    picked.clear()
+    concepts.clear()
+    if (mergeButton) {
+      mergeButton.disabled = true
+      mergeButton.textContent = "Merge into wiki-wide…"
+    }
     stamp = undefined
     model = undefined
     all = []
@@ -1183,7 +1459,7 @@ function ontologyView(content, pane) {
     loadCount.clear()
     workspace.hidden = views.hidden = true
     root.classList.remove("onto-wide")
-    ;[generation, source, relation, state].forEach(function(control) {
+    ;[generation, source, relation, state, originFilter].filter(Boolean).forEach(function(control) {
       control.options.length = 1
       control.disabled = true
     })
@@ -1276,6 +1552,8 @@ function ontologyView(content, pane) {
       Array.from(sources).sort().forEach((name, i) => colors.set(name, ontologyColour(i)))
       choices(relation, new Set(all.map(e => e.predicate)), ontologyRelation)
       choices(state, new Set(all.map(e => e.state)), displayStatus)
+      if (originFilter) choices(originFilter, new Set(all.map(e => e.origin)))
+      if (mergeButton) mergeButton.disabled = !all.length
       if (wide && all.some(e => e.violations)) el("option", "Constraint issues", state).value = "@issues"
       reload.disabled = false
       if (!all.length) {
@@ -1310,6 +1588,7 @@ function ontologyView(content, pane) {
     preferredPath = undefined
     var rows = all.filter(e => (!source.selectedIndex || [e.subject.source, e.object.source].includes(source.value)) &&
       (state.value === "@issues" ? e.violations : state.selectedIndex ? e.state === state.value : editing || e.state !== "suppressed") &&
+      (!originFilter?.selectedIndex || e.origin === originFilter.value) &&
       (!relation.selectedIndex || e.predicate === relation.value))
     model = ontologyIndex(rows, members)
     var edge = model.links.get(initial)
@@ -1639,6 +1918,7 @@ function ontologyView(content, pane) {
       if (members.has(selected)) kind = "Member"
       else if (node.kind === "entity" && model.parents.has(selected)) kind = "Instance"
       el("p", (edge ? "Relationship" : kind) + " · " + origin.domain + " / " + (origin.sourceLabel || origin.source), inspector).className = "muted"
+      if (mergeButton) pickForMerge(inspector, edge || node, !!edge)
       if (!edge) {
         // Include filtered pages in the review because decisions apply to the entire group.
         if (wide && node.resolution) {
@@ -1669,6 +1949,11 @@ function ontologyView(content, pane) {
         el("h4", relationship(anchor), inspector)
       }
       var claim = response.claim
+      if (mergeButton && !edge) pickForMerge(inspector, anchor, true)
+      ;(claim.merges || []).forEach(function(batch) {
+        el("p", "Merged from " + batch.runId + " · snapshot " + new Date(batch.generation).toLocaleString() +
+          " · originally " + batch.state + " · merged " + new Date(batch.recorded).toLocaleString(), inspector)
+      })
       if (editing) {
         var edits = row(inspector)
         if (claim.state !== "suppressed") {
@@ -1695,6 +1980,8 @@ function ontologyView(content, pane) {
       badge.className = "badge"
       badge.dataset.state = claim.state === "documented" ? "completed" : claim.state === "disputed" ? "failed" : "running"
       var reasons = {
+        merged_evidence_unavailable: "The source no longer verifies this merged relationship. It cannot support a cited answer.",
+        merged_conflict: "A merged relationship conflicts with another assertion in the same source.",
         contradiction: "The sources both affirm and deny this mapping.",
         competing_targets: "The evidence names competing targets for this relationship.",
         insufficient_evidence: "The evidence suggests a relationship but does not establish it.",
@@ -1790,7 +2077,7 @@ function ontologyView(content, pane) {
         var reviewer = c.reviewer ? " by " + c.reviewer + (c.reviewerBound ? "" : " (self-reported)") : ""
         el("p", author + " proposed " + c.value + " · " + c.status + reviewer, inspector)
       })
-      if (!time && claim.state !== "withdrawn" && (!wide || claim.runId)) {
+      if (!time && claim.state !== "withdrawn" && (!wide || claim.runId && !claim.added && claim.reason !== "merged_evidence_unavailable")) {
         button(inspector, "Review in Discovery", () => navigate("Discovery", true, undefined, "history/" + (claim.runId || run.value.trim()) + "/" + claim.id), "open")
       }
       var details = el("disclosure", undefined, inspector)
@@ -1811,8 +2098,9 @@ function ontologyView(content, pane) {
     time = Number(generation.value) || undefined
     load()
   }
-  ;[source, relation, state].forEach(function(control) {
+  ;[source, relation, state, originFilter].filter(Boolean).forEach(function(control) {
     control.onchange = function() {
+      if (mergeButton) closeEditor()
       search.value = ""
       filter()
     }

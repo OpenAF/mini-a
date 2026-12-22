@@ -216,6 +216,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       this.registry.verify(w)
       var operation = p[5]
       WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile", "restart", "delete",
+        "mergeCandidates", "mergePreview", "mergeApply", "mergeHistory", "mergeUndo",
         "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
       var runner = this.discoveryRunner(w)

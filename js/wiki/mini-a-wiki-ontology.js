@@ -1,4 +1,4 @@
-// Optional Wiki ontology. The projection is local and disposable. Discovery stays in its own store.
+// The page projection is disposable. Explicit merges retain assertions and refer back to Discovery evidence.
 loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
 
 var MiniAWikiOntology = (function() {
@@ -196,12 +196,265 @@ var MiniAWikiOntology = (function() {
     }) }
   }
 
+  // Keep the durable, public assertions separate from the disposable page index.
+  function mergeLog(ctx) {
+    var file = new java.io.File(ctx.mergeFile)
+    check(String(file.getCanonicalPath()) === ctx.mergeFile &&
+      new MiniAFileAccess(ctx.cfg.fileallow).allows(ctx.mergeFile), "scope_denied")
+    var wiki = ctx.pin.catalog.wikiId
+    if (!file.exists()) return { version: 1, wiki: wiki, batches: [] }
+    check(file.isFile() && file.length() <= 8388608, "invalid_merge_store")
+    var log = io.readFileJSON(ctx.mergeFile)
+    check(log.version === 1 && log.wiki === wiki && isArray(log.batches), "invalid_merge_store")
+    return log
+  }
+
+  // Write one complete generation under the normal wiki writer lock.
+  function saveMerges(ctx, log) {
+    check(new java.lang.String(JSON.stringify(log)).getBytes("UTF-8").length <= 8388608, "merge_limit")
+    __miniAWikiMaintenanceJson(ctx.mergeFile, log)
+  }
+
+  // Reuse a single permission-checked projection per run within this request.
+  function projection(ctx, runId, asOf) {
+    if (!ctx.projections) ctx.projections = new Map()
+    var key = JSON.stringify([runId, asOf])
+    if (!ctx.projections.has(key)) {
+      check(now() < ctx.deadline, "time_limit")
+      var params = { runId: runId }
+      if (isDef(asOf)) params.asOf = asOf
+      var result = MiniADiscovery.execute(Object.assign({}, ctx.cfg, { wikiProjection: true }), "query", params)
+      ctx.projections.set(key, result)
+    }
+    return ctx.projections.get(key)
+  }
+
+  // Retain assertions after deletion, but never serve a copied quote or a revoked proof.
+  function mergedClaims(ctx, data, log) {
+    var seen = new Set(data.evidence.map(o => o.id))
+    log.batches.forEach(function(batch) {
+      if (batch.undone) return
+      var live = projection(ctx, batch.runId)
+      if (!live.claimIndex) {
+        live.claimIndex = new Map((live.claims || []).map(c => [c.id, c]))
+        live.observationIndex = new Map((live.evidence || []).map(o => [o.id, o]))
+      }
+      var current = live.claimIndex
+      var observations = live.observationIndex
+      var missing = false
+      batch.claims.forEach(function(saved) {
+        var c = Object.assign({}, saved, { runId: batch.runId, merges: [{ id: batch.id, runId: batch.runId,
+          generation: batch.generation, recorded: batch.recorded, state: saved.state }] })
+        var match = current.get(c.id)
+        if (c.state !== "manual") {
+          if (!match || match.state !== c.state || !c.evidence.every(id => match.evidence.includes(id) && observations.has(id))) {
+            c.state = "stale"
+            c.reason = "merged_evidence_unavailable"
+            missing = true
+          } else {
+            c.evidence.forEach(function(id) {
+              if (seen.has(id)) return
+              seen.add(id)
+              data.evidence.push(Object.assign({}, observations.get(id), { runId: batch.runId }))
+            })
+          }
+        }
+        data.claims.push(c)
+      })
+      if (missing) data.missing++
+    })
+  }
+
+  // Compare scoped identities, including manual statements and previously archived assertions.
+  function mergeConflicts(rows) {
+    var groups = new Map()
+    var conflicts = new Map()
+    rows.forEach(function(c) {
+      if (c.state === "suppressed" || !["mapsTo", "notMapsTo", "nextStep", "aliasOf", "maxCardinality"].includes(c.predicate)) return
+      var key = JSON.stringify([c.domain, c.source, c.subject, c.predicate === "notMapsTo" ? "mapsTo" : c.predicate])
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(c)
+    })
+    groups.forEach(function(group) {
+      if (group.length < 2) return
+      group.forEach(function(c) {
+        var rival = group.find(function(other) {
+          var same = c.object === other.object && c.targetSource === other.targetSource && c.targetDomain === other.targetDomain
+          return c.predicate !== other.predicate ? same :
+            !same && ["mapsTo", "aliasOf", "nextStep", "maxCardinality"].includes(c.predicate)
+        })
+        if (rival) conflicts.set(c.id, rival)
+      })
+    })
+    return conflicts
+  }
+
+  // Recompute the full plan from server data on apply. The browser only supplies identifiers.
+  function mergeOperation(ctx, data, action, p) {
+    var log = ctx.mergeLog
+    var revision = sha256(JSON.stringify([log, data.snapshot, ctx.selection]))
+    if (action === "mergeHistory") {
+      return { ok: true, revision: revision, items: log.batches.slice().reverse().map(function(batch) {
+        return { id: batch.id, runId: batch.runId, recorded: batch.recorded, generation: batch.generation,
+          undone: batch.undone, edges: batch.claims.map(MiniADiscovery.typedEdge) }
+      }) }
+    }
+    if (action === "mergeUndo") {
+      var batch = log.batches.find(b => b.id === p.id)
+      check(batch && !batch.undone && p.revision === revision, "revision_conflict")
+      batch.undone = now()
+      saveMerges(ctx, log)
+      return { ok: true, id: batch.id }
+    }
+    check(MiniADiscoveryPolicy.identifier(p.runId), "invalid_run")
+    var source = projection(ctx, p.runId, p.asOf)
+    check(source.ok && source.complete && source.completed && (!isDef(p.asOf) || p.asOf === source.completed), "ontology_run_unavailable")
+    check(!isDef(p.snapshot) || p.snapshot === source.snapshot, "revision_conflict")
+    var claims = new Map(source.claims.map(c => [c.id, c]))
+    var nodes = new Map()
+    source.claims.forEach(function(c) {
+      rules.endpoints(c).forEach(function(n) {
+        if (["entity", "type", "predicate"].includes(n.kind)) nodes.set(n.id, n)
+      })
+    })
+    if (action === "mergeCandidates") {
+      var targets = new Map()
+      data.claims.filter(c => c.state !== "suppressed").forEach(function(c) {
+        rules.endpoints(c).filter(n => n.kind === "entity").forEach(n => targets.set(n.id, n))
+      })
+      return { ok: true, snapshot: source.snapshot, generation: source.generation,
+        targets: Array.from(targets.values()), edges: source.claims.map(MiniADiscovery.typedEdge) }
+    }
+    check([p.selected, p.entities, p.disputed, p.mappings].every(a => isUnDef(a) || isArray(a) && a.length <= maxClaims) &&
+      (p.all === true || isArray(p.selected) || isArray(p.entities)), "invalid_selection")
+    check([p.selected, p.entities, p.disputed].every(a => isUnDef(a) || a.every(isString) && new Set(a).size === a.length),
+      "invalid_selection")
+    var selected = new Set(p.all === true ? Array.from(claims.keys()) : p.selected || [])
+    var pending = Array.from(selected)
+    var existing = new Map(data.claims.map(c => [c.id, c]))
+    var live = projection(ctx, p.runId)
+    var current = new Map((live.claims || []).map(c => [c.id, c]))
+    var rows = []
+    var incoming = []
+    var dependencies = new Set()
+    var protectedIds = new Set()
+    activeEvents(editLog(ctx)).forEach(function(event) {
+      if (event.identity) return
+      if (event.decision === "reject" || event.value) protectedIds.add(event.id)
+      else protectedIds.delete(event.id)
+    })
+    var previous = new Map()
+    log.batches.filter(b => !b.undone && b.runId === p.runId).forEach(b => b.claims.forEach(c => previous.set(c.id, c)))
+    // Expand proof dependencies even when the user filtered out the witness.
+    for (var i = 0; i < pending.length; i++) {
+      var c = claims.get(pending[i])
+      check(c, "invalid_selection")
+      var match = current.get(c.id)
+      var old = previous.get(c.id)
+      var target = existing.get(c.id)
+      var result = "new"
+      if (protectedIds.has(c.id)) result = "protected"
+      else if (old && c.evidence.every(id => old.evidence.includes(id))) result = "duplicate"
+      else if (!(c.state === "documented" || c.state === "candidate" && p.tentative === true) ||
+          !match || match.state !== c.state || !c.evidence.every(id => match.evidence.includes(id))) result = "excluded"
+      else if (target) result = "enrich"
+      rows.push({ edge: MiniADiscovery.typedEdge(c), result: result, required: dependencies.has(c.id) })
+      if (!["new", "enrich"].includes(result)) continue
+      incoming.push(c)
+      ;(c.dependencies || []).forEach(function(id) {
+        if (selected.has(id)) return
+        selected.add(id)
+        dependencies.add(id)
+        pending.push(id)
+      })
+    }
+
+    // Isolated selections are manual declarations. Explicit mappings never rewrite documentary facts.
+    var destinations = new Map()
+    data.claims.filter(c => c.state !== "suppressed").forEach(c => rules.endpoints(c).forEach(n => destinations.set(n.id, n)))
+
+    // Declarations use the typed endpoint ID even when only the entity was selected.
+    function manual(node, to) {
+      check(node && (!to || node.kind === "entity" && to.kind === "entity" && node.id !== to.id), "invalid_selection")
+      var id = sha256(JSON.stringify(["merge", node.id, to && to.id]))
+      var c = { id: id, subject: node.value, domain: node.domain, source: node.source, added: true,
+        predicate: to ? "mapsTo" : "declaredAs", object: to ? to.value : node.kind === "type" ? "class" : node.kind,
+        state: "manual", evidence: [] }
+      if (to) {
+        c.targetDomain = to.domain
+        c.targetSource = to.source
+      }
+      if (protectedIds.has(id)) {
+        rows.push({ edge: MiniADiscovery.typedEdge(c), result: "protected" })
+        return
+      }
+      var duplicate = existing.has(id) || incoming.some(item => item.id === id)
+      rows.push({ edge: MiniADiscovery.typedEdge(c), result: duplicate ? "duplicate" : "new" })
+      if (!duplicate) incoming.push(c)
+    }
+    ;(p.entities || []).forEach(function(id) {
+      check(nodes.has(id), "invalid_selection")
+      if (!incoming.some(c => rules.endpoints(c).some(n => n.id === id))) manual(nodes.get(id))
+    })
+    ;(p.mappings || []).forEach(function(pair) {
+      check(isMap(pair) && destinations.has(pair.to), "invalid_selection")
+      manual(nodes.get(pair.from), destinations.get(pair.to))
+    })
+
+    // Validate the combined hierarchy and require explicit acceptance of each competing statement.
+    var combined = data.claims.concat(incoming)
+    var parentsByScope = new Map()
+    combined.forEach(function(c) {
+      if (!["subClassOf", "aliasOf", "nextStep"].includes(c.predicate) || c.state === "suppressed") return
+      var key = JSON.stringify([c.domain, c.source, c.predicate])
+      if (!parentsByScope.has(key)) parentsByScope.set(key, Object.create(null))
+      var parents = parentsByScope.get(key)
+      if (!parents[c.subject]) parents[c.subject] = []
+      parents[c.subject].push(c.object)
+    })
+    var conflicts = mergeConflicts(combined)
+    var byId = new Map(rows.map(r => [r.edge.claim, r]))
+    var blocked = false
+    incoming.forEach(function(c) {
+      var row = byId.get(c.id)
+      if (["subClassOf", "aliasOf", "nextStep"].includes(c.predicate)) {
+        var parents = parentsByScope.get(JSON.stringify([c.domain, c.source, c.predicate]))
+        if (reaches(parents, [c.object], c.subject)) {
+          row.result = "cycle"
+          blocked = true
+        }
+      }
+      if ((c.dependencies || []).some(id => !incoming.some(item => item.id === id) && existing.get(id)?.state !== "documented")) {
+        row.result = "missing dependency"
+        blocked = true
+      }
+      if (conflicts.has(c.id)) {
+        row.rival = MiniADiscovery.typedEdge(conflicts.get(c.id))
+        row.accepted = (p.disputed || []).includes(c.id)
+        if (!row.accepted) blocked = true
+      }
+    })
+    var token = sha256(JSON.stringify([revision, p.runId, source.snapshot, rows, incoming]))
+    var ready = !blocked && incoming.length > 0
+    if (action === "mergePreview") return { ok: true, rows: rows, count: incoming.length, ready: ready, token: token }
+    check(ready && token === p.token, "revision_conflict")
+    var references = new Set(data.evidence.map(o => o.id))
+    incoming.forEach(c => c.evidence.forEach(id => references.add(id)))
+    check(data.claims.length + incoming.length <= maxClaims && references.size <= 8192, "merge_limit")
+    var batch = { id: token, recorded: now(), generation: source.generation, runId: p.runId, claims: incoming }
+    log.batches.push(batch)
+    saveMerges(ctx, log)
+    return { ok: true, id: token, count: incoming.length }
+  }
+
   // Federate public runs through current Discovery permissions. Never copy a run into the Wiki index.
   function linked(ctx, data) {
-    if (!ctx.settings.runs.length) return
+    var batches = ctx.mergeLog && ctx.mergeLog.batches.some(b => !b.undone)
+    if (!ctx.settings.runs.length && !batches) return
+    if (batches) mergedClaims(ctx, data, ctx.mergeLog)
     ctx.settings.runs.forEach(function(runId) {
       check(now() < ctx.deadline, "time_limit")
-      var result = MiniADiscovery.execute(Object.assign({}, ctx.cfg, { wikiProjection: true }), "query", { runId: runId })
+      var result = projection(ctx, runId)
       if (!result.ok || data.claims.length + result.claims.length > maxClaims || data.evidence.length + result.evidence.length > 8192) {
         data.missing++
         if (ctx.sourceReport) ctx.sourceReport.push({ runId: runId, available: false })
@@ -210,21 +463,29 @@ var MiniAWikiOntology = (function() {
       if (ctx.sourceReport) ctx.sourceReport.push({ runId: runId, available: true, claims: result.claims.length,
         documented: result.claims.filter(c => c.state === "documented").length,
         stale: result.claims.filter(c => c.state === "stale").length })
-      result.claims.forEach(function(c) {
-        c.runId = runId
-        data.claims.push(c)
-      })
-      result.evidence.forEach(function(o) {
-        o.runId = runId
-        data.evidence.push(o)
-      })
+      // Curation and conflict reconciliation must not mutate the cached source used for preview.
+      result.claims.forEach(c => data.claims.push(Object.assign({}, c, { runId: runId })))
+      result.evidence.forEach(o => data.evidence.push(Object.assign({}, o, { runId: runId })))
       data.links = data.links.concat(result.links)
     })
     // Identical assertions keep their original ID. Differences across runs block promotion.
     var unique = Object.create(null)
     data.claims.forEach(function(c) {
       if (!unique[c.id]) unique[c.id] = c
-      else if (unique[c.id].state !== c.state) {
+      else if (c.merges || unique[c.id].merges) {
+        var kept = unique[c.id]
+        kept.merges = (kept.merges || []).concat(c.merges || [])
+        if (kept.state === "stale" && c.state !== "stale") {
+          c.merges = kept.merges
+          unique[c.id] = c
+        } else if (c.state !== "stale" && kept.state !== c.state) {
+          kept.state = "disputed"
+          kept.reason = "conflicting_runs"
+          kept.counterevidence = c.evidence
+        } else if (kept.state === c.state) {
+          kept.evidence = Array.from(new Set(kept.evidence.concat(c.evidence)))
+        }
+      } else if (unique[c.id].state !== c.state) {
         unique[c.id].state = "disputed"
         unique[c.id].reason = "conflicting_runs"
         unique[c.id].counterevidence = c.evidence
@@ -233,7 +494,7 @@ var MiniAWikiOntology = (function() {
     data.claims = Object.keys(unique).map(k => unique[k])
     rules.reconcile(data.claims)
     // A cycle or competing target can span runs. The union can only downgrade a claim.
-    if (ctx.settings.runs.length > 1) {
+    if (ctx.settings.runs.length > 1 || batches) {
       MiniADiscovery.assertions({ observations: data.evidence }).forEach(function(merged) {
         var claim = unique[merged.id]
         if (!claim || claim.state !== "documented" || merged.state === "documented") return
@@ -714,10 +975,10 @@ var MiniAWikiOntology = (function() {
       if (!c) return
       if (browsing) {
         data.history[id] = events
-        c.added = first.decision === "add"
+        c.added = first.decision === "add" || !!(c.merges && c.added)
         if (first.anchor) c.anchor = first.anchor
-        if (c.added) c.corrected = JSON.stringify(last.value) !== JSON.stringify(first.value)
-        if (!c.added && last.value) {
+        if (first.decision === "add") c.corrected = JSON.stringify(last.value) !== JSON.stringify(first.value)
+        if (first.decision !== "add" && last.value) {
           c.original = { subject: c.subject, predicate: c.predicate, object: c.object, state: c.state }
           delete c.subjectLabel
           delete c.objectLabel
@@ -738,6 +999,17 @@ var MiniAWikiOntology = (function() {
         c.reason = "independent_target_required"
       }
     })
+    if (ctx.mergeLog && ctx.mergeLog.batches.length) {
+      var conflicts = mergeConflicts(data.claims)
+      data.claims.forEach(function(c) {
+        var rival = conflicts.get(c.id)
+        if (rival && (c.merges || rival.merges) && (c.state !== "manual" || c.merges && !c.original)) {
+          c.state = "disputed"
+          c.reason = "merged_conflict"
+          c.counterevidence = rival.evidence
+        }
+      })
+    }
     if (browsing || action === "answer") resolveEntities(data, active)
     if (!browsing) return
     taxonomy(data)
@@ -875,6 +1147,9 @@ var MiniAWikiOntology = (function() {
     }
     out.edges = rows.slice(start, start + limit).map(function(c) {
       var edge = resolvedEdge(data, c)
+      if (c.merges) edge.merges = c.merges
+      edge.origin = c.state === "manual" && !c.merges ? "Manual assertions" : c.merges ? "Merged Discovery objects" :
+        c.runId ? "Linked Discovery runs" : "Wiki pages"
       if (c.violations) edge.violations = c.violations.length
       if (c.added) {
         edge.added = true
@@ -1886,10 +2161,11 @@ var MiniAWikiOntology = (function() {
     var engine = wm._retrievalV2
     var settings = ctx.settings
     var data = { missing: 0, claims: [], evidence: [], links: [] }
+    var merging = action.startsWith("merge")
     var selecting = action === "previewSources" || action === "saveSources"
     var selection = { pages: true, runs: settings.runs }
     // Keep page maintenance and investigation grants on the host's existing configuration.
-    if (settings.wikiontology && (selecting || ["answer", "query", "status", "sources", "curate", "advise"].includes(action))) {
+    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise"].includes(action))) {
       selection = sourceSelection(ctx)
       var sourceRevision = sha256(JSON.stringify(selection))
       if (action === "sources") {
@@ -1903,6 +2179,7 @@ var MiniAWikiOntology = (function() {
         selection = { pages: p.pages, runs: p.runs }
         ctx.sourceReport = []
       }
+      ctx.selection = selection
       settings.runs = selection.runs
     }
     if (action === "answer" && (!settings.wikiontology || !engine || !isString(p.question) || !intent(p.question) && !settings.runs.length)) {
@@ -1960,7 +2237,10 @@ var MiniAWikiOntology = (function() {
     data = collect(wm, state, pin, eligible, ctx.deadline)
     var pageClaims = data.claims.length
     var pagePending = data.missing
-    if (isUnDef(p.applicability)) linked(ctx, data)
+    if (isUnDef(p.applicability)) {
+      if (ctx.selection && !selecting && (merging || io.fileExists(ctx.mergeFile))) ctx.mergeLog = mergeLog(ctx)
+      linked(ctx, data)
+    }
     if (selecting) {
       if (action === "saveSources") {
         check(ctx.sourceReport.every(r => r.available), "ontology_run_unavailable")
@@ -1971,6 +2251,10 @@ var MiniAWikiOntology = (function() {
         disputed: data.claims.filter(c => c.state === "disputed").length }
     }
     data.history = Object.create(null)
+    if (merging) {
+      curate(ctx, data, "query", {})
+      return mergeOperation(ctx, data, action, p)
+    }
     var rollback = action === "curate" && p.decision === "rollback"
     if (rollback || action === "query" && ["versions", "diff"].includes(p.browse)) {
       var allowed = rollback ? ["decision", "snapshot", "diffToken", "version", "author", "note"] :
@@ -2003,15 +2287,19 @@ var MiniAWikiOntology = (function() {
 
   // Never hold the Wiki writer or a retrieval pin during an investigative call.
   function execute(wm, settings, action, p) {
-    var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "curate"].includes(action)
+    var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
     var ctx = { wm: wm, settings: settings, deadline: now() + (write ? 30000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
+      mergeFile: settings.root + "/.mini-a-wiki-state/ontology-merges.json",
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
     var lock
     try {
-      var fields = { reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: [], investigate: [], review: ["id", "revision", "decision"],
+      var selectionFields = ["runId", "snapshot", "asOf", "all", "selected", "entities", "tentative", "disputed", "mappings"]
+      var fields = { mergeCandidates: ["runId", "asOf", "snapshot"], mergePreview: selectionFields,
+        mergeApply: selectionFields.concat("token"), mergeHistory: [], mergeUndo: ["id", "revision"],
+        reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: [], investigate: [], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],

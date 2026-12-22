@@ -704,3 +704,9 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-version-change div { padding: 6px 10px; border-inline-start: 3px solid }
 .onto-version-change .before { border-color: var(--error); background: var(--accent-bg) }
 .onto-version-change .after { border-color: var(--green); background: var(--success-bg) }
+
+/* Contain long source names and keep the preview actions within reach. */
+.onto-merge { min-width: 0; border: 0; padding: 0; margin: 0; }
+.onto-merge-list { max-height: 34vh; overflow: auto; margin: 12px 0; border-block: 1px solid var(--line); }
+.onto-merge-list p { margin: 8px 0; }
+.onto-merge summary { cursor: pointer; padding: 8px 0; }

@@ -5254,7 +5254,7 @@ function discoveryView(content, graphOnly, pane) {
     try {
       var accepted = await studioDialog("Delete run " + item.runId + " from " + wiki.name + "?", "", true, {
         label: "Delete run",
-        message: "This permanently deletes findings, corrections and all snapshots for this run. Its ID stays reserved. Published pages, import approvals and downloads remain. This cannot be undone."
+        message: "This permanently deletes findings, corrections and all snapshots for this run. Its ID stays reserved. Merged ontology objects, published pages, import approvals and downloads remain. This cannot be undone."
       })
       if (!accepted || !attached()) return
       receipt.textContent = "Deleting run…"

@@ -391,6 +391,12 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
         from wikiIntegratedCases import fixture, DOMAINS
         wiki = root/"wiki"
         (wiki/"Billing.md").write_text(fixture(DOMAINS[0])[0])
+        if os.getenv("WIKI_MERGE_TEST"):
+            from wikiDiscovery import invoke
+            profile.write_text(json.dumps(dict(json.loads(profile.read_text()), publish=False, calls=1)))
+            seeded, = invoke(profile, ["start", dict(runId="orders")])
+            assert seeded["verified"], seeded
+            server.trace.clear()
         if os.getenv("WIKI_IDENTITY_TEST"):
             (wiki/"Portal.md").write_text("Portal requires INV12\n")
         env["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(wiki), wikiontology=True,
@@ -525,7 +531,7 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             assert all(m != "tools/call" for m, _ in server.trace)
         elif integrated:
             subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
-            assert len(advisor.requests) == (0 if os.getenv("WIKI_IDENTITY_TEST") else 4) and not server.trace
+            assert len(advisor.requests) == (0 if os.getenv("WIKI_IDENTITY_TEST") or os.getenv("WIKI_MERGE_TEST") else 4) and not server.trace
         elif ontology:
             wikiStudioOntology.browser(base, env, server, manual)
         else:
