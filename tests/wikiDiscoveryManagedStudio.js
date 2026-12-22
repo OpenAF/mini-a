@@ -17,6 +17,149 @@ async function testManagedStudio() {
     await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
     await click(/Fixture ·/)
     await click("Discovery")
+    // Reprocess from the saved evidence with the same model recipient.
+    if (process.env.DISCOVERY_REPROCESS_TEST) {
+      await page.getByText(/The model returned no findings/).waitFor()
+      await click("Reprocess saved evidence")
+      await page.getByRole("dialog").getByText(/fresh budget/).waitFor()
+      await click("Confirm")
+      await page.getByText(/A single label does not establish/).first().waitFor()
+      for (var color of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme: color })
+        await page.setViewportSize({ width: color === "dark" ? 390 : 1300, height: 910 })
+        await page.getByText(/Reprocessing · 1 of 1/).waitFor()
+        await page.getByText(/Claims · 0 proposed/).waitFor()
+        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Diagnostics overflow")
+      }
+      return
+    }
+    // Report failed investigations above the details, including on narrow screens.
+    if (process.env.DISCOVERY_INCOMPLETE_TEST) {
+      for (var scheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: scheme === "dark" ? 390 : 1300, height: 910 })
+        await page.getByText("Incomplete", { exact: true }).waitFor()
+        if (process.env.DISCOVERY_INCOMPLETE_TEST === "size") {
+          await page.getByText(/A reply exceeded the size limit/).waitFor()
+          await page.getByText(/lookup · Discarded .*Per-call limit/).waitFor()
+        } else await page.getByText(/The model chose a tool outside/).waitFor()
+        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Status overflow")
+      }
+      return
+    }
+
+    // A blank goal cannot offer a start shortcut for an all-write selection.
+    if (process.env.DISCOVERY_GOAL_TEST) {
+      await click("New run")
+      var goal = page.getByRole("textbox", { name: "Goal (required for automatic writes)" })
+      for (var theme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme: theme })
+        await page.setViewportSize({ width: theme === "dark" ? 390 : 1300, height: 910 })
+        await click("Preview sources")
+        await page.getByText(/Enter a goal and preview again/).waitFor()
+        if (await page.getByRole("button", { name: "Start discovery" }).count()) throw new Error("Blank goal allowed")
+        await goal.fill("Insert order 42")
+        await click("Preview sources")
+        await page.getByRole("button", { name: "Start discovery" }).waitFor()
+        await goal.fill("")
+        await page.getByRole("button", { name: "Preview sources" }).waitFor()
+      }
+      console.log("Write-only preview, goal edits and start gating passed")
+      return
+    }
+
+    // The operator can inspect schemas before granting any access.
+    var pickerMcp = page.getByLabel("Existing MCP connection")
+    if (process.env.DISCOVERY_TEMPLATE_TEST) {
+      await page.getByRole("combobox", { name: "Add source" }).selectOption({ label: "Template catalog · docs" })
+      await click("Add")
+      await click("Validate")
+      await page.getByText(/Valid ·/).first().waitFor()
+      await page.getByRole("combobox", { name: "Catalog ID" }).selectOption("docs")
+      await page.locator("section.discovery-settings").filter({ has: page.getByText("MCP template catalog", { exact: true }) })
+        .last().getByRole("button", { name: "Remove" }).click()
+    }
+    await pickerMcp.selectOption({ index: 2 })
+    await click("Review tools")
+    await page.getByText(/Cannot list tools.*MCP server/).waitFor()
+    await click("Inspect tools")
+    await page.getByText(/Cannot list tools.*MCP server/).waitFor()
+    var database = process.env.DISCOVERY_DB_TEST
+    if (database) {
+      await page.getByRole("combobox", { name: "Add source" }).selectOption("mcp-3")
+      await click("Add")
+      await page.getByText(/1 of 3 tools eligible/).waitFor()
+      if (!await page.getByLabel(/do-sql-query · read unavailable/).isDisabled()) throw new Error("SQL access")
+      if (!await page.getByLabel(/do-dml-statement · read unavailable/).isDisabled()) throw new Error("DML access")
+      await page.getByLabel("kb-do-get-client-info", { exact: true }).check()
+      for (var flag of ["The account is read-only", "Results may be shared publicly", "The server enforces work limits", "Reads incur no charges"]) {
+        await page.getByLabel(flag).check()
+      }
+      await click("Save defaults")
+      await click("Confirm")
+      await page.getByText(/Allowed reads · kb-do-get-client-info/).waitFor()
+      await click("Inspect tools")
+      await page.getByLabel("kb-do-get-client-info", { exact: true }).check()
+      await click("Discovery defaults")
+      await click("Review tools")
+      var grant = page.getByLabel("Allow automatic writes · kb-do-dml-statement")
+      if (await grant.isChecked()) throw new Error("Implicit write access")
+      await grant.check()
+      if (await page.getByLabel("The account is read-only").isChecked()) throw new Error("Contradictory access")
+      await click("Save defaults")
+      await page.getByText(/Allow automatic writes without further confirmation/).waitFor()
+      await click("Confirm")
+      await page.getByText(/Automatic writes · kb-do-dml-statement/).first().waitFor()
+      await click("Inspect tools")
+      await page.getByLabel("kb-do-dml-statement · automatic write", { exact: true }).check()
+      if (!await page.getByLabel("kb-do-sql-query · unavailable", { exact: true }).isDisabled()) throw new Error("Unselected write")
+      var pin = JSON.parse(await page.getByLabel("Advanced YAML or JSON profile").inputValue()).sources[1].mcp[0]
+      if (!pin.write || pin.name !== "kb-do-dml-statement") throw new Error("Missing write pin")
+      await click("Discovery defaults")
+      await click("Reset defaults")
+      await click("Confirm")
+      await page.getByText(/Defaults saved. Tools are disabled/).waitFor()
+    }
+    await pickerMcp.selectOption({ index: 1 })
+    await page.getByText(/Automatic ID · mcp-/).waitFor()
+    for (var label of ["The account is read-only", "Results may be shared publicly", "The server enforces work limits", "Reads incur no charges"]) {
+      var safeguard = page.getByLabel(label)
+      if (await safeguard.isChecked()) throw new Error("Implicit authorization")
+      await safeguard.check()
+    }
+    await click("Review tools")
+    await page.getByLabel("lookup", { exact: true }).check()
+    for (var scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width: scheme === "dark" ? 390 : 1300, height: 910 })
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Settings overflow")
+    }
+    await click("Save defaults")
+    await click("Confirm")
+    await page.getByText(/Defaults saved. Inspect tools/).waitFor()
+    await page.goto("about:blank")
+    await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
+    await click(/Fixture ·/)
+    await click("Discovery")
+    await pickerMcp.selectOption({ index: 1 })
+    await page.getByText(/Allowed reads · lookup/).waitFor()
+    await click("Inspect tools")
+    await page.getByLabel("lookup", { exact: true }).check()
+    if (!process.env.DISCOVERY_NO_MODEL_TEST) {
+      await page.getByLabel(/Share selected wiki excerpts/).check()
+      await click("Validate")
+      await page.getByText(/Valid ·/).first().waitFor()
+    }
+    await click("Discovery defaults")
+    await click("Reset defaults")
+    await click("Confirm")
+    await page.getByText(/Defaults saved. Tools are disabled/).waitFor()
+    if (process.env.DISCOVERY_NO_MODEL_TEST) {
+      await page.getByText(/Configure OAF_LC_MODEL/).waitFor()
+      console.log("MCP defaults without a configured model passed")
+      return
+    }
+    await pickerMcp.selectOption({ index: 0 })
     var share = page.getByLabel(/Share selected wiki excerpts/)
     var model = page.getByRole("combobox", { name: "Exploration model" })
     await share.check()
@@ -44,6 +187,26 @@ async function testManagedStudio() {
     await click("Confirm")
     await click("Preview sources")
     await page.getByText("reef · 1 authorized tool", { exact: true }).waitFor()
+    // Advice uses the chosen sources and model without overwriting the user's goal.
+    var goalModel = page.getByRole("combobox", { name: "Goal model" })
+    var draftGoal = page.getByRole("textbox", { name: /Goal/ })
+    var current = page.getByRole("checkbox", { name: "current-wiki", exact: true })
+    await draftGoal.fill("Preserve my draft")
+    await current.uncheck()
+    await click("Suggest goal")
+    await page.getByText("Compare reef using cited evidence.", { exact: true }).waitFor()
+    if (await draftGoal.inputValue() !== "Preserve my draft") throw new Error("Overwrote draft")
+    await current.check()
+    if (await page.getByRole("button", { name: "Use goal" }).count()) throw new Error("Stale suggestion")
+    await goalModel.selectOption({ index: 1 })
+    await click("Suggest goal")
+    await page.getByText(/The model reached its output limit/).first().waitFor()
+    if (await draftGoal.inputValue() !== "Preserve my draft") throw new Error("Lost draft after truncation")
+    await click("Suggest goal")
+    await page.getByText(/429 output tokens/).waitFor()
+    await click("Use goal")
+    if (await draftGoal.inputValue() !== "Compare current-wiki and reef using cited evidence.") throw new Error("Incorrect source selection")
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Goal controls overflow")
     await page.getByText("Configure", { exact: true }).first().click()
     if (!(await model.inputValue()).includes("studio-main") || !await share.isChecked()) throw new Error("Missing model consent")
     if (await page.getByLabel("Run cost limit in USD (optional)").inputValue() !== "0.12") throw new Error("Missing ceiling")
@@ -64,12 +227,17 @@ async function testManagedStudio() {
     }
     await click("Save and activate")
     await click("Confirm")
+    // Wait for the new source picker before previewing the wiki-only profile.
+    await page.getByRole("checkbox", { name: "reef", exact: true }).waitFor({ state: "detached" })
     await click("Preview sources")
     await page.getByText(/1 eligible page/).first().waitFor()
     await page.getByRole("combobox", { name: "Actions" }).selectOption("start")
     await click("Start discovery")
     await click("Confirm")
     await page.getByText("Completed", { exact: true }).waitFor()
+    var actionMenu = page.getByRole("combobox", { name: "Actions", exact: true })
+    await actionMenu.locator('option[value="resume"]:disabled').waitFor({ state: "attached" })
+    await page.getByText(/This run is complete/).waitFor()
     await click("Findings")
     await click("Search findings")
     await page.locator(".discovery-edge > .disclosure-toggle").first().click()
@@ -122,7 +290,7 @@ async function testManagedStudio() {
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("Run picker overflow")
     console.log("Managed profile, scoped preview and cited line passed")
   } catch (error) {
-    console.error((await page.locator(".discovery-panel").allInnerTexts()).join(" ").slice(-800))
+    console.error((await page.locator(".discovery-editor").allInnerTexts()).join(" ").slice(-800))
     throw error
   } finally {
     await browser.close()

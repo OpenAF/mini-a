@@ -13,7 +13,8 @@ function __miniAMcpFailure(message) {
 
 // Display server-supplied text as plain text without terminal control sequences.
 function __miniAMcpLabel(value) {
-  return String(value || "").replace(/[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]/g, " ").substring(0, 1200)
+  // Rhino strips literal bidi controls while parsing, leaving stray hyphens in the character class.
+  return String(value || "").replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ").substring(0, 1200)
 }
 
 // Match OpenAF's transport default for descriptors containing only a URL.

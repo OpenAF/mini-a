@@ -323,7 +323,8 @@ def exercise(local_model=None, native=False):
         assert not results["unrelated"].get("leads")
         assert [x["name"] for x in results["reef"] if x["approved"]] == ["collections", "inspect"]
         assert results["denystart"]["rounds"][-1]["error"] == "unapproved"
-        assert results["invalidstart"]["budget"]["inputTokens"] == 310
+        assert results["denystart"]["calls"] == 3 and results["denystart"]["incompleteReason"] == "unapproved", results["denystart"]
+        assert results["invalidstart"]["budget"]["inputTokens"] == 930, results["invalidstart"]
         assert results["invalidstart"]["rounds"][-1].get("error") == "invalid_arguments", results["invalidstart"]
         assert results["testresume"]["exploration"]["similarities"] >= 1, results["testresume"]
         assert any(c.get("changed") and c["name"] == "catalog" for c in results["changed"]["exploration"]["calls"])

@@ -1795,7 +1795,7 @@ function ontologyView(content, pane) {
       }
       var details = el("disclosure", undefined, inspector)
       el("disclosure-toggle", "Technical details", details)
-      el("pre", JSON.stringify({ edge: anchor, claim: claim, evidence: response.evidence }, null, 2), details)
+      structuredResult({ edge: anchor, claim: claim, evidence: response.evidence }, details)
     } catch (error) {
       if (active(ticket) && task === inspection) failed(error)
     }

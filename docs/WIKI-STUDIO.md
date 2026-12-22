@@ -645,7 +645,15 @@ ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
   wikidiscoverydir=/data/operator/discovery
 ```
 
-For model-guided discovery across the wiki and named MCP connections, see
+Under **Discovery → Configure → Add source**, select an **MCP** connection
+from `mcp=` or a **Template catalog** ID from `MINIA_DISCOVERY_CONNECTIONS`.
+Launch connections without an explicit grant have editable **Discovery defaults**.
+[Automatic writes](WIKI-DISCOVERY.md#authorize-automatic-writes-in-studio)
+require separate permission for each tool. When a tool needs generated
+arguments and the server explicitly marks it read-only, Discovery may use
+different inputs on successive calls. Restrict permissions on the server.
+[Review tools and save per-wiki defaults](WIKI-DISCOVERY.md#configure-a-connection-in-studio).
+For model-guided discovery across the wiki and MCP connections, see
 [Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
 
 Register the wiki with write access. Open **Discovery → Configure**, keep
@@ -683,12 +691,22 @@ Use **Findings** to inspect citations, **History** to review corrections and
 **Actions** to manage runs or download results. See the
 [operator guide](WIKI-DISCOVERY.md#operator-interfaces) for limits and controls.
 
+For a draft goal, select sources, choose an available `OAF_LC_MODEL` or
+`OAF_MODEL` under **Goal model** and click **Suggest goal**. This sends source
+metadata to the displayed provider in a separate call. **Use goal** copies the
+suggestion into the editable goal field. Review it before previewing, especially
+when the selected sources allow automatic writes.
+
 The **Run** selector opens the newest saved run for this wiki and active profile.
 Links to a specific run and approved imports keep their target. When there are
 no runs, Studio prepares the first draft automatically. **New run** generates
 an ID locally. To name it yourself, use **Advanced options → Custom run ID**.
 Previewing does not save a run. Use **Refresh evidence** to add a snapshot to
-an existing run. Graph → **Explore discovery evidence** uses the same selector.
+an existing run. To extract relationships from an existing snapshot, open
+**Run overview → Reprocess saved evidence**. Confirm a fresh model budget.
+Studio keeps existing findings and skips MCP inventory and tool calls.
+Review the batch progress and claim rejection reasons in **Run overview**.
+Graph → **Explore discovery evidence** uses the same selector.
 
 **Delete run** permanently removes the selected run's saved findings,
 corrections and snapshots after confirmation. The ID remains reserved.

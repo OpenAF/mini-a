@@ -106,7 +106,7 @@ async function testStudio() {
       await capture(page, mode + "-start")
       var started = Date.now()
       await page.getByRole("button", { name: "Preview sources" }).click()
-      await page.getByText("docs/lookup", { exact: true }).waitFor({ state: "attached" })
+      await page.locator(".discovery-estimate").getByText("docs/lookup", { exact: true }).waitFor({ state: "attached" })
       await capture(page, mode + "-preview")
       if (process.env.DISCOVERY_LIVE_TEST) {
         await page.getByText("1 eligible of 2000 inspected").waitFor()

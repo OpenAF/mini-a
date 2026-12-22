@@ -29,7 +29,7 @@ WikiStudioServer.prototype.discoveryRunner = function(w) {
     runner.advisorSession = this.advisorSessions[w.id]
   }
   runner.discoveryOptions = () => this.config.mcpOptions
-  runner.discoveryMcp = () => Object.values(this.mcpConnections || {})
+  runner.discoveryMcp = () => this.discoveryConnections(w)
   return runner
 }
 
@@ -233,10 +233,10 @@ WikiStudioServer.prototype.dispatch = function(req) {
     if (p.length === 6 && p[4] === "discovery" && p[5] === "profile" && req.method === "POST") {
       WikiStudio.authorize(role, "admin")
       this.registry.verify(w)
-      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content", "connection"])
-      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback", "catalog"].includes(body.action),
+      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content", "connection", "defaults", "review", "confirmWrites"])
+      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback", "catalog", "saveDefaults"].includes(body.action),
         403, "disabled", "Managed Discovery requires wikidiscoverydir")
-      if (["save", "rollback", "catalog"].includes(body.action)) {
+      if (["save", "rollback", "catalog", "saveDefaults"].includes(body.action)) {
         WikiStudio.authorize(role, "admin", w)
         this.assertIdle(w.id, false)
       }
@@ -244,16 +244,37 @@ WikiStudioServer.prototype.dispatch = function(req) {
         loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
         var cfg = this.discoveryRunner(w).targetConfig()
         cfg.studioBinding = { wikiId: w.id, home: c.home }
+        cfg.saveDiscoveryDefaults = update => this.discoveryConnections(w, update)
         return MiniADiscoveryProfile.manage(cfg, body)
       } catch (e) {
+        // Keep transport failures actionable without exposing server responses or credentials.
+        if (body.action === "catalog" && isDef(body.connection)) {
+          var messages = {
+            mcp_unavailable: "Cannot list tools. Check that the MCP server is running and accessible from Studio, then retry.",
+            mcp_timeout: "Listing tools timed out. Check the MCP server and retry.",
+            mcp_busy: "Another MCP operation is running. Retry when it finishes.",
+            mcp_catalog: "The MCP server returned an invalid tool list.",
+            policy_denied: "The host policy blocks listing tools for this connection.",
+            invalid_catalog: "The MCP server returned missing or duplicate tool names.",
+            inventory_limit: "The MCP tool list is too large for Discovery."
+          }
+          var reason = e.discoveryCode || e.code
+          if (Object.prototype.hasOwnProperty.call(messages, reason)) {
+            WikiStudio.fail(e.status || 400, reason, messages[reason])
+          }
+          if (!e.discoveryCode) WikiStudio.fail(502, "mcp_unavailable", messages.mcp_unavailable)
+        }
         var code = e.discoveryCode || "profile_unavailable"
         var hints = {
+          invalid_defaults: "Select up to 64 distinct tools. A read-only account cannot authorize writes.",
+          write_confirmation_required: "Confirm the selected automatic writes before saving.",
+          read_restriction_required: "Review the read-only Discovery settings for this MCP connection.",
           revision_conflict: "Reload the profile before saving.",
           run_active: "Finish or cancel the active run before saving.",
           invalid_wiki_scope: "Select at least one relative page or folder path.",
           wiki_model_consent_required: "Review the configured recipient and authorize sharing again. Legacy prose extraction requires the local gateway.",
           model_pricing_required: "Configure model pricing on the host before setting a USD limit.",
-          connection_unavailable: "Check the approved connection ID and MINIA_DISCOVERY_CONNECTIONS.",
+          connection_unavailable: "Remove the unavailable source and choose a connection under Add source. Template IDs require MINIA_DISCOVERY_CONNECTIONS.",
           scope_denied: "Check directory permissions and use Wiki Manager for private profiles.",
           store_denied: "Keep the original root and store paths for this wiki.",
           source_required: "Add Current wiki or another approved source."
@@ -286,10 +307,46 @@ WikiStudioServer.prototype.dispatch = function(req) {
         this.assertIdle(w.id, false)
         return this.discoveryImport(w, runner, body)
       }
+      // Re-read the active policy and recipient on each explicit suggestion request.
+      if (p[5] === "suggestGoal") {
+        WikiStudio.authorize(role, "admin", w)
+        WikiStudio.fields(body.params, ["sources", "recipient"])
+        WikiStudio.assert(body.confirm === true, 403, "confirmation_required", "Confirm the model request.")
+        var policy = runner.execute(runner.spec("discovery.policy", {}))
+        WikiStudio.assert(policy.ok && policy.control && policy.audience === "public", 403, "control_denied",
+          "Goal suggestions require a public Discovery profile with controls enabled.")
+        try {
+          return MiniADiscoveryExploration.suggestGoal(runner.targetConfig(), policy, body.params)
+        } catch (error) {
+          var hints = {
+            invalid_sources: "Select available sources and retry.",
+            goal_input_limit: "Select fewer sources or tools for this suggestion.",
+            goal_output_limit: "The model reached its output limit. Check the configured token cap or choose another model.",
+            goal_too_long: "The suggested goal exceeded 512 characters. Retry or select fewer sources.",
+            invalid_goal: "The model returned an empty or malformed goal. Retry or choose another model.",
+            invalid_decision: "The model returned an unreadable response. Retry or choose another model.",
+            model_usage_exceeded: "The model exceeded the token allowance. Select fewer sources or another model.",
+            wiki_model_consent_required: "The model changed. Reopen Sources and select it again.",
+            model_usage_required: "Select a model that reports token usage.",
+            deadline: "The model timed out. Retry or select another model."
+          }
+          WikiStudio.fail(400, "goal_unavailable", hints[error.discoveryCode] ||
+            "Could not generate a goal. Retry, choose another model or enter a goal manually.")
+        }
+      }
       var spec = runner.spec("discovery." + p[5], body.params)
       if (MiniAWikiOps.mutates(spec)) WikiStudio.authorize(role, "admin", w)
       if (this.assertIdle) this.assertIdle(w.id, !MiniAWikiOps.mutates(spec))
-      return runner.execute(spec, { confirm: body.confirm === true })
+      var result = runner.execute(spec, { confirm: body.confirm === true })
+      if (p[5] === "policy" && result.ok && result.control && result.audience === "public") {
+        // An unavailable model policy must leave manual goal entry usable.
+        try {
+          result.goalModels = MiniADiscoveryExploration.goalModels(runner.targetConfig())
+        } catch (error) {
+          result.goalModels = []
+        }
+      }
+      return result
     }
     if (p.length === 6 && p[4] === "mcp") return this.mcpSourceRoute(req, w, p[5], role)
     if (this.wikiRoute) return this.wikiRoute(req, w, p.slice(4), role)

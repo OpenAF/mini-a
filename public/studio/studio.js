@@ -281,6 +281,25 @@ function jsonView(value, parent) {
   } catch (_) { view.textContent = JSON.stringify(value, null, 2); view.classList.add("json-fallback"); }
   return view;
 }
+// Show structured results by default and keep the original JSON available.
+function structuredResult(value, parent) {
+  var format = field(row(parent), "View", ["Rendered", "JSON"], "Rendered")
+  var body = el("div", undefined, parent)
+
+  // Render only the selected format.
+  function display() {
+    body.replaceChildren()
+    if (format.value === "JSON") {
+      el("pre", JSON.stringify(value, null, 2), body).className = "json-view json-fallback"
+    } else {
+      jsonView(value, body)
+    }
+  }
+
+  format.addEventListener("change", display)
+  display()
+}
+
 const VIEW_ICONS = { Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
@@ -1594,8 +1613,10 @@ async function discoveryEditor(wiki, host) {
     return input
   }
 
+  var selectedMcp
+
   // Keep the connection picker separate from the editable profile and the legacy gateway catalog.
-  async function explore(parent) {
+  async function explore(parent, type) {
     var box = el("section", undefined, parent)
     box.className = "discovery-settings"
     el("h4", "Autonomous exploration", box)
@@ -1605,7 +1626,7 @@ async function discoveryEditor(wiki, host) {
       grants.replaceChildren()
       draft.sources.filter(s => s.mcp).forEach(function(source) {
         var line = row(grants)
-        el("span", source.id + " · " + source.mcp.map(t => t.name).join(", "), line)
+        el("span", source.id + " · " + source.mcp.map(t => t.name + (t.write ? " (automatic write)" : "")).join(", "), line)
         button(line, "Remove", function() {
           draft.sources.splice(draft.sources.indexOf(source), 1)
           render()
@@ -1623,90 +1644,281 @@ async function discoveryEditor(wiki, host) {
       var catalog = await request({ action: "catalog" })
       if (!active() || !box.isConnected) return
       var items = catalog.items
-      if (!catalog.models.length) {
-        message.textContent = "Configure OAF_LC_MODEL or OAF_MODEL on the host. Discovery needs a provider with bounded output and usage reports."
-        if (catalog.unavailable.length) el("p", catalog.unavailable.map(m => m.role + " · " + human(m.reason)).join(", "), box)
-        return
-      }
-      var models = catalog.models
-      var saved = models.findIndex(m => m.recipient === draft.exploration?.recipient)
-      var selector = field(box, "Exploration model", models.map(m => m.label))
-      selector.selectedIndex = Math.max(0, saved)
-      var consent = check(box, "Share selected wiki excerpts, the goal and authorized tool metadata and results with the selected model")
-      consent.checked = saved >= 0
-      var budget = el("div", undefined, box)
-      var prior = draft.exploration || {}
 
-      // Make missing prices and each model's data destination explicit before consent.
-      function showModel() {
-        var model = models[selector.selectedIndex]
-        var rates = model.pricing
-        message.textContent = "Public data only. " + model.label + ". " + (rates ?
-          "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output." :
-          "Cost unknown. Only call, time and token limits apply. Configure pricing to enforce a USD limit.")
-        budget.replaceChildren()
-        if (!consent.checked) return
-        var line = row(budget)
+      // Pass only the catalog index back to the connection picker.
+      items.forEach(function(item, index) {
+        el("option", "MCP · " + item.label, type).value = "mcp-" + index
+      })
+      var consent
 
-        // Optional ceilings supplement the reserved input and output limits per call.
-        function ceiling(key, label, maximum, step) {
-          var input = field(line, label, null, draft.exploration[key] ?? "")
-          input.type = "number"
-          input.min = key === "tokens" ? "1" : "0"
-          input.max = String(maximum)
-          input.step = step
-          input.oninput = function() {
-            if (input.value === "") delete draft.exploration[key]
-            else draft.exploration[key] = Number(input.value)
-            sync()
-          }
+      // Allow connection setup even before a compatible model is available.
+      function modelControls() {
+        if (!catalog.models.length) {
+          message.textContent = "Configure OAF_LC_MODEL or OAF_MODEL on the host. Discovery needs a provider with bounded output and usage reports."
+          if (catalog.unavailable.length) el("p", catalog.unavailable.map(m => m.role + " · " + human(m.reason)).join(", "), box)
+          return
         }
-        ceiling("tokens", "Run token limit (optional)", 1048576, "1")
-        if (model.role !== "gateway" && (rates || draft.exploration.maxCostUsd !== undefined)) {
-          ceiling("maxCostUsd", "Run cost limit in USD (optional)", 1000000, "0.000001")
-        }
-      }
-      selector.onchange = function() {
-        consent.checked = false
-        delete draft.exploration
-        showModel()
-        sync()
-      }
-      consent.onchange = function() {
-        if (consent.checked) {
+        var models = catalog.models
+        var saved = models.findIndex(m => m.recipient === draft.exploration?.recipient)
+        var selector = field(box, "Exploration model", models.map(m => m.label))
+        selector.selectedIndex = Math.max(0, saved)
+        consent = check(box, "Share selected wiki excerpts, the goal and authorized tool metadata and results with the selected model")
+        consent.checked = saved >= 0
+        var budget = el("div", undefined, box)
+        var prior = draft.exploration || {}
+
+        // Make missing prices and each model's data destination explicit before consent.
+        function showModel() {
           var model = models[selector.selectedIndex]
-          draft.exploration = { ...prior, recipient: model.recipient }
-          if (model.role === "gateway") {
-            delete draft.exploration.inputTokens
-            delete draft.exploration.outputTokens
+          var rates = model.pricing
+          message.textContent = "Public data only. " + model.label + ". " + (rates ?
+            "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output." :
+            "Cost unknown. Only call, time and token limits apply. Configure pricing to enforce a USD limit.")
+          budget.replaceChildren()
+          if (!consent.checked) return
+          var line = row(budget)
+
+          // Optional ceilings supplement the reserved input and output limits per call.
+          function ceiling(key, label, maximum, step) {
+            var input = field(line, label, null, draft.exploration[key] ?? "")
+            input.type = "number"
+            input.min = key === "tokens" ? "1" : "0"
+            input.max = String(maximum)
+            input.step = step
+            input.oninput = function() {
+              if (input.value === "") delete draft.exploration[key]
+              else draft.exploration[key] = Number(input.value)
+              sync()
+            }
           }
-          draft.calls = Math.max(12, draft.calls)
-          draft.sources.filter(s => s.wiki).forEach(function(s) {
-            s.wiki.semantic = true
-            s.wiki.modelAssistance = "off"
-          })
-        } else delete draft.exploration
-        render()
+          ceiling("tokens", "Run token limit (optional)", 1048576, "1")
+          if (model.role !== "gateway" && (rates || draft.exploration.maxCostUsd !== undefined)) {
+            ceiling("maxCostUsd", "Run cost limit in USD (optional)", 1000000, "0.000001")
+          }
+        }
+        selector.onchange = function() {
+          consent.checked = false
+          delete draft.exploration
+          showModel()
+          sync()
+        }
+        consent.onchange = function() {
+          if (consent.checked) {
+            var model = models[selector.selectedIndex]
+            draft.exploration = { ...prior, recipient: model.recipient }
+            if (model.role === "gateway") {
+              delete draft.exploration.inputTokens
+              delete draft.exploration.outputTokens
+            }
+            draft.calls = Math.max(12, draft.calls)
+            draft.sources.filter(s => s.wiki).forEach(function(s) {
+              s.wiki.semantic = true
+              s.wiki.modelAssistance = "off"
+            })
+          } else delete draft.exploration
+          render()
+        }
+        showModel()
+        if (draft.exploration && saved < 0) el("p", "The saved model or its settings changed. Review the recipient and authorize sharing again.", box)
       }
-      showModel()
-      if (draft.exploration && saved < 0) el("p", "The saved model or its settings changed. Review the recipient and authorize sharing again.", box)
+      modelControls()
       if (!items.length) {
-        el("p", "No named MCP connections. Start Studio with mcp= to add sources.", box)
+        el("p", "No MCP connections. Restart Studio with mcp= to add a source.", box)
         return
       }
       var selection = el("p", undefined, box)
       var controls = row(box)
       var choice = field(controls, "Existing MCP connection", items.map(item => item.label))
+      var info = el("p", undefined, box)
       var list = el("div", undefined, box)
-      choice.onchange = () => list.replaceChildren()
-      button(controls, "Inspect tools", async function() {
-        if (form.disabled || pending) return
+      var settings = el("div", undefined, box)
+      var inspect = button(controls, "Inspect tools", inspectTools, "search")
+      var preferred = items.findIndex(item => item.id === selectedMcp)
+      if (preferred >= 0) choice.selectedIndex = preferred
+      choice.onchange = showConnection
+      showConnection()
+
+      // Route Add source through the same review and approval path as the connection picker.
+      type.openMcp = function(index) {
+        if (choice.selectedIndex !== index) {
+          choice.selectedIndex = index
+          showConnection()
+        }
+        choice.focus()
+        controls.scrollIntoView({ block: "center" })
+        if (!inspect.disabled) inspect.click()
+      }
+
+      // Keep host policy separate from the tool selection saved in the profile.
+      function showConnection() {
         var item = items[choice.selectedIndex]
-        if (!item.enabled) {
-          list.textContent = "This connection needs an independent read-only Discovery grant on the host."
+        selectedMcp = item.id
+        selection.textContent = ""
+        settings.replaceChildren()
+        list.replaceChildren()
+        inspect.onclick = safely(inspectTools)
+        inspect.disabled = !item.enabled
+        info.textContent = (item.generated ? "Automatic ID · " : "ID · ") + item.id + ". "
+        if (!item.settings) {
+          info.textContent += item.enabled ? "Using the discovery map from mcp=." :
+            "Unavailable. Check the discovery safeguards, roots and host policy in mcp=."
           return
         }
+        var values = item.settings.defaults
+        var savedWrites = values.writes || []
+        var ready = item.enabled && values.reads.length + savedWrites.length > 0
+        if (!ready) info.textContent += "Inspect tools, select permissions, confirm the safeguards and save defaults."
+        if (values.reads.length) info.textContent += " Allowed reads · " + values.reads.join(", ")
+        if (savedWrites.length) info.textContent += " Automatic writes · " + savedWrites.join(", ")
+        inspect.disabled = false
+        var panel = el("disclosure", undefined, settings)
+        el("disclosure-toggle", "Discovery defaults", panel)
+        panel.open = !ready
+        if (!ready) inspect.onclick = safely(reviewTools)
+        el("p", "Only for this wiki in Studio. Verify each condition independently before enabling reads.", panel)
+        var flags = {}
+        var labels = {
+          readOnly: "The account is read-only",
+          publicRelease: "Results may be shared publicly",
+          enforcedLimits: "The server enforces work limits",
+          zeroCost: "Reads incur no charges"
+        }
+        Object.keys(labels).forEach(function(key) {
+          flags[key] = check(panel, labels[key])
+          flags[key].checked = values[key]
+        })
+        var reads = new Set(values.reads)
+        var writes = new Set(savedWrites)
+        var warning = el("p", undefined, panel)
+
+        // Write access replaces the read-only account declaration only for this connection.
+        function showAccess() {
+          flags.readOnly.disabled = writes.size > 0
+          if (writes.size) flags.readOnly.checked = false
+          warning.hidden = !writes.size
+          warning.textContent = "Automatic writes · " + Array.from(writes).join(", ") +
+            ". The model can generate arguments and change external data without asking again. Tools declared read-only by the server can run repeatedly with distinct inputs. Restrict the account accordingly."
+        }
+        showAccess()
+        var actions = row(panel)
+        button(actions, "Review tools", reviewTools, "search")
+        var notice = el("p", undefined, panel)
+        notice.setAttribute("role", "status")
+        var tools = el("div", undefined, panel)
+
+        // Keep the result beside the trigger even when the catalog is longer than the viewport.
+        function report(text, failed) {
+          notice.textContent = text
+          notice.classList.toggle("error", failed === true)
+          notice.scrollIntoView({ block: "nearest" })
+        }
+
+        // Inspecting a connection before approval only lists schemas.
+        async function reviewTools() {
+          if (form.disabled || pending) return
+          panel.open = true
+          form.disabled = true
+          list.replaceChildren()
+          tools.replaceChildren()
+          report("Reading tool schemas from " + item.label + "…")
+          try {
+            var result = await request({ action: "catalog", connection: item.id, review: true })
+            if (!active() || !panel.isConnected) return
+            var eligible = result.items.filter(tool => tool.eligible)
+            var writable = result.items.filter(tool => tool.write)
+            if (!result.items.length) {
+              report(item.label + " advertised no tools.", true)
+            } else if (!eligible.length && !writable.length) {
+              report("No eligible tools on " + item.label + ". Check the host policy and tool schemas.", true)
+            } else {
+              report(eligible.length + " of " + result.items.length + " tools eligible for read-only use. " +
+                (writable.length ? "Automatic writes require separate authorization. " : "") + "Select permissions below, then save defaults.")
+            }
+            result.items.forEach(function(tool) {
+              var option = check(tools, tool.name + (tool.eligible ? "" : " · read unavailable"))
+              option.disabled = !tool.eligible
+              option.checked = tool.eligible && reads.has(tool.name)
+              var write
+              if (tool.write) {
+                write = check(tools, "Allow automatic writes · " + tool.name)
+                write.checked = writes.has(tool.name)
+                write.onchange = function() {
+                  if (write.checked) {
+                    writes.add(tool.name)
+                    reads.delete(tool.name)
+                    option.checked = false
+                  } else writes.delete(tool.name)
+                  showAccess()
+                }
+              }
+              option.onchange = function() {
+                if (option.checked) {
+                  reads.add(tool.name)
+                  writes.delete(tool.name)
+                  if (write) write.checked = false
+                } else reads.delete(tool.name)
+                showAccess()
+              }
+              el("p", tool.description || "No description", tools)
+              var schema = el("disclosure", undefined, tools)
+              el("disclosure-toggle", "Input schema", schema)
+              structuredResult(tool.schema, schema)
+            })
+            reads = new Set(Array.from(reads).filter(name => eligible.some(t => t.name === name)))
+            writes = new Set(Array.from(writes).filter(name => writable.some(t => t.name === name)))
+            showAccess()
+          } catch (error) {
+            if (active() && panel.isConnected) report(item.label + " · " + error.message, true)
+          } finally {
+            form.disabled = false
+          }
+        }
+
+        // Changed authorization invalidates fingerprints in the draft.
+        async function saveDefaults(reset) {
+          if (form.disabled || pending) return
+          var defaults = { reads: reset ? [] : Array.from(reads) }
+          if (!reset && writes.size) defaults.writes = Array.from(writes)
+          Object.keys(flags).forEach(key => defaults[key] = !reset && flags[key].checked)
+          form.disabled = true
+          try {
+            var question = (reset ? "Disable all tools" : "Save Discovery defaults") + " for " + item.label +
+              " on this wiki? Changes apply immediately. Select tools again and save the profile to use them."
+            if (defaults.writes) question += "\nAllow automatic writes without further confirmation using " +
+              defaults.writes.join(", ") + "? Model-generated arguments can permanently change or delete data."
+            if (!await askConfirmation(question) || !active()) return
+            report("Saving defaults…")
+            item.settings = await request({ action: "saveDefaults", connection: item.id, defaults,
+              revision: item.settings.revision, confirm: true, confirmWrites: !!defaults.writes })
+            if (!active() || !panel.isConnected) return
+            if (Object.keys(flags).some(key => values[key] !== defaults[key]) ||
+                JSON.stringify(values.reads) !== JSON.stringify(defaults.reads) ||
+                JSON.stringify(savedWrites) !== JSON.stringify(defaults.writes || [])) {
+              draft.sources = draft.sources.filter(s => !s.mcp || s.id !== item.id)
+              showGrants()
+              sync()
+            }
+            item.enabled = (defaults.readOnly || !!defaults.writes) && defaults.enforcedLimits && defaults.zeroCost && defaults.publicRelease
+            showConnection()
+            selection.textContent = !item.enabled || !defaults.reads.length && !defaults.writes ?
+              "Defaults saved. Tools are disabled." : "Defaults saved. Inspect tools to select tools for this profile."
+            selection.scrollIntoView({ block: "nearest" })
+          } catch (error) {
+            if (active() && panel.isConnected) report(error.message, true)
+          } finally {
+            form.disabled = false
+          }
+        }
+        button(actions, "Save defaults", () => saveDefaults(false))
+        button(actions, "Reset defaults", () => saveDefaults(true))
+      }
+
+      // Pin approved tools to this profile only after inspecting the current schema.
+      async function inspectTools() {
+        if (form.disabled || pending) return
+        var item = items[choice.selectedIndex]
         form.disabled = true
+        if (settings.firstElementChild) settings.firstElementChild.open = false
         list.textContent = "Reading tool schemas…"
         try {
           var tools = await request({ action: "catalog", connection: item.id })
@@ -1716,36 +1928,41 @@ async function discoveryEditor(wiki, host) {
           var selected = draft.sources.find(s => s.id === item.id && s.mcp)
           tools.items.forEach(function(tool) {
             var card = el("section", undefined, list)
-            var allow = check(card, tool.name + (tool.approved ? "" : " · unavailable"))
+            var allow = check(card, tool.name + (tool.write ? " · automatic write" : tool.approved ? "" : " · unavailable"))
             allow.disabled = !tool.approved
             allow.checked = !!selected?.mcp.some(t => t.name === tool.name && t.digest === tool.digest)
             el("p", tool.description || "No description", card)
+            if (tool.repeatableRead) el("p", "Server declares read-only access. Discovery can generate distinct inputs for repeated calls.", card)
             var schema = el("disclosure", undefined, card)
             el("disclosure-toggle", "Input schema", schema)
-            el("pre", JSON.stringify(tool.schema, null, 2), schema)
+            structuredResult(tool.schema, schema)
             allow.onchange = function() {
               if (!selected) {
                 selected = { id: item.id, domain: "external", inventory: true, mcp: [] }
                 draft.sources.push(selected)
               }
               selected.mcp = selected.mcp.filter(t => t.name !== tool.name)
-              if (allow.checked) selected.mcp.push({ name: tool.name, digest: tool.digest })
+              if (allow.checked) {
+                var pin = { name: tool.name, digest: tool.digest }
+                if (tool.write) pin.write = true
+                selected.mcp.push(pin)
+              }
               if (!selected.mcp.length) {
                 draft.sources.splice(draft.sources.indexOf(selected), 1)
                 selected = undefined
               }
               showGrants()
               sync()
-              selection.textContent = (selected?.mcp.length || 0) + " reads selected on " + item.label +
-                (consent.checked ? ". Save to activate." : ". Enable sharing before saving.")
+              selection.textContent = (selected?.mcp.length || 0) + " tools selected on " + item.label +
+                (consent?.checked ? ". Save to activate." : ". Enable sharing before saving.")
             }
           })
         } catch (error) {
-          if (active()) list.textContent = error.message
+          if (active() && box.isConnected) list.textContent = item.label + " · " + error.message
         } finally {
           form.disabled = false
         }
-      }, "search")
+      }
     } catch (error) {
       if (active()) message.textContent = error.message
     }
@@ -1763,14 +1980,16 @@ async function discoveryEditor(wiki, host) {
       var card = el("section", undefined, sources)
       card.className = "discovery-settings"
       var bar = row(card)
-      el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : "Approved MCP connection", bar)
+      el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : "MCP template catalog", bar)
       button(bar, "Remove", function() {
         draft.sources.splice(draft.sources.indexOf(s), 1)
         render()
       })
       var fields = row(card)
       if (typeof s === "string") {
-        bind(fields, "Catalog ID", draft.sources, i)
+        var ids = initial.catalogIds || []
+        if (!ids.includes(s)) el("p", "Unavailable catalog ID “" + s + "”. Remove this entry and choose a connection under Add source.", card)
+        if (ids.length) bind(fields, "Catalog ID", draft.sources, i, ids.includes(s) ? ids : [s].concat(ids))
         return
       }
       bind(fields, "Source ID", s, "id")
@@ -1823,16 +2042,20 @@ async function discoveryEditor(wiki, host) {
         bind(fields, "Reviewed lines", s.document, "lines")
       } else if (s.studioImport) bind(fields, "Registered source ID", s.studioImport, "sourceId")
     })
-    explore(sources)
     var add = row(sources)
-    var type = field(add, "Add source", ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import"])
+    var type = field(add, "Add source", ["Current wiki", "Reviewed document", "Studio import"])
+    ;(initial.catalogIds || []).forEach(function(id) {
+      if (!draft.sources.includes(id)) el("option", "Template catalog · " + id, type).value = "template-" + id
+    })
+    explore(sources, type)
     button(add, "Add", function() {
+      if (type.value.startsWith("mcp-")) return type.openMcp(Number(type.value.slice(4)))
       var s = { id: "source-" + (draft.sources.length + 1), domain: "wiki", inventory: true }
       if (type.selectedIndex === 0) s.wiki = { scope: "all", semantic: !!draft.exploration, modelAssistance: "off" }
-      else if (type.selectedIndex === 1) s = ""
+      else if (type.value.startsWith("template-")) s = type.value.slice(9)
       else {
         s.publicRelease = true
-        if (type.selectedIndex === 2) s.document = { path: draft.root + "/", sha256: "", lineage: "manual", lines: [] }
+        if (type.selectedIndex === 1) s.document = { path: draft.root + "/", sha256: "", lineage: "manual", lines: [] }
         else s.studioImport = { ...initial.binding, sourceId: "" }
       }
       draft.sources.push(s)
@@ -1869,7 +2092,11 @@ async function discoveryEditor(wiki, host) {
       result.comparison.forEach(function(change) {
         var line = el("div", undefined, comparison)
         el("strong", change.field + " · ", line)
-        el("span", (JSON.stringify(change.before) ?? "—") + " → " + (JSON.stringify(change.after) ?? "—"), line)
+        if ([change.before, change.after].some(value => value !== null && typeof value === "object")) {
+          structuredResult({ Before: change.before, After: change.after }, line)
+        } else {
+          el("span", (JSON.stringify(change.before) ?? "—") + " → " + (JSON.stringify(change.after) ?? "—"), line)
+        }
       })
       status.textContent = "Valid · " + (result.changes.length ? "Changed fields · " + result.changes.join(", ") : "No changes")
       if (format && content === undefined) {
@@ -1879,8 +2106,12 @@ async function discoveryEditor(wiki, host) {
         link.click()
         setTimeout(() => URL.revokeObjectURL(link.href), 1000)
       }
-      if (!saving || !await askConfirmation((action === "rollback" ? "Restore previous profile" : "Save and activate profile") +
-          "? Changed policies require a new run ID. Existing checkpoints require their original policy.") || !active()) return
+      if (!saving) return
+      var question = (action === "rollback" ? "Restore previous profile" : "Save and activate profile") +
+        "? Changed policies require a new run ID. Existing checkpoints require their original policy."
+      var automatic = result.profile.sources.flatMap(s => (s.mcp || []).filter(t => t.write).map(t => s.id + "/" + t.name))
+      if (automatic.length) question += "\nAutomatic writes without per-call confirmation · " + automatic.join(", ")
+      if (!await askConfirmation(question) || !active()) return
       await request({ action, profile: draft, revision: initial.revision, confirm: true })
       if (!active()) return
       var refreshed = await StudioApi.request(wikiPath())
@@ -4861,7 +5092,7 @@ async function loadDiscoveryRuns(select, preferred, allowDraft, imported) {
   if (!select.isConnected || token !== StudioApi.token || session !== StudioApi.mcpSession) return
   select.replaceChildren()
   result.runs.forEach(function(item) {
-    var label = item.runId + " · " + human(item.status) + " · " + new Date(item.started).toLocaleString()
+    var label = item.runId + " · " + (item.incompleteReason ? "Incomplete" : human(item.status)) + " · " + new Date(item.started).toLocaleString()
     el("option", label, select).value = item.runId
   })
   if (preferred && !result.runs.some(item => item.runId === preferred)) {
@@ -4951,6 +5182,11 @@ function discoveryView(content, graphOnly, pane) {
   receipt.className = "discovery-run-info"
   receipt.setAttribute("role", "status")
 
+  // The host checks eligibility again at dispatch, including expiry of a budget extension.
+  function resumable(item) {
+    return item?.resumable === true && (!item.extend || Date.now() < item.extend.deadline)
+  }
+
   // Keep the destructive action unavailable for protected or unfinished runs.
   function runControls() {
     if (!saved) return
@@ -4969,7 +5205,8 @@ function discoveryView(content, graphOnly, pane) {
     run.dataset.discoveryRun = draft ? "draft" : "true"
     Array.from(operation.options).forEach(function(option) {
       var name = option.value
-      if (name && name !== "policy") option.disabled = name === "start" ? !draft || !saved.control :
+      if (name === "resume") option.disabled = !saved.control || !resumable(selected)
+      else if (name && name !== "policy") option.disabled = name === "start" ? !draft || !saved.control :
         !selected || name !== "export" && !saved.control
     })
     Object.keys(tabs).forEach(function(key) {
@@ -5062,6 +5299,63 @@ function discoveryView(content, graphOnly, pane) {
     if (action === "preview") showAction("preview")
   }
 
+  // Keep model advice separate from the editable goal until the operator chooses to use it.
+  function goalSuggestions(policy) {
+    var models = policy.goalModels
+    var goal = fields.goal
+    var host = el("div", undefined, inputs)
+    var controls = row(host)
+    var model = field(controls, "Goal model", models.map(item => item.label))
+    var suggest = button(controls, "Suggest goal", generate, "tokens")
+    var hint = el("p", "One separate model call shares selected source IDs, kinds, domains, scope, tool names and write permissions. No page content or tool results are sent.", host)
+    hint.className = "muted"
+    var response = el("div", undefined, host)
+    response.setAttribute("role", "status")
+    var generation = 0
+
+    // Invalidate responses even if a source is deselected and immediately reselected.
+    function invalidate() {
+      generation++
+      response.replaceChildren()
+      suggest.disabled = !picked?.length
+    }
+    model.onchange = invalidate
+
+    // A suggestion cannot submit a run, change the exploration model or silently replace a draft.
+    async function generate() {
+      if (pending || suggest.disabled || !picked?.length) return
+      var recipient = models[model.selectedIndex].recipient
+      var ticket = ++generation
+      var current = () => attached() && host.isConnected && generation === ticket && goal === fields.goal
+      suggest.disabled = true
+      response.textContent = "Generating a suggested goal…"
+      try {
+        var result = await request("suggestGoal", { sources: picked.slice(), recipient: recipient }, true)
+        if (!current()) return
+        response.replaceChildren()
+        el("p", result.goal, response)
+        if (policy.sources.some(source => picked.includes(source.id) && source.writes?.length)) {
+          el("p", "Review the goal before starting. A nonblank goal allows approved automatic writes during the run.", response)
+        }
+        var actions = row(response)
+        button(actions, "Use goal", function() {
+          if (!current() || pending) return
+          goal.value = result.goal
+          goal.dispatchEvent(new Event("input", { bubbles: true }))
+          invalidate()
+          goal.focus()
+        }, "check")
+        button(actions, "Dismiss", invalidate, "close")
+        el("span", result.inputTokens + " input · " + result.outputTokens + " output tokens", actions).className = "muted"
+      } catch (error) {
+        if (current()) response.textContent = error.message
+      } finally {
+        if (current()) suggest.disabled = false
+      }
+    }
+    return invalidate
+  }
+
   // Load only local profile metadata. Contact sources only on explicit preview or start.
   async function sourcePicker(host) {
     var token = StudioApi.token
@@ -5086,6 +5380,18 @@ function discoveryView(content, graphOnly, pane) {
         return
       }
       var boxes = []
+      var invalidateGoal = policy.goalModels?.length ? goalSuggestions(policy) : null
+
+      // Keep the goal label consistent with the currently selected tool permissions.
+      function updateSelection() {
+        picked = boxes.filter(b => b.checked).map(b => b.value)
+        if (invalidateGoal) invalidateGoal()
+        var writes = policy.sources.some(source => picked.includes(source.id) && source.writes?.length)
+        fields.goal.parentElement.firstChild.nodeValue = writes ? "Goal (required for automatic writes)" : "Goal (optional)"
+        submit.disabled = !picked.length
+        if (!picked.length) status.textContent = "Choose a source to continue."
+      }
+
       policy.sources.forEach(function(source) {
         var entry = el("div", undefined, host)
         var box = check(entry, source.id)
@@ -5094,17 +5400,14 @@ function discoveryView(content, graphOnly, pane) {
         boxes.push(box)
         var kind = source.wiki ? "Current wiki · " + source.wiki.scope : source.importSource ? "Studio import · " + source.importSource : source.document ? "Document" : "MCP"
         el("span", kind + " · " + source.domain, entry).className = "muted"
+        if (source.writes?.length) el("p", "Automatic writes · " + source.writes.join(", ") + ". These tools are skipped when the goal is blank.", entry)
         if (source.restriction) el("span", human(source.restriction), entry).className = "badge"
         box.onchange = function() {
-          picked = boxes.filter(b => b.checked).map(b => b.value)
           clearPreview()
-          submit.disabled = !picked.length
-          if (!picked.length) status.textContent = "Choose a source to continue."
+          updateSelection()
         }
       })
-      picked = boxes.filter(b => b.checked).map(b => b.value)
-      if (!picked.length) status.textContent = "Choose a source to continue."
-      submit.disabled = !picked.length
+      updateSelection()
     } catch (error) {
       if (active()) host.textContent = "Cannot read the Discovery profile. Reopen Sources to retry. " + error.message
     }
@@ -5159,6 +5462,7 @@ function discoveryView(content, graphOnly, pane) {
     if (["preview", "start", "refresh", "redirect", "clarify"].includes(action)) {
       fields.goal = field(main, action === "clarify" ? "Additional context" : "Goal" + (action === "redirect" ? "" : " (optional)"))
       fields.goal.placeholder = "For example, trace invoice failures"
+      if (action === "preview") fields.goal.oninput = clearPreview
     }
     if (["preview", "start", "refresh"].includes(action)) fields.introduction = field(tuning, "Introduction (local ranking only)")
     if (action === "clarify") {
@@ -5168,11 +5472,24 @@ function discoveryView(content, graphOnly, pane) {
         fields.goal.parentElement.hidden = fields.defer.value === "Defer"
       }
     }
-    if (["policy", "preview", "start", "resume", "redirect", "refresh"].includes(action)) {
+    if (["policy", "preview", "start", "redirect", "refresh"].includes(action) ||
+        action === "resume" && !saved.runs.find(item => item.runId === run.value)?.extend) {
       fields.calls = field(action === "policy" ? main : tuning, "Maximum calls")
       fields.calls.placeholder = "Profile limit"
     }
-    if (action === "resume") fields.approval = field(main, "Approval ID (when required)")
+    if (action === "resume") {
+      var selected = saved.runs.find(item => item.runId === run.value)
+      if (selected?.extend) {
+        var extension = selected.extend
+        fields.calls = field(main, "New maximum calls", null, extension.minimum)
+        fields.calls.type = "number"
+        fields.calls.required = true
+        fields.calls.min = extension.minimum
+        fields.calls.max = extension.maximum
+        el("p", "Increase the call limit to continue before " + new Date(extension.deadline).toLocaleTimeString() +
+          ". Profile maximum · " + extension.maximum, inputs)
+      } else fields.approval = field(main, "Approval ID (when required)")
+    }
     if (action === "refresh") fields.incremental = field(main, "Refresh mode", ["Full", "Reuse current revisions"])
     if (action === "query") {
       fields.question = field(main, "Question")
@@ -5248,15 +5565,24 @@ function discoveryView(content, graphOnly, pane) {
     report.className = "discovery-estimate"
     result.inventory.filter(item => item.methods).forEach(function(item) {
       if (item.methods.includes("adaptive")) {
+        if (item.omitted.goal_required) {
+          el("p", item.source + " · Skipped without a goal · " + item.writes.join(", "), report)
+          if (!item.eligible) return
+        }
         el("p", item.source + " · " + item.eligible + (item.eligible === 1 ? " authorized tool" : " authorized tools"), report)
+        if (item.omitted.read_only_goal) el("p", "Skipped for read-only goal · " + item.omitted.read_only_goal, report)
+        var granted = (item.writes || []).filter(name => result.eligible.includes(item.source + "/" + name))
+        if (granted.length) el("p", "Automatic writes · " + granted.join(", "), report)
         return
       }
       el("p", item.pages + " eligible pages · " + item.excluded + " excluded · " + item.batches + " batches · " + item.methods.join(", "), report)
     })
-    if (!result.eligible.length) {
+    if (result.goalRequired) {
+      el("p", "Enter a goal and preview again. All available tools have automatic write access. For blank-goal discovery, select a read-only tool or add eligible wiki pages.", report).className = "error"
+    } else if (!result.eligible.length) {
       el("p", "No approved reads. Check source permissions or review the imported page for this run.", report)
     } else {
-      var total = result.maxCalls + (result.maxCalls === 1 ? " read" : " reads")
+      var total = result.maxCalls + (result.maxCalls === 1 ? " call" : " calls")
       var publication = result.publish ? "Documented findings may be published to the wiki." : "Markdown publication is off."
       el("p", "Up to " + total + " · " + result.seconds + " seconds. " + (result.control ? publication : "Read only."), report)
       if (result.control && draft) {
@@ -5282,9 +5608,27 @@ function discoveryView(content, graphOnly, pane) {
   function renderRun(result) {
     var counts = result.counts || {}
     var header = row(output)
-    var badge = withIcon(el("span", human(result.status), header), STATE_ICONS[result.status] || "clock")
+    var issue = result.incompleteReason
+    var badge = withIcon(el("span", issue ? "Incomplete" : human(result.status), header), issue ? STATE_ICONS.failed : STATE_ICONS[result.status] || "clock")
     badge.className = "badge"
-    badge.dataset.state = result.status
+    badge.dataset.state = issue ? "failed" : result.status
+    if (issue) {
+      var tips = {
+        unapproved: "The model chose a tool outside the current list. Review the selected tools or try another model.",
+        invalid_arguments: "The model supplied arguments the tool cannot accept. Review the tool schema or narrow the goal.",
+        duplicate_call: "The model repeated a previous request. Try a more specific goal.",
+        invalid_decision: "The model returned an invalid decision. Try another model.",
+        response_limit: "A reply exceeded the size limit and was discarded. Narrow the goal to fewer items or fields, or request smaller pages.",
+        claims_rejected: "No proposed relationships passed validation. Review the rejection reasons before reprocessing.",
+        missing_explanation: "The model returned no findings and gave no explanation. Try reprocessing the saved evidence.",
+        mcp_read_only: "The server rejected a write. Use a read-only goal and review the selected tools.",
+        mcp_tool_error: "The tool reported an error. Check its inputs and server permissions."
+      }
+      el("p", tips[issue] || "Exploration stopped · " + human(issue) + ". Review the failed rounds below.", output).className = "error"
+    }
+    if (result.reason === "no_safe_tools" && result.exploration) {
+      el("p", "No eligible pages or tools were scheduled. Choose New run and preview the sources. Tools with automatic write access require a goal.", output)
+    }
     if (result.reason === "unchanged") {
       el("span", "Sources unchanged · No new investigative calls", header)
       button(output, "Open ontology", () => navigate("Ontology", true, undefined, result.runId), "ontology")
@@ -5304,6 +5648,22 @@ function discoveryView(content, graphOnly, pane) {
     if (result.uncertain) el("p", "Unsettled reservation. Check status before resuming.", output)
     if (result.exploration) {
       var details = result.exploration
+      if (details.consolidation) {
+        var phase = details.consolidation
+        el("p", (phase.reprocess ? "Reprocessing" : "Consolidation") + " · " + phase.cursor + " of " +
+          phase.total + " excerpts reviewed · " + phase.batches + (phase.batches === 1 ? " batch" : " batches") + " this generation", output)
+      }
+      if (details.claims) {
+        var claims = details.claims
+        el("p", "Claims · " + claims.proposed + " proposed · " + claims.accepted + " accepted · " + claims.rejected + " rejected", output)
+        Object.keys(claims.reasons).forEach(function(reason) {
+          el("p", human(reason) + " · " + claims.reasons[reason], output).className = "muted"
+        })
+      }
+      ;(details.calls || []).filter(call => call.error === "response_limit" && call.maxResponseBytes).forEach(function(call) {
+        el("p", call.source + "/" + call.name + " · Discarded " + call.receivedBytes.toLocaleString() +
+          " bytes · Per-call limit " + call.maxResponseBytes.toLocaleString() + " bytes", output)
+      })
       el("p", details.inspected + " of " + details.samples + " excerpts examined · " + result.modelCalls +
         " model calls" + (details.truncated ? " · Partial coverage" : ""), output)
       if (details.gap) el("p", "Open question · " + details.gap, output)
@@ -5321,6 +5681,9 @@ function discoveryView(content, graphOnly, pane) {
       result.questions.forEach(q => el("p", q, output))
     }
     var next = row(output)
+    if (result.exploration?.canReprocess && saved.control && !graphOnly) {
+      button(next, "Reprocess saved evidence", () => dispatch(result.revision), "refresh")
+    }
     if (result.approval) {
       el("span", "Awaiting approval for " + result.requested.join(", "), next)
       button(next, "Review and resume", function() {
@@ -5328,8 +5691,12 @@ function discoveryView(content, graphOnly, pane) {
         fields.approval.value = result.approval
         dispatch()
       }, "check").classList.add("primary")
-    } else if (result.status === "paused") {
+    } else if (result.status === "paused" || result.status === "completed" &&
+        resumable(saved.runs.find(item => item.runId === result.runId))) {
       button(next, "Resume run", () => choose("resume"), "play")
+    } else if (result.status === "completed" && saved.control && !graphOnly) {
+      el("p", issue ? "Review any external changes before starting a new run." :
+        "This run is complete. Choose Refresh evidence to check for changes or New run to investigate another goal.", next)
     }
     if (result.observations) {
       button(next, "Open ontology", () => navigate("Ontology", true, undefined, result.runId), "ontology")
@@ -5354,7 +5721,7 @@ function discoveryView(content, graphOnly, pane) {
     if (result.rounds?.length) {
       var rounds = disclosure(output, "Investigations and provisional gains")
       result.rounds.forEach(function(r) {
-        el("p", r.source + "/" + r.tool + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed"), rounds)
+        el("p", r.source + "/" + r.tool + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed · " + human(r.error || "unavailable")), rounds)
       })
     }
   }
@@ -5370,7 +5737,11 @@ function discoveryView(content, graphOnly, pane) {
     })
     if (result.intervals) {
       el("p", "Review revision " + result.revision, disclosure(output, "Revision details"))
-      result.intervals.forEach(v => el("p", new Date(v.generation).toISOString() + " → " + (v.until ? new Date(v.until).toISOString() : "current"), output))
+      result.intervals.forEach(function(v) {
+        var stats = v.claimDiagnostics
+        el("p", new Date(v.generation).toISOString() + " → " + (v.until ? new Date(v.until).toISOString() : "current") +
+          (stats ? " · " + stats.accepted + " accepted · " + stats.rejected + " rejected" : ""), output)
+      })
       result.corrections.forEach(function(c) {
         var author = c.author + (c.authorBound ? " (bound)" : " (self-reported)")
         var reviewer = c.reviewer ? " by " + c.reviewer + (c.reviewerBound ? " (bound)" : " (self-reported)") : ""
@@ -5452,8 +5823,7 @@ function discoveryView(content, graphOnly, pane) {
       dispatch()
     })
     var receipt = disclosure(output, "Operation receipt")
-    var details = el("pre", JSON.stringify(result, null, 2), receipt)
-    details.className = "discovery-result"
+    structuredResult(result, receipt)
   }
 
   // Keep the run ID across views. Never carry advanced parameters between actions.
@@ -5531,12 +5901,13 @@ function discoveryView(content, graphOnly, pane) {
   }
 
   // Suppress stale completions and duplicate submissions, including during approval.
-  async function dispatch() {
+  async function dispatch(reprocessRevision) {
     if (pending || submit.disabled || !saved) return
-    var invalid = tuning.querySelector("input:invalid")
+    var reprocess = typeof reprocessRevision === "string"
+    var invalid = form.querySelector("input:invalid")
     if (invalid) return invalid.reportValidity()
     pending = true
-    var task = draft && action === "preview" && preview?.control && preview.eligible.length ? "start" : action
+    var task = reprocess ? "refresh" : draft && action === "preview" && preview?.control && preview.eligible.length ? "start" : action
     var write = !["preview", "policy", "status", "history", "query", "export"].includes(task)
     var token = StudioApi.token
     var version = navigationVersion
@@ -5547,19 +5918,19 @@ function discoveryView(content, graphOnly, pane) {
     elements.forEach(item => item.disabled = true)
     status.className = ""
     if (task === "preview") clearPreview()
-    output.replaceChildren()
+    if (!reprocess) output.replaceChildren()
     try {
-      var params = JSON.parse(advanced.value)
+      var params = reprocess ? { reprocess: true, revision: reprocessRevision } : JSON.parse(advanced.value)
       if (!params || Array.isArray(params) || typeof params !== "object") throw new Error("Provide a JSON object.")
       params.runId = run.value.trim()
       if (task === "start") params.createOnly = true
       if (!params.runId && !["policy", "preview"].includes(task)) throw new Error("Select a saved run.")
-      if (sourceList) {
+      if (sourceList && !reprocess) {
         if (!picked?.length) throw new Error("Choose at least one source.")
         if ("sources" in params) throw new Error("Choose sources with the checkboxes and remove sources from the additional parameters.")
         params.sources = picked.slice()
       }
-      Object.keys(fields).forEach(function(key) {
+      Object.keys(reprocess ? {} : fields).forEach(function(key) {
         var value = fields[key].value
         if (key === "introduction" && task === "preview") return
         if (key === "goal" && fields.defer?.value === "Defer") return
@@ -5576,13 +5947,17 @@ function discoveryView(content, graphOnly, pane) {
       if (task === "query" && !params.workflow && !params.instanceOf) params.view = "ontology"
       if (["correct", "review"].includes(task) && !params.revision) throw new Error("Open history to select a current claim.")
       if (write && writeReason()) throw new Error(writeReason())
+      if (task === "resume" && !resumable(saved.runs.find(item => item.runId === run.value))) throw new Error("terminal_run")
       var scope = Array.isArray(params.sources) ? " using " + params.sources.join(", ") : ""
-      if (write && !await askConfirmation(operations[task][0] + " for " + params.runId + " in " + wiki.name + scope + "?")) {
+      var confirmation = reprocess ? "Reprocess saved evidence for " + params.runId + " in " + wiki.name +
+        "? This starts a new generation with the approved model and a fresh budget. Model charges may apply. Existing findings are kept and no MCP tools are contacted." :
+        operations[task][0] + " for " + params.runId + " in " + wiki.name + scope + "?"
+      if (write && !await askConfirmation(confirmation)) {
         status.textContent = "Cancelled."
         return
       }
       if (!active()) return
-      status.textContent = task === "preview" ? "Checking available reads…" : write ? "Updating run…" : "Loading…"
+      status.textContent = reprocess ? "Reprocessing saved evidence…" : task === "preview" ? "Checking available reads…" : write ? "Updating run…" : "Loading…"
       if (["start", "refresh", "resume"].includes(task)) watch(params.runId, () => watching && active())
       var result = ["status", "history", "policy"].includes(task) ? await knowledgeRead(task, params, true) :
         await request(task, params, write, false)
@@ -5611,6 +5986,11 @@ function discoveryView(content, graphOnly, pane) {
       if (!active()) return
       status.className = "error"
       var guidance = {
+        terminal_run: "This run cannot resume. Check its status, refresh completed evidence or choose New run.",
+        lease_active: "The run is still processing a call. Check its status before resuming.",
+        reprocess_unavailable: "No settled evidence is available. Check the run status and any pending calls.",
+        revision_conflict: "The saved run changed. Check its status and try again.",
+        goal_required: "Enter a goal before starting. All available tools have automatic write access.",
         run_missing: "Run unavailable. Select another saved run or choose New run.",
         run_deleted: "This run was deleted. Choose New run to start again.",
         already_started: "That ID is already in use or reserved. Choose New run or enter a different ID.",

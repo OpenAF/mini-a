@@ -64,20 +64,35 @@ var MiniADiscovery = (function() {
     requireSafe(directory ? mode === "rwx------" : /^r[w-]-------$/.test(mode), "scope_denied")
   }
 
-  // A process-level catalog makes connection IDs mandatory. A saved
-  // profile cannot substitute an endpoint or override a connection's policy.
-  function resolveConnections(policy, access) {
+  // Share the exact catalog path, size and audience checks with Studio's ID picker.
+  function catalogEntries(policy, access) {
     var path = getEnv("MINIA_DISCOVERY_CONNECTIONS")
-    if (isUnDef(path)) {
-      requireSafe(!policy.sources.some(isString), "connection_unavailable")
-      return
-    }
+    if (isUnDef(path)) return
     var file = new java.io.File(String(path)).getCanonicalFile()
     requireSafe(String(file) === path && access.allows(path) && file.isFile() &&
       file.length() <= 1048576 && !path.startsWith(policy.root + "/"), "catalog_denied")
     if (policy.audience !== "public") ownerOnly(path, false)
     var entries = MiniADiscoveryProfile.read(path)
     requireSafe(isArray(entries) && entries.length <= 256, "invalid_catalog")
+    return entries
+  }
+
+  // Offer only unambiguous template IDs. Keep URLs, credentials and grants server-side.
+  function catalogIds(policy, access) {
+    var entries = catalogEntries(policy, access) || []
+    return entries.filter(entry => isMap(entry) && identifier(entry.id) && entry.type === "remote" &&
+      isMap(entry.discovery) && entries.filter(other => isMap(other) && other.id === entry.id).length === 1)
+      .map(entry => entry.id)
+  }
+
+  // A process-level catalog makes connection IDs mandatory. A saved
+  // profile cannot substitute an endpoint or override a connection's policy.
+  function resolveConnections(policy, access) {
+    var entries = catalogEntries(policy, access)
+    if (!entries) {
+      requireSafe(!policy.sources.some(isString), "connection_unavailable")
+      return
+    }
     policy.sources = policy.sources.map(function(id) {
       if (isMap(id) && (id.wiki || id.mcp)) return id
       requireSafe(identifier(id), "connection_id_required")
@@ -738,6 +753,20 @@ var MiniADiscovery = (function() {
     return state
   }
 
+  // Include older exhausted checkpoints whose last investigative step failed.
+  function incompleteReason(state) {
+    var last = state.rounds && state.rounds[state.rounds.length - 1]
+    return state.exploration && state.status === "completed" &&
+      (state.exploration.lastError || last && !last.ok && last.error)
+  }
+
+  // A completed run can continue only by raising a still-live, reduced call limit.
+  function canExtend(policy, state) {
+    return state.status === "completed" && state.reason === "budget" && !state.budgetStop &&
+      !state.trigger && state.limit < policy.calls && !policy.requireApproval && now() < state.deadline &&
+      !state.publishPending && !(state.publication && state.publication.pending)
+  }
+
   // Keep the run list local. Never return goals, evidence, credentials or store paths.
   function runInfo(policy, state, path, linked) {
     var id = state.runId
@@ -753,7 +782,11 @@ var MiniADiscovery = (function() {
     } else if (state.publishPending || state.publication && state.publication.pending) {
       blocked = "publication_pending"
     }
-    return { runId: id, started: state.started, status: state.status, blocked: blocked, revision: sha256(JSON.stringify(state)) }
+    var extension = canExtend(policy, state)
+    return { runId: id, started: state.started, status: state.status, blocked: blocked, revision: sha256(JSON.stringify(state)),
+      incompleteReason: incompleteReason(state) || __,
+      resumable: extension || state.status === "paused" || state.status === "running",
+      extend: extension ? { minimum: state.limit + 1, maximum: policy.calls, deadline: state.deadline } : __ }
   }
 
   // Only current-scope checkpoints can be selected. A stale document can still be cleaned up.
@@ -1036,7 +1069,7 @@ var MiniADiscovery = (function() {
         c.state = "candidate"
         c.reason = "incomplete_run"
       }
-      if ((asOf || now()) >= c.observed + freshSeconds * 1000) {
+      if ((isDef(asOf) ? asOf : now()) >= c.observed + freshSeconds * 1000) {
         c.state = "stale"
         c.reason = "recheck_required"
       }
@@ -1122,14 +1155,20 @@ var MiniADiscovery = (function() {
     return { claim: claim.id, kind: claim.kind, confidence: claim.confidence, subject: ends[0], predicate: claim.predicate, object: ends[1], state: claim.state }
   }
 
+  // Availability and freshness use separate clocks. Older pairs carry the second timestamp in their witness.
+  function availableAt(observation) {
+    return Math.max(observation.observed, observation.availableAt || 0,
+      observation.witness ? observation.witness.observed : 0)
+  }
+
   // Page compact typed edges independently of the observations in a focused inspection.
-  function browseOntology(state, versions, selected, claims, p, cfg) {
+  function browseOntology(state, versions, selected, claims, p, cfg, policy, deadline) {
     var rows = claims.slice()
     var present = Object.create(null)
     var withdrawn = Object.create(null)
     claims.forEach(c => present[c.id] = true)
     var timeline = []
-    var cutoff = p.asOf || now()
+    var cutoff = isDef(p.asOf) ? p.asOf : now()
 
     // Only recorded withdrawals can add former relationships. Absence is not a denial.
     versions.forEach(function(v) {
@@ -1170,13 +1209,14 @@ var MiniADiscovery = (function() {
     result.claim = claim
     result.changes = timeline
     result.corrections = (state.corrections || []).filter(r => r.claim === p.id)
-    result.evidence = origin.observations.filter(o => o.observed <= cutoff && references.includes(o.id))
+    result.evidence = origin.observations.filter(o => availableAt(o) <= cutoff && references.includes(o.id))
+    if (origin !== selected) checkWikiEvidence(cfg, policy, { observations: result.evidence }, deadline)
     result.links = graphLinks(state, origin, result.evidence, [claim], cfg)
     return result
   }
 
   // Query the requested generation with current corrections.
-  function consult(state, action, p, cfg) {
+  function consult(state, action, p, cfg, policy, deadline) {
     var versions = (state.previous || []).concat([state])
     if (isDef(p.asOf)) {
       requireSafe(isNumber(p.asOf) && p.asOf <= now(), "invalid_time")
@@ -1184,7 +1224,9 @@ var MiniADiscovery = (function() {
       requireSafe(versions.length > 0, "unknown_snapshot")
     }
     var selected = versions[versions.length - 1]
-    var snapshot = { observations: selected.observations.filter(o => o.observed <= (p.asOf || now())), corrections: state.corrections }
+    var cutoff = isDef(p.asOf) ? p.asOf : now()
+    var snapshot = { observations: selected.observations.filter(o => availableAt(o) <= cutoff), corrections: state.corrections }
+    checkWikiEvidence(cfg, policy, snapshot, deadline)
     var claims = assess(selected, snapshot, p.asOf, state.freshSeconds)
     // Internal bounded projection of a single, already authorized generation. No pagination race.
     if (cfg.wikiProjection === true && action === "query") {
@@ -1192,18 +1234,19 @@ var MiniADiscovery = (function() {
       return { ok: true, claims: claims, evidence: snapshot.observations,
         links: graphLinks(state, selected, snapshot.observations, claims, cfg) }
     }
-    if (p.browse) return browseOntology(state, versions, selected, claims, p, cfg)
+    if (p.browse) return browseOntology(state, versions, selected, claims, p, cfg, policy, deadline)
     if (action === "history") {
       var changes = []
       versions.forEach(function(v) {
         ;(v.changes || []).forEach(function(change) {
-          if ((!isDef(p.asOf) || change.recorded <= p.asOf) && (!p.id || p.id === change.id)) changes.push(change)
+          if (change.recorded <= cutoff && (!p.id || p.id === change.id)) changes.push(change)
         })
       })
       // Each completed snapshot answers until a new investigation starts.
       // Freshness and current corrections may shorten individual validity.
       var intervals = versions.map(function(v, i) {
-        return { generation: v.started, recorded: v.completed, until: versions[i + 1] && versions[i + 1].started }
+        return { generation: v.started, recorded: v.completed, until: versions[i + 1] && versions[i + 1].started,
+          claimDiagnostics: v.completed <= cutoff ? v.claimDiagnostics || v.exploration?.claims : __ }
       })
       return { ok: true, revision: reviewRevision(state), corrections: state.corrections || [], generations: versions.map(v => v.started),
         intervals: intervals, claims: claims, changes: changes }
@@ -1522,6 +1565,7 @@ var MiniADiscovery = (function() {
       })
     }
     return {
+      incompleteReason: incompleteReason(state) || __,
       retainUntil: state.retainUntil, sources: state.sources, revision: reviewRevision(state), freshnessSeconds: state.freshSeconds,
       counts: counts, callsPerFact: counts.documented ? state.calls / counts.documented : null,
       ok: true, generation: state.started, runId: state.runId, status: state.status,
@@ -1534,6 +1578,10 @@ var MiniADiscovery = (function() {
       execution: state.execution, budget: state.budget, traffic: state.traffic,
       trigger: state.trigger, strategies: state.strategies,
       exploration: state.exploration ? { gap: state.exploration.gap, calls: state.exploration.history,
+        claims: state.exploration.claims, consolidation: state.exploration.consolidation,
+        canReprocess: state.status === "completed" && state.exploration.samples.length > 0 &&
+          !state.uncertain && !state.reservation && !state.publishPending && !state.publication?.pending &&
+          (state.previous || []).length < 8,
         samples: state.exploration.samples.length, inspected: state.exploration.seen.length,
         truncated: !!state.exploration.truncated, similarities: state.exploration.similarities.length } : __,
       verified: state.verified, remaining: state.queue.length - state.cursor, gap: state.gap,
@@ -1741,9 +1789,14 @@ var MiniADiscovery = (function() {
       var key = task.source.id + "/" + task.rule.name
       var rows = byTask[key] || []
       var ttl = Math.min(policy.freshSeconds, task.source.wiki ? policy.freshSeconds : task.source.recheckSeconds) * 1000
-      // A reference also depends on the eligibility and title of the destination page.
-      var linksChanged = previous.wikiRevision !== wikiRevision && rows.some(o => o.predicate === "references")
-      if (!linksChanged && !task.source.worker && task.revision && rows.length && !affected(previous, rows[0]) &&
+      // Even unresolved links depend on which destinations are currently eligible.
+      var linksChanged = previous.wikiRevision !== wikiRevision && task.page && task.source.wiki.links !== false &&
+        task.page.links.length > 0
+
+      // Older checkpoints cannot identify which pages were truncated.
+      var legacyCoverage = task.page && task.source.wiki.semantic && previous.exploration?.truncated &&
+        (!previous.exploration.coverage || previous.exploration.coverage.legacy)
+      if (!linksChanged && !legacyCoverage && !task.source.worker && task.revision && rows.length && !affected(previous, rows[0]) &&
           rows.every(o => !unresolved[o.id] && o.revision === task.revision && now() - o.observed < ttl && now() >= o.observed)) {
         reuse.observations = reuse.observations.concat(rows)
         reuse.count++
@@ -1787,14 +1840,16 @@ var MiniADiscovery = (function() {
     var refs = version.observations.concat(version.observations.map(o => o.witness).filter(Boolean))
     if (version.exploration) refs = refs.concat(version.exploration.samples)
     refs.forEach(function(o) {
-      if (!o.passage || checked[o.page] === o.revision) return
+      if (!o.passage) return
+      var key = JSON.stringify([o.page, o.revision, o.passage.pageId, o.passage.wikiId])
+      if (checked[key]) return
       var index = wikiIndex(cfg, deadline)
       var page = index.pin.catalog.pages[o.page]
       if (!pending) pending = index.engine._pending()
       requireSafe(page && page.revision === o.revision && page.pageId === o.passage.pageId &&
         index.pin.catalog.wikiId === o.passage.wikiId && index.wm._fileAccess.allows(policy.root + "/" + o.page) &&
         index.engine._constraints(page, {}) && index.engine._active(page, pending, __, deadline, __, __, index.pin), "wiki_refresh_required")
-      checked[o.page] = o.revision
+      checked[key] = true
     })
   }
 
@@ -1903,13 +1958,18 @@ var MiniADiscovery = (function() {
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    // Saved evidence is a separate refresh mode. Never fall back to a live inventory.
+    if (isDef(p.reprocess)) {
+      requireSafe(action === "refresh" && p.reprocess === true && !trigger && policy.exploration &&
+        Object.keys(p).every(k => ["runId", "reprocess", "revision", "calls"].includes(k)), "invalid_parameters")
+    }
     if (isDef(p.createOnly)) requireSafe(action === "start" && p.createOnly === true, "invalid_parameters")
     if (isDef(p.generation)) requireSafe(["pause", "cancel"].includes(action) && isNumber(p.generation), "invalid_generation")
     if (Object.prototype.hasOwnProperty.call(p, "sources")) {
       requireSafe(["start", "refresh"].includes(action) && isArray(p.sources), "invalid_sources")
     }
-    if (isDef(p.revision)) requireSafe(["correct", "review"].includes(action) && isString(p.revision), "invalid_revision")
+    if (isDef(p.revision)) requireSafe((p.reprocess || ["correct", "review"].includes(action)) && isString(p.revision), "invalid_revision")
     if (Object.prototype.hasOwnProperty.call(p, "browse")) {
       if (isDef(p.limit)) limit(p.limit, 500)
       if (isDef(p.offset)) requireSafe(isNumber(p.offset) && p.offset >= 0 && p.offset <= 2147483647 && Math.floor(p.offset) === p.offset, "invalid_offset")
@@ -1967,9 +2027,7 @@ var MiniADiscovery = (function() {
     if (["query", "history", "export"].indexOf(action) >= 0) {
       var snapshot = current()
       requireSafe(!snapshot.publishPending, "publication_pending")
-      var answer = consult(snapshot, action, p, cfg)
-      var selected = isDef(p.asOf) ? (snapshot.previous || []).concat([snapshot]).filter(v => v.started <= p.asOf).slice(-1) : [snapshot]
-      selected.forEach(version => checkWikiEvidence(cfg, policy, version, deadline))
+      var answer = consult(snapshot, action, p, cfg, policy, deadline)
       if (policy.retentionSeconds) requireSafe(now() < retainUntil, "retention_expired")
       return answer
     }
@@ -2001,6 +2059,8 @@ var MiniADiscovery = (function() {
           }
           requireSafe(isString(p.goal) && p.goal.trim().length, "goal_required")
           // Redirect only the remaining, already authorised queue.
+          // Never dispatch a write planned for an earlier goal.
+          if (state.exploration?.next?.write) delete state.exploration.next
           state.goal = policy.exploration ? p.goal : acquisition.focus(policy, p.goal)
           var focus = state.goal.split(" ").filter(t => t.length > 1)
           var labels = {}
@@ -2083,8 +2143,7 @@ var MiniADiscovery = (function() {
     if (action === "resume") {
       var prior = current()
       requireSafe(!prior.trigger || !isDef(p.calls) || p.calls <= prior.limit, "invalid_limit")
-      var extend = !prior.budgetStop && prior.status === "completed" && prior.reason === "budget" && p.calls > prior.limit &&
-        !policy.requireApproval && now() < prior.deadline && !prior.publishPending && !(prior.publication && prior.publication.pending)
+      var extend = canExtend(policy, prior) && p.calls > prior.limit
       requireSafe(extend || prior.status === "paused" || prior.status === "running", "terminal_run")
       if (isDef(p.calls)) requireSafe(p.calls >= prior.calls && (!policy.requireApproval || p.calls <= prior.limit), "invalid_limit")
       requireSafe(!prior.reservation || prior.reservation.until < now(), "lease_active")
@@ -2095,7 +2154,15 @@ var MiniADiscovery = (function() {
     }
     var sources = p.sources || (prior && prior.sources) || (base && base.sources)
     if (policy.retentionSeconds) deadline = Math.min(deadline, retainUntil)
-    var plan = inventory(cfg, policy, deadline, false, sources, id)
+    var savedEvidence = p.reprocess ? base : prior?.exploration?.consolidation ? prior : __
+    if (savedEvidence) {
+      requireSafe(savedEvidence.exploration?.samples?.length && !savedEvidence.uncertain &&
+        (!p.reprocess || !base.reservation), "reprocess_unavailable")
+      if (p.reprocess) requireSafe(p.revision === reviewRevision(base), "revision_conflict")
+      checkWikiEvidence(cfg, policy, savedEvidence, deadline)
+    }
+    var plan = savedEvidence ? { tasks: [], tools: [], skipped: [], traffic: { requests: 0, sent: 0, received: 0 } } :
+      inventory(cfg, policy, deadline, false, sources, id)
     var key = function(t) { return t.source.id + "/" + t.rule.name }
     var goal = acquisition.focus(policy, isDef(p.goal) ? p.goal : (base && base.goal) || (prior && prior.goal) || "")
     if (policy.exploration) goal = isDef(p.goal) ? p.goal : (base && base.goal) || (prior && prior.goal) || ""
@@ -2109,13 +2176,18 @@ var MiniADiscovery = (function() {
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.source.wiki)
     var wikiRevision = wikiTasks.length ? sha256(JSON.stringify(wikiTasks.map(t => key(t) + t.revision).sort())) : __
+    if (savedEvidence) wikiRevision = savedEvidence.wikiRevision
     if (prior) requireSafe(prior.wikiRevision === wikiRevision, "wiki_refresh_required")
-    if (prior && prior.exploration) {
+    if (prior && prior.exploration && !savedEvidence) {
       var versions = plan.tools.map(t => [t.source, t.name, t.revision])
       requireSafe(JSON.stringify(prior.exploration.versions) === JSON.stringify(versions), "revision_changed")
     }
     maintenance.rank(tasks, base)
     var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision) : { count: 0, observations: [], pending: tasks }
+    if (p.reprocess) {
+      reuse.count = base.exploration.samples.length
+      reuse.observations = base.observations
+    }
     var byName = Object.create(null)
     tasks.forEach(t => byName[key(t)] = t)
     if (policy.exploration && p.incremental && base.wikiRevision === wikiRevision &&
@@ -2130,7 +2202,13 @@ var MiniADiscovery = (function() {
     }
     tasks = reuse.pending
     var queue = tasks.map(key)
-    if (policy.exploration && (plan.tools.length || wikiTasks.length)) queue.push("@explore")
+    // Blank goals and background refreshes never schedule a write-only exploration.
+    var directed = exploration.directed(goal, trigger)
+    // Reject an empty write-only start before reserving its ID, so a corrected goal can retry.
+    if (action === "start" && !trigger && !directed && !queue.length && plan.tools.length) {
+      requireSafe(plan.tools.some(t => !t.write), "goal_required")
+    }
+    if (savedEvidence || policy.exploration && (plan.tools.some(t => exploration.permitted(t, goal, trigger)) || wikiTasks.length)) queue.push("@explore")
     var proposal = action === "resume" ? __ : MiniADiscoveryPlanner.prepare(policy, tasks, goal)
     var planToken = String(java.util.UUID.randomUUID())
     var state = locked(policy, function() {
@@ -2142,11 +2220,13 @@ var MiniADiscovery = (function() {
         if (action === "refresh") {
           var last = current()
           requireSafe(last.started === base.started && last.status === "completed", "revision_conflict")
+          if (p.reprocess) requireSafe(reviewRevision(last) === p.revision, "revision_conflict")
           previous = last.previous || []
           previous.push({
             started: last.started, completed: last.completed, observations: last.observations,
             failures: last.failures, skipped: last.skipped, incomplete: last.incomplete,
-            unchecked: last.unchecked, assertions: last.assertions, changes: last.changes
+            unchecked: last.unchecked, assertions: last.assertions, changes: last.changes,
+            claimDiagnostics: last.exploration?.claims
           })
           if (policy.maintenance && policy.maintenance.runId === id) {
             previous = previous.filter(v => v.completed > now() - policy.maintenance.historySeconds * 1000).slice(-8)
@@ -2170,6 +2250,22 @@ var MiniADiscovery = (function() {
         // Approval suspends before any investigation. A fresh inventory
         // is mandatory when the operator accepts this exact generation.
         var waiting = policy.requireApproval && queue.length > 0
+        var investigation
+        if (policy.exploration) {
+          investigation = exploration.begin(base, reuse, sources, plan.tools, p.incremental, policy.explorer.label || policy.explorer.model)
+          if (p.reprocess) {
+            investigation.samples = base.exploration.samples
+            investigation.coverage = base.exploration.coverage
+            investigation.truncated = base.exploration.truncated
+            exploration.consolidate(investigation, true)
+            // A large inventory may take several separately confirmed budgets.
+            var phase = base.exploration.consolidation
+            if (phase && phase.cursor < phase.total) {
+              investigation.consolidation.cursor = phase.cursor
+              investigation.seen = base.exploration.seen
+            }
+          }
+        }
         return save(path, {
           approval: waiting ? planToken : __, reason: waiting ? "approval_required" : __,
           planning: planning, reservation: reservation, gap: base && base.gap, defer: p.defer,
@@ -2179,7 +2275,7 @@ var MiniADiscovery = (function() {
           budget: { workload: 0, responseBytes: 0, rows: 0, received: 0, childTokens: 0, childCost: 0 },
           corrections: corrections, freshSeconds: policy.freshSeconds, root: policy.root,
           wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint, queue: queue,
-          exploration: policy.exploration ? exploration.begin(base, reuse, sources, plan.tools, p.incremental, policy.explorer.label || policy.explorer.model) : __,
+          exploration: investigation,
           cursor: 0, status: waiting ? "paused" : "running", calls: 0, limit: cap, failures: 0, rounds: [],
           reused: reuse.count, observations: reuse.observations, questions: [], deadline: deadline, skipped: plan.skipped, incomplete: plan.skipped.map(item => item.source)
         })
@@ -2189,7 +2285,10 @@ var MiniADiscovery = (function() {
       requireSafe(s.approval === p.approval && s.started === prior.started, "revision_conflict")
       if (isDef(p.calls)) {
         requireSafe(s.limit === prior.limit && p.calls >= s.calls && (!s.trigger || p.calls <= s.limit), "revision_conflict")
-        if (p.calls > s.limit) requireSafe(s.queue.every(name => queue.includes(name)), "scope_changed")
+        if (p.calls > s.limit) {
+          var remainingQueue = savedEvidence ? s.queue.slice(s.cursor) : s.queue
+          requireSafe(remainingQueue.every(name => queue.includes(name)), "scope_changed")
+        }
         s.limit = p.calls
       }
       addTraffic(s, plan.traffic)
@@ -2286,6 +2385,7 @@ var MiniADiscovery = (function() {
           s.status = "completed"
           s.completed = now()
           s.reason = s.cursor >= s.queue.length ? "exhausted" : "budget"
+          if (s.reason === "exhausted" && s.exploration?.lastError) s.reason = "incomplete"
           if (!s.queue.length) s.reason = s.reused ? "unchanged" : "no_safe_tools"
           // A budget stop may leave a rival mapping unread. Restrict its
           // predicate without suppressing unrelated completed investigations.
@@ -2349,7 +2449,7 @@ var MiniADiscovery = (function() {
             if (task.action) {
               Object.assign(result, exploration.readTool(cfg, task, state.deadline, authorize, meter))
             } else {
-              if (!state.wikiModelCalls || state.wikiModelCalls === 1) {
+              if (!state.exploration.consolidation && (!state.wikiModelCalls || state.wikiModelCalls === 1)) {
                 result.similarities = exploration.similarities(cfg.discoveryIndex, state.exploration.samples, state.deadline)
                 state.exploration.similarities = result.similarities
               }
@@ -2358,10 +2458,11 @@ var MiniADiscovery = (function() {
             }
           }
         } catch (e) {
-          result.error = e.discoveryCode || "unavailable"
+          result.error = e.discoveryCode || (e.code === "mcp_tool_error" ? "mcp_tool_error" : "unavailable")
         }
         return result
       }
+      var recoveryDelay = 0
       var replies = batch[0].task.source.wiki ? batch.map(dispatch) : batch.length === 1 ? [dispatch(batch[0])] :
         coordinator.manager(batch.length).runDiscoveryBatch(batch, dispatch)
       locked(policy, function() {
@@ -2378,8 +2479,12 @@ var MiniADiscovery = (function() {
           requireSafe(reply.lease === s.reservation.leases[index], "lease_lost")
           var accepted = !!reply.rows && s.status !== "cancelled" && now() <= s.deadline
           if (task.adaptive && (s.status !== "running" || s.goal !== state.goal)) accepted = false
-          var uncertain = !!task.source.worker && !accepted && reply.error !== "worker_denied"
-          outcomes.push({ source: task.source, success: accepted, uncertain: uncertain })
+          var rejectedRead = task.repeatableRead && ["mcp_tool_error", "response_limit"].includes(reply.error)
+          var failedWrite = task.action?.write && !rejectedRead && reply.error !== "mcp_read_only"
+          var uncertain = (!!task.source.worker || !!failedWrite) && !accepted && reply.error !== "worker_denied"
+          // A metered model reply rejected by local validation is not a transport outage.
+          var responded = task.adaptive && !task.action && reply.meter.inputTokens > 0
+          outcomes.push({ source: task.source, success: accepted || responded, uncertain: uncertain })
           var before = s.observations.length
           var checks
           if (!accepted) {
@@ -2396,7 +2501,7 @@ var MiniADiscovery = (function() {
           }
           if (s.exploration && s.status === "running" && s.goal === state.goal) {
             if (reply.similarities) s.exploration.similarities = reply.similarities
-            exploration.accept(s, task, accepted ? reply : {})
+            exploration.accept(s, task, accepted ? reply : { error: reply.error, uncertain: uncertain, receivedBytes: reply.meter.received })
           }
           // Meter even rejected decisions once the gateway has reported valid usage.
           if (reply.meter.inputTokens) {
@@ -2409,20 +2514,31 @@ var MiniADiscovery = (function() {
             }
           }
           addTraffic(s, reply.meter)
+          // The adapter measures the envelope after receipt. Charge excess bytes before scheduling more work.
+          if (task.action && reply.error === "response_limit") {
+            s.budget.responseBytes += Math.max(0, reply.meter.received - (task.source.maxResponseBytes || 65536))
+          }
           s.budget.received += task.source.worker ? (reply.meter.sourceBytes || 0) : reply.meter.received
           maintenance.remember(s, policy, task, accepted)
           var after = documented(s)
           s.rounds.push({ source: task.source.id, tool: task.rule.name, ok: accepted, checks: checks,
-            route: task.source.worker ? "remote" : "local", error: reply.error,
+            route: task.source.worker ? "remote" : "local", error: reply.error, claims: accepted ? reply.claims : __,
             added: s.observations.length - before, gained: Object.keys(after).filter(id => !known[id]).length,
             lost: Object.keys(known).filter(id => !after[id]).length })
           known = after
         })
         if (!batch[0].task.source.wiki) coordinator.settle(win.ledger, token, outcomes)
+        // Respect the source cooldown before a corrective decision, outside the writer lock.
+        var first = batch[0].task
+        if (first.adaptive && !outcomes[0].success && s.cursor < s.queue.length && s.calls < s.limit) {
+          var retryAfter = win.ledger.sources[sha256(first.source.id)].retryAfter
+          recoveryDelay = Math.max(0, Math.min(retryAfter, s.deadline) - now())
+        }
         save(win.path, win.ledger)
         delete s.reservation
         save(path, s)
       })
+      if (recoveryDelay > 0) sleep(recoveryDelay)
     }
   }
 
@@ -2580,7 +2696,20 @@ var MiniADiscovery = (function() {
         settings.inspected = plan.inspected
         settings.pages = plan.pages
         settings.eligible = plan.tasks.map(t => t.source.id + "/" + t.rule.name)
-        settings.eligible = settings.eligible.concat(plan.tools.map(t => t.source + "/" + t.name))
+        // Preserve the grant list while excluding calls the scheduler cannot make with this goal.
+        var available = plan.tools.filter(t => exploration.permitted(t, p.goal))
+        settings.eligible = settings.eligible.concat(available.map(t => t.source + "/" + t.name))
+        if (available.length < plan.tools.length) {
+          var omission = exploration.directed(p.goal) ? "read_only_goal" : "goal_required"
+          settings.goalRequired = omission === "goal_required" && settings.eligible.length === 0
+          plan.inventory.forEach(function(item) {
+            if (!item.writes || !item.writes.length) return
+            var omitted = plan.tools.filter(t => t.source === item.source && !available.includes(t)).length
+            if (!omitted) return
+            item.eligible -= omitted
+            item.omitted[omission] = omitted
+          })
+        }
         settings.excluded = plan.inspected - settings.eligible.length
         settings.skipped = plan.skipped
         settings.inventory = plan.inventory
@@ -2590,7 +2719,7 @@ var MiniADiscovery = (function() {
         var assisted = plan.tasks.filter(t => t.page && t.source.model).slice(0, calls)
         settings.maxModelCalls = assisted.length + (proposal ? 1 : 0)
         settings.maxTokens = assisted.reduce((sum, t) => sum + t.source.model.inputTokens + t.source.model.outputTokens, proposal ? proposal.reserved : 0)
-        if (policy.explorer) {
+        if (policy.explorer && settings.eligible.length) {
           settings.maxCalls = calls
           settings.planningModel = policy.explorer.model
           var cost = policy.explorer.inputTokens + policy.explorer.outputTokens
@@ -2640,7 +2769,7 @@ var MiniADiscovery = (function() {
   }
 
   // Share the claim rules with revision-checked Wiki observations without granting transport access.
-  return { checkPrivate: ownerOnly, validateProfile: profile, execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask,
+  return { catalogIds: catalogIds, checkPrivate: ownerOnly, validateProfile: profile, execute: execute, defaults: defaults, worker: worker, maintain: maintain, advise: advise, checkTask: checkTask,
     reviewImport: reviewImport, assertions: assertions, claimId: claimId, typedEdge: typedEdge, investigationScope: investigationScope,
     workflow: workflow }
 })()

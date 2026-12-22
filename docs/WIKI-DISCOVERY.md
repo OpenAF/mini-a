@@ -34,13 +34,75 @@ failures, see the [phase 0 baseline](WIKI-DISCOVERY-BASELINE.md).
 ### Host setup and trust
 
 Use an indexed filesystem wiki with write access and a private managed directory.
-Supply the same named `mcp=` definitions to every process that uses the profile.
+For a profile shared across processes, supply the same named `mcp=` definitions
+with explicit Discovery grants to every process that uses the profile.
 The application reuses Mini-A's MCP client, credentials, transport, tool
 filters and cleanup. The browser cannot supply a connection command, URL or
-credentials. The host operator must independently verify a read-only account,
-public release, bounded work and zero charge before granting any tool. A tool
+credentials. For read-only exploration, verify the account is read-only.
+For all tools, independently verify public release, bounded work and zero charge. A tool
 annotation alone cannot grant access. Mini-A cannot attest the server's actual
 side effects. Use dedicated accounts and server-side limits.
+
+#### Configure a connection in Studio
+
+Studio also accepts a connection without an ID or a Discovery grant, for example
+`mcp='[(type: remote, url: "http://localhost:9999/mcp")]'`. Studio generates
+an ID when the supplied ID is missing or invalid. Without a launch grant, each
+wiki starts with `reads: []` and all four safeguards set to `false`.
+
+1. In **Discovery → Configure → Add source**, choose **MCP ·** followed by
+   the connection name and click **Add**. This opens the same picker as
+   **Autonomous exploration → Existing MCP connection**. You can inspect
+   schemas before setting up a model. **Template catalog** entries come from
+   `MINIA_DISCOVERY_CONNECTIONS` and use the separate template workflow.
+   Remove any unavailable catalog ID before saving a launch connection.
+2. Open **Discovery defaults → Review tools** to list schemas without calling
+   tools. Select the reviewed reads and check only the safeguards you verified.
+3. **Save defaults** applies immediately to this wiki. Studio stores the choices
+   privately under `studiohome`, bound to the wiki root and connection definition.
+   Changing the connection definition requires a new review. **Reset defaults**
+   clears all permissions and safeguards. Explicit `discovery` maps in `mcp=` remain
+   host-controlled.
+4. Use **Inspect tools** to select reads for the profile. Choose a model, authorize
+   sharing and **Save and activate**. After changing defaults, select tools again
+   and save the profile. Profile rollback does not roll back Studio defaults.
+
+#### Authorize automatic writes in Studio
+
+Write access starts disabled. Under **Discovery defaults → Review tools**,
+select **Allow automatic writes** for each intended tool. This clears the
+read-only account declaration. Keep the public release, server limits and
+zero-charge checks enabled. **Save defaults** asks you to confirm the tool
+names. Under **Inspect tools**, choose the entries marked **automatic write**,
+authorize sharing and **Save and activate**. Preview lists the write permissions
+without calling the tools.
+
+A model can now generate arguments and change or delete data **without a
+per-call prompt**. Restrict the account and server permissions to the intended
+operations. For example, `do-dml-statement` on `mcp-db` requires `rw=true`
+on that server and a database account with the necessary permissions. SQL
+tools can accept arbitrary statements within those permissions. For schema
+inspection alone, prefer the DB server's scoped `metadataonly=true` mode.
+
+Use a specific goal for a write. Blank goals and background maintenance skip
+every tool marked **automatic write**, even if it can also read. Preview shows
+these exclusions. If no eligible pages or read tools remain, starting without
+a goal returns `goal_required` without creating a run. Enter a goal and preview
+again, or keep a verified read tool in read mode for broad discovery.
+
+Each selected write tool gets one attempt per run generation, with one exception
+for tools that need generated arguments to read data. Discovery can call such a
+tool repeatedly with distinct inputs when the approved schema includes
+`readOnlyHint: true`, with no conflicting destructive or idempotence hints.
+The same connection, tool grant, schema and budget checks apply to every call.
+Including “read-only” in the goal excludes other write tools. Server hints
+cannot enforce read-only access. Use restricted credentials on the server.
+
+A new run or refresh can repeat a change. Check the external system after
+an uncertain result before starting again. To revoke access, uncheck the tool
+and save defaults, or use **Reset defaults**, then update the profile.
+
+#### Configure a connection at launch
 
 For example, the following JSON and SLON show the same launch definition.
 Substitute an existing server and the names of its reviewed read operations.
@@ -113,8 +175,47 @@ rounded up per call to the nearest microdollar. They cannot guarantee an
 external invoice or account for fees outside those rates. Use provider-side
 spend limits for billing enforcement.
 
-The model selects a read, asks to see another window of excerpts, or finishes
-with proposed claims. It can select objects discovered in earlier calls without
+In read-only exploration the model selects a read, browses saved results or
+finishes with proposed claims. For a multi-excerpt MCP result, Discovery sends
+the stored range, truncation flag and next unread excerpt ID. The model can
+page by ID or search the current result for literal text. A repeated successful
+read with unseen excerpts advances to the next saved page without calling the
+MCP again. Failed calls and mutations do not qualify. Only excerpts visible in
+the current model turn can support a new claim.
+
+These pages live in the run checkpoint and remain available on resume. The
+model cannot specify a filesystem path. Browsing uses the existing model-call,
+token and time budgets. The source response limit still applies before storage.
+Discovery retains up to 16 content blocks and 128 excerpts per accepted reply,
+subject to the 2,048-excerpt run limit. **Partial coverage** indicates omitted
+content. A smaller number of examined excerpts means some saved pages have
+yet to be shown to the model.
+
+When acquisition finishes with unread excerpts or no model relationships,
+Discovery reviews the saved evidence in a separate consolidation phase. The
+host selects up to 12 excerpts per batch within the model input limit. The
+model cannot request tools in this phase. Each turn consumes the existing
+call, time, token and cost budgets. The model must explain an empty result.
+Without that explanation, Studio marks an empty review **Incomplete**.
+
+**Run overview** reports proposed, accepted and rejected claims, with reasons
+such as duplicate evidence, a missing literal label or a reference outside the
+visible batch. Accepted model relationships are candidates. A valid citation
+establishes that the labels occur in the evidence. Review the relationship
+itself before relying on it. **History** retains the counts by generation.
+
+Use **Reprocess saved evidence** on a completed, settled run to review the
+saved excerpts with the same approved model, including runs saved before this
+feature. This confirmed action starts a new generation and budget. It preserves
+prior findings, corrections and original observation times, so old evidence
+can still be stale. It continues unfinished consolidation from the saved
+cursor or reviews the full set again after a completed pass. The original
+profile and wiki evidence must still be valid. It makes no MCP requests.
+For automation, pass `{"runId":"example","reprocess":true,"revision":"..."}`
+to `discovery.refresh` using the revision from `discovery.status`. The only
+optional parameter in this mode is a reduced `calls` ceiling.
+
+The model can select objects discovered in earlier calls without
 a predefined inventory. Arguments must match the pinned schema and a bounded
 selector subset. String selectors must be simple values from the schema or
 quoted JSON strings seen on the same connection. Free-form queries, executors,
@@ -913,6 +1014,12 @@ are available from the local console, WikiMan and the Studio administrator tab.
 * `maxRows` can lower the 100-row ceiling and never raises the three-row
   masked sample cap. `maxResponseBytes` lowers the 65536-byte ceiling for
   inventory and investigation. Oversize replies are discarded in full.
+  For an oversized adaptive MCP read, Studio shows the measured reply size
+  and the per-call limit. Discovery charges the excess bytes to the run and
+  can ask the model to request fewer fields or items, use a smaller page,
+  or finish with existing evidence. This uses the same correction and run
+  budgets. An oversized write receipt leaves the outcome uncertain and
+  stops exploration. Check the external system before starting another run.
   `perMinute` caps investigative reads. Inventory has separate bounds.
 * Omitted `retention` remains `permanent`. Set `none` to block collection.
   Unknown strings also deny collection. A numeric lifetime in seconds
@@ -974,7 +1081,7 @@ selects a fresh named run. The default ID is `default`.
 | status | Inspect budget, deadline, observations, pending questions and publication. |
 | pause, resume, cancel | Use another process while a call is running. Pause allows an in-flight reply to finish. Cancel discards it. Resume keeps the original deadline. |
 | redirect, clarify | Set goal and optionally calls for an active queue. Clarify can also defer a question. Use refresh for a new investigation. |
-| refresh | Full or incremental recheck with a new run budget, retaining up to eight prior generations. |
+| refresh | Full or incremental recheck, or saved evidence review with `reprocess` and `revision`. Uses a new budget and retains up to eight prior generations. |
 | query | Filter by domain, source, subject, predicate, object, id or evidence. Use offset and limit for paging and asOf for epoch milliseconds. |
 | correct | Provide claim ID, reviewer and proposed identifier value to quarantine a claim. |
 | review | Provide claim ID, reviewer and decision dismissed or sustained. A sustained dispute stays quarantined. Reviewer names are operator-supplied. |
@@ -1031,10 +1138,27 @@ The single-run STDIO servers do not expose listing or deletion.
 - **Sources** lists the local profile. Select sources, optionally enter a goal
   and choose **Preview sources**. Review eligible reads, exclusions and limits.
   Choose **Start discovery** and confirm. Changing the selection clears the preview.
+  When a permitted **Goal model** is available, **Suggest goal** makes one
+  separate request to the selected `OAF_LC_MODEL` or `OAF_MODEL`. The request
+  allows up to 2,048 output tokens including reasoning, subject to any lower
+  provider setting. The editable goal is limited to 512 characters. Studio shares
+  the selected IDs, kinds, domains, wiki scope, tool names and write permissions.
+  It reads no pages and calls no MCP tools. **Use goal** replaces the draft
+  without starting a run or changing the investigation model.
 - **Run overview** shows progress, findings and calls used. Answer or defer
   pending questions here. Expand **Investigations and provisional gains** for
   changes by round. Calls per current fact includes failed calls. Reused
   evidence may contribute facts without new calls. Prices are unknown.
+  Use **Resume run** for paused work. If the run reached a reduced call limit
+  and is still eligible, raise **New maximum calls** before the deadline.
+  When the queue is exhausted, use **Refresh evidence** to check for changes
+  or **New run** to investigate another goal.
+  **Incomplete** means exploration stopped after an unresolved error. Expand
+  **Investigations and provisional gains** to see which call failed. Discovery
+  can ask the model for up to two corrections per generation within the original
+  limits. A correction can choose another tool or different inputs. Failed
+  requests are never replayed automatically, and their errors are excluded
+  from evidence. Check for external changes before rerunning a write.
 - **Findings** lets you browse claims or ask a question. Choose the **Evidence**
   layer for citations or **Uncertain claims** for hypotheses and disputes.
   **Advanced options** holds filters, workflow lookup and JSON parameters.
@@ -1298,7 +1422,11 @@ To inspect one assertion pass its `id`. To find claims citing or contesting
 one observation pass its ID in `evidence`. Use `discovery.history` with
 `id` to filter the transition log. The current snapshot is still reported.
 An optional `asOf` uses epoch milliseconds. Current access and corrections
-apply even when reading old evidence. Retrieval has no planner, network,
+apply even when reading old evidence. A model relationship becomes visible
+once it has been recorded and both supporting observations are available.
+Its freshness is measured from the older observation. Historical citations
+whose pages no longer match their indexed revisions require a refresh.
+Retrieval has no planner, network,
 index build or embedding step.
 
 The [Studio Ontology tab](WIKI-STUDIO.md#ontology) uses two optional forms of

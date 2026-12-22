@@ -291,6 +291,27 @@
       equal(answer.claims.some(c => c.state === "disputed"), true)
       equal(answer.claims.some(c => c.predicate === "references"), true)
       equal(answer.evidence.every(o => o.passage.passageId && o.line && o.page && o.revision ? true : false), true)
+      // Exercise older paired observations and newly recorded availability through the query API.
+      var profile = service.manage(cfg, { action: "get" }).profile
+      var path = profile.store + "/" + sha256(root + "/native") + ".json"
+      var original = io.readFileString(path)
+      try {
+        var saved = JSON.parse(original)
+        var first = saved.started + 1
+        var paired = saved.observations.find(o => o.subject === "Draft")
+        paired.observed = first
+        paired.witness = Object.assign({}, paired, { observed: first + 1 })
+        io.writeFileString(path, JSON.stringify(saved))
+        equal(run("query", { asOf: first }).claims.some(c => c.subject === "Draft"), false)
+        equal(run("query", { asOf: first + 1 }).claims.some(c => c.subject === "Draft"), true)
+        paired.availableAt = first + 2
+        io.writeFileString(path, JSON.stringify(saved))
+        equal(run("query", { asOf: first + 1 }).claims.some(c => c.subject === "Draft"), false)
+        equal(run("query", { asOf: first + 2 }).claims.some(c => c.subject === "Draft"), true)
+      } finally {
+        io.writeFileString(path, original)
+      }
+
       io.writeFileString(root + "/nested/Step.md", "# Steps\n\nDraft precedes Review\n")
       io.rm(root + "/Map.md")
       equal(run("query").error, "wiki_refresh_required")
@@ -298,6 +319,23 @@
       var refreshed = run("refresh", { incremental: true })
       equal(refreshed.reused, 1)
       equal(run("query").claims.some(c => c.object === "Send" || c.subject === "A"), false)
+      var withdrawn = answer.claims.find(c => c.object === "Send")
+      var detail = run("query", { view: "ontology", browse: "detail", id: withdrawn.id })
+      equal(detail.error, "wiki_refresh_required")
+
+      io.writeFileString(root + "/Origin.md", "# Origin\n\nOrigin requires Review\n\n[Future](Future.md)\n")
+      index()
+      run("refresh", { incremental: true })
+      equal(run("query").claims.some(c => c.predicate === "references" && c.object === "Future"), false)
+      io.writeFileString(root + "/Future.md", "# Future\n")
+      index()
+      run("refresh", { incremental: true })
+      equal(run("query").claims.some(c => c.predicate === "references" && c.object === "Future"), true)
+      io.rm(root + "/Future.md")
+      index()
+      run("refresh", { incremental: true })
+      equal(run("query").claims.some(c => c.predicate === "references" && c.object === "Future"), false)
+      io.rm(root + "/Origin.md")
       reset()
     })
 

@@ -12,7 +12,7 @@ help:
     Ontology tab: wikiontology=true (add wikidiscoverygaps=review for investigations).
   expects:
   - name     : mcp
-    desc     : "Mini-A MCP connection or array in JSON or SLON, available in Sources → Add source"
+    desc     : "Mini-A MCP connection or array in JSON or SLON, available in Sources → Add source and Discovery → Configure (reads disabled until authorized)"
     mandatory: false
   - name     : studiohome
     desc     : "Directory for Studio state, registry, jobs, backups and audit logs (default: ~/.openaf-mini-a/wiki-studio)"

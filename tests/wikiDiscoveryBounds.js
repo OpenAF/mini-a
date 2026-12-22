@@ -59,7 +59,8 @@ var edges = []
 graph._semanticByPage = { guide: edges }
 graph._state = { nodes: { "doc:guide": { props: { hash: "h", revision: "r" } }, a: { props: { name: "Alpha" } } } }
 for (var i = 0; i < 128; i++) {
-  edges.push({ props: { method: "deterministic", revision: "r" } })
+  edges.push({ type: "MENTIONS", from: "doc:guide", to: "a", props: { method: "deterministic", page: "guide",
+    revision: "r", sourceHash: "h", evidenceLayer: "grounded", evidence: {} } })
 }
 edges.push({ props: { method: "model", page: "guide", revision: "r", sourceHash: "old",
   evidenceLayer: "grounded", evidence: {} } })
@@ -69,4 +70,41 @@ for (var j = 0; j < 129; j++) {
 }
 var relations = graph.groundedRelations("guide", "r")
 expect(relations.length === 128 && relations[0].left === "Alpha", "relationship limit")
+var mentions = graph.groundedRelations("guide", "r", true)
+expect(mentions.length === 128 && mentions.every(edge => edge.type === "MENTIONS"), "independent mention limit")
+
+// Reusing a truncated page must keep coverage incomplete across refreshes.
+var sample = { source: "wiki", page: "guide", revision: "r", observed: now() }
+var reuse = { observations: [sample], pending: [] }
+var pageTask = { source: { id: "wiki" }, page: { path: "guide", revision: "r", passageIds: ["p"] },
+  samples: [sample], truncated: true }
+var base = { exploration: MiniADiscoveryExploration.begin(__, reuse, [], [], false, "example"),
+  sources: [], goal: "g", reason: "exhausted", freshSeconds: 600 }
+MiniADiscoveryExploration.accept(base, pageTask, {})
+for (var refresh = 0; refresh < 2; refresh++) {
+  base.exploration = MiniADiscoveryExploration.begin(base, reuse, [], [], true, "example")
+  base.exploration.seen = [0]
+  expect(base.exploration.samples.length === 1 && base.exploration.truncated, "truncated page reuse")
+  expect(!MiniADiscoveryExploration.unchanged(base, { tools: [], skipped: [] }, reuse, [], "g", 600), "incomplete coverage")
+}
+base.exploration = MiniADiscoveryExploration.begin(base, { observations: [], pending: [] }, [], [], true, "example")
+pageTask.truncated = false
+MiniADiscoveryExploration.accept(base, pageTask, {})
+base.exploration.seen = [0]
+expect(MiniADiscoveryExploration.unchanged(base, { tools: [], skipped: [] }, reuse, [], "g", 600), "complete replacement")
+
+// A truncated tool response cannot be treated as a successful cached read.
+var tool = { source: "remote", name: "lookup", revision: "v1" }
+var toolTask = { adaptive: true, action: { source: tool.source, name: tool.name, version: tool.revision, signature: "request" } }
+var emptyReuse = { observations: [], pending: [] }
+base.exploration = MiniADiscoveryExploration.begin(__, emptyReuse, [], [tool], false, "example")
+base.queue = []
+MiniADiscoveryExploration.accept(base, toolTask, { rows: [], samples: [], truncated: true, finish: true })
+for (var retry = 0; retry < 2; retry++) {
+  base.exploration = MiniADiscoveryExploration.begin(base, emptyReuse, [], [tool], true, "example")
+  expect(base.exploration.truncated && base.exploration.history.length === 0, "truncated tool reuse")
+}
+MiniADiscoveryExploration.accept(base, toolTask, { rows: [], samples: [], finish: true })
+expect(!base.exploration.truncated, "complete tool response clears truncation")
+
 print("Discovery bounds PASS")

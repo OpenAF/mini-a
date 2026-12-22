@@ -1,4 +1,5 @@
 loadLib(__miniAPath("js/wiki/mini-a-ingest-mcp.js"))
+loadLib(__miniAPath("js/core/mini-a-mcp-helpers.js"))
 // Studio opens only server-configured MCP connections, on explicit requests.
 
 // Keep display metadata on one line and short enough for the connection picker.
@@ -29,6 +30,50 @@ WikiStudio.mcpConnectionLabel = function(entry, index) {
   }
   if (id && detail && id !== detail) return id + " · " + detail
   return id || detail || "Connection " + (index + 1)
+}
+
+// Keep Studio approvals separate from Sources and bind them to this wiki and launch definition.
+WikiStudioServer.prototype.discoveryConnections = function(w, update) {
+  var home = this.config.home
+  var flags = ["readOnly", "publicRelease", "enforcedLimits", "zeroCost"]
+  var entries = Object.values(this.mcpConnections || {}).map(function(item) {
+    var config = clone(item.config)
+    var binding = WikiStudio.hash(__miniAMcpStable(config))
+    var generated = !MiniADiscoveryPolicy.identifier(config.id)
+    if (generated) config.id = "mcp-" + binding.slice(0, 16)
+    var entry = { config: config, label: item.label, generated: generated }
+    // Explicit host grants, including denials and root restrictions, remain authoritative.
+    if (Object.prototype.hasOwnProperty.call(config, "discovery")) return entry
+    var path = home + "/discovery-" + WikiStudio.hash(JSON.stringify([w.root, binding])) + ".json"
+    var saved = WikiStudio.json(path, { revision: WikiStudio.hash(path), defaults: {
+      reads: [], readOnly: false, publicRelease: false, enforcedLimits: false, zeroCost: false
+    } })
+    if (update && update.connection === config.id) {
+      if (saved.revision !== update.revision) throw { discoveryCode: "revision_conflict" }
+      saved = { revision: WikiStudio.id(), defaults: update.defaults }
+    }
+    // A write grant must be explicit, disjoint from reads and independently confirmed.
+    var defaults = saved.defaults
+    if (!isMap(defaults) || Object.keys(defaults).some(k => !flags.includes(k) && !["reads", "writes"].includes(k)) ||
+        !flags.every(k => isBoolean(defaults[k])) || !isArray(defaults.reads) ||
+        isDef(defaults.writes) && !isArray(defaults.writes)) throw { discoveryCode: "invalid_defaults" }
+    var writes = defaults.writes || []
+    var names = defaults.reads.concat(writes)
+    if (names.length > 64 || !names.every((name, i) => isString(name) && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/.test(name) &&
+        names.indexOf(name) === i) || writes.length && defaults.readOnly) throw { discoveryCode: "invalid_defaults" }
+    if (update && update.connection === config.id && writes.length && update.confirmWrites !== true) {
+      throw { discoveryCode: "write_confirmation_required" }
+    }
+    config.discovery = Object.assign({ roots: [w.root] }, defaults)
+    entry.settings = saved
+    entry.save = () => WikiStudio.atomic(path, saved)
+    return entry
+  })
+  if (!update) return entries
+  var matches = entries.filter(entry => entry.config.id === update.connection)
+  if (matches.length !== 1 || !matches[0].save) throw { discoveryCode: "scope_denied" }
+  matches[0].save()
+  return matches[0].settings
 }
 
 // Build the launch catalog without initializing a connection.

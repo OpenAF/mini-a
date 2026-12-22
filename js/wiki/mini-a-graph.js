@@ -1026,16 +1026,18 @@ MiniAWikiGraph.prototype._currentEvidence = function(edge) {
 }
 
 // Read a bounded set of local relationships and endpoint names under one shared reader lock.
-MiniAWikiGraph.prototype.groundedRelations = function(path, revision) {
+MiniAWikiGraph.prototype.groundedRelations = function(path, revision, mentions) {
   var edges = this._semanticByPage[path] || []
   var nodes = this._state.nodes
   var current = []
 
-  // Deterministic mentions and stale assertions do not consume the model relationship limit.
+  // Each category has its own limit and shares the current evidence checks.
   for (var i = 0; i < edges.length && current.length < 128; i++) {
     var edge = edges[i]
     var props = edge.props
-    if (props.method !== "model" || props.revision !== revision || props.supports || !this._currentEvidence(edge)) continue
+    var eligible = mentions === true ? props.method === "deterministic" && edge.type === "MENTIONS" &&
+      edge.from === "doc:" + path : props.method === "model"
+    if (!eligible || props.revision !== revision || props.supports || !this._currentEvidence(edge)) continue
     current.push({ from: edge.from, to: edge.to, type: edge.type, props: props,
       left: nodes[edge.from]?.props.name, right: nodes[edge.to]?.props.name })
   }

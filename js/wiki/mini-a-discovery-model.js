@@ -136,7 +136,7 @@ var MiniADiscoveryModel = (function() {
     var content = isString(result.response) ? __miniACleanCodeBlocks(result.response) : JSON.stringify(result.response)
     check(isString(content) && content.length <= 16384, "invalid_decision")
     meter.received = af.fromString2Bytes(content).length
-    return { content: content, input: usage.input, output: usage.output }
+    return { content: content, input: usage.input, output: usage.output, outputLimit: cap }
   }
 
   // Round reservations up to whole microdollars so fractional prices cannot exceed the configured ceiling.

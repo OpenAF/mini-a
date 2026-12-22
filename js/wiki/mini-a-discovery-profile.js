@@ -370,8 +370,8 @@ var MiniADiscoveryProfile = (function() {
     if (!files || cfg.backend && cfg.backend !== "fs") fail("operator_managed")
     var access = new MiniAFileAccess(cfg.fileallow)
     if (!access.allows(root) || !access.allows(directory()) || Object.keys(files).some(k => !access.allows(files[k]))) fail("scope_denied")
-    if (request.action === "catalog") return MiniADiscoveryExploration.catalog(cfg, request.connection)
-    var saving = ["save", "rollback"].includes(request.action)
+    if (request.action === "catalog") return MiniADiscoveryExploration.catalog(cfg, request.connection, request.review)
+    var saving = ["save", "rollback", "saveDefaults"].includes(request.action)
     var lock
     try {
       if (saving) {
@@ -386,7 +386,13 @@ var MiniADiscoveryProfile = (function() {
         wiki: { scope: "all", links: true, statements: true, modelAssistance: "off" } })
       if (current.audience !== "public" && !cfg.discoveryOwner) fail("scope_denied")
       var revision = active ? sha256(io.readFileString(files.file)) : "new"
-      if (saving && revision !== request.revision) fail("revision_conflict")
+      if (saving && request.action !== "saveDefaults" && revision !== request.revision) fail("revision_conflict")
+      // Serialize admin changes with profile updates and active run reservations.
+      if (request.action === "saveDefaults") {
+        if (!cfg.saveDiscoveryDefaults || current.audience !== "public") fail("scope_denied")
+        latest(files.store, true)
+        return cfg.saveDiscoveryDefaults(request)
+      }
       var candidate = request.profile || current
       if (request.action === "rollback") candidate = read(files.previous)
       if (isDef(request.content)) {
@@ -432,7 +438,9 @@ var MiniADiscoveryProfile = (function() {
         replace(files.file, content)
         revision = sha256(content)
       }
-      return { active: active || saving, revision: revision, rollback: io.fileExists(files.previous),
+      var catalogIds
+      if (request.action === "get" && cfg.studioBinding) catalogIds = MiniADiscovery.catalogIds(current, access)
+      return { catalogIds: catalogIds, active: active || saving, revision: revision, rollback: io.fileExists(files.previous),
         binding: cfg.studioBinding, last: last, profile: candidate, changes: changes, comparison: comparison, content: request.format === "yaml" ? af.toYAML(candidate) : content }
     } finally {
       if (lock) lock.release()
