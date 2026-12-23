@@ -1,5 +1,5 @@
 // Build the allowlist from the server's original descriptors, before Advanced overrides or plugin discovery.
-function MiniAWebMcpHeaders(args) {
+function MiniAWebMcpHeaders(args, storage) {
   var names = args.mcpheaders.split(",")
     .map(name => name.trim().toLowerCase())
     .filter((name, index, list) => name.length > 0 && list.indexOf(name) === index)
@@ -19,7 +19,7 @@ function MiniAWebMcpHeaders(args) {
   var reserved = /^(mcp-|hitl-|x-mini-a-|proxy-|sec-|content-)|^(host|connection|accept|accept-encoding|transfer-encoding|upgrade|te|trailer|expect|keep-alive|last-event-id|__proto__|constructor|prototype)$/
   names.forEach(function(name) {
     if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name) || reserved.test(name)) throw new Error("Invalid or reserved mcpheaders name")
-    if (name === global.__memorysessionheader) throw new Error("mcpheaders cannot include memorysessionheader")
+    if (name === global.__memorysessionheader || storage && storage.reserved.includes(name)) throw new Error("Reserved MCP request header")
   })
 
   // Foreground init and prewarm round-trip the mcp argument through SLON during job path resolution.
@@ -33,9 +33,15 @@ function MiniAWebMcpHeaders(args) {
 
   // Keep a UUID-specific verifier alongside persistent storage, never the gateway credentials.
   var advanced = global.__advanced
-  var persistent = isDef(advanced) || global.__usehistory || toBoolean(args.historyvm) || toBoolean(args.historyvmshadow) || toBoolean(args.webartifacts)
-  var directory = (advanced ? advanced.root : global.__historypath) + "/.mcp-owners"
+  var persistent = storage || isDef(advanced) || global.__usehistory || toBoolean(args.historyvm) || toBoolean(args.historyvmshadow) || toBoolean(args.webartifacts)
+  var directory = storage ? storage.directory : (advanced ? advanced.root : global.__historypath) + "/.mcp-owners"
+  var lock = storage ? new java.util.concurrent.locks.ReentrantLock() : global.__sessionLock
   if (persistent) io.mkdir(directory)
+
+  // Use one canonical session key for an explicitly hosted Discovery session.
+  function valid(uuid) {
+    return storage ? isString(uuid) && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(uuid) : global._mini_a_web_isValidUuid(uuid)
+  }
 
   // A missing verifier must never allow adoption of pre-existing journals or conversations.
   function retained(uuid) {
@@ -52,17 +58,35 @@ function MiniAWebMcpHeaders(args) {
   }
 
   // Check other sessions without creating bindings or exposing their existence in history lists.
-  function owns(uuid, values, create) {
-    if (!global._mini_a_web_isValidUuid(uuid)) return false
-    if (!persistent) return true
+  function owner(uuid, values, create) {
+    if (!valid(uuid)) return
+    if (!persistent) return create ? genUUID() : true
     var path = directory + "/" + uuid.toLowerCase()
     var digest = sha384(JSON.stringify([uuid, names.slice().sort().map(name => [name, values[name]])]))
-    if (io.fileExists(path)) return io.readFileString(path) === digest
-    if (!create || retained(uuid)) return false
+    if (io.fileExists(path)) {
+      var record = io.readFileString(path).split("\n")
+      if (record[0] !== digest) return
+      if (!create) return true
+      if (record[1]) return record[1]
+
+      // Give a legacy verifier a durable scope without replacing its ownership record.
+      var legacyScope = path + ".scope"
+      if (!io.fileExists(legacyScope)) {
+        try {
+          java.nio.file.Files.write(java.nio.file.Paths.get(legacyScope), new java.lang.String(genUUID()).getBytes("UTF-8"),
+            java.nio.file.StandardOpenOption.CREATE_NEW)
+        } catch (e) {
+          if (!io.fileExists(legacyScope)) throw e
+        }
+      }
+      return io.readFileString(legacyScope) || __
+    }
+    if (!create || !storage && retained(uuid)) return
 
     // Exclusive creation also protects two web processes sharing a history directory.
-    java.nio.file.Files.write(java.nio.file.Paths.get(path), new java.lang.String(digest).getBytes("UTF-8"), java.nio.file.StandardOpenOption.CREATE_NEW)
-    return true
+    var scope = genUUID()
+    java.nio.file.Files.write(java.nio.file.Paths.get(path), new java.lang.String(digest + "\n" + scope).getBytes("UTF-8"), java.nio.file.StandardOpenOption.CREATE_NEW)
+    return scope
   }
 
   // OpenAF clones plain REST maps (including functions) but retains class instances.
@@ -87,44 +111,71 @@ function MiniAWebMcpHeaders(args) {
   if (!isFunction(clone(new RequestOptions({}, {})).login)) throw new Error("Cannot restrict MCP redirects")
 
   // Keep the values private to the client factory. Never add them to agent arguments or tool metadata.
-  function binding(values) {
+  function binding(uuid, values, scope) {
     var client = {
       matches: function(candidate) {
         return names.every(name => values[name] === candidate[name])
       },
-      transport: function(config, options) {
-        if (!remote(config) || allowed.indexOf(__miniAMcpStable(config)) < 0) return
+      transport: function(config, options, discovery) {
+        if (!client.transport.accepts(config)) return
+        if (discovery) {
+          var uri = new java.net.URI(config.url)
+          if (!uri.getHost() || uri.getRawUserInfo() !== null || uri.getRawFragment() !== null ||
+              options.url !== config.url || __miniAMcpType(options) !== __miniAMcpType(config)) return
+          delete options.__oauthClient
+        }
         var http = Object.assign({}, options.options)
         // OpenAF can generate an additional Authorization header from bearer, OAuth or Basic options.
-        if (names.indexOf("authorization") >= 0) {
+        if (discovery || names.indexOf("authorization") >= 0) {
           delete options.auth
           delete http.auth
           delete http.login
           delete http.pass
         }
+        // A custom HTTP client must not add service credentials or disable redirect protection.
+        if (discovery) delete http.httpClient
         var headers = {}
         Object.keys(http.requestHeaders || {}).forEach(function(key) {
           var name = key.toLowerCase()
+          if (discovery && __miniAMcpSensitiveHeader.test(name)) return
           if (name !== "hitl-approval-id" && names.indexOf(name) < 0) headers[key] = http.requestHeaders[key]
         })
         Object.assign(headers, values)
         // $mcp and $jsonrpc assign their validated options back before every request.
         Object.defineProperty(options, "options", {
           enumerable: true,
-          get: function() { return new RequestOptions(http, headers, config.url) },
+          get: function() {
+            if (discovery && !client.transport.scope()) throw new Error("MCP authorization expired")
+            return new RequestOptions(http, headers, config.url)
+          },
           set: function() {}
         })
         if (__miniAMcpType(config) === "streamable-http") options.type = "remote"
         return names
       }
     }
-    client.transport.owns = function(id) { return owns(id, values, false) }
+    client.transport.owns = function(id) { return isDef(owner(id, values, false)) }
+    client.transport.accepts = function(config) {
+      return remote(config) && allowed.indexOf(__miniAMcpStable(config)) >= 0
+    }
+    // The scope is an opaque identifier, never an input or a credential.
+    client.transport.scope = function() {
+      if (storage || sessions[uuid] === client) return scope
+    }
+    client.transport.containsCredentials = function(data) {
+      var encoded = JSON.stringify(data) || ""
+      return names.some(function(name) {
+        var value = values[name]
+        var secret = value.replace(/^Bearer\s+/i, "")
+        return encoded.indexOf(JSON.stringify(secret).slice(1, -1)) >= 0
+      })
+    }
     return client
   }
 
   // Reject ambiguous or incomplete requests before reserving any external resources.
   function bind(uuid, headers) {
-    if (!global._mini_a_web_isValidUuid(uuid)) throw new Error("Invalid session id")
+    if (!valid(uuid)) throw new Error("Invalid session id")
     var values = {}
     Object.keys(headers || {}).forEach(function(key) {
       var name = key.toLowerCase()
@@ -134,18 +185,24 @@ function MiniAWebMcpHeaders(args) {
       values[name] = value.trim()
     })
     if (names.some(name => !values[name])) throw new Error("Missing required MCP request header")
-    global.__sessionLock.lock()
+    lock.lock()
     try {
+      if (storage) {
+        var verified = owner(uuid, values, true)
+        if (!verified) throw new Error("MCP identity changed. Start a new session.")
+        return binding(uuid, values, verified).transport
+      }
       if (sessions[uuid]) {
         if (!sessions[uuid].matches(values)) throw new Error("MCP identity changed. Start a new session.")
       } else {
-        if (!owns(uuid, values, true)) throw new Error("MCP identity changed. Start a new session.")
-        sessions[uuid] = binding(values)
-        global.__lastActivity[uuid] = Date.now()
+        var scope = owner(uuid, values, true)
+        if (!scope) throw new Error("MCP identity changed. Start a new session.")
+        sessions[uuid] = binding(uuid, values, scope)
+        if (!storage) global.__lastActivity[uuid] = Date.now()
       }
       return sessions[uuid].transport
     } finally {
-      global.__sessionLock.unlock()
+      lock.unlock()
     }
   }
 
@@ -157,12 +214,12 @@ function MiniAWebMcpHeaders(args) {
       return sessions[uuid] && sessions[uuid].transport === transport
     },
     forget: function(uuid) {
-      global.__sessionLock.lock()
+      lock.lock()
       try {
-        if (global.__sseQueues) delete global.__sseQueues[uuid]
+        if (!storage && global.__sseQueues) delete global.__sseQueues[uuid]
         delete sessions[uuid]
       } finally {
-        global.__sessionLock.unlock()
+        lock.unlock()
       }
     }
   }

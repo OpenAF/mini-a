@@ -656,6 +656,23 @@ different inputs on successive calls. Restrict permissions on the server.
 For model-guided discovery across the wiki and MCP connections, see
 [Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
 
+Behind an authenticated gateway, set `mcpheaders=X-Gateway-Credential` to
+require that header for Discovery. Configure the gateway to replace any
+client-supplied values for the configured headers and
+`X-Mini-A-Session-Id` with its own credential values and a stable lowercase
+session UUID. The MCP server must accept the configured gateway headers. Studio
+uses its own `Authorization` header for the administrator sign-in.
+
+Gateway mode forwards credentials to explicit HTTP connections from `mcp=`.
+It keeps managed profiles, tool grants, approvals and run evidence in the
+verified session's scope. Use the same session UUID and credentials to resume.
+A changed identity needs its own session and grants. Scoped evidence stays in
+Discovery and carries an opaque `authorizationScope`. Publication, ontology
+merging and remote Discovery workers do not receive that evidence or the
+session's credentials. The existing model recipient consent still applies.
+When the host requires per-action HITL review, that review is required in
+addition to any run approval.
+
 Register the wiki with write access. Open **Discovery → Configure**, keep
 **Current wiki**, select the scope and exclusions, and review execution limits.
 Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**

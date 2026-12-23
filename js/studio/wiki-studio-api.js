@@ -20,7 +20,7 @@ WikiStudioServer.prototype.auth = function(headers, method) {
   return "admin"
 }
 // Use the same host registry for the navigation check, profiles, runs and answers.
-WikiStudioServer.prototype.discoveryRunner = function(w) {
+WikiStudioServer.prototype.discoveryRunner = function(w, req) {
   var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
   if (this.config.ontologyAdvisor && w.access === "rw") {
     runner.args.wikiontologyadvisor = true
@@ -28,8 +28,22 @@ WikiStudioServer.prototype.discoveryRunner = function(w) {
     if (!this.advisorSessions[w.id]) this.advisorSessions[w.id] = {}
     runner.advisorSession = this.advisorSessions[w.id]
   }
+  var authorization
+  if (req && this.discoveryMcpHeaders) {
+    try {
+      authorization = this.discoveryMcpHeaders.bind(req.headers["x-mini-a-session-id"], req.headers)
+    } catch (e) {
+      WikiStudio.fail(403, "mcp_auth_required", "Discovery requires the configured MCP headers and the original session identity")
+    }
+    WikiStudio.assert(!authorization.containsCredentials(req.body), 400, "mcp_sensitive_input", "Discovery inputs must exclude MCP credentials")
+  }
+  runner.discoveryAuthorization = authorization
+  if (this.discoveryReview) {
+    runner.discoveryReview = pending => this.discoveryReview(pending, authorization && authorization.scope())
+  }
   runner.discoveryOptions = () => this.config.mcpOptions
-  runner.discoveryMcp = () => this.discoveryConnections(w)
+  runner.discoveryMcp = () => this.discoveryConnections(w, __, authorization)
+  runner.saveDiscoveryDefaults = update => this.discoveryConnections(w, update, authorization)
   return runner
 }
 
@@ -241,16 +255,18 @@ WikiStudioServer.prototype.dispatch = function(req) {
         WikiStudio.authorize(role, "admin", w)
         this.assertIdle(w.id, false)
       }
+      var profileRunner = this.discoveryRunner(w, req)
       try {
         loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
-        var cfg = this.discoveryRunner(w).targetConfig()
+        var cfg = profileRunner.targetConfig()
         cfg.studioBinding = { wikiId: w.id, home: c.home }
-        cfg.saveDiscoveryDefaults = update => this.discoveryConnections(w, update)
         return MiniADiscoveryProfile.manage(cfg, body)
       } catch (e) {
         // Keep transport failures actionable without exposing server responses or credentials.
         if (body.action === "catalog" && isDef(body.connection)) {
           var messages = {
+            mcp_auth_required: "This connection is outside the verified gateway session's MCP configuration.",
+            mcp_sensitive_result: "The MCP server returned credential material. Check the server response.",
             mcp_unavailable: "Cannot list tools. Check that the MCP server is running and accessible from Studio, then retry.",
             mcp_timeout: "Listing tools timed out. Check the MCP server and retry.",
             mcp_busy: "Another MCP operation is running. Retry when it finishes.",
@@ -302,7 +318,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       this.registry.verify(w)
       WikiStudio.fields(body, ["params", "confirm"])
       WikiStudio.assert(isMap(body.params), 400, "invalid_parameters", "Provide a parameters object")
-      var runner = this.discoveryRunner(w)
+      var runner = this.discoveryRunner(w, req)
       if (p[5] === "import") {
         WikiStudio.authorize(role, "admin", w)
         this.assertIdle(w.id, false)

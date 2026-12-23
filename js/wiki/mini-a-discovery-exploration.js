@@ -99,16 +99,49 @@ var MiniADiscoveryExploration = (function() {
     return cfg.discoveryMcp().filter(entry => entry && identifier(entry.config.id))
   }
 
+  // Use only authority established by the host. A revoked binding cannot read saved evidence.
+  function authorizationScope(cfg) {
+    if (!cfg.discoveryAuthorization) return
+    var scope = cfg.discoveryAuthorization.scope()
+    check(identifier(scope), "mcp_auth_required")
+    return scope
+  }
+
+  // Load per-action review on demand without initializing an agent or model.
+  function reviewer(cfg, rules) {
+    if (cfg.discoveryReviewer) return cfg.discoveryReviewer
+    var options = cfg.discoveryOptions && cfg.discoveryOptions() || {}
+    if (!isDef(options.hitl) || String(options.hitl).toLowerCase() === "off") return
+    if (typeof MiniA !== "function") loadLib(__miniAPath("js/core/mini-a.js"))
+    var agent = Object.create(MiniA.prototype)
+    var access = new MiniAFileAccess(options.fileallow)
+    agent._filePath = path => access.assert(path)
+    agent._trace = function() {}
+    agent.fnI = function() {}
+    agent._initHitl(options)
+    agent._policyRuntime = rules
+    if (cfg.discoveryReview) agent.setHitlFn(cfg.discoveryReview)
+    cfg.discoveryReviewer = agent
+    return agent
+  }
+
   // Studio stores explicit write permissions outside editable profiles. Launch grants stay read-only.
   function connection(cfg, id, reviewing, entries) {
     var matches = (entries || connections(cfg)).filter(e => e.config.id === id)
     check(matches.length === 1, "connection_unavailable")
-    var entry = matches[0]
+    var scope = authorizationScope(cfg)
+    var entry = Object.assign({}, matches[0], { authorizationScope: scope })
+    var http = ["remote", "http", "sse", "streamable-http"].includes(__miniAMcpType(entry.config))
+    if (scope && http) {
+      check(entry.original && cfg.discoveryAuthorization.accepts(entry.original), "mcp_auth_required")
+      entry.authorization = cfg.discoveryAuthorization
+    }
     var rules = runtime(cfg.discoveryOptions && cfg.discoveryOptions())
     if (rules) {
       check(rules.evaluate({ type: "tool", name: "tools/list", access: "read", url: entry.config.url }).decision === "allow", "policy_denied")
-      entry = Object.assign({}, entry, { rules: rules })
+      entry.rules = rules
     }
+    entry.reviewer = reviewer(cfg, rules)
     // Studio may list schemas before authorizing reads. Never relax dispatch or host grants.
     if (reviewing && entry.settings) return entry
     var grant = entry.config.discovery
@@ -117,6 +150,12 @@ var MiniADiscoveryExploration = (function() {
       grant.publicRelease === true && grant.zeroCost === true && isArray(grant.reads), "read_restriction_required")
     if (isDef(grant.roots)) check(isArray(grant.roots) && grant.roots.includes(cfg.root), "scope_denied")
     return entry
+  }
+
+  // Keep a policy approval distinct from a Discovery allowlist grant.
+  function permits(entry, operation) {
+    var decision = entry.rules ? entry.rules.evaluate(operation).decision : "allow"
+    return decision === "allow" || decision === "approval" && entry.reviewer && entry.reviewer._hitl
   }
 
   // Only an explicit write grant permits SQL input. Keep dispatchers and dynamic schemas excluded.
@@ -147,7 +186,7 @@ var MiniADiscoveryExploration = (function() {
     if (!entry.rules) return true
     var op = MiniA.prototype._policyToolOperation.call({}, name, {})
     op.url = entry.config.url
-    return op.access === "read" && entry.rules.evaluate(op).decision === "allow"
+    return op.access === "read" && permits(entry, op)
   }
 
   // Check write policy by exact name and again with the actual arguments before dispatch.
@@ -160,7 +199,7 @@ var MiniADiscoveryExploration = (function() {
     var op = MiniA.prototype._policyToolOperation.call({}, name, args || {})
     op.access = "write"
     op.url = entry.config.url
-    return entry.rules.evaluate(op).decision === "allow"
+    return permits(entry, op)
   }
 
   // A hint may veto a grant, never create one. Pin the reviewed schema and description.
@@ -182,7 +221,8 @@ var MiniADiscoveryExploration = (function() {
           (!isDef(hints.idempotentHint) || hints.idempotentHint === true),
         approved: (eligible || write) && !reviewing,
         revision: isMap(t._meta) && identifier(t._meta["mini-a/revision"]) ? sha256(t._meta["mini-a/revision"]) : __,
-        digest: sha256(__miniAMcpStable([entry.config, t.name, t.description || "", t.inputSchema, hints])) }
+        digest: sha256(__miniAMcpStable([entry.config, t.name, t.description || "", t.inputSchema, hints]
+          .concat(entry.authorizationScope ? [entry.authorizationScope] : []))) }
     })
   }
 
@@ -198,6 +238,7 @@ var MiniADiscoveryExploration = (function() {
     var items
     var adapter = {
       config: config, label: id, labelText: __miniAMcpLabel, hideToolError: true,
+      original: entry.original, generated: entry.generated, authorization: entry.authorization,
       schema: MiniAIngestAdapter.mcpSchema(),
       reviewCatalog: function(tools) {
         items = describe(entry, tools, reviewing)
@@ -206,8 +247,31 @@ var MiniADiscoveryExploration = (function() {
       },
       beforeCall: function(tool, args) {
         check(__miniAMcpStable(args) === action.canonical && now() < deadline, "invalid_arguments")
-        if (action.write) check(allowedWrite(connection(cfg, id), action.name, false, args), "policy_denied")
         authorize()
+        var live = connection(cfg, id)
+        if (action.write) check(allowedWrite(live, action.name, false, args), "policy_denied")
+        var agent = live.reviewer
+        if (!live.rules && (!agent || !agent._hitl)) return
+        var op = MiniA.prototype._policyToolOperation.call({}, action.name, args)
+        op.url = live.config.url
+        if (action.write) op.access = "write"
+        check(permits(live, op), "policy_denied")
+        if (!agent || !agent._hitl) return
+        op.connection = sha256(__miniAMcpStable([live.config, live.authorizationScope]))
+        op.contract = action.digest
+        var hints = agent._toolExecutionHints(tool)
+        var decision = live.rules && live.rules.evaluate(op)
+        check(!decision || decision.decision !== "deny", "policy_denied")
+        var grant = {}
+        check(agent._review(op, args, op.access !== "write" && hints.readOnly, __,
+          decision && decision.decision === "approval", grant), "mcp_action_approval_required")
+        // Review can block. Recheck the lease and live policy after the human returns.
+        authorize()
+        var current = connection(cfg, id)
+        check(__miniAMcpStable(current.config) === __miniAMcpStable(live.config) &&
+          current.authorizationScope === live.authorizationScope && permits(current, op), "scope_changed")
+        check(!current.rules || current.rules.evaluate(op).decision !== "approval" || isString(grant.id), "mcp_action_approval_required")
+        if (op.url) return agent._mcpApprovalMeta(grant, action.name, args)
       }
     }
     var body = action ? { tool: action.name, arguments: clone(action.args) } : __
@@ -1087,6 +1151,6 @@ var MiniADiscoveryExploration = (function() {
     if (!result.finish) state.queue.push("@explore")
   }
 
-  return { consolidate: consolidate, permitted: permitted, goalModels: goalModels, suggestGoal: suggestGoal, directed: directed, catalog: catalog, capacity: capacity, validate: validate, inventory: inventory, wiki: wiki, similarities: similarities,
+  return { authorizationScope: authorizationScope, consolidate: consolidate, permitted: permitted, goalModels: goalModels, suggestGoal: suggestGoal, directed: directed, catalog: catalog, capacity: capacity, validate: validate, inventory: inventory, wiki: wiki, similarities: similarities,
     step: step, begin: begin, unchanged: unchanged, accept: accept, readTool: readTool, decide: decide }
 })()

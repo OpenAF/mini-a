@@ -308,7 +308,7 @@ var MiniADiscoveryProfile = (function() {
   }
 
   // Explicit profiles remain authoritative only on the root they bind.
-  function managed(root) {
+  function managed(root, authorizationScope) {
     var dir = directory()
     if (!dir || !root) return
     root = canonicalDir(root)
@@ -319,7 +319,7 @@ var MiniADiscoveryProfile = (function() {
       if (!isMap(bound) || !isString(bound.root)) fail("scope_denied")
       if (bound.root === root) return
     }
-    var prefix = dir + "/" + sha256(root)
+    var prefix = dir + "/" + sha256(authorizationScope ? JSON.stringify([root, authorizationScope]) : root)
     var paths = { file: prefix + ".json", store: prefix + ".store", previous: prefix + ".previous", audit: prefix + ".audit" }
     Object.keys(paths).forEach(function(k) {
       var f = new java.io.File(paths[k])
@@ -328,8 +328,8 @@ var MiniADiscoveryProfile = (function() {
     return paths
   }
 
-  function resolve(root) {
-    var files = managed(root)
+  function resolve(root, authorizationScope) {
+    var files = managed(root, authorizationScope)
     return files ? files.file : path()
   }
 
@@ -365,8 +365,10 @@ var MiniADiscoveryProfile = (function() {
 
   // Share validation, import, comparison and optimistic writes across both interfaces.
   function manage(cfg, request) {
+    if (cfg.discoveryAuthorization && cfg.discoveryAuthorization.containsCredentials(request)) fail("mcp_sensitive_input")
     var root = canonicalDir(cfg.root)
-    var files = managed(root)
+    var scope = MiniADiscoveryExploration.authorizationScope(cfg)
+    var files = managed(root, scope)
     if (!files || cfg.backend && cfg.backend !== "fs") fail("operator_managed")
     var access = new MiniAFileAccess(cfg.fileallow)
     if (!access.allows(root) || !access.allows(directory()) || Object.keys(files).some(k => !access.allows(files[k]))) fail("scope_denied")
@@ -439,7 +441,7 @@ var MiniADiscoveryProfile = (function() {
         revision = sha256(content)
       }
       var catalogIds
-      if (request.action === "get" && cfg.studioBinding) catalogIds = MiniADiscovery.catalogIds(current, access)
+      if (request.action === "get" && cfg.studioBinding && !scope) catalogIds = MiniADiscovery.catalogIds(current, access)
       return { catalogIds: catalogIds, active: active || saving, revision: revision, rollback: io.fileExists(files.previous),
         binding: cfg.studioBinding, last: last, profile: candidate, changes: changes, comparison: comparison, content: request.format === "yaml" ? af.toYAML(candidate) : content }
     } finally {

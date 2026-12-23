@@ -16782,7 +16782,7 @@ MiniA._utilityEvidenceRead = function(name, params) {
 }
 
 // Model-supplied transport options never carry credentials, sessions or the review grant.
-MiniA._mcpSensitiveHeader = /^(hitl-approval-id|authorization|proxy-authorization|cookie|mcp-session-id)$|auth|token|api[-_]?key|secret|password|credential|session/i
+MiniA._mcpSensitiveHeader = __miniAMcpSensitiveHeader
 
 // Drop credential-bearing request options from a model-supplied MCP meta map.
 MiniA._sanitizeMcpMeta = function(meta, boundNames) {
@@ -16886,10 +16886,7 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
       return { error: caller._reviewMessage(), blocked: true, retryable: false }
     }
     // Tell HTTP MCP servers which human approval authorized this single dispatch.
-    if (isString(grant.id)) {
-      callMeta = Object.assign({}, isMap(callMeta) ? callMeta : {})
-      callMeta.requestHeaders = Object.assign({}, isMap(callMeta.requestHeaders) ? callMeta.requestHeaders : {}, { "hitl-approval-id": caller._hitlApprovalToken(grant.id, toolName, params) })
-    }
+    callMeta = caller._mcpApprovalMeta(grant, toolName, params, callMeta)
     if (!safe || localShell || localDelegation || gate.decision === "approval") opts.singleAttempt = true
   }
   if (mutating) this._beginToolMutation()

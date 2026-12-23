@@ -1,6 +1,9 @@
 // Pure MCP helpers shared by the agent (mini-a-mcp-features.js) and the MCP tester.
 // Nothing here depends on the MiniA class.
 
+// Never pass credential or approval headers through per-call metadata.
+var __miniAMcpSensitiveHeader = /^(hitl-approval-id|authorization|proxy-authorization|cookie|mcp-session-id)$|auth|token|api[-_]?key|secret|password|credential|session/i
+
 // Keep protocol control responses out of tool output, caches and traces.
 function __miniAMcpPending(result) {
   return isMap(result) && ["task", "input_required"].indexOf(result.resultType) >= 0

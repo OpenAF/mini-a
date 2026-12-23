@@ -8,6 +8,11 @@ loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
 var MiniAWikiOps = function(args, logFn) {
   this.args = MiniAWikiOps.settings(args || {})
   this.log = logFn || function() {}
+  // Keep the host's review configuration out of the ordinary wiki settings.
+  this.discoveryOptions = () => Object.assign({}, this.args, {
+    hitl: args?.hitl, hitlcheckpoints: args?.hitlcheckpoints, hitltimeout: args?.hitltimeout, shellbatch: args?.shellbatch,
+    hitlsign: args?.hitlsign, hitlsignkeyenv: args?.hitlsignkeyenv, hitlsignttl: args?.hitlsignttl
+  })
 }
 
 MiniAWikiOps.settings = function(args) {
@@ -253,9 +258,14 @@ MiniAWikiOps.prototype.targetConfig = function() {
     // Defer plugin discovery until the operator explicitly requests the catalog.
     var options = this.args
     cfg.discoveryOptions = this.discoveryOptions || (() => options)
+    cfg.discoveryAuthorization = this.discoveryAuthorization
+    cfg.discoveryReview = this.discoveryReview
+    cfg.saveDiscoveryDefaults = this.saveDiscoveryDefaults
     cfg.discoveryMcp = this.discoveryMcp || function() {
-      return MiniAIngestAdapter.mcpEntries(options).map(function(entry) {
-        return { config: MiniAIngestAdapter.mcpConfig(entry, options, __miniAPackageRoot) }
+      var explicit = MiniAIngestAdapter.mcpLaunchEntries(options).length
+      return MiniAIngestAdapter.mcpEntries(options).map(function(entry, index) {
+        return { config: MiniAIngestAdapter.mcpConfig(entry, options, __miniAPackageRoot),
+          original: index < explicit ? entry : __ }
       })
     }
     return cfg

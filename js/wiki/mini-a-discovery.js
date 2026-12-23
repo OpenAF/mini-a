@@ -33,9 +33,9 @@ var MiniADiscovery = (function() {
   }
 
   // Only process configuration can bind a wiki to an administrator policy.
-  function configured(fileallow, root) {
+  function configured(fileallow, root, authorizationScope) {
     // The path comes from wikidiscoveryprofile= on an entry job or MINIA_DISCOVERY_PROFILE.
-    var path = MiniADiscoveryProfile.resolve(root)
+    var path = MiniADiscoveryProfile.resolve(root, authorizationScope)
     requireSafe(isString(path) && path.startsWith("/") && io.fileExists(path), "profile_required")
     var access = new MiniAFileAccess(fileallow)
     var file = new java.io.File(path).getCanonicalFile()
@@ -117,8 +117,9 @@ var MiniADiscovery = (function() {
     var access = new MiniAFileAccess(cfg.fileallow)
     var root = String(new java.io.File(cfg.root).getCanonicalPath())
     requireSafe(access.allows(root), "scope_denied")
-    var policy = draft || configured(cfg.fileallow, root)
-    var files = MiniADiscoveryProfile.managed(root)
+    var authorizationScope = exploration.authorizationScope(cfg)
+    var policy = draft || configured(cfg.fileallow, root, authorizationScope)
+    var files = MiniADiscoveryProfile.managed(root, authorizationScope)
     if (files) {
       requireSafe(policy.store === files.store, "store_denied")
       if (!draft) ownerOnly(files.file, false)
@@ -130,6 +131,7 @@ var MiniADiscovery = (function() {
     requireSafe(policy.version === 1 && policy.root === root && ["public", "owner", "shared"].indexOf(policy.audience) >= 0 && isArray(policy.sources) && policy.sources.length <= 16, "scope_denied")
     requireSafe(isString(policy.store) && policy.store.startsWith("/") && String(new java.io.File(policy.store).getCanonicalPath()) === policy.store && access.allows(policy.store) && !policy.store.startsWith(root + "/") && policy.store !== root, "store_denied")
     requireSafe((draft || new java.io.File(policy.store).isDirectory()) && new java.io.File(root).isDirectory(), "directory_required")
+    if (authorizationScope && !files && (!draft || io.fileExists(policy.store))) ownerOnly(policy.store, true)
     // A shared wiki can have a private owner-only side store. No discovery
     // output from that profile is released to the shared filesystem.
     if (policy.audience !== "public") {
@@ -156,6 +158,9 @@ var MiniADiscovery = (function() {
     }
     if (isDef(policy.planner)) MiniADiscoveryPlanner.validate(policy.planner)
     resolveConnections(policy, access)
+    // Scoped evidence stays in Discovery. Fixed endpoint RPCs and workers have an independent authority.
+    if (authorizationScope) requireSafe(!policy.publish && !policy.enrichment && !policy.assist && !policy.maintenance &&
+      policy.sources.every(s => isMap(s) && !s.worker && (s.wiki || s.mcp || s.document)), "scope_denied")
     var seen = []
     policy.sources.forEach(function(source) {
       var allowed = ["wiki", "mcp", "id", "domain", "url", "protocol", "inventory", "readOnly", "enforcedLimits", "publicRelease", "ownerRelease", "maskedAtSource", "minimumGroup", "perMinute", "allow", "deny", "planningModel", "planningProviders", "recheckSeconds", "allowedFields", "maxRows", "maxResponseBytes", "retention", "planningUrl", "inventoryNames", "document", "studioImport", "worker"]
@@ -226,6 +231,7 @@ var MiniADiscovery = (function() {
     MiniADiscoveryTasks.validate(policy)
     maintenance.validate(policy, limit)
     coordinator.validate(policy)
+    if (authorizationScope) policy.authorizationScope = authorizationScope
     policy.fingerprint = sha256(JSON.stringify(policy))
     return policy
   }
@@ -731,8 +737,15 @@ var MiniADiscovery = (function() {
     if (policy.audience !== "public") ownerOnly(path, false)
     var state = JSON.parse(io.readFileString(path))
     requireSafe(state.version === 1, "unsupported_version")
-    requireSafe(state.scope === policy.fingerprint && state.root === policy.root, "scope_changed")
+    requireSafe(state.scope === policy.fingerprint && state.root === policy.root &&
+      state.authorizationScope === policy.authorizationScope, "scope_changed")
     requireSafe(!state.deleted, "run_deleted")
+    if (policy.authorizationScope && !state.purged) {
+      // Check provenance before using any cached record, including older generations.
+      var authorized = record => record.authorizationScope === policy.authorizationScope
+      requireSafe(state.observations.every(authorized) && (state.exploration?.samples || []).every(authorized) &&
+        (state.previous || []).every(generation => generation.observations.every(authorized)), "scope_changed")
+    }
     if (policy.retentionSeconds) {
       requireSafe(!state.purged, "retention_expired")
       requireSafe(isNumber(state.retainUntil) && state.retainUntil <= state.started + policy.retentionSeconds * 1000, "invalid_retention")
@@ -741,7 +754,7 @@ var MiniADiscovery = (function() {
         // Leave a tombstone so repeat starts cannot redispatch abandoned calls.
         if (purge && purge.generation === state.started) {
           return save(path, {
-            version: 1, scope: state.scope, root: state.root, started: state.started,
+            version: 1, scope: state.scope, authorizationScope: state.authorizationScope, root: state.root, started: state.started,
             purged: true
           })
         }
@@ -751,6 +764,12 @@ var MiniADiscovery = (function() {
     }
     maintenance.trim(state, policy)
     return state
+  }
+
+  // Scoped and standalone run IDs have independent storage and tombstones.
+  function runPath(policy, id) {
+    var key = policy.authorizationScope ? JSON.stringify([policy.root, policy.authorizationScope, id]) : policy.root + "/" + id
+    return policy.store + "/" + sha256(key) + ".json"
   }
 
   // Include older exhausted checkpoints whose last investigative step failed.
@@ -770,10 +789,10 @@ var MiniADiscovery = (function() {
   // Keep the run list local. Never return goals, evidence, credentials or store paths.
   function runInfo(policy, state, path, linked) {
     var id = state.runId
-    requireSafe(identifier(id) && path === policy.store + "/" + sha256(policy.root + "/" + id) + ".json" &&
+    requireSafe(identifier(id) && path === runPath(policy, id) &&
       isNumber(state.started) && ["running", "paused", "completed", "cancelled"].includes(state.status), "invalid_run")
     var blocked
-    if (linked.includes(id) || [policy.maintenance, policy.assist, policy.enrichment].some(grant => grant && grant.runId === id)) {
+    if ((!policy.authorizationScope && linked.includes(id)) || [policy.maintenance, policy.assist, policy.enrichment].some(grant => grant && grant.runId === id)) {
       blocked = "run_linked"
     } else if (!["completed", "cancelled"].includes(state.status)) {
       blocked = "run_active"
@@ -819,13 +838,13 @@ var MiniADiscovery = (function() {
     requireSafe(!policy.enrichment || policy.enrichment.runId === p.runId, "enrichment_denied")
     return locked(policy, function() {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
-      var path = policy.store + "/" + sha256(policy.root + "/" + p.runId) + ".json"
+      var path = runPath(policy, p.runId)
       var state = read(path, policy)
       var linked = MiniAWikiManager.integrationSettings(cfg, policy.root).runs || []
       var info = runInfo(policy, state, path, linked)
       requireSafe(info.revision === p.revision, "revision_conflict")
       requireSafe(!info.blocked, info.blocked)
-      save(path, { version: 1, root: state.root, scope: state.scope, deleted: true })
+      save(path, { version: 1, root: state.root, scope: state.scope, authorizationScope: state.authorizationScope, deleted: true })
       return { ok: true, runId: p.runId, deleted: true }
     })
   }
@@ -1225,7 +1244,8 @@ var MiniADiscovery = (function() {
     }
     var selected = versions[versions.length - 1]
     var cutoff = isDef(p.asOf) ? p.asOf : now()
-    var snapshot = { observations: selected.observations.filter(o => availableAt(o) <= cutoff), corrections: state.corrections }
+    var snapshot = { observations: selected.observations.filter(o => availableAt(o) <= cutoff), corrections: state.corrections,
+      authorizationScope: state.authorizationScope }
     checkWikiEvidence(cfg, policy, snapshot, deadline)
     var claims = assess(selected, snapshot, p.asOf, state.freshSeconds)
     // Internal bounded projection of a single, already authorized generation. No pagination race.
@@ -1321,7 +1341,7 @@ var MiniADiscovery = (function() {
 
     // Use one evidence projection for every format.
     function output(data) {
-      return { ok: true, format: format, data: data }
+      return { ok: true, format: format, data: data, authorizationScope: snapshot.authorizationScope }
     }
 
     // Validate persisted values again at the portable output boundary. Only
@@ -1353,7 +1373,7 @@ var MiniADiscovery = (function() {
     })
     requireSafe(!Object.keys(refs).length, "invalid_export")
 
-    if (format === "json") return output({ claims: facts, evidence: evidence })
+    if (format === "json") return output({ claims: facts, evidence: evidence, authorizationScope: snapshot.authorizationScope })
     if (format === "markdown") {
       var lines = facts.map(c => "- " + c.domain + " / " + c.source + " / " + c.subject +
         " " + c.predicate + " " + destination(c) + " [" + c.evidence.join(", ") + "]")
@@ -2003,7 +2023,7 @@ var MiniADiscovery = (function() {
       requireSafe(policy.enrichment.runId === id, "enrichment_denied")
       checkEnrichment(policy)
     }
-    var path = policy.store + "/" + sha256(policy.root + "/" + id) + ".json"
+    var path = runPath(policy, id)
     requireSafe(String(new java.io.File(path).getCanonicalPath()) === path, "store_denied")
     var retainUntil = policy.retentionSeconds ? now() + policy.retentionSeconds * 1000 : __
     var current = function() {
@@ -2276,7 +2296,8 @@ var MiniADiscovery = (function() {
           traffic: plan.traffic, execution: { mode: "sequential", peak: 0, local: 0, remote: 0 },
           budget: { workload: 0, responseBytes: 0, rows: 0, received: 0, childTokens: 0, childCost: 0 },
           corrections: corrections, freshSeconds: policy.freshSeconds, root: policy.root,
-          wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint, queue: queue,
+          wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint,
+          authorizationScope: policy.authorizationScope, queue: queue,
           exploration: investigation,
           cursor: 0, status: waiting ? "paused" : "running", calls: 0, limit: cap, failures: 0, rounds: [],
           reused: reuse.count, observations: reuse.observations, questions: [], deadline: deadline, skipped: plan.skipped, incomplete: plan.skipped.map(item => item.source)
@@ -2429,8 +2450,8 @@ var MiniADiscovery = (function() {
         continue
       }
 
-      // No source I/O under the writer lock. The only possible retry reads
-      // an existing worker receipt with the same lease.
+      // Local batches close over the verified configuration without serializing it.
+      // Remote requests carry only the coordinator's independently authorized contract.
       var dispatch = function(child) {
         var meter = { requests: 0, sent: 0, received: 0 }
         var result = { meter: meter, lease: child.lease }
@@ -2460,7 +2481,7 @@ var MiniADiscovery = (function() {
             }
           }
         } catch (e) {
-          result.error = e.discoveryCode || (e.code === "mcp_tool_error" ? "mcp_tool_error" : "unavailable")
+          result.error = e.discoveryCode || (["mcp_tool_error", "mcp_auth_required", "mcp_sensitive_result"].includes(e.code) ? e.code : "unavailable")
         }
         return result
       }
@@ -2482,7 +2503,8 @@ var MiniADiscovery = (function() {
           var accepted = !!reply.rows && s.status !== "cancelled" && now() <= s.deadline
           if (task.adaptive && (s.status !== "running" || s.goal !== state.goal)) accepted = false
           var rejectedRead = task.repeatableRead && ["mcp_tool_error", "response_limit"].includes(reply.error)
-          var failedWrite = task.action?.write && !rejectedRead && reply.error !== "mcp_read_only"
+          var beforeDispatch = ["mcp_action_approval_required", "policy_denied", "mcp_auth_required", "scope_changed", "lease_lost", "schema_changed", "invalid_arguments"].includes(reply.error)
+          var failedWrite = task.action?.write && !rejectedRead && reply.error !== "mcp_read_only" && !beforeDispatch
           var uncertain = (!!task.source.worker || !!failedWrite) && !accepted && reply.error !== "worker_denied"
           // A metered model reply rejected by local validation is not a transport outage.
           var responded = task.adaptive && !task.action && reply.meter.inputTokens > 0
@@ -2495,6 +2517,7 @@ var MiniADiscovery = (function() {
             if (uncertain) s.uncertain = s.reservation
           } else {
             reply.rows.forEach(function(o) {
+              if (s.authorizationScope) o.authorizationScope = s.authorizationScope
               if (!ids[o.id]) s.observations.push(o)
               ids[o.id] = true
             })
@@ -2502,6 +2525,7 @@ var MiniADiscovery = (function() {
             if (s.status === "running" && s.goal === state.goal) checks = ontology.investigate(s, tasks, reply.rows)
           }
           if (s.exploration && s.status === "running" && s.goal === state.goal) {
+            if (s.authorizationScope) (reply.samples || task.samples || []).forEach(sample => { sample.authorizationScope = s.authorizationScope })
             if (reply.similarities) s.exploration.similarities = reply.similarities
             exploration.accept(s, task, accepted ? reply : { error: reply.error, uncertain: uncertain, receivedBytes: reply.meter.received })
           }
@@ -2664,7 +2688,7 @@ var MiniADiscovery = (function() {
         if (io.fileExists(path)) {
           requireSafe(JSON.stringify(JSON.parse(io.readFileString(path))) === JSON.stringify(receipt), "revision_conflict")
         } else {
-          requireSafe(!io.fileExists(policy.store + "/" + sha256(policy.root + "/" + id) + ".json"), "revision_conflict")
+          requireSafe(!io.fileExists(runPath(policy, id)), "revision_conflict")
           save(path, receipt)
         }
         return { ok: true, runId: id, source: source.id, count: lines.length }
@@ -2677,6 +2701,7 @@ var MiniADiscovery = (function() {
   // Public results never contain endpoint configuration or raw schemas.
   function execute(cfg, action, params) {
     try {
+      requireSafe(!cfg.discoveryAuthorization || !cfg.discoveryAuthorization.containsCredentials(params), "mcp_sensitive_input")
       var policy = profile(cfg)
       requireSafe(!policy.agent, "worker_only")
       var deadline = now() + policy.seconds * 1000

@@ -115,10 +115,13 @@ var wikiStudioConfig = function(args, base) {
   WikiStudio.assert(Number.isSafeInteger(c.maxBackupInternalBytes) && c.maxBackupInternalBytes > 0,
     400, "invalid_config", "studiomaxbackupinternalbytes must be a positive safe integer")
   // Only the listener owns MCP transports. Worker configuration is persisted separately.
+  c.mcpheaders = isString(args.mcpheaders) ? args.mcpheaders.trim() : ""
   c.mcpOptions = {
     mode: args.mode, mcp: args.mcp, plugins: args.plugins, pluginsroot: args.pluginsroot, pluginsroots: args.pluginsroots,
     homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir,
-    pricing: args.pricing, secpass: args.secpass, policy: args.policy, policyfile: args.policyfile, _inheritedPolicies: args._inheritedPolicies
+    pricing: args.pricing, secpass: args.secpass, policy: args.policy, policyfile: args.policyfile, _inheritedPolicies: args._inheritedPolicies,
+    hitl: args.hitl, hitlcheckpoints: args.hitlcheckpoints, hitltimeout: args.hitltimeout,
+    hitlsign: args.hitlsign, hitlsignkeyenv: args.hitlsignkeyenv, hitlsignttl: args.hitlsignttl, shellbatch: true
   }
   // Model access belongs to the interactive listener only.
   c.ontologyAdvisor = toBoolean(args.wikiontologyadvisor) === true

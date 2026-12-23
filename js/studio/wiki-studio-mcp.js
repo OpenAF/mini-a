@@ -33,7 +33,7 @@ WikiStudio.mcpConnectionLabel = function(entry, index) {
 }
 
 // Keep Studio approvals separate from Sources and bind them to this wiki and launch definition.
-WikiStudioServer.prototype.discoveryConnections = function(w, update) {
+WikiStudioServer.prototype.discoveryConnections = function(w, update, authorization) {
   var home = this.config.home
   var flags = ["readOnly", "publicRelease", "enforcedLimits", "zeroCost"]
   var entries = Object.values(this.mcpConnections || {}).map(function(item) {
@@ -41,10 +41,11 @@ WikiStudioServer.prototype.discoveryConnections = function(w, update) {
     var binding = WikiStudio.hash(__miniAMcpStable(config))
     var generated = !MiniADiscoveryPolicy.identifier(config.id)
     if (generated) config.id = "mcp-" + binding.slice(0, 16)
-    var entry = { config: config, label: item.label, generated: generated }
+    var entry = { config: config, original: item.original, label: item.label, generated: generated }
     // Explicit host grants, including denials and root restrictions, remain authoritative.
     if (Object.prototype.hasOwnProperty.call(config, "discovery")) return entry
-    var path = home + "/discovery-" + WikiStudio.hash(JSON.stringify([w.root, binding])) + ".json"
+    var scope = authorization && authorization.scope()
+    var path = home + "/discovery-" + WikiStudio.hash(JSON.stringify([w.root, binding].concat(scope ? [scope] : []))) + ".json"
     var saved = WikiStudio.json(path, { revision: WikiStudio.hash(path), defaults: {
       reads: [], readOnly: false, publicRelease: false, enforcedLimits: false, zeroCost: false
     } })
@@ -79,6 +80,15 @@ WikiStudioServer.prototype.discoveryConnections = function(w, update) {
 // Build the launch catalog without initializing a connection.
 WikiStudioServer.prototype.startMcpSources = function() {
   var options = this.config.mcpOptions || {}
+  var launchEntries = MiniAIngestAdapter.mcpLaunchEntries(options)
+  if (this.config.mcpheaders) {
+    loadLib(__miniAPath("js/web/mini-a-web-mcp.js"))
+    var directory = this.config.home + "/.mcp-owners"
+    WikiStudio.privateDir(directory)
+    this.discoveryMcpHeaders = MiniAWebMcpHeaders({ mcpheaders: this.config.mcpheaders, mcp: launchEntries },
+      { directory: directory, reserved: ["authorization", "x-mini-a-session-id"] })
+    WikiStudio.assert(this.discoveryMcpHeaders, 400, "invalid_mcp", "mcpheaders requires an explicit HTTP MCP connection")
+  }
   var mode = MiniALauncher.applyLauncherEnvDefaults({ mode: options.mode }).mode
   if (isString(mode) && mode.trim()) {
     var preset = __miniAResolveModePreset(mode, { basePath: this.config.base, homeDir: options.homedir })
@@ -87,6 +97,7 @@ WikiStudioServer.prototype.startMcpSources = function() {
     })
   }
   var entries = MiniAIngestAdapter.mcpEntries(options)
+  var originals = this.discoveryMcpHeaders ? launchEntries : MiniAIngestAdapter.mcpLaunchEntries(options)
   var connections = Object.create(null)
   var base = this.config.base
   entries.forEach(function(entry, index) {
@@ -94,7 +105,8 @@ WikiStudioServer.prototype.startMcpSources = function() {
     var key = WikiStudio.hash(isString(entry.id) ? entry.id : JSON.stringify(entry))
     if (connections[key]) return
     var config = MiniAIngestAdapter.mcpConfig(entry, options, base)
-    connections[key] = { label: WikiStudio.mcpConnectionLabel(entry, index), config: config }
+    connections[key] = { label: WikiStudio.mcpConnectionLabel(entry, index), config: config,
+      original: index < originals.length ? clone(originals[index]) : __ }
   })
   // Qualify duplicate display names while keeping saved connection IDs stable.
   var counts = Object.create(null)

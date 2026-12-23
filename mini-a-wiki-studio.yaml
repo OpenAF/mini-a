@@ -14,6 +14,9 @@ help:
   - name     : mcp
     desc     : "Mini-A MCP connection or array in JSON or SLON, available in Sources → Add source and Discovery → Configure (reads disabled until authorized)"
     mandatory: false
+  - name     : mcpheaders
+    desc     : "Optional comma-separated gateway headers for Discovery's explicit launch MCPs. Requires x-mini-a-session-id from the gateway on Discovery requests."
+    mandatory: false
   - name     : studiohome
     desc     : "Directory for Studio state, registry, jobs, backups and audit logs (default: ~/.openaf-mini-a/wiki-studio)"
     example  : "/data/studio"
