@@ -198,6 +198,91 @@ model cannot request tools in this phase. Each turn consumes the existing
 call, time, token and cost budgets. The model must explain an empty result.
 Without that explanation, Studio marks an empty review **Incomplete**.
 
+Consolidation requests one fact per 128 configured output tokens, rounded
+down and bounded to 1–16 facts per turn. For nested accounts the prompt
+also limits the request to the larger of six and the number of visible
+account fields. This is a sizing estimate. Long labels, model reasoning
+and output truncation can reduce coverage. The validator screens at most
+16 proposals per reply.
+
+Dense batches get up to four pages before yielding to unread excerpts.
+Discovery queues another round if the batch still needs work and the last
+round added at least 16 claims or has identifiable missing children. Queued
+batches rotate in order. A batch stops after 16 pages at most, so at most
+256 proposals are screened. Run budgets can end the review earlier. Every
+page has its own reservation. Repeated pages reuse saved excerpts without
+MCP reads. The prompt includes the newest accepted triples that fit.
+
+A full reply or an explicit request for more results can trigger another
+page. Even when the model reports completion, Discovery checks for an
+output ceiling and gaps in visible JSON lists. A named parent with explicit
+required or optional inputs can expose missing children. For other lists,
+two distinct children linked by the same predicate establish a pattern
+worth checking. A follow-up receives at most 16 missing pairs and suggested
+excerpt numbers. These hints cannot add a claim. Every proposed label must
+still pass the original citation checks. An empty first response can get
+one targeted retry when the evidence shows a gap.
+
+For explicit per-record label or type goals, a repeated
+`ID: name — description` list can focus each page on up to 16 uncovered
+identifiers. The host checks a proposed name against the whole name field
+and a type phrase against that record's own description. This does not
+establish a formal class assertion. Other shapes use ordinary extraction.
+
+English prose can trigger one targeted review per window. Discovery looks
+for uncovered phrases after relationship verbs and for missing members of
+simple lists. It sends at most eight fragments as untrusted hints. After
+an empty answer at the output ceiling it asks for one fact and records
+partial coverage. A review that cites an event fragment for both endpoints
+can move the subject citation to the preceding contiguous excerpt only
+when the subject occurs there uniquely among visible excerpts and the
+object appears in the hint. Such candidates remain hypotheses with
+`subjectRelocated` set and both citations retained. The counters
+`proseReviews` and `relocatedSubjects` track these reviews and repairs.
+A missed cue or an incorrect pronoun resolution remains possible.
+
+In `exploration.consolidation`, `cursor` tracks first-pass progress.
+`page` is the pending page number, `deferred` counts waiting windows and
+`revisit` identifies the window currently being revisited. A cursor at
+`total` can still have pending work. After a budget stop, extend a reduced
+call limit with **Resume** when available, or use **Reprocess saved evidence**
+with the current revision. Both preserve pending and deferred work.
+`earlyStops` counts suspected early completions, including recovered ones.
+Check `partial` for unresolved batches and `lastStop` for the latest reason
+(`no_progress`, `context_limit`, `output_limit` or `page_limit`). These
+signals cannot establish complete coverage of prose or unrecognized records.
+
+Consolidation asks for named claims with `from`, `subject`, `predicate`, `to`,
+`object` and `confidence`. The original six-item arrays still work. Both
+references must identify visible excerpts, using integers or their canonical
+decimal strings. The subject and object must occur literally in the cited
+excerpts. For example, “instance of” maps to `type` and “subclass of” maps to
+`subClassOf`. This lets the ontology view distinguish classes and instances.
+A cross-source alias remains a `possibleMatch` candidate. Discovery rejects
+model-proposed `possibleMatch` links between two MCP excerpts from the same
+source.
+
+For MCP records, the examples in the consolidation prompt adapt to the
+visible evidence. Nested accounts can include a short index of complete names
+and their excerpt numbers. Parameter lists with explicit flags can yield
+`hasRequiredParameter` and `hasOptionalParameter` candidates. Mixed sources
+with URLs can yield `hasResource` associations with separate citations for
+the entity and the resource. These examples do not define a taxonomy.
+The host drops optional guidance if it would displace evidence. Validation
+checks adjacent slices of the same block for partial words. A label spanning
+two slices still needs a complete literal occurrence in one cited excerpt.
+
+In a directed MCP review, a batch can include one previously seen excerpt
+from another source when the first new excerpt shares a goal term with it.
+This comparison uses the same input and batch limits and does not advance
+the cursor past unread evidence. A shared term alone cannot establish identity.
+
+To retain a reviewed candidate in the wiki ontology, explicitly include
+tentative relationships in the merge preview. A merged candidate stays
+tentative. Its detail view resolves the original Discovery observation and
+its second citation (`witness`) from the authorized run. Keep that run
+available. Documented graph exports exclude unverified candidates.
+
 **Run overview** reports proposed, accepted and rejected claims, with reasons
 such as duplicate evidence, a missing literal label or a reference outside the
 visible batch. Accepted model relationships are candidates. A valid citation
@@ -217,9 +302,25 @@ optional parameter in this mode is a reduced `calls` ceiling.
 
 The model can select objects discovered in earlier calls without
 a predefined inventory. Arguments must match the pinned schema and a bounded
-selector subset. String selectors must be simple values from the schema or
-quoted JSON strings seen on the same connection. Free-form queries, executors,
-generic dispatchers and unsupported schemas are ineligible. A server exposing
+selector subset. By default, string selectors must come from the schema,
+quoted JSON values or line-leading record IDs such as `ABC12: Label` seen on
+the same connection. To let a blank run start a public text search, a host
+can opt in per tool and top-level field in the MCP connection's `discovery` grant.
+
+```json
+{"readOnly":true,"reads":["search"],"generatedQueries":{"search":["query"]},"publicRelease":true,"enforcedLimits":true,"zeroCost":true}
+```
+
+Only grant this to reviewed plain-text search tools. Generated terms can
+disclose goal or evidence text to the search service. The supported fields
+are `query` and `keyword`. New terms start with an ASCII letter or digit and
+allow spaces, periods and hyphens up to 90 characters, excluding `..`.
+After invalid arguments, Discovery can show a simpler retry with just the
+approved search fields if they cover all required arguments. The original
+schema and authorization checks still apply to the model's next request.
+Read schemas may declare scalar defaults (never inserted) and nullable
+`anyOf` pairs. Omit optional fields instead of sending null. Executable queries,
+executors, generic dispatchers and unsupported schemas are ineligible. A server exposing
 only arbitrary SQL needs a separate safe metadata read. Denials stop the step.
 Catalog inspection opens clients and lists tools even before run approval.
 The investigative call budget covers model and tool calls. The token ceiling

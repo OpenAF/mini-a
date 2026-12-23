@@ -95,6 +95,7 @@ files:
 - docs/WEB-EMBED.md
 - docs/WEB-HANDOFF.md
 - docs/WHATS-NEW.md
+- docs/WIKI-ADVISOR-EVALUATION.md
 - docs/WIKI-ANSWER-CROSS-PAGE.md
 - docs/WIKI-ANSWER-PARAPHRASES.md
 - docs/WIKI-ANSWER-PHRASES.md
@@ -102,6 +103,7 @@ files:
 - docs/WIKI-ANSWER-TRANSFER.md
 - docs/WIKI-ANSWER-VOCABULARY.md
 - docs/WIKI-CONTAINERS.md
+- docs/WIKI-CURATION-EVALUATION.md
 - docs/WIKI-DISCOVERY-BASELINE.md
 - docs/WIKI-DISCOVERY-PROGRESS.md
 - docs/WIKI-DISCOVERY-REPORT.md
@@ -112,6 +114,7 @@ files:
 - docs/WIKI-MEMORY.md
 - docs/WIKI-ONTOLOGY-SCREEN.md
 - docs/WIKI-QUICKSTART.md
+- docs/WIKI-REASONING-EVALUATION.md
 - docs/WIKI-RETRIEVAL-CANDIDATES.md
 - docs/WIKI-RETRIEVAL-V2.md
 - docs/WIKI-STUDIO-IMPLEMENTATION.md
@@ -287,6 +290,7 @@ files:
 - js/web/.openaf_precompiled/mini-a-web-attachments_js.jar
 - js/web/.openaf_precompiled/mini-a-web-embed_js.jar
 - js/web/.openaf_precompiled/mini-a-web-handoff_js.jar
+- js/web/.openaf_precompiled/mini-a-web-mcp_js.jar
 - js/web/.openaf_precompiled/mini-a-web-session_js.jar
 - js/web/mini-a-advanced.js
 - js/web/mini-a-call-flow.js
@@ -302,7 +306,9 @@ files:
 - js/wiki/.openaf_precompiled/mini-a-absorb_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-acquisition_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-coordinator_js.jar
+- js/wiki/.openaf_precompiled/mini-a-discovery-exploration_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-maintenance_js.jar
+- js/wiki/.openaf_precompiled/mini-a-discovery-model_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-ontology_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-planner_js.jar
 - js/wiki/.openaf_precompiled/mini-a-discovery-policy_js.jar
@@ -335,7 +341,9 @@ files:
 - js/wiki/mini-a-absorb.js
 - js/wiki/mini-a-discovery-acquisition.js
 - js/wiki/mini-a-discovery-coordinator.js
+- js/wiki/mini-a-discovery-exploration.js
 - js/wiki/mini-a-discovery-maintenance.js
+- js/wiki/mini-a-discovery-model.js
 - js/wiki/mini-a-discovery-ontology.js
 - js/wiki/mini-a-discovery-planner.js
 - js/wiki/mini-a-discovery-policy.js
@@ -542,6 +550,7 @@ filesHash:
   docs/WEB-EMBED.md: d14cacb3559afb9923d23b8d4a35b392830f68ec
   docs/WEB-HANDOFF.md: ff8989dd84858b06d9a30d4efceb6c7c361312dd
   docs/WHATS-NEW.md: 6e21b008dd72cfead25f6676782e4b39d5b0509b
+  docs/WIKI-ADVISOR-EVALUATION.md: ed444f623c2094f2c4fe7454483208b69c04767b
   docs/WIKI-ANSWER-CROSS-PAGE.md: a40ba74c40e9262bc2937f138d1bd26efd5d1344
   docs/WIKI-ANSWER-PARAPHRASES.md: 385ed4f9a646610b18117b88dd43b5b9af945b8f
   docs/WIKI-ANSWER-PHRASES.md: abb46484e35c225346b37b4a8991b38498b0d236
@@ -549,21 +558,23 @@ filesHash:
   docs/WIKI-ANSWER-TRANSFER.md: 8a1d256669c7c386fc8ce20030d984d61564d596
   docs/WIKI-ANSWER-VOCABULARY.md: 4546b7b09f0f196297fbf11275f04916286b6a83
   docs/WIKI-CONTAINERS.md: fd4e4f0adc6360f44d40c4a457a8ac721633810b
+  docs/WIKI-CURATION-EVALUATION.md: 53463d8496a524c54316055e6598bec124a61c2c
   docs/WIKI-DISCOVERY-BASELINE.md: d19a1ccf1905d15a6e9f67dc5c8ec9958c6a254a
   docs/WIKI-DISCOVERY-PROGRESS.md: a2152fbd88a8a09914d7e0c4694016cd905b29fa
   docs/WIKI-DISCOVERY-REPORT.md: 2649aa1699b3efa375c6085d705f5382c7d38301
-  docs/WIKI-DISCOVERY.md: 393c434e2fb016033eb1f0849eae65aa4049f20b
+  docs/WIKI-DISCOVERY.md: 3585047bc3769769119ae0f16d989364c89435f0
   docs/WIKI-GRAPH-V2.md: faf246722c79c6c562c703e751cc3e57d8cca5de
   docs/WIKI-INTEGRATION-REPORT.md: 7857d2eed9719bae96ab7b21ed1b370d000d09bc
-  docs/WIKI-INTEGRATION.md: ce898e42c48da6d34f71c6316d6190f32c02ff38
+  docs/WIKI-INTEGRATION.md: 1fc1b1e13c954814aa2f51a1cbdd8e866789df46
   docs/WIKI-MEMORY.md: 4aebd1e266ab3c1b1a740b1080d56140c3d547df
   docs/WIKI-ONTOLOGY-SCREEN.md: 97b28026f65fbf85e7a5d61b30449993b192c7eb
   docs/WIKI-QUICKSTART.md: e44a15892c3032da3bec349ff4ea7e63fbd2510f
+  docs/WIKI-REASONING-EVALUATION.md: 6025a7ec39e2905986408d4dc2237b063d519c7d
   docs/WIKI-RETRIEVAL-CANDIDATES.md: 8adc7c6aed650a09160f03d64d076c3710f32886
   docs/WIKI-RETRIEVAL-V2.md: 81886f339c011c421b9ed0cffb74f635f8ab6260
   docs/WIKI-STUDIO-IMPLEMENTATION.md: 4f15b85733f7dff3b76beadd92f25358a4695a2a
-  docs/WIKI-STUDIO.md: 70b47c7ff63295fbfabfcf9e6ecb1f030264097f
-  docs/WIKI.md: f21b67efca9306de4e19256785a6d3b8d9272ed1
+  docs/WIKI-STUDIO.md: 95f2e2d326a75d114428bcbb80f365791ab8984a
+  docs/WIKI.md: 3d0ca433ce0c4ba3bccd1001447a456a26be0bcc
   docs/WORKERS-QUICKSTART.md: 937182afa0d804fd09ae0ec69508acbc853da2df
   docs/WORKIQ.md: 9d2a64d6e06e148775a77b8c4df40427ffb16524
   docs/examples/embed-parent.html: 424f23db52096d9c01155656e8c607a20878ed04
@@ -621,3 +632,128 @@ filesHash:
   js/artifacts/.openaf_precompiled/mini-a-artifact-policy_js.jar: 1d368bf16b374225296b269264c842f29bebfa52
   js/artifacts/mini-a-artifact-policy.js: b9254c2f4769d054bee59f1073261bedb7484db2
   js/artifacts/mini-a-artifact-worker.js: a97f74429d1e0258158756ea81b69fc403ab31fa
+  js/core/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
+  js/core/.openaf_precompiled/mini-a-capabilities_js.jar: 265a23845881f375a4cf35fe7d0200e0296b9c0f
+  js/core/.openaf_precompiled/mini-a-common_js.jar: 5fcd1a2bec25b0d88dab65d863b30ba90ac48fe0
+  js/core/.openaf_precompiled/mini-a-decision_js.jar: aae627426a052e46103f9a6fd520f0c73321977c
+  js/core/.openaf_precompiled/mini-a-eval_js.jar: ee39def91600af068f421d0b0752c0c138ab5274
+  js/core/.openaf_precompiled/mini-a-fork-policy_js.jar: 0a8c2dbc19bc5dbd499bd42dc2e4717b5bf9b275
+  js/core/.openaf_precompiled/mini-a-hitl_js.jar: 320adf8e03793b47e54c9de9974749fba633021b
+  js/core/.openaf_precompiled/mini-a-launcher_js.jar: fc524074b7a9defe1e09b1e2e36e2971c8830ec5
+  js/core/.openaf_precompiled/mini-a-mcp-features_js.jar: d76546700fa54db45af9fb48758c8b8c93a85026
+  js/core/.openaf_precompiled/mini-a-mcp-helpers_js.jar: 0352e1a101f376844f67501c29279299290f6715
+  js/core/.openaf_precompiled/mini-a-orchestration_js.jar: 28f455ed193f5f6f659b118ca266ecf8c985db18
+  js/core/.openaf_precompiled/mini-a-policy_js.jar: b55b9c79bbe98438c662eab62b8d8a5f2bda1d47
+  js/core/.openaf_precompiled/mini-a-response_js.jar: f48567bfebe7e25408d0c1f271dc65a1e6b06a99
+  js/core/.openaf_precompiled/mini-a-router_js.jar: ac412465210a84cce6cab617f889397f4e3e24e9
+  js/core/.openaf_precompiled/mini-a-sandbox_js.jar: 6504de9d6e3c420893bdfe2843d532bef9b90a53
+  js/core/.openaf_precompiled/mini-a-subtask_js.jar: aa4c128ff60e439a22633db79a0ed9740cee89fc
+  js/core/.openaf_precompiled/mini-a-supervised_js.jar: b071958146a4e53f1ad3a89d679b9167d650a660
+  js/core/.openaf_precompiled/mini-a-tool-selection_js.jar: 8fa0e25e00de255f740e7420856ac094a20dceb4
+  js/core/.openaf_precompiled/mini-a-utils_js.jar: db4c2ced29cf19afb95fffe52d5e3c7058a82284
+  js/core/mini-a-common.js: dd599c41fae2ed44d9dcdac63f027bc058ae5585
+  js/core/mini-a-launcher.js: 6cf10a368053530838c322b30815dcc943b82414
+  js/core/mini-a-mcp-helpers.js: e75d697fe98b91295bd4e8589ae77f70b84bc6d8
+  js/core/mini-a-subtask.js: bdb8dfcc8147a6edffc50cd60f25362652618a64
+  js/core/mini-a-utils.js: aaf6b0340a307c1363cba0c95746e49a939e9d27
+  js/core/mini-a.js: e9a42c1e046c7aae5be368dc1640a4e5d8c51fa1
+  js/memory/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
+  js/memory/.openaf_precompiled/mini-a-dreams_js.jar: df1362f0be639b6d7e90ced3a690c24a40a3fa7c
+  js/memory/.openaf_precompiled/mini-a-embeddings_js.jar: 86e2570e9a8891e1b9e96d2a7e42a8daed4cab08
+  js/memory/.openaf_precompiled/mini-a-history-vm_js.jar: 0559ad8bd23caf7153216ad7f26019f7f608cbf6
+  js/memory/.openaf_precompiled/mini-a-memory_js.jar: 595c8cda73d93a022dffd7ac61eab3c656991446
+  js/memory/mini-a-dreams.js: dc5a9d179c9046af6fcfc59775411a888a88b890
+  js/session/.openaf_precompiled/mini-a-session_js.jar: ff8a4664836527a814ec5f81c5b87e544e1b2300
+  js/session/.openaf_precompiled/mini-a-wikiman_js.jar: 925d00d7bfa71b520d8645cefd81218754ced5b8
+  js/session/mini-a-session.js: 04472ee6b01b46ce1af0a874454672468b2bef1e
+  js/session/mini-a-wikiman.js: aac505338b8e58af62e381796e09bba9fea22f8c
+  js/skills/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
+  js/skills/.openaf_precompiled/mini-a-plugin-acquisition_js.jar: 202428fa18c41624cd10fa8fb69eee57493911f9
+  js/skills/.openaf_precompiled/mini-a-plugin-manager_js.jar: 9815780d7bdc4fdce8a5c6b2f0c169cfa98b3b77
+  js/skills/.openaf_precompiled/mini-a-plugins_js.jar: 83f9851dbe4dba8ddfdd1865c21eb1e23901cadb
+  js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar: bbce3f71bbaa8ea9e5150d12ca179bdcbcc1e47f
+  js/skills/.openaf_precompiled/mini-a-skills_js.jar: ae512c6199bcdf44e61f129a777b5084bd12b5b3
+  js/studio/.openaf_precompiled/wiki-studio-api_js.jar: b40037de29b754f11e6a0a1733a7e27137a026d6
+  js/studio/.openaf_precompiled/wiki-studio-bootstrap_js.jar: 87e1c38addc60c774fdf7db1e7e91b178514b0ce
+  js/studio/.openaf_precompiled/wiki-studio-config_js.jar: b680acced2bce1196ef20924f008f936acd729fa
+  js/studio/.openaf_precompiled/wiki-studio-ingestion_js.jar: f5d23a422d9aaab5e5cc726689b3e3031bedaca1
+  js/studio/.openaf_precompiled/wiki-studio-jobs_js.jar: 7aba789d5250d282e71cc65c91cf24982094e258
+  js/studio/.openaf_precompiled/wiki-studio-mcp_js.jar: 57fcf032c12fb9958a4115aa954cbbb1d25b3f24
+  js/studio/wiki-studio-api.js: c707eda68260077b61d7e924fc0cc140a0a6f296
+  js/studio/wiki-studio-config.js: 4bc782a20f1d7a46c5f48abd390711e8c4c8457a
+  js/studio/wiki-studio-mcp.js: 00a614379ba5f76bfb37fd76a2512f0ab2c81114
+  js/web/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
+  js/web/.openaf_precompiled/mini-a-advanced_js.jar: df59ecd69ee4c114248e55ca9bb4f4bd180e5ee2
+  js/web/.openaf_precompiled/mini-a-call-flow_js.jar: 885b6ef2db0decfc0b83ccd182cede9bb6ab83b3
+  js/web/.openaf_precompiled/mini-a-web-artifacts_js.jar: 228ac0fb8a4e7fa15c1dc0036db51d7a9bd6d065
+  js/web/.openaf_precompiled/mini-a-web-attachments_js.jar: 75ef1caaf183db059b936406ad58a8403b7bc860
+  js/web/.openaf_precompiled/mini-a-web-embed_js.jar: 9d5b662808efbfd43078229cf8def65bcf6c346e
+  js/web/.openaf_precompiled/mini-a-web-handoff_js.jar: 19d08b7aaccf470c78ddb91758a94d23728ee928
+  js/web/.openaf_precompiled/mini-a-web-mcp_js.jar: 04c6168b89598e263bae7657a9f7e506ef7396c9
+  js/web/.openaf_precompiled/mini-a-web-session_js.jar: 07e2c7a81fe95cf8e5e7e86c1c2b1624263c77b5
+  js/wiki/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
+  js/wiki/.openaf_precompiled/mini-a-absorb_js.jar: b5fbfcc167056ffa3a79a33eeb4da6c1cb4ecead
+  js/wiki/.openaf_precompiled/mini-a-discovery-acquisition_js.jar: c65992ec2dc7186d720687e483da7de9ba97e6d0
+  js/wiki/.openaf_precompiled/mini-a-discovery-coordinator_js.jar: 1be9471bbbb59b65fe12b50a119f7b1782514939
+  js/wiki/.openaf_precompiled/mini-a-discovery-exploration_js.jar: 04ef3cc8b4b9fa254b15322a2cc3eacdaa542db0
+  js/wiki/.openaf_precompiled/mini-a-discovery-maintenance_js.jar: d15eb1aca81a321eeeb9ff37ba0a94a2f52784c2
+  js/wiki/.openaf_precompiled/mini-a-discovery-model_js.jar: 51bac1fbf5b419f64ff8c7be1b2b316ea42d548d
+  js/wiki/.openaf_precompiled/mini-a-discovery-ontology_js.jar: f7870adc2e1f59654cf43d71b7bc5c7bf0b97cb5
+  js/wiki/.openaf_precompiled/mini-a-discovery-planner_js.jar: b7b3c1dbfdd41c44a12c60be0128a35c88959e4e
+  js/wiki/.openaf_precompiled/mini-a-discovery-policy_js.jar: c95ec8dc80bad92657de5843c8b6612b64d324e6
+  js/wiki/.openaf_precompiled/mini-a-discovery-profile_js.jar: a59779d423e9f3156061a0b16e9f1a69aa130564
+  js/wiki/.openaf_precompiled/mini-a-discovery-tasks_js.jar: 53936a750c570b7e677b4297753ea871e57d477d
+  js/wiki/.openaf_precompiled/mini-a-discovery_js.jar: 520740e4d7286bc338d6e53580354d2417be6485
+  js/wiki/.openaf_precompiled/mini-a-graph-connectivity_js.jar: c6bc4a2923c12e098ba6b12b1975742df62b1fb6
+  js/wiki/.openaf_precompiled/mini-a-graph-options_js.jar: 878820c87a6a3f667bb8ad6e1e1ffd0af26ac0f4
+  js/wiki/.openaf_precompiled/mini-a-graph-reconcile_js.jar: 09cbacce4f102de73fe6d463df11ab738ae4c11a
+  js/wiki/.openaf_precompiled/mini-a-graph-upgrade_js.jar: 2a2050f693293076533e2b0c10c5528281190fea
+  js/wiki/.openaf_precompiled/mini-a-graph_js.jar: bd76007c01e65daa6e93c20e77b7c23807af51de
+  js/wiki/.openaf_precompiled/mini-a-ingest-adapter_js.jar: 06d16b090b41d2578a6b95641de8bfc5407e9188
+  js/wiki/.openaf_precompiled/mini-a-ingest-asciidoc_js.jar: d18316ae9122b53ff08b9218bbf27c72443d167c
+  js/wiki/.openaf_precompiled/mini-a-ingest-documents_js.jar: 9aa23ccd960c169e519a52879110fb4018c7c0ab
+  js/wiki/.openaf_precompiled/mini-a-ingest-mcp_js.jar: 6e1fa65025b4a53d856f18d0bed03f3dd8e7e791
+  js/wiki/.openaf_precompiled/mini-a-ingest-outbound_js.jar: b6c8d76536c9e4306d514f19d65c30e46f492373
+  js/wiki/.openaf_precompiled/mini-a-ingest-sources_js.jar: b3c6f95f0c1593ace45de607af8ae018e0bbe1a6
+  js/wiki/.openaf_precompiled/mini-a-mcp-wiki_js.jar: a3d832cfdb46e34e97da51734b6835debe2b0e82
+  js/wiki/.openaf_precompiled/mini-a-office-parts_js.jar: 7c58566ccc750b1f860487a79114e5afd55cb898
+  js/wiki/.openaf_precompiled/mini-a-source-links_js.jar: 803de9e07c7ac3e5985df959d3557af14af9e13d
+  js/wiki/.openaf_precompiled/mini-a-wiki-embeddings_js.jar: 22f8213df226ff5c1a3258a7ca17f04cc8c0bd22
+  js/wiki/.openaf_precompiled/mini-a-wiki-export_js.jar: 01382f287de687eb40bba887415b46dfe5fe78c8
+  js/wiki/.openaf_precompiled/mini-a-wiki-folders_js.jar: 10a7abd657a628290189200116810294733a2e8e
+  js/wiki/.openaf_precompiled/mini-a-wiki-knowledge_js.jar: d46abe9676c2e697dd71f240bd99b3cbb0bda29a
+  js/wiki/.openaf_precompiled/mini-a-wiki-maintenance_js.jar: ecd5c3eba8b6a930091eb3c1b44e365a414e22b3
+  js/wiki/.openaf_precompiled/mini-a-wiki-ontology_js.jar: 06dd899509172fe7993a9feeb4622115aeeec942
+  js/wiki/.openaf_precompiled/mini-a-wiki-retrieval_js.jar: c45579a2993bd0135e401c5f5cd4d47af98dcfa0
+  js/wiki/.openaf_precompiled/mini-a-wiki_js.jar: cad8fbaf3b33261ff35462a6a71bfcd231b8769e
+  js/wiki/.openaf_precompiled/mini-a-wikiops_js.jar: 239825703892a5ed942239431fd00362ca015261
+  js/wiki/mini-a-discovery-exploration.js: bf7eb6665d60a3a2a697f4c459974d7d4a4fb768
+  js/wiki/mini-a-discovery-model.js: c67d5f5faffefca4708d71f416d2b07f77fcc188
+  js/wiki/mini-a-discovery-ontology.js: c1b54f41aea93ca5dd2451c8fe3f804d5d8b43ff
+  js/wiki/mini-a-discovery-planner.js: 7991df25f56bd7ee363e3a2a8855381cb43f5930
+  js/wiki/mini-a-discovery-policy.js: 1177d2b9d1828c2d0cb82f1ee6fb0817fe69b03b
+  js/wiki/mini-a-discovery-profile.js: d347eab73ff4b351e0df8dc60d1a90c6a112fcd9
+  js/wiki/mini-a-discovery.js: 4d9c86954147546ae83e7926c7b7df0994c79c47
+  js/wiki/mini-a-graph-reconcile.js: 1e04de5b73f54307676b1f1852f6f3ff5c437191
+  js/wiki/mini-a-graph.js: cdf7008d41b1fde289a89be9285263ffff7e2811
+  js/wiki/mini-a-ingest-documents.js: b5df955aeb46b07edd73a27a00cb8be1fa9b73c4
+  js/wiki/mini-a-ingest-mcp.js: 906df8c92d8964284b97c5dd63ad85118a02cada
+  js/wiki/mini-a-wiki-ontology.js: 52c749f57fd611e943a6062c53ac9144442f0b72
+  js/wiki/mini-a-wiki.js: 8f357918ff565935edcc87a5411034defe66200e
+  js/wiki/mini-a-wikiops.js: fa809e84429d8b2399cb1beb5f59fc3fc77f9631
+  mcps/.mcp-db.pid: a4c7c2d47edf29585404b1ea19320eaeaa36a421
+  mcps/mcp-wiki-discovery-control.yaml: c24c0aedf835e9596e1739488df1e160cc23d613
+  mcps/mcp-wiki-ops.yaml: b14407e7bef3a3fb28d30ea2ce4058076a5445e1
+  mcps/mcp-wiki.yaml: 6ff61f54e20e3b4b70690d5b2e53ca61bf9c3da3
+  mini-a-wiki-studio-worker.yaml: 2067ba1507c94278e82ebd407d9ab45c3f0b920e
+  mini-a-wiki-studio.yaml: 929dc6c19e634925173b99680b5a4947e57c3bcb
+  mini-a.yaml: ca25ff31d2109d5e176ac6d4c9ac2dadfa74df8b
+  public/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
+  public/.openaf_precompiled/embed-context_js.jar: 577d37591553315e711bcc77fd7a73873da811f3
+  public/studio/studio-mcp.js: 23efb5f6208b21b5ede5c289b4422fb6d27323fb
+  public/studio/studio-ontology.js: a1a7264c411cad3d8860e806a3459c4dad21ee76
+  public/studio/studio.css: 1856efe0099cebd2764e5198717646f483f177c7
+  public/studio/studio.js: ff0623fab0de5a0b14311b6ae82955cc7ee378cf
+  utils/wikiDiscover.yaml: 2df4cacac63bb8c86c6afebd3b46bcd8f31fa881
+  utils/wikiDiscoveryMaintenance.yaml: 4714dc377ec77d6a0c608f82b2e70cedaec47613
+  utils/wikiOps.yaml: 9c9413e377189f1382e051119c527de371802265

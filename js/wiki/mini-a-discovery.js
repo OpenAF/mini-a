@@ -776,7 +776,8 @@ var MiniADiscovery = (function() {
   function incompleteReason(state) {
     var last = state.rounds && state.rounds[state.rounds.length - 1]
     return state.exploration && state.status === "completed" &&
-      (state.exploration.lastError || last && !last.ok && last.error)
+      (state.exploration.lastError || last && !last.ok && last.error ||
+        (state.exploration.consolidation?.partial ? "partial_extraction" : __))
   }
 
   // A completed run can continue only by raising a still-live, reduced call limit.
@@ -1118,6 +1119,7 @@ var MiniADiscovery = (function() {
   function gaps(state) {
     var reasons = []
     if (state.unchecked.length || state.exploration && (state.exploration.truncated ||
+        state.exploration.continuation || state.exploration.consolidation?.partial ||
         state.exploration.seen.length < state.exploration.samples.length)) reasons.push("unexplored")
     if (!state.observations.length) reasons.push("no_evidence")
     if (state.failures || state.skipped.length) reasons.push("unavailable")
@@ -2282,8 +2284,10 @@ var MiniADiscovery = (function() {
             exploration.consolidate(investigation, true)
             // A large inventory may take several separately confirmed budgets.
             var phase = base.exploration.consolidation
-            if (phase && phase.cursor < phase.total) {
-              investigation.consolidation.cursor = phase.cursor
+            if (phase && (phase.cursor < phase.total || base.exploration.continuation)) {
+              investigation.consolidation = Object.assign({}, phase, { reprocess: true, batches: 0 })
+              investigation.continuation = base.exploration.continuation
+              investigation.deferredWindows = base.exploration.deferredWindows
               investigation.seen = base.exploration.seen
             }
           }
@@ -2408,7 +2412,7 @@ var MiniADiscovery = (function() {
           s.status = "completed"
           s.completed = now()
           s.reason = s.cursor >= s.queue.length ? "exhausted" : "budget"
-          if (s.reason === "exhausted" && s.exploration?.lastError) s.reason = "incomplete"
+          if (s.reason === "exhausted" && (s.exploration?.lastError || s.exploration?.consolidation?.partial)) s.reason = "incomplete"
           if (!s.queue.length) s.reason = s.reused ? "unchanged" : "no_safe_tools"
           // A budget stop may leave a rival mapping unread. Restrict its
           // predicate without suppressing unrelated completed investigations.

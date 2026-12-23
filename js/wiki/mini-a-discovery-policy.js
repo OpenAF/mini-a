@@ -11,9 +11,8 @@ var MiniADiscoveryPolicy = (function() {
     return /discover|approv|delete|update|insert|write|script|execute|query|statement|shell|command|eval|mutate|remove|destroy|truncate|drop|create|upsert/i.test(name)
   }
 
-  // Bound inspection before compiling a pinned local schema. Remote schemas are
-  // never compiled and remote references, defaults and regexes are unnecessary.
-  function bounded(schema) {
+  // Legacy policies exclude defaults. Adaptive reads may retain scalar annotations only.
+  function bounded(schema, allowDefaults) {
     var count = 0
     function visit(node, depth) {
       if (++count > 256 || depth > 8) return false
@@ -22,7 +21,8 @@ var MiniADiscoveryPolicy = (function() {
       if (!isMap(node)) return true
       var keys = Object.keys(node)
       return keys.length <= 64 && keys.every(k => k.length <= 128 &&
-        !/^(\$.*ref|default|pattern|patternProperties|__proto__|constructor|prototype)$/i.test(k) &&
+        !/^(\$.*ref|pattern|patternProperties|__proto__|constructor|prototype)$/i.test(k) &&
+        (!/^default$/i.test(k) || allowDefaults === true && k === "default" && !isMap(node[k]) && !isArray(node[k])) &&
         visit(node[k], depth + 1))
     }
     return isMap(schema) && schema.type === "object" && visit(schema, 0)
