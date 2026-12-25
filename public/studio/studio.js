@@ -5852,7 +5852,14 @@ function discoveryView(content, graphOnly, pane) {
           " bytes · Per-call limit " + call.maxResponseBytes.toLocaleString() + " bytes", output)
       })
       el("p", details.inspected + " of " + details.samples + " excerpts examined · " + result.modelCalls +
-        " model calls" + (details.truncated ? " · Partial coverage" : ""), output)
+        " model calls" + (details.truncated ? " · Source sampling was truncated" : ""), output)
+      var coverage = details.sampleCoverage
+      if (coverage && details.samples) {
+        var progress = coverage.complete ? "All saved excerpts examined" : coverage.remaining + " saved excerpts left"
+        if (coverage.pendingReview && coverage.complete) progress += " · More extraction pending"
+        if (coverage.pendingReview) progress += " · " + coverage.refreshesLeft + " refreshes available"
+        el("p", progress, output)
+      }
       if (details.gap) el("p", "Open question · " + details.gap, output)
     }
     if (result.gap) {

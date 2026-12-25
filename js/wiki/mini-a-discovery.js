@@ -1605,6 +1605,18 @@ var MiniADiscovery = (function() {
     state.publication.pending = false
   }
 
+  // A successful budget window may leave unseen samples or a deferred extraction page.
+  // Never equate inspecting all saved excerpts with acquiring the entire source.
+  function sampleCoverage(state) {
+    var x = state.exploration
+    var phase = x.consolidation
+    var remaining = x.samples.length - x.seen.length
+    var complete = x.samples.length > 0 && remaining === 0
+    var pending = !!(x.continuation || x.deferredWindows?.length || phase && phase.cursor < phase.total)
+    return { remaining: remaining, complete: complete, pendingReview: pending,
+      refreshesLeft: Math.max(0, 8 - (state.previous || []).length) }
+  }
+
   // Return operational metadata without serializing profile data or queue entries.
   function summary(state) {
     var counts = {}
@@ -1637,6 +1649,7 @@ var MiniADiscovery = (function() {
       trigger: state.trigger, strategies: state.strategies,
       exploration: state.exploration ? { gap: state.exploration.gap, calls: state.exploration.history,
         claims: state.exploration.claims, consolidation: state.exploration.consolidation,
+        sampleCoverage: sampleCoverage(state),
         canReprocess: state.status === "completed" && state.exploration.samples.length > 0 &&
           !state.uncertain && !state.reservation && !state.publishPending && !state.publication?.pending &&
           (state.previous || []).length < 8,

@@ -235,17 +235,21 @@ model cannot request tools in this phase. Each turn consumes the existing
 call, time, token and cost budgets. The model must explain an empty result.
 Without that explanation, Studio marks an empty review **Incomplete**.
 
-For a fresh wiki-only batch larger than the 32-excerpt per-page sample,
-with no tools or configured embedding model, Discovery ranks saved excerpts
-by goal terms and explicit statements before the first model call. It keeps
-the original passage IDs and ranges. During consolidation, if every excerpt
-in a large wiki batch has a named subject and a supported verb, the host
-can offer one literal relation per excerpt for review. The model selects
-supported candidates by excerpt ID and confidence. The host checks both
-labels, direction and predicate against that passage. These are reviewed
-candidates, not independently generated facts or automatic approvals.
-Other batches retain free-form extraction. Ranking does not expand the
-sample or imply that the model examined all passages.
+Fresh wiki-only runs with no tools or configured embedding model can
+start directly in consolidation. When there are more than 32 excerpts,
+Discovery ranks saved passages by goal terms and explicit statements.
+Managed OpenAPI pages also qualify with smaller samples. Discovery joins
+an operation ID to its path or request schema only within the same page
+revision and operation pointer. It skips duplicate operation IDs. A model
+can review a proposed link only when the serialized evidence for both
+ends is present in the excerpt.
+
+For a batch with eligible statements, the host offers at most one candidate
+per excerpt. The model selects supported candidates by excerpt ID and
+confidence. The host checks both labels, direction and predicate against
+that passage and keeps the original graph identities for OpenAPI endpoints.
+Other batches retain free-form extraction. Reviewed claims still need the
+usual evidence and approval checks.
 
 Consolidation requests one fact per 128 configured output tokens, rounded
 down and bounded to 1–16 facts per turn. For nested accounts the prompt
@@ -348,6 +352,24 @@ profile and wiki evidence must still be valid. It makes no MCP requests.
 For automation, pass `{"runId":"example","reprocess":true,"revision":"..."}`
 to `discovery.refresh` using the revision from `discovery.status`. The only
 optional parameter in this mode is a reduced `calls` ceiling.
+
+Check `exploration.sampleCoverage` before each refresh. `remaining` counts
+saved excerpts that the model has yet to examine. `complete` means the model
+has seen the entire nonempty sample. `pendingReview` includes deferred
+extraction work even when every excerpt has been seen. If it is false
+after consolidation, reprocessing starts another pass. `refreshesLeft`
+counts unused history slots for ordinary runs. Always check
+`exploration.canReprocess` and the current revision. Stop on failure, a
+request for approval, an unchanged cursor without pending extraction, or
+the operator's budget ceiling.
+
+For example, 160 excerpts need at least 14 calls at 12 excerpts per
+batch. With three calls per generation, allow at least five generations
+including the initial run. The configured input limit may reduce batch
+size. Choose it before starting the run because a changed profile invalidates
+the checkpoint. A successful pass can still have `exploration.truncated=true`
+when input was omitted during sampling. Compare the source and sample
+counts separately.
 
 The model can select objects discovered in earlier calls without
 a predefined inventory. Arguments must match the pinned schema and a bounded
