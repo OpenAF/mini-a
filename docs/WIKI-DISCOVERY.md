@@ -239,10 +239,29 @@ Fresh wiki-only runs with no tools or configured embedding model can
 start directly in consolidation. When there are more than 32 excerpts,
 Discovery ranks saved passages by goal terms and explicit statements.
 Managed OpenAPI pages also qualify with smaller samples. Discovery joins
-an operation ID to its path or request schema only within the same page
+an operation ID to its path, request schema or response code within the same page
 revision and operation pointer. It skips duplicate operation IDs. A model
 can review a proposed link only when the serialized evidence for both
-ends is present in the excerpt.
+ends is present in the excerpt. Fresh runs distribute eligible operations
+among the other excerpts so adjacent operations compete less often for a
+single selection. On pages with parsed OpenAPI paths,
+Discovery also rejects free-form links from fragments that lack a verified
+operation. A JSON key next to a value does not establish a type relation.
+
+For numbered RFC pages (`rfcNNNN.md`), Discovery looks for complete
+affirmative statements about named protocols, grammar rules and explicit
+ABNF references to other specifications. It preserves qualifiers such as
+“over TLS” in the subject and version numbers in the object. Candidate IDs
+are local to the visible batch. Before assigning IDs on a fresh RFC-only
+run, Discovery spreads eligible statements across batches of up to 12
+excerpts. This gives a model that selects only one statement per call
+more opportunities to review distinct facts. Reopening retains the saved
+order. When there is no candidate, the model can
+report a gap or quote a direct relation. The host checks both endpoints
+and the verb in order in the same complete sentence. Conditional statements,
+negative requirements and incomplete clauses do not establish positive
+relations. Sampling can split a valid statement, so missing relations
+should be reviewed against the original text.
 
 For a batch with eligible statements, the host offers at most one candidate
 per excerpt. The model selects supported candidates by excerpt ID and

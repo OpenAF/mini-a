@@ -22,6 +22,18 @@ MiniADiscoveryModel.complete = function(config, model, body) {
   context.evidence.forEach(function(entry) {
     if (JSON.stringify(entry).includes("SECRET_PAGE")) throw new Error("unapproved excerpt")
     seen.push(entry.id)
+    if (entry.candidate && mode === "spread") proposed.push(entry.id)
+    if (entry.candidate && mode === "standard") {
+      proposed.push(entry.candidate)
+      claims.push({ id: entry.id, supported: true, confidence: 0.9 })
+      claims.push({ id: entry.id, supported: false, confidence: 1 })
+    }
+    if (mode === "negative" && entry.excerpt.includes("QUIC")) {
+      claims.push([entry.id, "QUIC", "uses", entry.id, "TLS", 0.9])
+    }
+    if (mode === "fragment" && entry.excerpt.includes("required")) {
+      claims.push([entry.id, "required", "type", entry.id, "true", 0.9])
+    }
     if (entry.candidate && mode === "api") {
       proposed.push(entry.candidate)
       claims.push({ id: entry.id, supported: true, confidence: 0.9 })
@@ -123,4 +135,51 @@ with tempfile.TemporaryDirectory() as folder:
     ], result["proposed"]
     claims = result["results"][0]["exploration"]["claims"]
     assert claims["accepted"] == 2 and claims["reasons"] == {"statement_mismatch": 2}, claims
-print("PASS: 160 saved excerpts, process restart, revision checks and OpenAPI review")
+
+with tempfile.TemporaryDirectory() as folder:
+    base = Path(folder)
+    wiki = base / "wiki"
+    wiki.mkdir()
+    api = {"openapi": "3.0.4", "paths": {"/pet": {"post": {"requestBody": {"required": True}}}}}
+    (wiki / "petstore.md").write_text(front + "# Petstore\n\n```json\n" + json.dumps(api) + "\n```\n")
+    claims = exercise(base, "fragment")["results"][0]["exploration"]["claims"]
+    assert claims["accepted"] == 0 and claims["reasons"] == {"statement_mismatch": 1}, claims
+
+with tempfile.TemporaryDirectory() as folder:
+    base = Path(folder)
+    wiki = base / "wiki"
+    wiki.mkdir()
+    (wiki / "rfc9114.md").write_text("QUIC also\n   incorporates TLS 1.3 ([TLS]) at the transport layer.\n")
+    (wiki / "rfc9112.md").write_text("     BWS = <BWS, see [HTTP], Section 5.6.3>\n")
+    (wiki / "rfc9113.md").write_text('HTTP/2 over TLS uses the "h2" protocol identifier.\n')
+    result = exercise(base, "standard")
+    assert sorted(result["proposed"], key=lambda row: row["subject"]) == [
+        {"subject": "BWS", "predicate": "references", "object": "HTTP"},
+        {"subject": "HTTP/2 over TLS", "predicate": "uses", "object": '"h2" protocol identifier'},
+        {"subject": "QUIC", "predicate": "incorporates", "object": "TLS 1.3"}
+    ], result["proposed"]
+    claims = result["results"][0]["exploration"]["claims"]
+    assert claims["accepted"] == 3 and claims["reasons"] == {"statement_mismatch": 3}, claims
+
+with tempfile.TemporaryDirectory() as folder:
+    base = Path(folder)
+    wiki = base / "wiki"
+    wiki.mkdir()
+    (wiki / "rfc9999.md").write_text("QUIC uses TLS only if configured. QUIC does not use TLS. QUIC uses TLS")
+    claims = exercise(base, "negative")["results"][0]["exploration"]["claims"]
+    assert claims["accepted"] == 0 and claims["reasons"] == {"statement_mismatch": 1}, claims
+with tempfile.TemporaryDirectory() as folder:
+    base = Path(folder)
+    wiki = base / "wiki"
+    wiki.mkdir()
+    # Three high-ranked statements would otherwise compete in the first batch.
+    (wiki / "rfc9114.md").write_text(
+        "QUIC incorporates TLS 1.3.\n\n## Second\n\nHTTP/3 provides transport for HTTP semantics.\n\n"
+        "## Third\n\nQPACK uses separate unidirectional streams to modify state, while encoded fields refer to")
+    (wiki / "rfc9112.md").write_text("".join(
+        f"## Section {n}\n\nOther prose for section {n}.\n\n" for n in range(32)))
+    result = exercise(base, "spread")
+    assert result["proposed"] == [0, 12, 24], result["proposed"]
+    assert result["seen"] == list(range(35)), result["seen"]
+
+print("PASS: 160 saved excerpts, restart, revision checks, OpenAPI and RFC review")
