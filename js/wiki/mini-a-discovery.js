@@ -973,6 +973,7 @@ var MiniADiscovery = (function() {
           claim.confidence = o.confidence
           claim.subjectLabel = o.subjectLabel
           claim.objectLabel = o.objectLabel
+          if (o.rule) claim.rule = o.rule
         }
         claims[id] = claim
       }
@@ -1206,7 +1207,9 @@ var MiniADiscovery = (function() {
   // Use one projection for Findings and the Studio explorer.
   function typedEdge(claim) {
     var ends = ontology.endpoints(claim)
-    return { claim: claim.id, kind: claim.kind, confidence: claim.confidence, subject: ends[0], predicate: claim.predicate, object: ends[1], state: claim.state }
+    var edge = { claim: claim.id, kind: claim.kind, confidence: claim.confidence, subject: ends[0], predicate: claim.predicate, object: ends[1], state: claim.state }
+    if (claim.rule) edge.rule = claim.rule
+    return edge
   }
 
   // Availability and freshness use separate clocks. Older pairs carry the second timestamp in their witness.

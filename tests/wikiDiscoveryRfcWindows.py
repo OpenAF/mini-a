@@ -1,4 +1,5 @@
 """Full passage scanning, restart, hidden content and independent inference."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -53,6 +54,7 @@ if (mode === "start") {
     r = run("discovery.resume", args)
   }
 }
+if (mode === "read") r.findings = run("discovery.query", {runId:"scan", view:"ontology", limit:100})
 print("RESULT " + JSON.stringify(r))
 """
 
@@ -78,7 +80,15 @@ for changed in (False, True):
                         "## Imports\n\n  BWS = <BWS, see [HTTP], Section 5.6.3>\n" +
                         "  OWS = <OWS, see [HTTP], Section 5.6.3>\n\n" +
                         "## Status\n\nThe 301 (Moved Permanently) status code indicates relocation.\n\n" +
-                        "## Negative\n\nQUIC does not use WRONG.\n\n## End\n\nHTTP/3 uses QPACK.\n")
+                        "## Negative\n\nQUIC does not use WRONG.\n\n" +
+                        "## Rules\n\nIf ready, a client MUST send data unless the queue is empty.\n" +
+                        "When idle, a client MUST send data. A server SHOULD mirror headers.\n" +
+                        "However, a server MAY omit generated fields. A proxy MUST\n NOT forward data.\n" +
+                        "A cache SHOULD NOT store stale entries and SHOULD discard invalid entries.\n" +
+                        "A recipient MUST either reject the request or remove whitespace.\n" +
+                        "A server can send a reply only when ready. HTTP uses TLS when idle. QPACK uses streams to track tables, while peers refer to them.\n" +
+                        "For example, a server MUST invent secrets. It MUST guess. A cache MAY NOT guess.\n" +
+                        "HTTP uses WRONG. However, that is an exception. A client MUST guess unless\n\n## End\n\nHTTP/3 uses QPACK.\n")
         start = run(root, "start")
         assert start["reason"] == "wiki_batch" and start["passageCoverage"]["examined"] == 2, start
         assert not start["passageCoverage"]["complete"] and not start["modelCalls"]
@@ -88,9 +98,10 @@ for changed in (False, True):
             assert not result["ok"] and result["error"] == "wiki_refresh_required", result
             continue
         result = run(root, "finish")
-        assert result["passageCoverage"] == run(root, "read")["passageCoverage"]
+        reopened = run(root, "read")
+        assert result["passageCoverage"] == reopened["passageCoverage"]
         stats = result["passageCoverage"]
-        assert stats["complete"] and stats["examined"] == stats["total"] == 5 and stats["windows"] == 3, stats
+        assert stats["complete"] and stats["examined"] == stats["total"] == 6 and stats["windows"] == 3, stats
         assert stats["modelExamined"] == 4, stats
         claims = result["exploration"]["claims"]
         assert claims["accepted"] == 1 and claims["reasons"] == {"statement_mismatch": 1}, claims
@@ -99,4 +110,37 @@ for changed in (False, True):
         assert {("QUIC", "uses", "TLS"), ("HTTP/3", "uses", "QPACK"), ("301", "hasName", "Moved Permanently"),
                 ("BWS", "references", "HTTP"), ("OWS", "references", "HTTP")} <= relations
         assert all(obj != "WRONG" for _, _, obj in relations)
+        query = reopened["findings"]
+        rules = [r for r in query["claims"] if "rule" in r]
+        assert query["answer"] == "unknown" and all(c["state"] == "candidate" for c in rules)
+        assert len(rules) == 11, rules
+        assert all(
+            any(e["claim"] == c["id"] and e.get("rule") == c["rule"] for e in query["edges"]) for c in rules)
+        assert len({c["object"] for c in rules}) == len(rules)
+        spans = {}
+        for c in rules:
+            q = c["rule"]
+            sentence = path.read_text()[q["charStart"]:q["charEnd"]]
+            assert hashlib.sha1(sentence.encode()).hexdigest() == q["textHash"]
+            marker = "modal" if "modal" in q else "verb"
+            assert path.read_text()[q[marker + "Start"]:].startswith(q[marker])
+            for marker in ("condition", "exception"):
+                flag = "conditional" if marker == "condition" else marker
+                offset = q.get(marker + "Start")
+                assert q[flag] == (offset is not None)
+                if offset is not None:
+                    assert q["charStart"] <= offset < q["charEnd"]
+            assert c["subjectLabel"] in sentence and c["objectLabel"] in sentence
+            spans[c["predicate"], c["objectLabel"], q["exception"]] = sentence
+        assert spans["scopedMust", "send", True].startswith("If ready,")
+        assert spans["scopedMust", "send", False].startswith("When idle,")
+        assert "MAY omit" in spans["scopedShould", "mirror", True]
+        assert "However" in spans["scopedMay", "omit", True]
+        assert "NOT forward" in spans["scopedMustNot", "forward", False]
+        assert spans["scopedShould", "discard", False] == spans["scopedShouldNot", "store", False]
+        assert "or remove" in spans["scopedMustChoose", "either", False]
+        assert ("HTTP", "uses", "TLS") not in relations
+        assert "when idle" in spans["scopedUses", "TLS", False]
+        assert "while peers" in spans["scopedUses", "streams", False]
+        assert "only when" in spans["scopedCan", "send", False]
 print("PASS: RFC scan, full text, restart, stale index, blind model and reversed claim")

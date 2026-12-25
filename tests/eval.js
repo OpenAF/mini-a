@@ -166,6 +166,8 @@
     var ownedRoot
     fixtures.withSuite({}, function(scenarios, fixture) {
       ownedRoot = fixture.root
+      // Each successful load consumes fresh content. A repeated section is cached.
+      io.writeFileString(fixture.target, io.readFileString(fixture.target) + "\n# Review\nCheck totals.\n# Summary\nReport results.\n")
       var treatment = scenarios[0].variants[1].args
       var baseline = scenarios[0].variants[0].args
       ow.test.assert(new MiniAFileAccess(baseline.fileallow).allows(fixture.target), false, "Baseline cannot read treatment skill")
@@ -180,14 +182,16 @@
           var tool = this.cfg.options.fns[standard ? "skill" : "skills"]
           tool({ operation: "list" })
           ow.test.assert(this._skillRuntime.snapshot().loads, 0, "Metadata discovery does not load bodies")
-          tool({ operation: "get", name: "ledger-reconciliation" })
+          tool({ operation: "get", name: "ledger-reconciliation", section: "Procedure" })
           ow.test.assert(this._skillRuntime.snapshot().loads, 1, "Read alias consumes once")
-          tool({ operation: "run", name: "ledger-reconciliation" })
+          tool({ operation: "run", name: "ledger-reconciliation", section: "Procedure" })
+          ow.test.assert(this._skillRuntime.snapshot().loads, 1, "A cached invocation does not consume another load")
+          tool({ operation: "run", name: "ledger-reconciliation", section: "Review" })
           ow.test.assert(this._skillRuntime.snapshot().loads, 2, "Invocation alias consumes once")
           tool({ operation: "read", name: "missing" })
           ow.test.assert(this._skillRuntime.snapshot().loads, 2, "Missing skill is not a successful load")
           this._skillRuntime.maxChars = this._skillRuntime.chars
-          tool({ operation: "read", name: "ledger-reconciliation" })
+          tool({ operation: "read", name: "ledger-reconciliation", section: "Summary" })
           ow.test.assert(this._skillRuntime.snapshot().loads, 2, "Budget failure is not a successful load")
           return "ok"
         }
@@ -388,14 +392,14 @@
             return { response: { action: "final", answer: relevant ? "total=73 EUR; discrepancies=INV-03,INV-07" : "ready" }, stats: {} }
           }
           var inject = function(client) {
-            ;["promptJSONWithStats", "promptWithStats", "promptJSONWithStatsRaw", "rawPromptWithStats", "promptStreamWithStats", "promptStreamJSONWithStats"].forEach(function(method) { client[method] = respond })
+            ;["jsonSchemaPromptWithStats", "promptJSONWithStats", "promptWithStats", "promptJSONWithStatsRaw", "rawPromptWithStats", "promptStreamWithStats", "promptStreamJSONWithStats"].forEach(function(method) { client[method] = respond })
             return client
           }
           // Context assembly may replace the working client after init. Intercept
           // every newly-created client as well as the initial model channels.
           agent._createBareLlmInstance = function() { return inject(create.apply(this, arguments)) }
           agent.init = function(args) {
-            args.model = "(type: openai, model: fixture, key: fixture)"
+            args.model = JSON.stringify({ type: "openai", model: "fixture", key: "fixture", url: "http://127.0.0.1:1" })
             args.modellc = args.model
             args.modelval = args.model
             args.llmcomplexity = false

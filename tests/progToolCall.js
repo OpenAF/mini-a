@@ -677,7 +677,7 @@
             fnsMeta: { systemInfo: { name: "systemInfo", description: "Fixture system info", inputSchema: { type: "object", properties: {} } } }
           } } }
           var args = {
-            model: { type: "ollama", model: "fixture", url: "http://127.0.0.1:1" },
+            model: JSON.stringify({ type: "ollama", model: "fixture", url: "http://127.0.0.1:1" }),
             useshell: true, readwrite: false, shellallow: "python3", usesandbox: "off",
             usetools: true, usejsontool: jsonTool, mcplazy: lazy, mcpdynamic: lazy,
             mcpproxy: proxy, mcpproxytoon: true, mcpproxythreshold: 10, mcpprogcall: true,
@@ -756,7 +756,7 @@
         fnsMeta: { ping: { name: "ping", description: "Fixture", inputSchema: { type: "object", properties: {} } } }
       } } }
       try {
-        agent.init({ model: { type: "ollama", model: "fixture", url: "http://127.0.0.1:1" },
+        agent.init({ model: JSON.stringify({ type: "ollama", model: "fixture", url: "http://127.0.0.1:1" }),
           mcpprogcall: true, useshell: shellEnabled, usetools: false, useutils: true,
           useskills: false, usememory: false, usedelegation: false, historyvm: false,
           contextvirtualization: false, sessionprewarm: false, usesandbox: "macos", sandboxnonetwork: shellEnabled })

@@ -453,15 +453,44 @@ Use `exploration.sampleCoverage` and revision-bound reprocessing for the
 remaining model calls. Token, time, retention and history limits still
 apply. A reviewer must still verify inferred candidates.
 
+A full scan also identifies scoped rules with explicit subjects. The
+predicates `scopedMust`, `scopedMustNot`, `scopedShould`, `scopedShouldNot`
+and `scopedMay` preserve the stated force. `scopedCan` denotes a
+capability. A `Choose` suffix keeps alternatives together. Descriptive
+relationships such as `scopedUses` and `scopedReliesOn` retain the
+qualifying clause without assigning normative force. The object
+identifies a rule, and its short label is a lookup hint. Read the
+**whole cited statement** before reviewing a candidate. For example,
+two requirements for a client to send data under different conditions
+have distinct objects even if both labels say `send`.
+
+The observation, claim and ontology edge include `rule` metadata. Slice
+the authorized page revision at `[charStart, charEnd)` and verify the
+slice against `textHash` (SHA-1). The offsets use JavaScript string
+indices. `modalStart` locates a modal and `verbStart` locates a
+descriptive verb within that revision. The
+`conditional` and `exception` flags identify detected cues, with
+`conditionStart` and `exceptionStart` when present. A missing cue does
+not prove a rule unconditional. The scanner preserves an adjacent
+explicit caveat when it fits in the passage and skips clipped caveats.
+It cannot resolve arbitrary pronouns, cross-passage lists or complex
+nesting. These rules remain inferred candidates. They do not authorize
+a model to assert new predicates or bypass review. Start a fresh scan
+to extract rules from previously indexed documents.
+
 For a disposable public RFC 9110–9114 fixture, run
 `python tests/wikiRfcMetrics.py WIKI CHECKPOINT` to check the window
 digests and measure unique status names and grammar imports against the
 source text. When evaluating
 a reprocessed checkpoint, pass the saved JSON result of the original
 scan as `--scan-receipt FILE` for digest verification. The evaluator
-also reports a separate seeded 20-passage recall check. It credits
+also scores complete normative statements in 12 seeded passages, separately checks
+three additional passages per RFC, and
+reports a separate seeded 20-passage exact recall check. It credits
 equivalent status-class labels in older runs. The optional `--trace`
-checks isolated local test requests against the exact saved text. Never
+checks isolated local test requests against the exact saved text and
+breaks down malformed labels, missing endpoints and cross-excerpt pairs.
+A literal pair still needs the host statement check. Never
 record credentials or private inputs to run the test. The evaluator does
 not call a model or use its proposals as the reference set.
 
