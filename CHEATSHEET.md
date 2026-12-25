@@ -2294,6 +2294,17 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
+| `wikigraphreconcile` | string | unset | off\|lexical\|hybrid; relationship reconciliation, default lexical (deterministic, no provider calls) |
+| `wikigraphreconcilellm` | string | unset | off\|auto; optional grounded pair validation, default off |
+| `wikigraphreconcilemaxcandidates` | number | unset | Maximum discovery candidates per page (default 16) |
+| `wikigraphreconcilemaxedges` | number | unset | Maximum added concept memberships per page (default 16) |
+| `wikigraphreconcilemaxcalls` | number | unset | Maximum relationship validation calls per invocation (default 8; 0 disables calls) |
+| `wikigraphreconcilemaxtokens` | number | unset | Maximum estimated relationship validation tokens (default 16000) |
+| `wikigraphreconcilemaxminutes` | number | unset | Maximum reconciliation minutes per invocation (default 1) |
+| `wikigraphreconcilemaxpages` | number | unset | Maximum indexing or reconciliation pages per invocation (default 100) |
+| `wikigraphreconcilemaxdf` | number | unset | Maximum shared-feature document frequency fraction (default 0.2) |
+| `wikigraphembeddingmaxcalls` | number | unset | Maximum graph embedding cache misses per invocation (default 8) |
+| `wikigraphembeddingmaxcomparisons` | number | unset | Maximum vector comparisons per invocation (default 10000) |
 | `wikigraphcross` | boolean | `true` | Join this wiki's graph with mounted wikis' graphs at query time (explicit @-links, shared tags/aliases/concepts). Requires wikigraphmounts. |
 | `wikigraphcrosscap` | number | `5` | Maximum cross-wiki entries appended per query. |
 | `wikigraphcrossdepth` | number | `1` | Cross-wiki traversal depth: 1 resolves explicit links, 2 also pulls the target's in-mount related pages. |
@@ -2309,6 +2320,7 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
+| `dreamwikipolicy` | string | unset | Wiki writes under Dream (preserve or manage, default manage). |
 | `wikilintresultlimit` | number | `0` | Default maximum lint issues returned to an agent (0 returns all; dream reorg defaults to 25). |
 | `wikiretrievalconfig` | string | unset | Validated SLON/JSON passage/cache/artifact budgets; readPolicy auto (default) adopts published analysis for read-only V2 wikis, strict requires a configured match. |
 | `wikiretrievalv2` | boolean | unset | Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning until explicitly reindexed; false forces legacy. |
@@ -2334,6 +2346,24 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
+| `maxstagebytes` | number | unset | Maximum bytes for one Office extraction stage (default: 268435456) |
+| `officeparts` | string | unset | Office extraction policy (auto, always, or off) |
+| `ingestlang` | string | unset | YouTube caption language (default en). |
+| `ingesttool` | string | unset | Tool on the configured MCP connection. |
+| `ingestargs` | string | unset | MCP tool arguments as JSON or SLON. |
+| `ingestselection` | string | unset | MCP result field paths as JSON or SLON. |
+| `ingestindexpolicy` | string | preserve | Index policy: preserve source indexes or manage navigation. |
+| `ingestexcluderegex` | string | unset | JSON or SLON array of regular expressions matching source-relative paths. |
+| `ingestendpoint` | string | unset | Optional S3 endpoint. Defaults to AWS S3. |
+| `ingestregion` | string | unset | Optional S3 source region. |
+| `ingestbrowsemount` | string | unset | Browse API mount URI. |
+| `ingestbrowseprefix` | string | unset | Directory inside the Browse API mount. |
+| `ingestsourcelinks` | string | unset | JSON or SLON map with browser, prefix and raw source citation settings. |
+| `ingestformat` | string | unset | Set to asciidoc for a document URL without an AsciiDoc extension. |
+| `ingestaccesskey` | string | unset | Optional S3 access key. Also reads MINIA_INGEST_ACCESS_KEY |
+| `ingestsecret` | string | unset | Optional S3 secret key. Also reads MINIA_INGEST_SECRET |
+| `ingestauthorization` | string | unset | Optional Browse API Authorization header. Also reads MINIA_INGEST_AUTHORIZATION |
+| `ingestreplaceindex` | string | unset | Comma-separated replacement IDs from a fresh ingestion preview |
 | `absorbmaxpages` | number | `100` | Maximum selected absorption pages. |
 | `absorbmaxtokens` | number | `100000` | Aggregate absorption model input token estimate limit. |
 | `absorboutput` | string | unset | External absorption plan directory (required for read-only planning). |
@@ -2419,6 +2449,78 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 | `scenario` | map | unset | One inline scenario. Supply exactly one of scenario, scenarios or file. |
 | `scenarios` | array | unset | An array of inline scenarios using the existing eval schema. |
 | `suite` | string | `Mini-A evaluations` | OpenAF test suite name (defaults to Mini-A evaluations). |
+
+### Wiki Studio startup
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `openbrowser` | boolean | unset | Open the Studio browser automatically with the access token in the URL fragment (default: true) |
+| `studiohome` | string | unset | Directory for Studio state, registry, jobs, backups and audit logs (default: ~/.openaf-mini-a/wiki-studio) |
+| `studioallowroots` | string | unset | JSON or SLON array of existing dedicated parent directories allowed to contain wiki roots (default: []). Use canonical paths outside Studio home. System and hidden directories are rejected. |
+| `studiosourcedirs` | string | unset | JSON or SLON array of allowlisted local source directories for directory/Git checkout intake, each with id and path (default: []; maximum 50). Use existing dedicated visible directories outside Studio home. |
+| `studiomaxsourcebytes` | number | unset | Per-file source quota in bytes (default: 8388608 for non-Office files). An explicit value also sets the Office quota unless overridden. |
+| `studiomaxofficesourcebytes` | number | unset | Per-file Office quota in bytes (default: 134217728 unless studiomaxsourcebytes is explicitly set) |
+| `studiomaxbatchbytes` | number | unset | Total source bytes per upload, expanded ZIP or local snapshot (default: 268435456) |
+| `studiomaxstagebytes` | number | unset | Maximum staged Office bytes across one import run (default: 268435456) |
+| `studiomaxbackupinternalbytes` | number | unset | Total uncompressed bytes of hidden wiki files allowed when creating, verifying or restoring a snapshot (default: 1073741824) |
+| `studiohost` | string | unset | IPv4 listener address (default: 127.0.0.1). Use 0.0.0.0 for all container interfaces. |
+| `studioorigin` | string | unset | Exact browser origin when the published hostname, scheme or port differs from the listener. |
+| `studiobrowseuri` | string | unset | Same-origin URI for the read-only Wiki Studio browser (default: /browse) |
+
+### Plugin manager
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `pluginquery` | string | unset | Public marketplace search text |
+| `pluginacquisition` | string | unset | Acquired artifact ID for inspect/install/export |
+| `pluginop` | string | unset | Plugin operation: list, create, inspect, convert, export, install, enable, disable, remove |
+| `pluginman` | boolean | unset | Open guided plugin manager |
+| `pluginsource` | string | unset | Local folder/ZIP, public HTTPS archive, github:owner/repo or npm:package@version |
+| `pluginout` | string | unset | Converted plugin destination |
+| `plugintarget` | string | unset | Plugin destination: minia, claude, chatgpt, opencode, copilot, universal, all |
+| `pluginformat` | string | unset | Source format override (default auto) |
+| `pluginspec` | string | unset | Creation specification JSON file |
+| `pluginexclude` | string | unset | Explicit excluded component IDs |
+| `plugindryrun` | boolean | unset | Analyze plugin compatibility without writing output |
+| `pluginid` | string | unset | Installed plugin identity |
+
+### Wiki ontology and discovery
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `discoveryoperation` | string | unset | Wiki Discovery operation. Confirm explicit mutations with confirm=true. |
+| `discoveryparams` | string | unset | Discovery parameters as JSON or SLON. |
+| `discoverypolicy` | boolean | unset | With wikidiscover, inspect policy without connecting to sources. |
+| `discoverycalls` | number | unset | Reduce the Wiki Discovery call ceiling. |
+| `discoveryintro` | string | unset | Local ranking context for Wiki Discovery. |
+| `discoveryinteractive` | boolean | unset | Prompt for queued discovery approvals and questions. |
+| `discoverygoal` | string | unset | Optional Wiki Discovery focus. |
+| `wikimountshint` | boolean | false | Opt-in: list mounted wikis (name, label, description) in the system prompt so the model knows which topics they cover. |
+| `wikimountshintmax` | number | 12 | Maximum mounts listed by wikimountshint; the rest are summarized as +N more. |
+| `wikiontology` | boolean | unset | Enable local typed Wiki evidence (off by default) |
+| `wikiontologyadvisor` | boolean | unset | Enable explicit ontology model proposals in WikiMan |
+| `wikiontologyadvisordream` | boolean | unset | Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled |
+| `wikiontologyadvisorbudget` | number | unset | Dream advisor total token budget per run (default 32768) |
+| `wikiontologyadvisorcalls` | number | unset | Dream advisor maximum model calls per run (default 4) |
+| `wikiontologyadvisorseconds` | number | unset | Dream advisor model time budget in seconds (default 120) |
+| `wikiontologyingest` | boolean | unset | Refresh ontology after verified ingestion |
+| `wikiontologydream` | boolean | unset | Refresh ontology after offline Wiki Dream |
+| `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers |
+| `wikidiscoverygaps` | string | unset | Investigation queue: off (default), review or auto |
+| `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |
+| `wikidiscoverydir` | string | unset | Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR). |
+| `wikidiscoveryprofile` | string | unset | Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml. |
+
+### Context, embeddings and delegation
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `historyembeddings` | string | auto | History embeddings: auto or off. |
+| `skillsembeddings` | string | auto | Skill discovery embeddings: auto or off. |
+| `embeddingmaxcalls` | number | 9 | Maximum embedding provider calls per search. |
+| `adaptivecontext` | boolean | true | Size omitted tool result and progress limits using remaining input tokens |
+| `maxcontextdiscovery` | boolean | true | Discover model limits for display and use them for request budgeting when maxcontext is unset or zero |
+| `delegationmaxrepairs` | number | 2 | Maximum targeted deliverable repairs per automatic sub-agent task |
 
 ### Worker startup
 

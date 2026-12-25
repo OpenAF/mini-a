@@ -57,6 +57,45 @@
       "webhandoffsecret",
       "webhandofforigins",
       "webhandoffttl"
+    ],
+    "Source-specific settings for the standalone ingestion job": [
+      "ingestexcluderegex",
+      "ingestendpoint",
+      "ingestregion",
+      "ingestbrowsemount",
+      "ingestbrowseprefix",
+      "ingestsourcelinks",
+      "ingestformat"
+    ],
+    "Plugin manager commands run in the console": [
+      "pluginquery",
+      "pluginacquisition",
+      "pluginop",
+      "pluginman",
+      "pluginsource",
+      "pluginout",
+      "plugintarget",
+      "pluginformat",
+      "pluginspec",
+      "pluginexclude",
+      "plugindryrun",
+      "pluginid"
+    ],
+    "Console MCP test runner options": [
+      "mcptestmaxresultmib",
+      "mcptestreport"
+    ],
+    "Discovery commands and administrative profile settings use the console or Studio": [
+      "wikidiscover",
+      "discoveryoperation",
+      "discoveryparams",
+      "discoverypolicy",
+      "wikidiscoverydir",
+      "wikidiscoveryprofile",
+      "discoverycalls",
+      "discoveryintro",
+      "discoveryinteractive",
+      "discoverygoal"
     ]
   },
   "webHelpExclusions": {
@@ -141,6 +180,50 @@
       "wikihydrate",
       "wikidream",
       "wikiquery"
+    ],
+    "Source-specific settings for the standalone ingestion job": [
+      "ingestlang",
+      "ingesttool",
+      "ingestargs",
+      "ingestselection",
+      "ingestindexpolicy",
+      "ingestexcluderegex",
+      "ingestendpoint",
+      "ingestregion",
+      "ingestbrowsemount",
+      "ingestbrowseprefix",
+      "ingestsourcelinks",
+      "ingestformat"
+    ],
+    "Plugin manager commands run in the console": [
+      "pluginquery",
+      "pluginacquisition",
+      "pluginop",
+      "pluginman",
+      "pluginsource",
+      "pluginout",
+      "plugintarget",
+      "pluginformat",
+      "pluginspec",
+      "pluginexclude",
+      "plugindryrun",
+      "pluginid"
+    ],
+    "Console MCP test runner options": [
+      "mcptestmaxresultmib",
+      "mcptestreport"
+    ],
+    "Discovery commands and administrative profile settings use the console or Studio": [
+      "wikidiscover",
+      "discoveryoperation",
+      "discoveryparams",
+      "discoverypolicy",
+      "wikidiscoverydir",
+      "wikidiscoveryprofile",
+      "discoverycalls",
+      "discoveryintro",
+      "discoveryinteractive",
+      "discoverygoal"
     ]
   },
   "consoleHelpExclusions": {
@@ -189,6 +272,28 @@
       "webartifacts",
       "artifactworkerurl",
       "artifactdir"
+    ],
+    "Standalone Wiki Studio startup options": [
+      "studiohome",
+      "studioallowroots",
+      "studiosourcedirs",
+      "studiomaxsourcebytes",
+      "studiomaxofficesourcebytes",
+      "studiomaxbatchbytes",
+      "studiomaxstagebytes",
+      "studiomaxbackupinternalbytes",
+      "studiohost",
+      "studioorigin",
+      "studiobrowseuri",
+      "openbrowser"
+    ],
+    "Standalone ingestion credentials, extraction and preview inputs": [
+      "ingestaccesskey",
+      "ingestsecret",
+      "ingestauthorization",
+      "officeparts",
+      "maxstagebytes",
+      "ingestreplaceindex"
     ]
   },
   "nonPublic": {

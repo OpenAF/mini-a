@@ -1311,6 +1311,9 @@ function MiniAInteractiveSession(args, adapter) {
 
   // Explicit help taxonomy; uncategorized future parameters remain visible below.
   var argumentHelpGroups = [
+    { category: "Delegation and servers", subcategory: "Web handoff", names: "webhandoffsecret webhandofforigins webhandoffttl".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Embeddings", names: "historyembeddings skillsembeddings embeddingmaxcalls".split(" ") },
+    { category: "Session", subcategory: "Plugin manager", names: "pluginquery pluginacquisition pluginop pluginman pluginsource pluginout plugintarget pluginformat pluginspec pluginexclude plugindryrun pluginid".split(" ") },
     { category: "Session", subcategory: "Goals and prompts", names: "agentcomms agent agentfile chatbotmode chatyouare goal goalprefix knowledge noagentsmd rules state youare".split(" ") },
     { category: "Session", subcategory: "History and attachments", names: "conversation historykeep historykeepcount historykeepperiod historypath historyretention historys3accesskey historys3bucket historys3ignorecertcheck historys3prefix historys3region historys3secret historys3url historys3useversion1 resume useattach usehistory".split(" ") },
     { category: "Session", subcategory: "Context management", names: "adaptivecontext contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },

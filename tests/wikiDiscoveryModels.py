@@ -122,7 +122,8 @@ try {
 
 
 def exercise():
-    bounds = subprocess.check_output(["oaf", "-f", "tests/wikiDiscoveryBounds.js"], text=True, timeout=30)
+    offline = {k: v for k, v in os.environ.items() if not k.endswith("_MODEL")}
+    bounds = subprocess.check_output(["oaf", "-f", "tests/wikiDiscoveryBounds.js"], env=offline, text=True, timeout=30)
     assert "Discovery bounds PASS" in bounds, bounds
 
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:

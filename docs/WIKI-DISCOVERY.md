@@ -235,6 +235,18 @@ model cannot request tools in this phase. Each turn consumes the existing
 call, time, token and cost budgets. The model must explain an empty result.
 Without that explanation, Studio marks an empty review **Incomplete**.
 
+For a fresh wiki-only batch larger than the 32-excerpt per-page sample,
+with no tools or configured embedding model, Discovery ranks saved excerpts
+by goal terms and explicit statements before the first model call. It keeps
+the original passage IDs and ranges. During consolidation, if every excerpt
+in a large wiki batch has a named subject and a supported verb, the host
+can offer one literal relation per excerpt for review. The model selects
+supported candidates by excerpt ID and confidence. The host checks both
+labels, direction and predicate against that passage. These are reviewed
+candidates, not independently generated facts or automatic approvals.
+Other batches retain free-form extraction. Ranking does not expand the
+sample or imply that the model examined all passages.
+
 Consolidation requests one fact per 128 configured output tokens, rounded
 down and bounded to 1–16 facts per turn. For nested accounts the prompt
 also limits the request to the larger of six and the number of visible

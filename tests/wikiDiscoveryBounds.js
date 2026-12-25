@@ -107,4 +107,42 @@ for (var retry = 0; retry < 2; retry++) {
 MiniADiscoveryExploration.accept(base, toolTask, { rows: [], samples: [], finish: true })
 expect(!base.exploration.truncated, "complete tool response clears truncation")
 
+// Rank relevant literal statements before front matter, without granting more calls or tools.
+var wikiPolicy = { calls: 3, exploration: { tokens: 20000 },
+  explorer: { role: "lc", inputTokens: 4096, outputTokens: 512, model: "fixture" } }
+var wikiState = { observations: [], goal: "Identify transport protocols", calls: 0, budget: { childTokens: 0 },
+  exploration: MiniADiscoveryExploration.begin(__, emptyReuse, [], [], false, "example") }
+var wikiSamples = wikiState.exploration.samples
+for (var index = 0; index < 48; index++) {
+  wikiSamples.push({ source: "wiki", page: "reference.md", revision: "r", tool: "read", observed: now(),
+    passage: { pageId: "reference", passageId: String(index) },
+    excerpt: index < 32 ? "Publication date and copyright" :
+      "HTTP/2 provides an optimized transport for HTTP semantics. HTTP/1.1 uses another framing layer." + " ".repeat(540) })
+}
+var wikiStep = MiniADiscoveryExploration.step(wikiPolicy, wikiState, { tools: [] })
+var originalComplete = MiniADiscoveryModel.complete
+try {
+  MiniADiscoveryModel.complete = function(config, model, body) {
+    var context = JSON.parse(body.messages[1].content)
+    expect(context.evidence[0].candidate.subject === "HTTP/2", "ranked wiki statement")
+    expect(context.evidence[0].id === 0 && !context.evidence[0].tool, "visible citation without administrative labels")
+    return { input: 200, output: 100, content: JSON.stringify({ claims: [
+      { id: 0, supported: true, confidence: 0.9 },
+      { id: 0, supported: false, confidence: 0.9 },
+      { id: 34, supported: true, confidence: 0.9 },
+      [0, "HTTP/2", "uses", 0, "HTTP/1.1", 0.9],
+      [0, "HTTP/2", "provides", 0, "QUIC", 0.9],
+      [0, "HTTP/2", "provides", 34, "transport", 0.9]
+    ] }) }
+  }
+  var wikiResult = MiniADiscoveryExploration.decide(cfg, wikiPolicy, wikiStep, wikiState, now() + 5000, __, {})
+  expect(wikiResult.rows.length === 1 && wikiResult.rows[0].passage.passageId === "32" &&
+    wikiResult.rows[0].objectLabel === "optimized transport for HTTP semantics" && wikiResult.rows[0].support === "candidate", "original passage provenance")
+  var reasons = wikiResult.claims.reasons
+  expect(reasons.statement_mismatch === 2 && reasons.label_not_found === 1 && reasons.evidence_not_visible === 2, "reject unsupported wiki claims")
+  expect(wikiSamples.length === wikiState.exploration.samples.length && wikiState.exploration.consolidation.total === 48, "retain full evidence set")
+} finally {
+  MiniADiscoveryModel.complete = originalComplete
+}
+
 print("Discovery bounds PASS")
