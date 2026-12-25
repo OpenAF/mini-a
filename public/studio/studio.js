@@ -5833,6 +5833,12 @@ function discoveryView(content, graphOnly, pane) {
     })
     if (result.conflict) el("p", "Publication conflict. Review history and preserve local edits.", output).className = "error"
     if (result.uncertain) el("p", "Unsettled reservation. Check status before resuming.", output)
+    if (result.passageCoverage) {
+      var scan = result.passageCoverage
+      el("p", "RFC scan · " + scan.examined + " of " + scan.total + " passages examined · " +
+        scan.windows + " windows · " + scan.excluded + " excluded · " + scan.modelExamined +
+        " examined by the model" + (scan.complete ? "" : " · Incomplete scan"), output)
+    }
     if (result.exploration) {
       var details = result.exploration
       if (details.consolidation) {

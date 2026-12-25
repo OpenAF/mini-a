@@ -363,7 +363,7 @@ var MiniADiscovery = (function() {
   function validateWiki(source, policy) {
     var w = source.wiki
     requireSafe(isMap(w) && Object.keys(source).every(k => ["id", "domain", "wiki", "inventory"].includes(k)) &&
-      Object.keys(w).every(k => ["scope", "include", "exclude", "links", "statements", "semantic", "modelAssistance"].includes(k)) &&
+      Object.keys(w).every(k => ["scope", "include", "exclude", "links", "statements", "semantic", "modelAssistance", "rfcWindow"].includes(k)) &&
       ["all", "pages", "folders"].includes(w.scope) && isBoolean(source.inventory) &&
       ["links", "statements", "semantic"].every(k => isUnDef(w[k]) || isBoolean(w[k])) &&
       (isUnDef(w.modelAssistance) || ["off", "on"].includes(w.modelAssistance)), "invalid_wiki_source")
@@ -373,6 +373,10 @@ var MiniADiscovery = (function() {
     })
     requireSafe(w.scope === "all" || w.include && w.include.length, "invalid_wiki_scope")
     requireSafe(w.semantic || w.links !== false || w.statements !== false || w.modelAssistance === "on", "wiki_method_required")
+    if (isDef(w.rfcWindow)) {
+      requireSafe(w.semantic === true && w.modelAssistance !== "on" && !policy.planner &&
+        Number.isInteger(w.rfcWindow) && w.rfcWindow >= 1 && w.rfcWindow <= 256, "invalid_wiki_source")
+    }
     if (w.modelAssistance === "on") {
       requireSafe(policy.audience === "public" && isDef(getEnv("MINIA_DISCOVERY_WIKI_MODEL")), "wiki_model_consent_required")
       var model = JSON.parse(getEnv("MINIA_DISCOVERY_WIKI_MODEL"))
@@ -427,6 +431,7 @@ var MiniADiscovery = (function() {
           (w.exclude || []).some(p => path === p || path.startsWith(p.replace(/\/$/, "") + "/")) ||
           !index.wm._fileAccess.allows(cfg.root + "/" + path) || !index.engine._constraints(page, {})) return
       requireSafe(index.engine._active(page, pending, __, deadline, __, __, index.pin), "wiki_reindex_required")
+      if (w.rfcWindow) requireSafe(/(?:^|\/)rfc[1-9]\d{0,4}\.md$/i.test(path), "invalid_wiki_scope")
       summary.eligible++
       plan.pages++
       plan.tasks.push({ source: source, page: page, wikiIndex: index, revision: page.revision,
@@ -461,9 +466,14 @@ var MiniADiscovery = (function() {
         !/<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(visible), "wiki_page_skipped")
       var tentative = []
       exploration.wiki(task, raw, tentative, deadline, true)
-      requireSafe(tentative.length || task.samples.length, "wiki_page_skipped")
+      requireSafe(task.passageWindow || tentative.length || task.samples.length, "wiki_page_skipped")
       task.truncated = true
       return tentative
+    }
+    if (task.scanStart) {
+      var continued = []
+      exploration.wiki(task, raw, continued, deadline)
+      return continued
     }
     var rows = source.wiki.statements === false ? [] : entry.rows
     if (source.wiki.semantic && source.wiki.statements !== false) rows = rows.concat(entry.prose)
@@ -1633,7 +1643,12 @@ var MiniADiscovery = (function() {
       truncated: partial.filter(r => r.ok !== false).map(r => r.file),
       failed: files.filter(r => !r.ok).map(r => r.file)
     } : __
+    var scan = state.passageScan
+    var review = state.exploration
+    var reviewed = scan && review ? review.seen.filter(i => review.samples[i]?.rfcScan).length : 0
     return {
+      passageCoverage: scan && { total: scan.total, examined: scan.examined, excluded: scan.excluded, modelExamined: reviewed,
+        windows: scan.windows, complete: scan.total > 0 && scan.examined === scan.total && !scan.excluded && !state.failures },
       coverage: coverage,
       incompleteReason: incompleteReason(state) || __,
       retainUntil: state.retainUntil, sources: state.sources, revision: reviewRevision(state), freshnessSeconds: state.freshSeconds,
@@ -1767,6 +1782,10 @@ var MiniADiscovery = (function() {
       var next = state.queue[state.cursor]
       var local = byName[next]
       if (!local || !local.page) break
+      if (local.source.wiki?.rfcWindow) {
+        if (batch.length) break
+        local.scanStart = state.scanOffset || 0
+      }
       if (local.source.model && state.calls < state.limit) {
         local.assist = true
         state.calls++
@@ -1776,7 +1795,7 @@ var MiniADiscovery = (function() {
       batch.push({ task: local, lease: genUUID(), name: next })
       state.cursor++
       state.execution.local++
-      if (local.assist || state.cursor - (state.resumedAt || 0) >= 100) break
+      if (local.source.wiki?.rfcWindow || local.assist || state.cursor - (state.resumedAt || 0) >= 100) break
     }
     while (batch.length < width && (!batch.length || !batch[0].task.page)) {
       if (state.cursor >= state.queue.length || state.calls >= state.limit) break
@@ -1859,6 +1878,11 @@ var MiniADiscovery = (function() {
     tasks.forEach(function(task) {
       var key = task.source.id + "/" + task.rule.name
       var rows = byTask[key] || []
+      // Never reuse a sample or a partial cursor as proof of a complete scan.
+      if (task.source.wiki?.rfcWindow) {
+        reuse.pending.push(task)
+        return
+      }
       var ttl = Math.min(policy.freshSeconds, task.page ? policy.freshSeconds : task.source.recheckSeconds) * 1000
       // Even unresolved links depend on which destinations are currently eligible.
       var linksChanged = previous.wikiRevision !== wikiRevision && task.source.wiki && task.source.wiki.links !== false &&
@@ -2284,7 +2308,14 @@ var MiniADiscovery = (function() {
     if (terms.length) plan.tasks.sort((a, b) => b.match - a.match)
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.page)
-    var wikiRevision = wikiTasks.length ? sha256(JSON.stringify(wikiTasks.map(t => key(t) + t.revision).sort())) : __
+    var scanTasks = wikiTasks.filter(t => t.source.wiki?.rfcWindow)
+    var scan = scanTasks.length ? { total: scanTasks.reduce((n, t) => n + t.page.passageIds.length, 0),
+      examined: 0, excluded: 0, windows: 0 } : savedEvidence?.passageScan
+    // A resumed window must use the same passage order even after an index rebuild.
+    var wikiRevision = wikiTasks.length ? sha256(JSON.stringify(wikiTasks.map(function(t) {
+      var layout = t.source.wiki?.rfcWindow ? sha256(JSON.stringify(t.page.passageIds)) : ""
+      return key(t) + t.revision + layout
+    }).sort())) : __
     if (savedEvidence) wikiRevision = savedEvidence.wikiRevision
     if (prior) requireSafe(prior.wikiRevision === wikiRevision, "wiki_refresh_required")
     if (prior && prior.exploration && !savedEvidence) {
@@ -2375,6 +2406,10 @@ var MiniADiscovery = (function() {
         var investigation
         if (policy.exploration) {
           investigation = exploration.begin(base, reuse, sources, plan.tools, p.incremental, policy.explorer.label || policy.explorer.model, plan.tasks.some(t => t.staged))
+          if (scan && !p.reprocess) {
+            investigation.samples = investigation.samples.filter(sample => !sample.rfcScan)
+            investigation.offset = investigation.samples.length
+          }
           if (p.reprocess) {
             investigation.samples = base.exploration.samples
             investigation.coverage = base.exploration.coverage
@@ -2401,7 +2436,7 @@ var MiniADiscovery = (function() {
           wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint,
           stagedDigests: staged.digests(policy), reusedPartial: reusedPartial, reusedFiles: reuse.files?.length ? reuse.files : __,
           authorizationScope: policy.authorizationScope, queue: queue,
-          exploration: investigation,
+          exploration: investigation, passageScan: scan,
           cursor: 0, status: waiting ? "paused" : "running", calls: 0, limit: cap, failures: 0, rounds: [],
           reused: reuse.count, observations: reuse.observations, questions: [], deadline: deadline, skipped: plan.skipped, incomplete: plan.skipped.map(item => item.source)
         })
@@ -2651,12 +2686,28 @@ var MiniADiscovery = (function() {
           maintenance.remember(s, policy, task, accepted)
           var after = documented(s)
           s.rounds.push({ source: task.source.id, tool: task.rule.name, file: task.staged?.path,
+            passageWindow: accepted ? task.passageWindow : __,
             extractedLength: task.staged?.text.length, rfcOffset: task.rfcOffset,
             fileRevision: task.staged ? task.revision : __, nextOffset: task.staged && accepted ? task.nextOffset : __,
             startOffset: task.staged ? task.resumeOffset || 0 : __, truncated: task.staged ? task.truncated : __, ok: accepted, checks: checks,
             route: task.source.worker ? "remote" : "local", error: reply.error, claims: accepted ? reply.claims : __,
             added: s.observations.length - before, gained: Object.keys(after).filter(id => !known[id]).length,
             lost: Object.keys(known).filter(id => !after[id]).length })
+          if (isDef(task.scanStart)) {
+            delete s.scanOffset
+            if (accepted && task.passageWindow) {
+              var window = task.passageWindow
+              s.passageScan.examined += window.end - window.start - window.excluded
+              s.passageScan.excluded += window.excluded
+              s.passageScan.windows++
+              if (window.end < task.page.passageIds.length && s.status === "running") {
+                s.cursor--
+                s.scanOffset = window.end
+                s.status = "paused"
+                s.reason = "wiki_batch"
+              }
+            }
+          }
           known = after
         })
         if (!batch[0].task.page) coordinator.settle(win.ledger, token, outcomes)

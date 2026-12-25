@@ -417,6 +417,55 @@ The investigative call budget covers model and tool calls. The token ceiling
 reserves maximum input plus output before each model call. Use `requireApproval`
 to review the permitted scope before dispatch.
 
+### Full RFC passage scans
+
+For an indexed wiki source, set `wiki.semantic: true`, `wiki.modelAssistance: "off"`
+and `wiki.rfcWindow: 128` on the approved profile. Select only numbered RFC
+pages such as `rfc9110.md`. The optional window accepts integers from 1
+through 256. Leave it unset to keep ordinary wiki sampling. This mode does
+not accept a planner. A local scan needs no model configuration.
+
+Start discovery as usual. While the run is paused with reason `wiki_batch`,
+resume the same run with `discovery.resume`. Each page is read in windows
+of at most the specified number of complete indexed passages. A short last
+window can be followed by the first window on the next page in one request.
+The saved offset advances only after successful processing. Resume checks
+the authorized source inventory, page revisions and ordered passage IDs.
+A changed index requires a fresh scan. An incremental refresh scans these
+pages again. A repeated start returns the existing receipt. Approvals,
+cancellations and failures still require their normal handling.
+
+Inspect `passageCoverage` for the total, examined and excluded passage
+counts, completed windows and the number seen by a model. Each scan round
+records the half-open passage range and SHA-256 digest of the ordered JSON
+array of passage IDs. A complete scan describes the selected index. Text
+outside indexed passages, excluded sources and unrecognized facts are
+outside this guarantee.
+
+The deterministic pass checks full passage hashes and collects candidate
+relations from grammar imports, explicit status definitions and protocol
+statements. With separately authorized exploration, the model receives
+passages with candidate statements, method definitions and a control
+passage every 64 positions per page. It receives no suggested triples.
+A model claim needs exact visible endpoints, the correct direction and
+a matching statement. Source coverage and model coverage are separate.
+Use `exploration.sampleCoverage` and revision-bound reprocessing for the
+remaining model calls. Token, time, retention and history limits still
+apply. A reviewer must still verify inferred candidates.
+
+For a disposable public RFC 9110–9114 fixture, run
+`python tests/wikiRfcMetrics.py WIKI CHECKPOINT` to check the window
+digests and measure unique status names and grammar imports against the
+source text. When evaluating
+a reprocessed checkpoint, pass the saved JSON result of the original
+scan as `--scan-receipt FILE` for digest verification. The evaluator
+also reports a separate seeded 20-passage recall check. It credits
+equivalent status-class labels in older runs. The optional `--trace`
+checks isolated local test requests against the exact saved text. Never
+record credentials or private inputs to run the test. The evaluator does
+not call a model or use its proposals as the reference set.
+
+
 ### Automation and evidence
 
 ```sh
