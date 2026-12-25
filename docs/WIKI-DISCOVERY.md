@@ -880,6 +880,24 @@ ojob utils/wikiDiscovery.yaml wikiroot=/data/wiki type=repository source=/data/r
 ojob utils/wikiDiscovery.yaml wikiroot=/data/wiki source=./report.xlsx 'selection={"officeParts":{"report.xlsx":[1]}}'
 ```
 
+#### File coverage and continuation
+
+A completed job may have scanned only part of a file. Check `result.coverage.complete`
+and the `fullyExplored`, `truncated` and `failed` file lists. Coverage describes the
+bounded deterministic scan of extracted text. It makes no claim about semantic
+recall, unselected files or model review.
+
+For an unchanged private input, run the same standalone command with
+`continuecoverage=true` to scan one more window per truncated file. Keep the
+same source, selection, goal, wiki and state directory. Each read samples up
+to 32 spans of 800 UTF-16 units, 16 headings and 100 explicit statements.
+The parser reconstructs fence state from the bounded prefix. Offsets and
+evidence refer to the original extracted text. The standard history ceiling
+of eight refreshes still applies. Large files can remain partial. For larger
+jobs split inputs at logical boundaries before acquisition. A changed
+revision starts at the beginning of each changed file. This flag does not
+grant model access, publication, unattended scheduling or approval.
+
 The default workspace is under `~/.openaf-mini-a/investigations`. Set `state`
 to a dedicated empty private directory outside the source and wiki. Use a
 process with no other Discovery directory or profile configured. A repeat

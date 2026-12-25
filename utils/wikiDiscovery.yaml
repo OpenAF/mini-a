@@ -15,6 +15,8 @@ help:
     desc: Owner-only JSON acquisition and refresh policy
   - name: selection
     desc: JSON or SLON file filters, Office options and limits
+  - name: continuecoverage
+    desc: Continue one bounded window per truncated file in the same private state
   - name: maxfiles
     desc: File limit up to 50
   - name: goal
@@ -154,7 +156,9 @@ jobs:
         MiniADiscovery.validateProfile(cfg, JSON.parse(JSON.stringify(profile)))
         var status = MiniADiscovery.execute(cfg, "status", { runId: "local" })
         if (!status.ok) return status
-        return { ok: true, reason: "unchanged", files: plan.files.length, runId: "local" }
+        if (!isDef(args.schedule) && toBoolean(spec.continuecoverage) && status.coverage?.truncated?.length) {
+          var advance = true
+        } else return { ok: true, reason: "unchanged", files: plan.files.length, runId: "local", coverage: status.coverage }
       }
       if (!previous || record.revision !== previous.revision) {
         if (previous) {
@@ -168,6 +172,7 @@ jobs:
         MiniADiscoveryProfile.manage(cfg, { action: "save", profile: profile, revision: active.revision, confirm: true })
       }
       var params = { runId: "local", goal: spec.goal || "" }
+      if (advance) params.continueCoverage = true
       if (last.completed) params.incremental = true
       var result = MiniADiscovery.execute(cfg, last.completed ? "refresh" : "start", params)
       if (result.ok && result.status === "completed" && !result.failures) {

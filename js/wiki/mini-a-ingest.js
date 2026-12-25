@@ -606,8 +606,29 @@ MiniAIngest.prototype._wikiPathFor = function(section, source, layout) {
 MiniAIngest.prototype._rewriteSourceLinks = function(wm, src, destination, body, mapping, result, preservedFolders) {
   if (src.url || isFunction(src.read) && !preservedFolders) return body
   var missing = result.unresolved_links || (result.unresolved_links = [])
+  var roots = this._args.ingesturlroots
+  if (isString(roots)) roots = JSON.parse(roots)
+  var prefixes = isMap(roots) ? Object.keys(roots).filter(function(prefix) {
+    return /^\/(?!\/)/.test(prefix) && prefix.endsWith("/") && isString(roots[prefix])
+  }).sort((a, b) => b.length - a.length) : []
   var resolve = function(url) {
-    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(url)) return url
+    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(url)) return url
+    if (url.startsWith("/")) {
+      var prefix = prefixes.find(p => url.startsWith(p))
+      if (!prefix || preservedFolders) return url
+      var parts = url.slice(prefix.length).split("#")
+      var stem
+      try { stem = decodeURIComponent(parts.shift()) } catch(ignore) { return url }
+      stem = (roots[prefix].replace(/\/?$/, "/") + stem).replace(/^\/|\/$/g, "")
+      if (/[?\\#]|(^|\/)\.{1,2}(\/|$)/.test(stem)) return url
+      var matches = [stem, stem + ".md", stem + ".html", stem + "/index.md", stem + "/index.html"]
+        .filter(key => Object.prototype.hasOwnProperty.call(mapping, key) && isString(mapping[key]))
+      if (matches.length !== 1) return url
+      var mapped = mapping[matches[0]]
+      var suffix = parts.length ? "#" + parts.join("#") : ""
+      if (mapped === destination || matches[0] === src.rel) return suffix || "#"
+      return wm._relativePath(destination, mapped) + suffix
+    }
     var split = url.match(/^([^?#]+)([?#].*)?$/)
     if (!split) return url
     var path
@@ -1961,6 +1982,7 @@ MiniAIngest.prototype._remotePresence = function(spec) {
 
 // Version the conversion and include transitive inputs in the source hash.
 MiniAIngest.prototype._sourceHash = function(src, content) {
+  if (src.csvDigest) return sha1("csv-v1|" + src.csvDigest + "|" + content)
   return sha1(src.asciidoc ? "asciidoc-v1|" + stringify(src.asciidoc, __, "") + "|" + content : content)
 }
 
@@ -1990,6 +2012,37 @@ MiniAIngest.prototype._readSource = function(src) {
   return __miniAReadSource.call(this, src)
 }
 
+// Parse the in-memory input directly. Keep fields as strings, including padded identifiers.
+MiniAIngest.prototype._csvRecords = function(raw) {
+  var parser = Packages.org.apache.commons.csv.CSVFormat.RFC4180.parse(new java.io.StringReader(raw.replace(/^\uFEFF/, "")))
+  var rows = []
+  var names = []
+  try {
+    var it = parser.iterator()
+    while (it.hasNext()) {
+      var record = it.next()
+      if (record.size() === 1 && String(record.get(0)) === "" && names.length !== 1) continue
+      if (!names.length) {
+        for (var n = 0; n < record.size(); n++) {
+          var name = String(record.get(n))
+          if (!name.trim() || names.includes(name) || /^(?:__proto__|constructor|prototype)$/.test(name)) throw new Error("Invalid CSV header")
+          names.push(name)
+        }
+        continue
+      }
+      if (record.size() !== names.length) throw new Error("Invalid CSV width at record " + record.getRecordNumber())
+      var row = {}
+      names.forEach(function(name, index) { row[name] = String(record.get(index)) })
+      rows.push(row)
+    }
+    if (!names.length) throw new Error("Missing CSV header")
+    return rows
+  } finally {
+    parser.close()
+  }
+}
+
+// Convert structured input to an inert fenced JSON page.
 MiniAIngest.prototype._readOafpSource = function(src, raw, format) {
   try {
     loadOAFP()
@@ -2000,12 +2053,17 @@ MiniAIngest.prototype._readOafpSource = function(src, raw, format) {
       try {
         // oafp can fall back to the original text on malformed JSON.
         if (format === "json" || format === "ndjson") JSON.parse(record)
+        if (format === "csv") {
+          parsed.push(this._csvRecords(record))
+          src.csvDigest = sha256(record)
+          return
+        }
         oafp({ data: record, in: format, out: "key", __key: key })
         var value = $get(key)
         if (isUnDef(value)) throw new Error("oafp returned no parsed content")
         parsed.push(value)
       } finally { $unset(key) }
-    })
+    }, this)
     if (parsed.length === 0) throw new Error("oafp returned no parsed content")
     var rendered = stringify(records.length === 1 && format !== "ndjson" && format !== "ndslon" ? parsed[0] : parsed, __, "  ")
     if (!isString(rendered) || !rendered.trim()) throw new Error("oafp returned empty content")

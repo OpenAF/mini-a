@@ -233,7 +233,7 @@ var MiniADiscoveryStaged = (function() {
         }
         if (requested) file.selectedParts = requested
         else file.allParts = true
-      } else if (earlier && !earlier.parts && earlier.hash === file.hash && !image.test(file.path) && !earlier.dependencies) {
+      } else if (earlier && !earlier.parts && earlier.hash === file.hash && !/\.csv$/i.test(file.path) && !image.test(file.path) && !earlier.dependencies) {
         file.text = earlier.text
         delta.reused.push(file.path)
       } else {
@@ -524,7 +524,10 @@ var MiniADiscoveryStaged = (function() {
     var file = task.staged
     var source = task.source
     // Bound the parse before splitting lines, even for newline-heavy input.
-    var raw = file.text.slice(0, 32 * 800)
+    // Reconstruct fence and frontmatter state from a bounded prefix. Emit only new spans.
+    var startAt = task.resumeOffset || 0
+    check(Number.isInteger(startAt) && startAt >= 0 && startAt <= 8 * 32 * 800, "invalid_offset")
+    var raw = file.text.slice(0, startAt + 32 * 800)
     var lines = raw.split("\n")
     var incomplete = raw.length < file.text.length && file.text.charAt(raw.length) !== "\n"
     var rows = []
@@ -533,10 +536,13 @@ var MiniADiscoveryStaged = (function() {
     var heading
     var headingCount = 0
     var headings = []
-    var offset = 0
+    var offset = startAt
     var line = 1
     var starts = [0]
     lines.forEach(function(value) { starts.push(starts[starts.length - 1] + value.length + 1) })
+    while (line < lines.length && starts[line] <= startAt) line++
+    choices = choices.filter(c => starts[c.line - 1] >= startAt)
+    var next = choices.length > 100 ? starts[choices[100].line - 1] : raw.length
     task.samples = []
 
     function sample(start, end, number, last) {
@@ -564,7 +570,11 @@ var MiniADiscoveryStaged = (function() {
         if (match && starts[i - 1] >= offset && starts[i] - 1 <= end) {
           heading = match[1]
           headings[i] = heading
-          if (++headingCount > 16) continue
+          if (++headingCount > 16) {
+            next = Math.min(next, starts[i - 1])
+            continue
+          }
+          if (starts[i - 1] >= next) continue
           var ref = sample(starts[i - 1], starts[i] - 1, i, i)
           add(ref, task.rule.name, "covers", "term-" + sha256(heading).slice(0, 24), heading)
         } else {
@@ -576,10 +586,17 @@ var MiniADiscoveryStaged = (function() {
       if (starts[line] === end) line++
     }
     task.page.passageIds = task.samples.map(s => s.staged.passageId)
-    task.truncated = offset < file.text.length || choices.length > 100 || headingCount > 16
+    next = Math.min(next, offset)
+    // Retry an incomplete final line unless it alone exceeds the read window.
+    if (next < file.text.length && file.text.charAt(next - 1) !== "\n") {
+      var boundary = raw.lastIndexOf("\n", next - 1) + 1
+      if (boundary > startAt) next = boundary
+    }
+    task.nextOffset = next
+    task.truncated = next < file.text.length
     if (!file.vision) choices.slice(0, 100).forEach(function(choice) {
       var n = choice.line
-      if ((incomplete && n === lines.length) || starts[n] - 1 > offset || lines[n - 1].length > 800) return
+      if ((incomplete && n === lines.length) || starts[n] - 1 > next || lines[n - 1].length > 800) return
       var claim = choice.claim
       add(sample(starts[n - 1], starts[n] - 1, n, n), claim.subject, claim.predicate, claim.object)
     })

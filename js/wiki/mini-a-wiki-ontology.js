@@ -115,6 +115,7 @@ var MiniAWikiOntology = (function() {
     var comment = false
     var blocked = false
     var seen = new Set()
+    var heading
 
     // A phrase boundary prevents treating the first word of a longer name as the object.
     function paragraph() {
@@ -168,7 +169,8 @@ var MiniAWikiOntology = (function() {
         var key = JSON.stringify([subject, predicate, object])
         if (seen.has(key)) continue
         seen.add(key)
-        found.push({ start: start, end: first + pattern.lastIndex, subject: subject, predicate: predicate, object: object })
+        if (/^(algorithm|method|function|class|object|module|service|resource|controller|api|system|operation|implementation)$/i.test(subject)) continue
+        found.push({ context: heading, start: start, end: first + pattern.lastIndex, subject: subject, predicate: predicate, object: object })
       }
     }
 
@@ -194,6 +196,8 @@ var MiniAWikiOntology = (function() {
         fence = marker[1]
         return
       }
+      var title = /^#{1,6}\s+(.{1,160})$/.exec(text)
+      if (title && !comment) heading = title[1]
       if (!text.trim()) {
         paragraph()
         last = 0
@@ -210,10 +214,103 @@ var MiniAWikiOntology = (function() {
     return found
   }
 
+  // Only process a complete converter envelope. Never interpret fenced examples in prose.
+  function structured(raw, page) {
+    if (raw.length > 2097152 || !raw.startsWith("---\n")) return []
+    var boundary = raw.indexOf("\n---\n", 4)
+    if (boundary < 0 || !/^ingest_source_key: [a-f0-9]{40}$/m.test(raw.slice(0, boundary))) return []
+    var base = raw.indexOf("\n\x60\x60\x60json\n", boundary)
+    if (base < 0 || !/^# [^\n]+\n*$/.test(raw.slice(boundary + 5, base))) return []
+    base += 9
+    var end = raw.lastIndexOf("\n\x60\x60\x60")
+    if (end <= base || raw.slice(end + 4).trim()) return []
+    var body = raw.slice(base, end)
+    var data
+    try { data = JSON.parse(body) } catch(ignore) { return [] }
+    var out = []
+    var api = isMap(data) && /^3\./.test(data.openapi) && isMap(data.paths)
+    var cap = api ? 192 : 96
+    var records = isArray(data) ? data : [data]
+    var ids = new Set()
+    var duplicate = new Set()
+
+    // Scope identities to this page. Never join rows by display name.
+    function identity(row) {
+      if (!isMap(row)) return ""
+      var key = ["id", "code", "uid"].find(k => (isString(row[k]) && row[k].trim()) || Number.isSafeInteger(row[k]))
+      return key && String(row[key]).trim() ? key + "=" + row[key] : ""
+    }
+    if (!api) records.forEach(function(row) {
+      var id = identity(row)
+      if (ids.has(id)) duplicate.add(id)
+      ids.add(id)
+    })
+
+    // Bind candidates to exact serialized keys or values and retain the enclosing path.
+    function emit(subject, predicate, object, path, start, length) {
+      if (!subject || !object || subject.length > 120 || object.length > 120 || /[\x00-\x1f]/.test(subject + object) || out.length >= cap) return
+      out.push({ subject: subject, predicate: predicate, object: object, start: base + start,
+        end: base + start + length, context: "/" + path.map(k => String(k).replace(/~/g, "~0").replace(/\//g, "~1")).join("/") })
+    }
+
+    // Only literal OpenAPI operation, response and local schema declarations are evidence.
+    function openApi(path, value, at, size) {
+      var route = path[0] === "paths" && path[1]?.startsWith("/") && /^(get|post|put|delete|patch|options|head|trace)$/.test(path[2])
+      var op = route && path[2].toUpperCase() + " " + path[1]
+      if (route && path.length === 3 && isMap(value)) emit(op, "hasPath", path[1], path, at, size)
+      if (route && path.length === 4 && path[3] === "operationId" && isString(value)) emit(value, "implementsOperation", op, path, at, size)
+      if (route && path.length === 5 && path[3] === "responses" && isMap(value)) emit(op, "hasResponse", path[4], path, at, size)
+      if (path[path.length - 1] !== "$ref" || !isString(value) || !/^#\/components\/schemas\/[\w.-]+$/.test(value)) return
+      var name = value.split("/").pop()
+      if (!Object.prototype.hasOwnProperty.call(data.components?.schemas || {}, name)) return
+      var trail = path.slice(3).join("/")
+      if (route && path[3] === "requestBody" && path[6] !== "schema") return
+      if (route && path[3] === "responses" && path[7] !== "schema") return
+      if (route && /^requestBody\/content\/.+\/schema\/(items\/)*\$ref$/.test(trail)) emit(op, "requestSchema", name, path, at, size)
+      if (route && /^responses\/[^/]+\/content\/.+\/schema\/(items\/)*\$ref$/.test(trail)) emit(op + " " + path[4], "responseSchema", name, path, at, size)
+      if (path[0] === "components" && path[1] === "schemas" && /^(properties\/[^/]+\/)?(items\/)*\$ref$/.test(trail)) {
+        emit(path[2], "referencesSchema", name, path, at, size)
+      }
+    }
+
+    // Report explicit fields only. An ISO code is not proof of a link to another dataset.
+    function record(path, value, at, size) {
+      if (path.length !== (isArray(data) ? 2 : 1)) return
+      var row = isArray(data) ? data[path[0]] : data
+      var id = identity(row)
+      var field = path[path.length - 1]
+      if (!id || duplicate.has(id) || !/^(name|code|iso_country|countryCode|type)$/.test(field) || id.startsWith(field + "=") || !isString(value)) return
+      var predicate = field === "iso_country" ? "hasIsoCountry" : "has" + field[0].toUpperCase() + field.slice(1)
+      emit(page.path + " " + id, predicate, value, path, at, size)
+    }
+
+    // Walk serialized JSON in lockstep with parsed values. Fail closed on a layout mismatch.
+    var extract = api ? openApi : record
+    var tokens = /"(?:[^"\\]|\\.)*"|[{}[\]]|[^\s,:{}[\]"]+/g
+    function walk(value, path, keyToken) {
+      if (path.length > 48) throw new Error("depth")
+      var token = tokens.exec(body)
+      var container = isArray(value) || isMap(value)
+      var cite = container && keyToken ? keyToken : token
+      if (path.length) extract(path, value, cite.index, cite[0].length)
+      if (!container) return
+      var keys = Object.keys(value)
+      for (var n = 0; n < keys.length && out.length < cap; n++) {
+        var key = isArray(value) ? undefined : tokens.exec(body)
+        var k = key ? JSON.parse(key[0]) : keys[n]
+        walk(value[k], path.concat([k]), key)
+      }
+      if (out.length < cap && !/^[}\]]$/.test(tokens.exec(body)[0])) throw new Error("layout")
+    }
+    try { walk(data, []) } catch(ignore) { return [] }
+    return out
+  }
+
   // Keep suggestions separate from the documented row store and from verified proofs.
   function proseRows(engine, pin, page, raw, prior, visible) {
     var rows = []
     var choices = prose(raw, isDef(visible) ? visible : outsideExamples(raw))
+    choices = choices.concat(structured(raw, page))
     if (!choices.length) return rows
     var positions = MiniAWikiRetrievalV2.positions(raw)
     choices.forEach(function(choice, index) {
@@ -239,6 +336,7 @@ var MiniAWikiOntology = (function() {
           var quote = raw.slice(choice.start, choice.end)
           var support = { wikiId: page.wikiId, pageId: page.pageId, revision: page.revision, page: page.path,
             passageId: id, charStart: choice.start, charEnd: choice.end, textHash: sha1(quote) }
+          if (choice.context) support.context = choice.context
           var subject = MiniADiscoveryPolicy.identifier(choice.subject) ? choice.subject :
             "term-" + sha256(JSON.stringify([page.pageId, choice.subject])).slice(0, 24)
           var object = MiniADiscoveryPolicy.identifier(choice.object) ? choice.object :
@@ -257,7 +355,7 @@ var MiniAWikiOntology = (function() {
   function extract(engine, pin, page) {
     var raw = engine._body(pin, page)
     var visible = outsideExamples(raw)
-    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 3, rows: [],
+    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 5, rows: [],
       prose: proseRows(engine, pin, page, raw, __, visible) }
     if (raw.length > 1048576) {
       entry.skipped = true
@@ -306,7 +404,7 @@ var MiniAWikiOntology = (function() {
     var candidates = 0
     eligible.forEach(function(page) {
       var entry = state.pages[page.path]
-      if (!entry || entry.proseVersion !== 3 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!entry || entry.proseVersion !== 5 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
         if (changed >= maxPages) {
           pending++
           return

@@ -1613,7 +1613,16 @@ var MiniADiscovery = (function() {
         counts[c.state] = (counts[c.state] || 0) + 1
       })
     }
+    var files = (state.reusedFiles || []).concat(state.rounds.filter(r => r.file))
+    var partial = files.filter(r => r.truncated || !r.ok).concat((state.reusedPartial || []).filter(r => !files.some(f => f.source === r.source && f.tool === r.tool)))
+    var coverage = files.length || state.stagedDigests || partial.length ? {
+      complete: state.status === "completed" && !partial.length && !state.failures && !state.skipped.length && state.cursor === state.queue.length,
+      fullyExplored: files.filter(r => r.ok && !r.truncated).map(r => r.file),
+      truncated: partial.filter(r => r.ok !== false).map(r => r.file),
+      failed: files.filter(r => !r.ok).map(r => r.file)
+    } : __
     return {
+      coverage: coverage,
       incompleteReason: incompleteReason(state) || __,
       retainUntil: state.retainUntil, sources: state.sources, revision: reviewRevision(state), freshnessSeconds: state.freshSeconds,
       counts: counts, callsPerFact: counts.documented ? state.calls / counts.documented : null,
@@ -1819,8 +1828,8 @@ var MiniADiscovery = (function() {
 
   // Reuse a complete successful template only after current policy and
   // schema checks. Retain the original observation time across refreshes.
-  function incremental(previous, tasks, policy, wikiRevision) {
-    var reuse = { pending: [], observations: [], count: 0 }
+  function incremental(previous, tasks, policy, wikiRevision, advance) {
+    var reuse = { pending: [], observations: [], count: 0, files: [] }
     var unresolved = Object.create(null)
     if (policy.maintenance && previous.runId === policy.maintenance.runId) {
       assess(previous, previous, __, policy.freshSeconds).forEach(function(c) {
@@ -1842,11 +1851,27 @@ var MiniADiscovery = (function() {
       var linksChanged = previous.wikiRevision !== wikiRevision && task.source.wiki && task.source.wiki.links !== false &&
         task.page.links.length > 0
 
+      // A cursor is valid only for the same authorized snapshot and fresh evidence.
+      var prior = task.staged && (previous.reusedFiles || []).concat(previous.rounds).find(r => r.source === task.source.id && r.tool === task.rule.name && r.ok)
+      if (advance && prior && prior.fileRevision === task.revision && previous.scope === policy.fingerprint &&
+          now() - previous.completed < ttl && !previous.uncertain && !previous.failures &&
+          rows.every(o => o.revision === task.revision && !affected(previous, o) && now() >= o.observed && now() - o.observed < ttl)) {
+        reuse.observations = reuse.observations.concat(rows)
+        if (prior.truncated && prior.nextOffset > 0) {
+          task.resumeOffset = prior.nextOffset
+          reuse.pending.push(task)
+        } else {
+          reuse.files.push(prior)
+          reuse.count++
+        }
+        return
+      }
       // Older checkpoints cannot identify which pages were truncated.
       var legacyCoverage = task.page && (task.staged || task.source.wiki.semantic) && previous.exploration?.truncated &&
         (!previous.exploration.coverage || previous.exploration.coverage.legacy)
       if (!linksChanged && !legacyCoverage && !task.source.worker && task.revision && rows.length && !affected(previous, rows[0]) &&
           rows.every(o => !unresolved[o.id] && o.revision === task.revision && now() - o.observed < ttl && now() >= o.observed)) {
+        if (prior) reuse.files.push(prior)
         reuse.observations = reuse.observations.concat(rows)
         reuse.count++
       } else {
@@ -2024,7 +2049,7 @@ var MiniADiscovery = (function() {
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "continueCoverage", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
     // Saved evidence is a separate refresh mode. Never fall back to a live inventory.
     if (isDef(p.reprocess)) {
       requireSafe(action === "refresh" && p.reprocess === true && !trigger && policy.exploration &&
@@ -2058,6 +2083,8 @@ var MiniADiscovery = (function() {
       requireSafe(p.defer === true && (unattended || action === "clarify" && isUnDef(p.calls) && !p.goal), "invalid_deferral")
     }
     if (isDef(p.approval)) requireSafe(action === "resume" && identifier(p.approval), "invalid_approval")
+    if (isDef(p.continueCoverage)) requireSafe(p.continueCoverage === true && p.incremental === true && !p.defer &&
+      !policy.exploration && !policy.requireApproval && !policy.publish && policy.sources.every(s => s.stagedSource), "invalid_parameters")
     if (policy.requireApproval) requireSafe(p.incremental !== true, "approval_requires_full_refresh")
     if (isDef(p.incremental)) requireSafe(action === "refresh" && isBoolean(p.incremental), "invalid_parameters")
     if (isDef(p.calls)) limit(p.calls, policy.calls)
@@ -2249,7 +2276,7 @@ var MiniADiscovery = (function() {
       requireSafe(JSON.stringify(prior.exploration.versions) === JSON.stringify(versions), "revision_changed")
     }
     maintenance.rank(tasks, base)
-    var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision) : { count: 0, observations: [], pending: tasks }
+    var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision, p.continueCoverage) : { count: 0, observations: [], pending: tasks }
     if (p.reprocess) {
       requireSafe(base.scope === policy.fingerprint, "scope_changed")
       reuse.count = base.exploration.samples.length
@@ -2261,7 +2288,8 @@ var MiniADiscovery = (function() {
       var reusedFiles = new Set(reuse.observations.filter(o => o.staged).map(o => o.source + "/" + o.tool))
       var partial = (base.reusedPartial || []).concat(base.rounds.filter(r => r.file && r.truncated)
         .map(r => ({ source: r.source, tool: r.tool, file: r.file })))
-      reusedPartial = partial.filter(r => reusedFiles.has(r.source + "/" + r.tool))
+      var pending = new Set(reuse.pending.map(t => t.source.id + "/" + t.rule.name))
+      reusedPartial = partial.filter(r => reusedFiles.has(r.source + "/" + r.tool) && !pending.has(r.source + "/" + r.tool))
     }
     var byName = Object.create(null)
     tasks.forEach(t => byName[key(t)] = t)
@@ -2352,7 +2380,7 @@ var MiniADiscovery = (function() {
           budget: { workload: 0, responseBytes: 0, rows: 0, received: 0, childTokens: 0, childCost: 0 },
           corrections: corrections, freshSeconds: policy.freshSeconds, root: policy.root,
           wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint,
-          stagedDigests: staged.digests(policy), reusedPartial: reusedPartial,
+          stagedDigests: staged.digests(policy), reusedPartial: reusedPartial, reusedFiles: reuse.files?.length ? reuse.files : __,
           authorizationScope: policy.authorizationScope, queue: queue,
           exploration: investigation,
           cursor: 0, status: waiting ? "paused" : "running", calls: 0, limit: cap, failures: 0, rounds: [],
@@ -2603,7 +2631,9 @@ var MiniADiscovery = (function() {
           s.budget.received += task.source.worker ? (reply.meter.sourceBytes || 0) : reply.meter.received
           maintenance.remember(s, policy, task, accepted)
           var after = documented(s)
-          s.rounds.push({ source: task.source.id, tool: task.rule.name, file: task.staged?.path, truncated: task.staged ? task.truncated : __, ok: accepted, checks: checks,
+          s.rounds.push({ source: task.source.id, tool: task.rule.name, file: task.staged?.path,
+            fileRevision: task.staged ? task.revision : __, nextOffset: task.staged && accepted ? task.nextOffset : __,
+            startOffset: task.staged ? task.resumeOffset || 0 : __, truncated: task.staged ? task.truncated : __, ok: accepted, checks: checks,
             route: task.source.worker ? "remote" : "local", error: reply.error, claims: accepted ? reply.claims : __,
             added: s.observations.length - before, gained: Object.keys(after).filter(id => !known[id]).length,
             lost: Object.keys(known).filter(id => !after[id]).length })

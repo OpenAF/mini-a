@@ -682,6 +682,39 @@ node tests/wikiGraphUI.js /tmp/my-wiki.html
 The first command tests real oJob exports, output locations, graph filtering, safe JSON embedding, Markdown fallback, and empty/invalid input. The second uses DOM/canvas stubs to smoke-test interaction handlers; it is not visual browser verification. For manual QA, open the export, zoom/pan/drag, search and jump between connections, toggle filters and neighborhood focus, use Back, pause/resume, save a PNG, and check a narrow/mobile viewport.
 
 
+### Importing public documentation and datasets
+
+For a site whose controllers directory contains `deployment.md`, map the site
+prefix to the root of the imported source directory.
+
+```sh
+ojob utils/wikiHydrate.yaml wikiroot=./wiki source=./controllers ingestmode=raw 'ingesturlroots={"/docs/controllers/":""}'
+```
+
+Keys are slash-delimited site prefixes. Values are source-relative directories.
+The longest matching prefix wins. A unique file or directory index becomes
+a local Markdown link. Fragments survive. The graph resolves the page once.
+External, ambiguous and unknown destinations stay unchanged. No HTTP request
+is made by the mapping. Authored landing pages remain protected.
+
+CSV ingestion expects comma-separated records with a unique, nonempty header.
+Quoted commas, multi-line fields and leading zeroes survive conversion.
+Header-only files produce an empty array. A malformed record fails the source
+and leaves its previous page intact. Rehydrate the original input to repair
+old empty conversions, then reindex and reconcile the ontology. Historical
+sealed Discovery snapshots are immutable. Use a fresh private state directory
+to reacquire previously broken CSV snapshots.
+
+With V2 indexing enabled, ontology reconciliation recognizes intact converted
+JSON pages up to 2 Mi UTF-16 units. OpenAPI 3 operations, response codes and
+local schema references yield at most 192 evidence spans per page. Flat
+records with unique id, code or uid values yield up to 96 field spans per page.
+Record IDs are scoped to the page. A country code alone does not establish a
+cross-dataset identity. JSON pointers and enclosing prose headings are stored
+in passage support. Suggestions remain candidates pending review. Use
+`oaf -f tests/wikiPublicSources.js` and `python3 tests/wikiDiscoveryCoverage.py`
+for the compact regression cases.
+
 ### `utils/wikiHydrate.yaml` and `utils/wikiDream.yaml`
 
 Unlike the read-only utilities above, these two jobs **write** to a local filesystem wiki. They wrap the full ingestion and dream pipelines, followed by an offline compaction of the serving index, so the only required parameters are the wiki root and, for hydration, the source folder. Stop other readers and writers of the wiki before running them.
