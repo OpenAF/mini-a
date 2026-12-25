@@ -190,15 +190,9 @@ function __miniAIngestNeedsExtraction(path) {
 
 // Only passive, file-shaped oafp inputs may be used for source files. Other
 // advertised inputs can run commands, access services, or inspect the host.
-var _INGEST_OAFP_FILE_INPUTS = ["csv", "dsv", "ini", "json", "jsonschema", "jwt", "ndjson", "ndslon", "openmetrics", "slon", "toml", "toon", "xml", "yaml"]
-
 MiniAIngest.prototype._oafpFormat = function(rel) {
-  var extension = String(rel || "").match(/\.([a-z0-9]+)$/i)
-  if (!extension) return __
-  var format = extension[1].toLowerCase()
-  if (format === "yml") format = "yaml"
-  if (format === "prom") format = "openmetrics"
-  if (_INGEST_OAFP_FILE_INPUTS.indexOf(format) < 0) return __
+  var format = __miniASourceFormat(rel)
+  if (!format) return
   try {
     if (!isArray(this._oafpInputs)) {
       loadOAFP()
@@ -288,7 +282,7 @@ MiniAIngest.prototype._discover = function(resolved) {
       present[rel] = { ignored: ignored, directory: f.isDirectory, size: Number(f.size || 0), reason: ignored ? "filtered" : "" }
       if (ignored) return
       if (f.isDirectory) { walk(full); return }
-      if (!/\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc|html?)$/i.test(rel) && !__miniAIngestNeedsExtraction(rel) && !self._oafpFormat(rel)) {
+      if (!__miniASourceFile(rel, false) || (__miniASourceFormat(rel) && !self._oafpFormat(rel))) {
         present[rel].ignored = true
         present[rel].reason = "unsupported extension"
         return

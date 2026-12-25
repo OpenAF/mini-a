@@ -1539,7 +1539,22 @@ function stagedCitation(ref) {
   var cite = ref.staged
   if (!cite) return ref.page || ref.source + " / " + ref.tool
   var range = cite.line === cite.lastLine ? cite.line : cite.line + "–" + cite.lastLine
-  return cite.sourceId + " / " + cite.path + " · " + cite.kind + " " + range + " · " + cite.revision.slice(0, 10)
+  return cite.sourceId + " / " + cite.path + " · " + cite.kind + " " + range + " · " + cite.revision.slice(0, 10) +
+    (cite.parts ? " · " + cite.parts.map(p => p.label).join(", ") : "") + (cite.origin?.git ? " · " + cite.origin.git.commit.slice(0, 12) : "")
+}
+
+// Link only known browser routes. Converted text offsets are not Git source lines.
+function stagedGitLink(parent, cite) {
+  var git = cite?.origin?.git
+  if (!git?.repository || !/^[a-f0-9]{40,64}$/.test(git.commit)) return
+  var host = new URL(git.repository).hostname
+  var route = host === "github.com" ? "/blob/" : host === "gitlab.com" ? "/-/blob/" : ""
+  if (!route) return
+  var anchor = el("a", "View committed file", parent)
+  anchor.href = git.repository.replace(/\.git\/?$/, "") + route + git.commit + "/" +
+    cite.path.split("/").map(encodeURIComponent).join("/") + (cite.kind === "lines" ? "#L" + cite.line : "")
+  anchor.target = "_blank"
+  anchor.rel = "noopener noreferrer"
 }
 
 // Edit the managed profile and optionally open a selection from Import.
@@ -2008,10 +2023,11 @@ async function discoveryEditor(wiki, host, stagedId) {
         values[key] = input
       }
       ceiling("maxFiles", "Files", 50, 50)
-      ceiling("maxFileBytes", "Bytes per file", 8388608, 8388608)
+      ceiling("maxFileBytes", "Bytes per file (above 8 MiB for Office only)", 33554432, 8388608)
       ceiling("maxTotalBytes", "Total input bytes", 33554432, 33554432)
       ceiling("maxExtractedBytes", "Extracted bytes", 4194304, 4194304)
       ceiling("visionCalls", "Vision calls during preparation", 8, 0)
+      var structured = check(limits, "Read Office documents by sheet, slide or section")
       var preview = el("div", undefined, box)
       var sequence = 0
       controls.oninput = function() {
@@ -2025,6 +2041,7 @@ async function discoveryEditor(wiki, host, stagedId) {
         var selection = { sourceId: item.sourceId, revision: item.revision, inventory: item.inventory,
           include: parts(include), exclude: parts(exclude), formats: parts(formats).map(s => s.toLowerCase()) }
         Object.keys(values).forEach(key => { selection[key] = Number(values[key].value) })
+        selection.structuredOffice = structured.checked
         if (replacing) selection.previous = replacing.stagedSource
         var current = ++sequence
         preview.replaceChildren()
@@ -2037,7 +2054,13 @@ async function discoveryEditor(wiki, host, stagedId) {
           plan.files.forEach(function(file) {
             var input = check(preview, file.path + " · " + file.size + " bytes")
             input.checked = true
-            selected.push({ input, path: file.path })
+            var entry = { input, path: file.path, count: file.partCount }
+            if (file.parts) {
+              technical(file.parts, preview, "Office parts · " + file.parts.length + " of " + file.partCount)
+              entry.ordinals = field(preview, "Part numbers for " + file.path + " (comma separated, blank for all)")
+              input.onchange = function() { entry.ordinals.disabled = !input.checked }
+            }
+            selected.push(entry)
           })
           if (plan.deferred.length) technical(plan.deferred, preview, "Deferred files")
           if (!selected.length) return
@@ -2056,6 +2079,15 @@ async function discoveryEditor(wiki, host, stagedId) {
             form.disabled = true
             message.textContent = "Preparing evidence…"
             try {
+              selection.officeParts = {}
+              selected.forEach(function(entry) {
+                if (!entry.input.checked || !entry.ordinals?.value.trim()) return
+                var numbers = parts(entry.ordinals).map(Number)
+                if (!numbers.length || numbers.some(n => !Number.isInteger(n) || n < 1 || n > entry.count)) {
+                  throw new Error("Choose part numbers from 1 to " + entry.count + " for " + entry.path)
+                }
+                selection.officeParts[entry.path] = numbers
+              })
               var prepared = await request({ action: "stagePrepare", confirm: true, selection: {
                 ...selection, include: paths, keep: !!keep, retainPrevious: !!retain?.checked, recipient: plan.vision?.recipient
               } })
@@ -3731,7 +3763,10 @@ async function sourcesView(content, onStaged) {
   async function prepare(existing){
     selectPane("Add source")
     body.replaceChildren();el("h4",existing?"Update source: "+existing.name:"1. Choose a source",body);
-    var method = field(body, "Source method", ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"])
+    var methods = ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"]
+    if (studioSession.adapters.repositories?.length) methods.push("Git repository")
+    var method = field(body, "Source method", methods)
+    if (existing?.git && methods.includes("Git repository")) method.value = "Git repository"
     if (existing?.type === "s3") method.value = "S3 bucket"
     if (existing?.type === "s3browse") method.value = "oJob Browse API"
     if (existing?.type === "mcp") method.value = "MCP tool call"
@@ -3830,7 +3865,12 @@ async function sourcesView(content, onStaged) {
           if (slug.length > 0) payload.filename = slug + ".md"
           return stage(payload)
         }, "download")
-      }else if(method.value==="Local directory / checkout"){
+      } else if (method.value === "Git repository") {
+        var repository = field(inputRow, "Repository", studioSession.adapters.repositories)
+        if (existing?.git?.repository) repository.value = existing.git.repository
+        var ref = field(inputRow, "Branch, tag or commit", null, existing?.git?.ref || "HEAD")
+        submit = button(inputRow, "Prepare revision", () => stage({ type: "repository", repository: repository.value, ref: ref.value.trim() }))
+      } else if (method.value === "Local directory / checkout") {
         const dirs=studioSession.adapters.directory||[];
         if(!dirs.length){el("p","Configure studiosourcedirs to select a trusted local directory or Git checkout.",inputRow);return;}
         const dir=field(inputRow,"Configured directory",dirs.map(d=>d.id)),kind=field(inputRow,"Kind",["directory","git"]);submit=button(inputRow,"Prepare source",()=>stage({type:kind.value,directoryId:dir.value}));
@@ -3840,7 +3880,7 @@ async function sourcesView(content, onStaged) {
         file.type = "file"
         file.multiple = true
         if (method.value === "Folder") file.setAttribute("webkitdirectory", "")
-        el("p", "Use Markdown, AsciiDoc, plain text, Word, Excel, PowerPoint, RTF, PDF, PNG or JPEG. Office, RTF and PDF text extraction uses the Tika oPack on the Studio server.", panel).className = "muted"
+        el("p", "Use Markdown, AsciiDoc, plain text, structured data (CSV, JSON, NDJSON, SLON, YAML, XML and more), Word, Excel, PowerPoint, RTF, PDF, PNG or JPEG. Office, RTF and PDF text extraction uses the Tika oPack on the Studio server.", panel).className = "muted"
         var inventory = el("p", "No files selected.", panel)
         file.onchange = function() {
           inventory.textContent = file.files.length + " files · " + bytes([...file.files].reduce((n, f) => n + f.size, 0))
@@ -5931,6 +5971,7 @@ function discoveryView(content, graphOnly, pane) {
           if (o.excerpt) el("pre", o.excerpt, body)
           if (o.witness) {
             el("strong", stagedCitation(o.witness), body)
+            stagedGitLink(links, o.witness.staged)
             el("pre", o.witness.excerpt, body)
           }
           if (o.passage) {
@@ -5950,6 +5991,7 @@ function discoveryView(content, graphOnly, pane) {
           }
           if (o.staged) {
             citation = stagedCitation(o)
+            stagedGitLink(links, o.staged)
             technical(o.staged, ids, "Staged passage")
           }
           if (o.imported) {

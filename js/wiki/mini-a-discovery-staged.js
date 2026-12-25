@@ -60,6 +60,8 @@ var MiniADiscoveryStaged = (function() {
     var data = MiniADiscoveryAcquisition.bytes(file, 29360128)
     check(sha256(data) === grant.digest, "staged_evidence_changed")
     var saved = JSON.parse(String(new java.lang.String(data, "UTF-8")))
+    check(saved.privateOnly === grant.privateOnly && (!saved.privateOnly || cfg.discoveryOwner === true), "scope_denied")
+    check(saved.scope === MiniADiscoveryExploration.authorizationScope(cfg), "scope_denied")
     check(saved.version === 1 && saved.revision === grant.revision && saved.inventory === grant.inventory &&
       ["files", "expanded"].includes(saved.folder))
     if (verifyBytes) saved.files.forEach(entry => verify(ctx, location.dir + "/" + saved.folder, entry))
@@ -67,12 +69,25 @@ var MiniADiscoveryStaged = (function() {
     return saved
   }
 
+  // Apply the same path rules before transfer and again when granting evidence.
+  function matchesSelection(path, selection) {
+    var matches = p => path === p || path.startsWith(p.replace(/\/$/, "") + "/")
+    if (path.endsWith("/")) {
+      var dir = path.slice(0, -1)
+      if (selection.exclude?.some(p => matches(p) || p === dir)) return false
+      return !selection.include?.length || selection.include.some(p => matches(p) || p.startsWith(path) || p === dir)
+    }
+    return (!selection.include?.length || selection.include.some(matches)) &&
+      !selection.exclude?.some(matches) &&
+      (!selection.formats?.length || selection.formats.includes(path.split(".").pop().toLowerCase()))
+  }
+
   // An operator may lower each ceiling independently.
   function select(record, selection) {
     var limits = {}
     Object.keys(defaults).forEach(function(key) {
       var n = isDef(selection[key]) ? selection[key] : defaults[key]
-      check(isNumber(n) && Number.isInteger(n) && n > 0 && n <= defaults[key], "invalid_limit")
+      check(isNumber(n) && Number.isInteger(n) && n > 0 && n <= (key === "maxFileBytes" ? defaults.maxTotalBytes : defaults[key]), "invalid_limit")
       limits[key] = n
     })
     var include = isDef(selection.include) ? selection.include : []
@@ -80,22 +95,24 @@ var MiniADiscoveryStaged = (function() {
     var formats = isDef(selection.formats) ? selection.formats : []
     ;[include, exclude, formats].forEach(list => check(isArray(list) && list.length <= 512 &&
       list.every(s => isString(s) && s.length > 0 && s.length <= 512)))
+    var parts = isDef(selection.officeParts) ? selection.officeParts : {}
+    check(isMap(parts) && Object.keys(parts).every(path => __miniAIsOfficeDocument(path) &&
+      Object.prototype.hasOwnProperty.call(record.files, path) && isArray(parts[path]) && parts[path].length > 0 && parts[path].length <= 4096 &&
+      parts[path].every(n => Number.isInteger(n) && n > 0)), "invalid_selection")
     var result = { files: [], excluded: 0, deferred: [], bytes: 0, limits: limits }
     var reader = new MiniAIngest({ ingestexcluderegex: record.excludeRegex || [] }, function() {})
     var images = 0
     var calls = isDef(selection.visionCalls) ? selection.visionCalls : 0
     check(Number.isInteger(calls) && calls >= 0 && calls <= 8, "invalid_limit")
     Object.keys(record.files).sort().forEach(function(path) {
-      var matches = p => path === p || path.startsWith(p.replace(/\/$/, "") + "/")
       var item = record.files[path]
-      if (/(^|\/)(\.|AGENTS\.md$)/i.test(path) || reader._shouldSkipPath(path, true) ||
-          include.length && !include.some(matches) || exclude.some(matches) ||
-          formats.length && !formats.includes(path.split(".").pop().toLowerCase())) {
+      if (!__miniASourceFile(path, true) || /(^|\/)(\.|AGENTS\.md$)/i.test(path) || reader._shouldSkipPath(path, true) ||
+          !matchesSelection(path, selection)) {
         result.excluded++
         return
       }
       var reason
-      if (item.size > limits.maxFileBytes || result.bytes + item.size > limits.maxTotalBytes) reason = "byte_limit"
+      if (item.size > (__miniAIsOfficeDocument(path) ? limits.maxFileBytes : Math.min(defaults.maxFileBytes, limits.maxFileBytes)) || result.bytes + item.size > limits.maxTotalBytes) reason = "byte_limit"
       else if (result.files.length >= limits.maxFiles) reason = "file_limit"
       else if (image.test(path) && images >= calls) reason = "vision_limit"
       if (reason) {
@@ -125,7 +142,7 @@ var MiniADiscoveryStaged = (function() {
 
   // Keep the public locator, leaving credentials and signed query strings behind.
   function origin(record) {
-    var value = { type: record.type, stagedAt: record.createdAt }
+    var value = { type: record.type, stagedAt: record.createdAt, git: record.git }
     if (record.remote) {
       var spec = record.remote.spec
       value.bucket = spec.bucket
@@ -141,6 +158,33 @@ var MiniADiscoveryStaged = (function() {
       value.url = record.origin
     }
     return value
+  }
+
+  // Use ingestion's verified part inventory and preserve the parser's native labels.
+  function office(reader, src, file, selected, maximum) {
+    loadLib(__miniAPath("js/wiki/mini-a-office-parts.js"))
+    var stage = reader._officeStage(src, defaults.maxTotalBytes, false)
+    check(stage.hash === file.hash && selected.every(n => n <= stage.parts.length), "invalid_selection")
+    var wanted = new Set(selected)
+    var text = ""
+    var used = 0
+    file.parts = []
+    stage.parts.forEach(function(part) {
+      if (wanted.size && !wanted.has(part.ordinal)) return
+      check(!java.nio.file.Files.isSymbolicLink(part.path), "staged_file_changed")
+      var path = WikiStudio.canonical(String(part.path))
+      var data = MiniADiscoveryAcquisition.bytes(path, 65536)
+      var body = String(new java.lang.String(data, "UTF-8"))
+      check(sha256(body) === part.hash, "staged_file_changed")
+      var label = part.label.replace(/[\r\n]/g, " ").slice(0, 500)
+      var block = "# " + label + "\n\n" + body + "\n"
+      used += WikiStudio.bytes(block).length
+      check(used <= maximum && file.parts.length < 4096, "extracted_limit")
+      file.parts.push({ ordinal: part.ordinal, label: label, hash: part.hash, start: text.length, end: text.length + block.length })
+      text += block
+    })
+    check(file.parts.length && stage.verify() === file.hash, "staged_file_changed")
+    return text
   }
 
   // Only an explicit preparation may call vision. Page reads consume cached text.
@@ -174,7 +218,22 @@ var MiniADiscoveryStaged = (function() {
         return io.readFileString(verify(ctx, root, selected.get(name)))
       }
       var earlier = prior.get(file.path)
-      if (earlier && earlier.hash === file.hash && !image.test(file.path) && !earlier.dependencies) {
+      var selection = options.officeParts && options.officeParts[file.path]
+      if (__miniAIsOfficeDocument(file.path) && (selection || file.size > defaults.maxFileBytes || options.structuredOffice === true)) {
+        var requested = selection && Array.from(new Set(selection)).sort((a, b) => a - b)
+        if (earlier?.parts && earlier.hash === file.hash &&
+            JSON.stringify(requested) === JSON.stringify(earlier.selectedParts) &&
+            (requested || earlier.allParts)) {
+          file.text = earlier.text
+          file.parts = earlier.parts
+          delta.reused.push(file.path)
+        } else {
+          file.text = office(reader, src, file, selection || [], plan.limits.maxExtractedBytes - used)
+          delta[earlier ? "changed" : "added"].push(file.path)
+        }
+        if (requested) file.selectedParts = requested
+        else file.allParts = true
+      } else if (earlier && !earlier.parts && earlier.hash === file.hash && !image.test(file.path) && !earlier.dependencies) {
         file.text = earlier.text
         delta.reused.push(file.path)
       } else {
@@ -213,7 +272,7 @@ var MiniADiscoveryStaged = (function() {
       file.extraction = sha256(file.text)
     })
     plan.files.forEach(file => verify(ctx, root, file))
-    var saved = { version: 1, revision: record.revision, inventory: record.inventoryChecksum,
+    var saved = { version: 1, privateOnly: options.privateOnly || __, scope: MiniADiscoveryExploration.authorizationScope(options.cfg), revision: record.revision, inventory: record.inventoryChecksum,
       origin: origin(record), captions: record.captions, folder: root.split("/").pop(), files: plan.files }
     var digest = sha256(JSON.stringify(saved, null, 2))
     var dest = location.dir + "/discovery/" + digest + ".json"
@@ -226,6 +285,7 @@ var MiniADiscoveryStaged = (function() {
     }
     var grant = { home: ctx.home, wikiId: ctx.wikiId, sourceId: record.id,
       revision: record.revision, inventory: record.inventoryChecksum, digest: digest }
+    if (options.privateOnly) grant.privateOnly = true
     // A repeat preparation can also revoke access to earlier selections.
     if (options.retainPrevious === true && options.previous) {
       if (options.previous.digest === digest) grant = options.previous
@@ -242,7 +302,7 @@ var MiniADiscoveryStaged = (function() {
     while (current) {
       check(result.length < 9 && isMap(current) && current.home === grant.home &&
         current.wikiId === grant.wikiId && current.sourceId === grant.sourceId &&
-        Object.keys(current).every(k => ["home", "wikiId", "sourceId", "revision", "inventory", "digest", "previous"].includes(k)) &&
+        Object.keys(current).every(k => ["home", "wikiId", "sourceId", "revision", "inventory", "digest", "previous", "privateOnly"].includes(k)) &&
         isString(current.digest) && /^[a-f0-9]{64}$/.test(current.digest), "invalid_staged_source")
       result.push(current)
       current = current.previous
@@ -279,11 +339,13 @@ var MiniADiscoveryStaged = (function() {
 
   // Shared admin interface for Studio, WikiMan and local automation.
   function manage(cfg, request) {
-    check(cfg.access === "rw" && !cfg.discoveryAuthorization, "scope_denied")
+    check(cfg.access === "rw" && (!cfg.discoveryAuthorization || cfg.studioBinding), "scope_denied")
     var options = request.selection || {}
     check(isMap(options) && Object.keys(options).every(k => ["home", "wikiId", "sourceId", "revision", "inventory",
-      "include", "exclude", "formats", "visionCalls", "recipient", "previous", "keep", "retainPrevious"].includes(k) ||
+      "include", "exclude", "formats", "privateOnly", "officeParts", "structuredOffice", "visionCalls", "recipient", "previous", "keep", "retainPrevious"].includes(k) ||
       Object.prototype.hasOwnProperty.call(defaults, k)), "invalid_selection")
+    if (isDef(options.privateOnly)) check(options.privateOnly === true && cfg.discoveryOwner === true, "scope_denied")
+    if (isDef(options.structuredOffice)) check(isBoolean(options.structuredOffice), "invalid_selection")
     var ctx = binding(cfg, cfg.studioBinding || options)
     if (!options.sourceId) {
       if (!io.fileExists(ctx.records)) return { sources: [] }
@@ -308,7 +370,24 @@ var MiniADiscoveryStaged = (function() {
       var record = location.record
       check(record.revision === options.revision && record.inventoryChecksum === options.inventory && WikiStudio.fingerprint(record.files) === options.inventory, "staged_revision_changed")
       var plan = select(record, options)
-      if (request.action === "stagePreview") return plan
+      if (request.action === "stagePreview") {
+        // Expose bounded native locators before a user authorizes a part selection.
+        var remaining = 4096
+        plan.files.forEach(function(file) {
+          if (!__miniAIsOfficeDocument(file.path) ||
+              !(options.structuredOffice || options.officeParts?.[file.path] || file.size > defaults.maxFileBytes)) return
+          check(record.staging === location.dir + "/files" || record.staging === location.dir + "/expanded")
+          var reader = new MiniAIngest({ fileallow: [record.staging] }, function() {})
+          loadLib(__miniAPath("js/wiki/mini-a-office-parts.js"))
+          var path = verify(ctx, record.staging, file)
+          var stage = reader._officeStage({ path: path, rel: file.path }, defaults.maxTotalBytes, false)
+          check(stage.hash === file.hash, "staged_file_changed")
+          file.partCount = stage.parts.length
+          file.parts = stage.parts.slice(0, Math.min(256, remaining)).map(p => [p.ordinal, p.label.slice(0, 120)])
+          remaining -= file.parts.length
+        })
+        return plan
+      }
       check(request.action === "stagePrepare" && request.confirm === true && plan.files.length &&
         (!record.adhoc || options.keep === true), "confirmation_required")
       return prepare(ctx, location, plan, Object.assign({}, options, { cfg: cfg }))
@@ -319,12 +398,14 @@ var MiniADiscoveryStaged = (function() {
   // A staged grant never supplies a tool, a destination or a filesystem selector.
   function validate(cfg, policy, source, draft) {
     var grant = source.stagedSource
-    check(policy.audience === "public" && !policy.publish && !policy.enrichment && source.publicRelease === true &&
-      source.inventory === true && Object.keys(source).every(k => ["id", "domain", "inventory", "publicRelease", "stagedSource"].includes(k)))
+    var release = policy.audience === "public" ? "publicRelease" : "ownerRelease"
+    check(!policy.publish && !policy.enrichment && source[release] === true &&
+      source.inventory === true && Object.keys(source).every(k => ["id", "domain", "inventory", release, "stagedSource"].includes(k)))
     check(isMap(grant))
     var ctx = binding(cfg, grant)
     // Verify the actual evidence before activating a draft, including rollback.
     grants(grant).forEach(function(item) {
+      check(!item.privateOnly || release === "ownerRelease", "scope_denied")
       if (draft) snapshot(cfg, item, true)
       else locate(ctx, item)
     })
@@ -332,7 +413,9 @@ var MiniADiscoveryStaged = (function() {
 
   // Share the file identity between scheduling, reuse and citation verification.
   function fileRevision(id, sourceId, file) {
-    return sha256(JSON.stringify([id, sourceId, file.path, file.hash, file.extraction, file.dependencies]))
+    var identity = [id, sourceId, file.path, file.hash, file.extraction, file.dependencies]
+    if (file.parts) identity.push(file.parts)
+    return sha256(JSON.stringify(identity))
   }
 
   // The local queue uses one independent key per file, including identical copies.
@@ -353,11 +436,93 @@ var MiniADiscoveryStaged = (function() {
     })
   }
 
+  // Every citation carries its own immutable file and passage identity.
+  function passage(task, start, end, number, last, heading) {
+    var source = task.source
+    var file = task.staged
+    var grant = source.stagedSource
+    var raw = file.text
+    var excerpt = raw.slice(start, end)
+    var hash = sha256(excerpt)
+    var id = sha256(JSON.stringify([task.revision, start, end, hash]))
+    var origin = Object.assign({}, task.origin)
+    if (file.dependencies) origin.dependencies = Object.keys(file.dependencies).map(path => ({ path: path, hash: file.dependencies[path] }))
+    if (task.captions) {
+      origin.video = task.captions.video
+      origin.language = task.captions.language
+      var position = Math.max(0, number - task.captions.firstLine)
+      if (last >= task.captions.firstLine) origin.startMs = task.captions.timings[position]
+    }
+    return { source: source.id, domain: source.domain, revision: task.revision, tool: task.rule.name,
+      title: file.path, line: number, observed: now(), excerpt: excerpt, request: task.revision, charStart: start,
+      staged: { sourceId: grant.sourceId, origin: origin, digest: grant.digest, revision: grant.revision, path: file.path, fileHash: file.hash,
+        extractionHash: file.extraction, passageId: id, textHash: hash, start: start, end: end,
+        line: number, lastLine: last, heading: heading, parts: partRefs(file, start, end), vision: file.vision?.label,
+        kind: file.vision ? "description" : file.hash === file.extraction ? "lines" : "extracted" } }
+  }
+
+  // Keep the part numbers and labels attached to the exact quoted range.
+  function partRefs(file, start, end) {
+    if (file.parts) return file.parts.filter(p => p.start < end && p.end > start)
+  }
+
+  // Count lines without allocating an array per newline in a large document.
+  function lineAt(text, position) {
+    var line = 1
+    for (var i = text.indexOf("\n"); i >= 0 && i < position; i = text.indexOf("\n", i + 1)) line++
+    return line
+  }
+
+  // Numeric file IDs refer only to this run's approved inventory.
+  function browse(tasks, read, deadline) {
+    var files = tasks.filter(t => t.staged)
+    var search = read.op === "searchFiles"
+    check(Object.keys(read).every(k => ["op", "file", "start", "pattern"].includes(k)) &&
+      (search || ["listFiles", "outline", "readPassage", "readAround", "listParts"].includes(read.op)), "invalid_decision")
+    var start = isDef(read.start) ? read.start : 0
+    check(Number.isInteger(start) && start >= 0 && start <= defaults.maxExtractedBytes, "invalid_decision")
+    if (read.op === "listFiles") return { listing: files.slice(start, start + 8).map((t, i) =>
+      [start + i, t.source.id, t.staged.path, t.staged.text.length]) }
+    if (search) check(isString(read.pattern) && read.pattern.trim().length && read.pattern.length <= 128, "invalid_decision")
+    if (!search || isDef(read.file)) check(Number.isInteger(read.file) && read.file >= 0 && read.file < files.length, "invalid_decision")
+    for (var id = 0; id < files.length; id++) {
+      if (isDef(read.file) && read.file !== id) continue
+      check(now() < deadline, "deadline")
+      var task = files[id]
+      var file = task.staged
+      var text = file.text
+      if (read.op === "listParts") return { listing: (file.parts || []).slice(start, start + 8).map(p => [p.ordinal, p.label, p.start]) }
+      if (read.op === "outline") {
+        var headers = []
+        var re = /^#{1,6}[ \t]+([^\r\n]{1,120})/gm
+        re.lastIndex = start
+        var match
+        while (headers.length < 8 && (match = re.exec(text))) headers.push([match.index, match[1]])
+        return { listing: headers }
+      }
+      var at = start
+      if (search) {
+        var pattern = java.util.regex.Pattern
+        var matcher = pattern.compile(read.pattern, pattern.LITERAL | pattern.CASE_INSENSITIVE | pattern.UNICODE_CASE).matcher(text)
+        if (start >= text.length || !matcher.find(start)) continue
+        at = Number(matcher.start())
+      }
+      if (at >= text.length) continue
+      var left = search || read.op === "readAround" ? Math.max(0, at - 320) : at
+      if (/[\uDC00-\uDFFF]/.test(text.charAt(left))) left--
+      var right = Math.min(left + 800, text.length)
+      if (/[\uD800-\uDBFF]/.test(text.charAt(right - 1))) right--
+      if (right <= left) continue
+      return { passages: [passage(task, left, right, lineAt(text, left), lineAt(text, right - 1))],
+        listing: [[id, file.path, left, right, at]] }
+    }
+    return { gap: "No match in the selected files at this position." }
+  }
+
   // Use extracted coordinates for conversions, never invent a PDF page or sheet number.
   function read(task, deadline) {
     var file = task.staged
     var source = task.source
-    var grant = source.stagedSource
     // Bound the parse before splitting lines, even for newline-heavy input.
     var raw = file.text.slice(0, 32 * 800)
     var lines = raw.split("\n")
@@ -374,25 +539,8 @@ var MiniADiscoveryStaged = (function() {
     lines.forEach(function(value) { starts.push(starts[starts.length - 1] + value.length + 1) })
     task.samples = []
 
-    // Every citation carries its own immutable file and passage identity.
     function sample(start, end, number, last) {
-      var excerpt = raw.slice(start, end)
-      var hash = sha256(excerpt)
-      var id = sha256(JSON.stringify([task.revision, start, end, hash]))
-      var origin = Object.assign({}, task.origin)
-      if (file.dependencies) origin.dependencies = Object.keys(file.dependencies).map(path => ({ path: path, hash: file.dependencies[path] }))
-      if (task.captions) {
-        origin.video = task.captions.video
-        origin.language = task.captions.language
-        var position = Math.max(0, number - task.captions.firstLine)
-        if (last >= task.captions.firstLine) origin.startMs = task.captions.timings[position]
-      }
-      return { source: source.id, domain: source.domain, revision: task.revision, tool: task.rule.name,
-        title: file.path, line: number, observed: now(), excerpt: excerpt, request: task.revision, charStart: start,
-        staged: { sourceId: grant.sourceId, origin: origin, digest: grant.digest, revision: grant.revision, path: file.path, fileHash: file.hash,
-          extractionHash: file.extraction, passageId: id, textHash: hash, start: start, end: end,
-          line: number, lastLine: last, heading: headings[number], vision: file.vision?.label,
-          kind: file.vision ? "description" : file.hash === file.extraction ? "lines" : "extracted" } }
+      return passage(task, start, end, number, last, headings[number])
     }
 
     // Keep unreviewed content tentative, including explicit-looking examples.
@@ -481,27 +629,25 @@ var MiniADiscoveryStaged = (function() {
       var saved = checked.get(key)
       var cite = ref.staged
       var file = saved.files.find(f => f.path === cite.path)
+      if (file && !file.revisionId) file.revisionId = fileRevision(ref.source, saved.sourceId, file)
       // A repeated phrase at another offset must not validate a changed citation.
       check(file && saved.sourceId === cite.sourceId && saved.revision === cite.revision &&
         file.hash === cite.fileHash && file.extraction === cite.extractionHash &&
         Number.isInteger(cite.start) && Number.isInteger(cite.end) && cite.start >= 0 && cite.end <= file.text.length &&
-        cite.end > cite.start && cite.end <= 32 * 800 && cite.end - cite.start <= 800 &&
-        ref.revision === fileRevision(ref.source, saved.sourceId, file) &&
+        cite.end > cite.start && cite.end - cite.start <= 800 &&
+        ref.revision === file.revisionId && JSON.stringify(cite.origin?.git) === JSON.stringify(saved.origin.git) &&
         cite.passageId === sha256(JSON.stringify([ref.revision, cite.start, cite.end, cite.textHash])) &&
         sha256(file.text.slice(cite.start, cite.end)) === cite.textHash &&
         (!isDef(ref.excerpt) || sha256(ref.excerpt) === cite.textHash), "staged_evidence_changed")
-      if (!file.lineStarts) {
-        file.lineStarts = [0]
-        var prefix = file.text.slice(0, 32 * 800)
-        for (var i = prefix.indexOf("\n"); i >= 0; i = prefix.indexOf("\n", i + 1)) file.lineStarts.push(i + 1)
+      check(JSON.stringify(cite.parts) === JSON.stringify(partRefs(file, cite.start, cite.end)), "staged_evidence_changed")
+      if (!file.positions) file.positions = new Map()
+      function line(position) {
+        if (!file.positions.has(position)) file.positions.set(position, lineAt(file.text, position))
+        return file.positions.get(position)
       }
-      var starts = file.lineStarts
-      check(Number.isInteger(cite.line) && Number.isInteger(cite.lastLine) &&
-        starts[cite.line - 1] <= cite.start && cite.start < (starts[cite.line] || file.text.length) &&
-        starts[cite.lastLine - 1] < cite.end && cite.end <= (starts[cite.lastLine] || file.text.length),
-        "staged_evidence_changed")
+      check(cite.line === line(cite.start) && cite.lastLine === line(cite.end - 1), "staged_evidence_changed")
     })
   }
 
-  return { pageLinks: pageLinks, retained: retained, digests: digests, manage: manage, validate: validate, inventory: inventory, read: read, verifyEvidence: verifyEvidence }
+  return { matchesSelection: matchesSelection, select: select, browse: browse, pageLinks: pageLinks, retained: retained, digests: digests, manage: manage, validate: validate, inventory: inventory, read: read, verifyEvidence: verifyEvidence }
 })()

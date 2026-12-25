@@ -16,7 +16,7 @@ failures, see the [phase 0 baseline](WIKI-DISCOVERY-BASELINE.md).
 1. Open **Discovery → Configure** in Studio, **Discovery → Manage profile** in
    WikiMan, or `/wiki discovery configure` in the local console. See
    [startup and storage](#configure-discovery-interactively) below.
-2. Select public wiki pages or folders, MCP connections, or both. Remove
+2. Select public wiki pages or folders, staged files and MCP connections. Remove
    **Current wiki** for an external-only investigation. In Studio choose
    **Existing MCP connection → Inspect tools**. In WikiMan use **Sources →
    Add source → Existing MCP connection**. Inspect the description and input
@@ -731,7 +731,7 @@ There is no automatic replay of a source call. Keep one stable store per wiki.
 Use **Import → Source library → Explore with Discovery** or **Discovery →
 Configure → Add source → Staged source**. **Prepare new source** opens the
 same Studio acquisition form inside the editor. A sealed upload, extracted
-ZIP, directory snapshot, web page, caption track, S3 or Browse snapshot, or
+ZIP, directory snapshot, Git revision, web page, caption track, S3 or Browse snapshot, or
 captured MCP result can supply evidence. Discovery reads the staged bytes
 locally. Repeating an investigation does not call the original tool or fetch
 the origin again.
@@ -748,8 +748,8 @@ the origin again.
    Remove **Current wiki** for a staged-only run. For mixed investigations,
    select a semantic current wiki and authorized MCP tools and approve the
    exploration model. The same source is available in **WikiMan →
-   Discovery setup → Sources**. Session-scoped MCP profiles exclude staged
-   files.
+   Discovery setup → Sources**. For a session-bound MCP profile, prepare the selection in the same
+   authenticated session. A different scope cannot reuse the snapshot.
 4. Preview sources and start a run with a blank or directed goal. Review
    **Findings** and **Ontology**. Staged claims begin as candidates.
    Deterministic reads identify headings and explicit statements. Autonomous
@@ -760,8 +760,9 @@ the origin again.
    while the page bytes still match. The citation continues to identify the
    original staged passage.
 
-Each selection allows up to 50 files, 8 MiB per file, 32 MiB of input and
-4 MiB of extracted UTF-8 text. Lower limits in **Advanced options**.
+Each selection allows up to 50 files, 32 MiB of input and 4 MiB of extracted UTF-8 text.
+The per-file limit defaults to 8 MiB. **Advanced options** can raise it to
+32 MiB for Office files. Above 8 MiB the structured reader is mandatory.
 Preparation is sequential. Reduce the selection if extraction exceeds the
 limit. Include AsciiDoc dependencies explicitly. Only selected files can
 supply includes. Office, PDF and RTF use Tika. Supported structured formats
@@ -773,7 +774,36 @@ budget applies before run-level model limits. Successful image descriptions
 are cached by revision, input digest, model settings and prompt. Recheck
 the displayed recipient after changing the model configuration.
 
-Each file contributes up to 32 contiguous excerpts of at most 800 characters.
+The initial read takes up to 32 contiguous excerpts of at most 800 characters per file.
+Autonomous exploration can search the complete prepared text, including text
+beyond this window. Each model decision can request one local read, up to 32
+per investigation generation, within the existing call, token, time and cost
+limits. The checkpoint holds up to 2,048 samples across all sources,
+reserving 32 slots for targeted reads.
+A search hit supplies one passage for a subsequent decision. Coverage can
+remain partial even after targeted searches.
+
+| Model request under `readresult` | Result |
+|---|---|
+| `{"op":"listFiles","start":0}` | Up to eight file IDs, paths and lengths |
+| `{"op":"outline","file":0,"start":0}` | Up to eight heading offsets in the extracted text |
+| `{"op":"listParts","file":0,"start":0}` | Up to eight Office part numbers, labels and offsets |
+| `{"op":"readPassage","file":0,"start":30000}` | Up to 800 characters at the given offset |
+| `{"op":"readAround","file":0,"start":30000}` | A window beginning up to 320 characters earlier |
+| `{"op":"searchFiles","pattern":"order status"}` | First literal hit, optionally restricted by file ID and start |
+
+IDs come from the selected inventory. Offsets are zero-based UTF-16 positions,
+or list indexes for file and part lists. Only prepared text is searchable.
+
+Select **Read Office documents by sheet, slide or section** to see part labels in
+Preview. In Studio and WikiMan, enter comma-separated one-based ordinals
+for each document or leave its field blank to read all parts. In API requests
+use `"structuredOffice":true` and optionally `"officeParts":{"budget.xlsx":[1,3]}`.
+Omit a file from the map for all parts. Empty arrays are rejected.
+The parser requires Tika with `extractParts`. Citations keep the supplied part
+labels, ordinals, text bounds and hashes. The outline is a heading index and
+can include example headings.
+
 Deterministic reads accept up to 16 headings and 100 statements per file.
 They skip frontmatter, fenced examples and indented code. The run flags
 partial coverage when it reaches these limits and omits evidence, including
@@ -836,6 +866,62 @@ With Playwright and local Chrome, run
 `DISCOVERY_STAGED_TEST=1 python3 -B tests/wikiDiscoveryStudio.py`
 to verify the picker, pre-import evidence and link removal after a page edit.
 
+
+#### Standalone and scheduled Discovery
+
+Use the local job for a private investigation without starting Studio.
+The job uses the shared wiki audience with owner-only evidence, no publishing
+and no model calls. The goal ranks local evidence. It prints findings to
+standard output, so protect redirected output as well as the state directory.
+
+```sh
+ojob utils/wikiDiscovery.yaml wikiroot=/data/wiki source=./docs maxfiles=20 goal="Trace billing"
+ojob utils/wikiDiscovery.yaml wikiroot=/data/wiki type=repository source=/data/repo ref=v1
+ojob utils/wikiDiscovery.yaml wikiroot=/data/wiki source=./report.xlsx 'selection={"officeParts":{"report.xlsx":[1]}}'
+```
+
+The default workspace is under `~/.openaf-mini-a/investigations`. Set `state`
+to a dedicated empty private directory outside the source and wiki. Use a
+process with no other Discovery directory or profile configured. A repeat
+invocation with the same options refreshes changed inputs. For WikiMan,
+choose owner or shared audience and disable publication before preparing a
+private source. A private grant requires local owner authority.
+
+For scheduled acquisition, save a JSON policy owned by your account with
+mode 0600 or 0400. Use an existing scheduler to invoke
+`ojob utils/wikiDiscovery.yaml schedule=/private/policy.json` periodically.
+Each invocation makes at most one pass. The interval is measured from the
+last attempt. An early invocation returns `not_due`.
+
+```json
+{
+  "wikiroot": "/data/wiki",
+  "state": "/private/billing-discovery",
+  "type": "local",
+  "source": "/data/incoming",
+  "selection": {"include":["billing"],"formats":["md","txt"],"maxFiles":20},
+  "intervalSeconds": 3600,
+  "maxGrowthBytes": 262144,
+  "goal": "Trace billing"
+}
+```
+
+The policy authorizes changed and new files matching both lists. Growth is
+measured in selected input bytes since the last completed run. Deferred files,
+empty selections and excess growth stop activation. Acquisition can stage
+additional source files subject to Studio limits. The grant covers only the
+selection. Keep the workspace private. Unchanged runs still validate the saved
+snapshot. After eight retained refreshes, the next change stops before replacing
+the registered source. Use a new workspace for further changes or a new policy.
+
+Supported types are `local` (file or folder), `repository` (local Git or
+[configured HTTPS](WIKI-STUDIO.md#git-repository-revisions)), `web`, `youtube`
+(with `lang`), `s3` (bucket URI) and `s3browse` (endpoint URL). For S3 supply
+`remote` with optional endpoint and region. For Browse supply browser URL,
+mount and prefix in `remote`. Credentials come from `MINIA_INGEST_ACCESS_KEY`,
+`MINIA_INGEST_SECRET` or `MINIA_INGEST_AUTHORIZATION`. Scheduled runs never
+invoke MCP tools or vision. Run `python3 -B tests/wikiDiscoverySources.py`
+for disposable local Git, loopback Browse, Office and schedule checks.
 
 ### Review a Studio import
 

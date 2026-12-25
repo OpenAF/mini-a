@@ -12,6 +12,25 @@ function __miniAIsOfficeDocument(path) {
   return /\.(docx?|xlsx?|pptx?)$/i.test(path)
 }
 
+// Passive structured inputs shared by Studio and the installed oafp reader.
+function __miniASourceFormat(path) {
+  var match = /\.([a-z0-9]+)$/i.exec(String(path))
+  if (!match) return
+  var ext = match[1].toLowerCase()
+  if (ext === "yml") ext = "yaml"
+  if (ext === "prom") ext = "openmetrics"
+  if (["csv", "dsv", "ini", "json", "jsonschema", "jwt", "ndjson", "ndslon", "openmetrics", "slon", "toml", "toon", "xml", "yaml"].includes(ext)) return ext
+}
+
+// Studio also accepts plain source snippets. Token files require explicit local ingestion.
+function __miniASourceFile(path, studio) {
+  var format = __miniASourceFormat(path)
+  if (format) return !studio || format !== "jwt"
+  return __miniAIsTikaDocument(path) || /\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc|html?|png|jpe?g)$/i.test(path) ||
+    studio && (/\.(inc|sh|bash|zsh|ps1|py|js|ts|java|go|rs|rb|sql|conf|properties|css|diff|patch)$/i.test(path) ||
+      /(?:^|\/)(?:Dockerfile|Makefile|LICENSE)$/i.test(path))
+}
+
 // Per-instance policy: never install a process-global IO hook (web sessions share a JVM).
 function MiniAFileAccess(allowed) {
   this.enabled = isDef(allowed)

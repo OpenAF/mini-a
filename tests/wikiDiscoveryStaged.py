@@ -29,7 +29,7 @@ WikiStudio.atomic(home + "/registry.json", { version: 1, wikis: [
 ] })
 WikiStudio.privateDir(root + "/docs")
 io.writeFileString(root + "/docs/a.md", "# Orders\nInvoice requires Payment\n~~~\n# Example only\n~~~\n" + "# More\n".repeat(16))
-io.writeFileString(root + "/docs/b.txt", "Payment precedes Delivery\n")
+io.writeFileString(root + "/docs/b.txt", "Payment precedes Delivery\n" + "x".repeat(28000) + "\nSettlement requires Audit\n")
 io.writeFileString(root + "/manual.adoc", "= Billing\n\ninclude::part.inc[]\n")
 io.writeFileString(root + "/part.inc", "Payment requires Review\n")
 io.writeFileString(root + "/hidden.md", "Never requires Exposure\n")
@@ -58,6 +58,32 @@ if (!policy.sources[0].stagedSource) {
   selection.keep = true
 }
 var prepared = MiniADiscoveryStaged.manage(cfg, { action: "stagePrepare", selection: selection, confirm: true })
+// The host session, never a request parameter, controls snapshot reuse.
+if (!prepared.stagedSource.previous) {
+  // Reserve on-demand capacity even when earlier sources fill the initial window.
+  var x = MiniADiscoveryExploration.begin(null, { observations: [] }, [], [], false, "fixture", true)
+  var many = Array(2048).fill({ source: "input" })
+  MiniADiscoveryExploration.accept({ exploration: x }, {
+    page: { path: "long.md", revision: "r", passageIds: [] }, source: { id: "input" }, samples: many
+  }, {})
+  if (!x.truncated || x.samples.length !== 2016) throw "Missing passage reserve"
+  var session = "first"
+  var scoped = Object.assign({}, cfg, { studioBinding: binding, discoveryAuthorization: { scope: function() { return session } } })
+  var isolated = MiniADiscoveryStaged.manage(scoped, { action: "stagePrepare", selection: selection, confirm: true })
+  var source = { id: "input", domain: "test", stagedSource: isolated.stagedSource }
+  var plan = { tasks: [], inspected: 0, pages: 0 }
+  MiniADiscoveryStaged.inventory(scoped, source, plan, {})
+  var outline = MiniADiscoveryStaged.browse(plan.tasks, { op: "outline", file: 0 }, now() + 5000)
+  if (outline.listing[0][1] !== "Orders") throw "Missing outline"
+  session = "second"
+  var deniedScope = false
+  try {
+    MiniADiscoveryStaged.inventory(scoped, source, plan, {})
+  } catch (error) {
+    deniedScope = error.discoveryCode === "scope_denied"
+  }
+  if (!deniedScope) throw "Session isolation failed"
+}
 // Include dependencies must also be authorized by the selection.
 var manual = Object.assign({}, binding, { sourceId: id, revision: revision, inventory: inventory, include: ["manual.adoc"] })
 var blocked = false
@@ -125,11 +151,17 @@ class Model(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         context = json.loads(request["messages"][1]["content"])
         self.server.requests.append(context)
-        assert len(context.get("stagedFiles", [])) == 2, context
         evidence = context["evidence"]
-        a = next(item["id"] for item in evidence if "Invoice" in item["excerpt"])
-        b = next(item["id"] for item in evidence if "Delivery" in item["excerpt"])
-        result = dict(finish=True, claims=[[a, "Invoice", "precedes", b, "Delivery", .85]])
+        if len(self.server.requests) == 1:
+            assert len(context["stagedFiles"]) == 2, context.keys()
+            assert "Settlement" not in str(evidence)
+            result = dict(readresult=dict(op="searchFiles", pattern="Settlement"))
+        elif len(self.server.requests) == 2:
+            a = next(item["id"] for item in evidence if "Invoice" in item["excerpt"])
+            b = next(item["id"] for item in evidence if "Settlement" in item["excerpt"])
+            result = dict(finish=True, claims=[[a, "Invoice", "precedes", b, "Settlement", .85]])
+        else:
+            result = dict(finish=True, claims=[], gap="No more claims")
         data = json.dumps(dict(model="fixture", choices=[dict(finish_reason="stop",
             message=dict(role="assistant", content=json.dumps(result)))],
             usage=dict(prompt_tokens=310, completion_tokens=120, total_tokens=430))).encode()
@@ -156,7 +188,9 @@ def autonomous(path):
             result, query = invoke(path, ["start", dict(runId="assisted", goal="Trace orders")],
                                    ["query", dict(runId="assisted", view="ontology")])
         assert server.requests and "Exposure" not in json.dumps(server.requests), result
-        assert any(o.get("witness", {}).get("staged") and o["staged"] for o in query["evidence"]), (result, query)
+        assert result["exploration"].get("fileReads") == 1, str(result)[:1200]
+        assert any(o.get("witness", {}).get("staged", {}).get("start", 0) > 25600 and o["staged"]
+                   for o in query["evidence"]), str(result)[:1200]
         server.shutdown()
     path.write_text(original)
 

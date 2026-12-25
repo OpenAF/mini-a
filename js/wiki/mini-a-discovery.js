@@ -162,7 +162,7 @@ var MiniADiscovery = (function() {
     resolveConnections(policy, access)
     // Scoped evidence stays in Discovery. Fixed endpoint RPCs and workers have an independent authority.
     if (authorizationScope) requireSafe(!policy.publish && !policy.enrichment && !policy.assist && !policy.maintenance &&
-      policy.sources.every(s => isMap(s) && !s.worker && (s.wiki || s.mcp || s.document)), "scope_denied")
+      policy.sources.every(s => isMap(s) && !s.worker && (s.wiki || s.mcp || s.document || s.stagedSource)), "scope_denied")
     var seen = []
     policy.sources.forEach(function(source) {
       var allowed = ["wiki", "mcp", "id", "domain", "url", "protocol", "inventory", "readOnly", "enforcedLimits", "publicRelease", "ownerRelease", "maskedAtSource", "minimumGroup", "perMinute", "allow", "deny", "planningModel", "planningProviders", "recheckSeconds", "allowedFields", "maxRows", "maxResponseBytes", "retention", "planningUrl", "inventoryNames", "document", "studioImport", "stagedSource", "worker"]
@@ -1631,7 +1631,7 @@ var MiniADiscovery = (function() {
         canReprocess: state.status === "completed" && state.exploration.samples.length > 0 &&
           !state.uncertain && !state.reservation && !state.publishPending && !state.publication?.pending &&
           (state.previous || []).length < 8,
-        samples: state.exploration.samples.length, inspected: state.exploration.seen.length,
+        fileReads: state.exploration.fileReads, samples: state.exploration.samples.length, inspected: state.exploration.seen.length,
         truncated: !!state.exploration.truncated, similarities: state.exploration.similarities.length } : __,
       verified: state.verified, remaining: state.queue.length - state.cursor, gap: state.gap,
       publishPending: state.publishPending, questions: state.questions, publication: state.publication, conflict: state.conflict,
@@ -2324,7 +2324,7 @@ var MiniADiscovery = (function() {
         var waiting = policy.requireApproval && queue.length > 0
         var investigation
         if (policy.exploration) {
-          investigation = exploration.begin(base, reuse, sources, plan.tools, p.incremental, policy.explorer.label || policy.explorer.model)
+          investigation = exploration.begin(base, reuse, sources, plan.tools, p.incremental, policy.explorer.label || policy.explorer.model, plan.tasks.some(t => t.staged))
           if (p.reprocess) {
             investigation.samples = base.exploration.samples
             investigation.coverage = base.exploration.coverage
@@ -2530,7 +2530,7 @@ var MiniADiscovery = (function() {
                 state.exploration.similarities = result.similarities
               }
               authorize()
-              Object.assign(result, exploration.decide(cfg, policy, task, state, state.deadline, post, meter))
+              Object.assign(result, exploration.decide(cfg, policy, task, state, state.deadline, post, meter, plan.tasks))
             }
           }
         } catch (e) {
@@ -2578,7 +2578,7 @@ var MiniADiscovery = (function() {
             if (s.status === "running" && s.goal === state.goal) checks = ontology.investigate(s, tasks, reply.rows)
           }
           if (s.exploration && s.status === "running" && s.goal === state.goal) {
-            if (s.authorizationScope) (reply.samples || task.samples || []).forEach(sample => { sample.authorizationScope = s.authorizationScope })
+            if (s.authorizationScope) (reply.samples || reply.passages || task.samples || []).forEach(sample => { sample.authorizationScope = s.authorizationScope })
             if (reply.similarities) s.exploration.similarities = reply.similarities
             exploration.accept(s, task, accepted ? reply : { error: reply.error, uncertain: uncertain, receivedBytes: reply.meter.received })
           }

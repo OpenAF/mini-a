@@ -268,12 +268,26 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
     Object.assign(selection, { sourceId: entry.sourceId, revision: entry.revision, inventory: entry.inventory })
     if (previous && previous.sourceId === entry.sourceId && previous.home === selection.home &&
         previous.wikiId === selection.wikiId) selection.previous = previous
+    if (draft.audience !== "public") selection.privateOnly = true
     selection.include = paths("Files or folders", [])
     selection.exclude = paths("Exclude", [])
     selection.formats = paths("File extensions", [])
     selection.maxFiles = Number(self.input("Maximum files", "50"))
     selection.visionCalls = Number(self.input("Vision calls during preparation", "0"))
     var plan = service.manage(cfg, { action: "stagePreview", selection: selection })
+    // Ask for native locators only when the selection contains Office files.
+    var office = file => /\.(docx?|xlsx?|pptx?)$/i.test(file.path)
+    if (plan.files.concat(plan.deferred).some(office) && self.yes("Select Office sheets, slides or sections by part number?")) {
+      selection.structuredOffice = true
+      selection.maxFileBytes = Number(self.input("Office file byte limit (up to 33554432)", "8388608"))
+      plan = service.manage(cfg, { action: "stagePreview", selection: selection })
+      selection.officeParts = {}
+      plan.files.filter(office).forEach(function(file) {
+        self.show({ file: file.path, parts: file.parts, total: file.partCount })
+        var numbers = paths("Part numbers for " + file.path + " (- for all)", []).map(Number)
+        if (numbers.length) selection.officeParts[file.path] = numbers
+      })
+    }
     self.show(plan)
     if (!plan.files.length) throw new Error("No eligible files. Adjust the selection.")
     if (entry.adhoc) {
@@ -285,7 +299,7 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
       selection.recipient = plan.vision.recipient
     }
     if (selection.previous) selection.retainPrevious = self.yes("Keep previous selections authorized for history and incremental refresh?")
-    if (!self.yes("Prepare these files for public Discovery and any approved exploration model?")) throw new Error("cancelled")
+    if (!self.yes(draft.audience === "public" ? "Prepare these files for public Discovery and any approved exploration model?" : "Prepare these files for private owner access?")) throw new Error("cancelled")
     var prepared = service.manage(cfg, { action: "stagePrepare", selection: selection, confirm: true })
     self.show(prepared.delta)
     return prepared.stagedSource
@@ -324,7 +338,9 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
       s.publicRelease = draft.audience === "public"
       if (!s.publicRelease) s.ownerRelease = true
       if (kind === 5) {
-        if (!s.publicRelease || draft.publish) throw new Error("Use a public profile with automatic publication disabled.")
+        if (draft.publish) throw new Error("Disable automatic publication before adding staged evidence.")
+        if (!s.publicRelease) delete s.publicRelease
+        else delete s.ownerRelease
         s.stagedSource = stagedSource(s.stagedSource)
       } else if (kind === 2) {
         var doc = s.document || {}

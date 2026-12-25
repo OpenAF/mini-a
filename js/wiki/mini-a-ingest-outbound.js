@@ -174,7 +174,7 @@ MiniAIngestOutbound.htmlToMarkdown = function(html) {
     .replace(/<li[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div)[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim()
 }
 // Webpage → { name, markdown, origin }
-MiniAIngestOutbound.webpage = function(target, format, skip) {
+MiniAIngestOutbound.webpage = function(target, format, skip, includeRetrieved) {
   var res = this.ok(this.request(target, { headers: { Accept: "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9" } }), "Page")
   var type = String(res.headers["content-type"] || "text/html").toLowerCase()
   if (format === "asciidoc" || /\.(adoc|asciidoc|asc)(?:[?#]|$)/i.test(res.finalUrl) || /^(?:text|application)\/(?:x-)?asciidoc\b/.test(type)) {
@@ -199,7 +199,7 @@ MiniAIngestOutbound.webpage = function(target, format, skip) {
   var md = isHtml ? this.htmlToMarkdown(raw) : raw
   MiniAIngestAdapter.assert(md.trim().length > 0, 422, "empty_conversion", "The page produced no Markdown text")
   var p = this.parse(res.finalUrl), slug = (p.host + p.path.split("?")[0]).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").substring(0, 80) || "page"
-  var front = "# " + (title || p.host) + "\n\nSource: " + res.finalUrl.replace(/[()\s]/g, encodeURIComponent) + "\nRetrieved: " + new Date().toISOString() + "\n\n"
+  var front = "# " + (title || p.host) + "\n\nSource: " + res.finalUrl.replace(/[()\s]/g, encodeURIComponent) + (includeRetrieved === false ? "" : "\nRetrieved: " + new Date().toISOString()) + "\n\n"
   return { name: slug + ".md", markdown: front + md.trim() + "\n", origin: res.finalUrl }
 }
 // YouTube captions (existing tracks only) → { name, markdown, origin }. Mirrors personal/ytTranscript.yaml.

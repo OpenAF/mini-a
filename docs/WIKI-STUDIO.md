@@ -387,8 +387,22 @@ preferred, then automatic; no speech-to-text) from fixed YouTube hosts, mirrorin
 the `ytTranscript.yaml` recipe. Both are staged as a normal source revision
 (`type: web|youtube`, with `origin`), and ingested only after Preview/Apply.
 API: `POST /sources {id,name,type:"web",url}` or `{type:"youtube",video,lang}`.
-**Remote Git clones remain disabled**: a `git` subprocess cannot use the pinned
-transport. Upload a reviewed checkout or ZIP, or use `studiosourcedirs`.
+### Git repository revisions
+
+Set `STUDIO_GIT_REPOSITORIES` to a JSON array of exact, trusted HTTPS URLs
+before starting Studio, for example `["https://git.example.org/team/docs.git"]`.
+Administrators can then select **Git repository** and specify a branch,
+tag or commit. The API accepts `type: "repository"`, `repository` and `ref`.
+Git must be installed. The server fetches one shallow revision into a temporary
+bare repository with redirects, prompts, global credentials and submodule
+checkout disabled. This uses Git's HTTPS transport and DNS settings separately
+from Studio's pinned webpage transport. Only configure destinations trusted
+for direct server access. The feature is off when the list is empty.
+
+Studio copies up to 2,000 supported regular files, applies exclusions and
+records the commit SHA. A transfer has a two-minute deadline and the Studio
+batch limit applies to staged files. Discovery citations include the commit
+and relative path. A later branch update requires another snapshot.
 
 Apply snapshots the destination first and uses a stable namespaced
 `ingestsourceid`. The engine retains conflicts, receipts, journals and incremental

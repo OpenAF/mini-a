@@ -506,6 +506,7 @@ files:
 - utils/reflectionQueue.yaml
 - utils/wikiCompact.yaml
 - utils/wikiDiscover.yaml
+- utils/wikiDiscovery.yaml
 - utils/wikiDiscoveryMaintenance.yaml
 - utils/wikiDiscoveryProfile.yaml
 - utils/wikiDiscoveryWorker.yaml

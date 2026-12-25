@@ -460,6 +460,9 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             upload = str(uuid.uuid4())
             guide = (b"# Order processing\n\nInvoice maps to Orders.\n\nReview precedes Payment.\n\n"
                      b"Payment may require verification.\n\n```\nFake maps to Example.\n```\n")
+            if staged:
+                api("uploads", (base/"tests/fixtures/documents/sample.xlsx").read_bytes(),
+                    {"X-Upload-ID": upload, "X-Upload-Path": "sample.xlsx"})
             api("uploads", guide, {"X-Upload-ID": upload, "X-Upload-Path": "guide.md"})
             api("wikis/fixture/sources", dict(id="guide", name="Order processing", type="upload", uploadId=upload))
 
@@ -480,7 +483,8 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
                 subprocess.run(["node", str(base/"tests/wikiDiscoveryStagedStudio.js")], check=True, env=env, timeout=70)
                 assert before == {f: f.read_bytes() for f in (root/"wiki").rglob("*.md")}
             completed = ingest(upload)
-            imported = root/"wiki"/completed["result"]["written"][0]
+            written = completed["result"]["written"]
+            imported = root/"wiki"/(next(p for p in written if p.endswith("/guide.md")) if staged else written[0])
             original = imported.read_bytes()
         if imports:
             review = "wikis/fixture/discovery/import"
@@ -515,9 +519,10 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             linked = {x["evidence"] for x in result["links"]
                       if x.get("job") == completed["id"] and x["document"] == page}
             assert linked and not server.trace, result.keys()
+            assert any(o.get("staged", {}).get("parts", [{}])[0].get("ordinal") == 1 for o in result["evidence"])
             imported.write_bytes(original + b"\nEdited after import\n")
             edited = api(query, dict(params=params))
-            assert not any(x.get("job") == completed["id"] for x in edited["links"])
+            assert not any(x.get("document") == page for x in edited["links"])
             assert linked <= {o["id"] for o in edited["evidence"] if o.get("staged")}
             print("Staged citation, import and edited page checks passed")
         elif managed:
