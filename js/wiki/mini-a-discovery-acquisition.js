@@ -52,38 +52,146 @@ var MiniADiscoveryAcquisition = (function() {
     return { subject: match[1], predicate: predicate, object: match[3] }
   }
 
+  // Recognize IETF plain text by its name and masthead. A mention is not a dependency.
+  function rfcRows(text, name) {
+    var id = /(?:^|\/)rfc([1-9]\d{0,4})\.txt$/i.exec(name)
+    if (!id || text.length > 1048576 || /^(?: {0,3})(?:```|~~~)|<!--|<(?:pre|script|code|details)\b/im.test(text)) return []
+    var header = /^[\s\uFEFF]*Internet Engineering Task Force \(IETF\)[^\n]*\nRequest for Comments: +(\d+)\b/.exec(text)
+    if (!header || header[1] !== id[1]) return []
+    var abstract = /^Abstract\s*$/m.exec(text.slice(0, 2048))
+    if (!abstract) return []
+    var raw = text.slice(0, abstract.index)
+    var title = /\n {5,}([^\s][^\r\n]{0,100})\s*$/.exec(raw)
+    if (!title) return []
+    var doc = "RFC" + id[1]
+    var rows = []
+    var seen = new Set()
+
+    // Keep distinct predicates and direction, including multiple predecessors per header.
+    function emit(subject, predicate, object, at, quote, context, recognizedAt) {
+      var key = JSON.stringify([subject, predicate, object])
+      if (seen.has(key) || subject === object || rows.length >= 192 || quote.length > 800 || at < 0) return
+      seen.add(key)
+      rows.push({ subject: subject, predicate: predicate, object: object, start: at,
+        end: at + quote.length, recognizedAt: recognizedAt || at + quote.length, context: doc + " / " + context })
+    }
+
+    var label = title[1].trim()
+    emit(doc, "hasTitle", label, raw.lastIndexOf(label), label, "Title")
+    var field = /^(Obsoletes|Updates): +([0-9, ]+)(?:[^\n]*\n {10,15}(\d[\d, ]*))?/gm
+    var m
+    while ((m = field.exec(raw))) {
+      var values = (m[2] + (m[3] || "")).replace(/ /g, "")
+      if (!/^\d{1,5}(,\d{1,5})*$/.test(values)) continue
+      var from = 0
+      values.split(",").forEach(function(n) {
+        var pos = m[0].indexOf(n, from)
+        if (pos < 0) return
+        from = pos + n.length
+        emit(doc, m[1].toLowerCase(), "RFC" + n, m.index + pos, n, m[1])
+      })
+    }
+
+    // Only numbered bibliography sections count. Require matching RFC and DOI numbers.
+    var section = /^(?:\d+\.)+ +([^\r\n]+)|^(?:Appendix [A-Z]\.|Acknowledgments|Authors?' Addresses)/gm
+    var kind
+    var firstRef = text.length
+    var begin = 0
+    var previous
+    while ((m = section.exec(text))) {
+      if (kind) references(begin, m.index, kind, previous)
+      previous = m[1]
+      kind = previous === "Normative References" ? "normativelyReferences" :
+        previous === "Informative References" ? "informativelyReferences" : __
+      if (kind) firstRef = Math.min(firstRef, m.index)
+      begin = section.lastIndex
+    }
+    if (kind) references(begin, text.length, kind, previous)
+
+    // Bind only the identifying span. Titles of cited documents may mention other RFCs.
+    function references(start, end, predicate, heading) {
+      var range = text.slice(start, end)
+      var re = /\bRFC[ \r\n]+(\d{1,5}),[ \r\n]+DOI[ \r\n]+10\.17487\/RFC0*(\d{1,5})\b/g
+      var hit
+      while ((hit = re.exec(range)) && rows.length < 192) {
+        if (hit[1] === hit[2] && hit[0].length <= 160) {
+          emit(doc, predicate, "RFC" + hit[1], start + hit.index, hit[0].split(",")[0], heading, start + re.lastIndex)
+        }
+      }
+    }
+
+    // Classify only direct children of an explicit definition section. Ignore the indented TOC.
+    var sections = Object.create(null)
+    var definition = /^((?:\d+\.)+)  ([^\r\n]{1,120})\r?$/gm
+    while ((m = definition.exec(text)) && m.index < firstRef) {
+      var index = m[1].slice(0, -1)
+      var path = index.split(".")
+      path.pop()
+      var parent = sections[path.join(".")]
+      path.pop()
+      var grand = sections[path.join(".")]
+      var term = m[2]
+      sections[index] = term
+      var at = m.index + m[1].length + 2
+      if (parent === "Method Definitions" && /^[A-Z][A-Z_-]+$/.test(term)) {
+        emit(doc, "definesMethod", term, at, term, parent)
+      } else if (grand === "Status Codes" && /^.+ [1-5]xx$/.test(parent) && /^[1-5]\d\d [A-Za-z -]+$/.test(term) &&
+          term[0] === parent.slice(-3)[0]) {
+        emit(term, "statusClass", parent, at, term, grand)
+      } else if (grand === "Cache-Control" && /^(Request|Response) Directives$/.test(parent) && /^[a-z][a-z-]+$/.test(term)) {
+        emit(grand, parent === "Request Directives" ? "requestDirective" : "responseDirective", term, at, term, parent)
+      } else if (parent === "Frame Definitions" && /^[A-Z][A-Z_]+$/.test(term)) {
+        emit(label, "definesFrame", term, at, term, parent)
+      } else if (parent === "Transfer Codings" && /^[A-Za-z-]+ Transfer Coding$/.test(term)) {
+        emit(label, "definesTransferCoding", term.split(" ")[0].toLowerCase(), at, term, parent)
+      }
+    }
+
+    // Match direct affirmative statements about the titled protocol, including RFC line wraps.
+    if (/^HTTP\/\d+(?:\.\d+)?$/.test(label)) {
+      var sentence = /(?:^   |\.  )(HTTP\/\d+(?:\.\d+)? (?:relies on ([A-Z][A-Z0-9-]+) (?:to provide|version \d+ as the underlying transport)|uses ([A-Z][A-Z0-9-]+) to compress|is a connection-oriented application-layer protocol that runs\s+over a ([A-Z][A-Z0-9-]+) connection))/gm
+      while ((m = sentence.exec(text)) && m.index < firstRef) {
+        if (!m[1].startsWith(label + " ")) continue
+        emit(label, m[2] ? "reliesOn" : m[3] ? "uses" : "runsOver", m[2] || m[3] || m[4],
+          m.index + m[0].length - m[1].length, m[1], "Protocol")
+      }
+    }
+    return rows
+  }
+
+  // Share the exclusion grammar between ordinary review and resumed staged scans.
+  function visibleLine(state, value, number) {
+    if (number === 1 && value.trim() === "---") state.header = true
+    if (state.header) {
+      if (number > 1 && value.trim() === "---") {
+        state.header = false
+        state.firstLine = number + 1
+      }
+      return false
+    }
+    var marker = /^ {0,3}(`{3,}|~{3,})/.exec(value)
+    if (state.fence) {
+      if (marker && marker[1].startsWith(state.fence) && value.trim() === marker[1]) delete state.fence
+      return false
+    }
+    if (marker) state.fence = marker[1]
+    return !marker && !/^(?: {4}|\t)/.test(value)
+  }
+
   // Never offer frontmatter, fenced examples or indented code as documented facts.
   function reviewLines(data, eligible) {
     var text = String(java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)))
     var lines = text.split(/\r?\n/)
-    var header = lines[0].trim() === "---"
-    var firstLine = 1
-    var fence
+    var state = { firstLine: 1 }
     var choices = []
     lines.forEach(function(value, i) {
-      if (header) {
-        if (i && value.trim() === "---") {
-          header = false
-          firstLine = i + 2
-        }
-        return
-      }
-      var marker = /^ {0,3}(`{3,}|~{3,})/.exec(value)
-      if (fence) {
-        if (marker && marker[1].startsWith(fence) && value.trim() === marker[1]) fence = __
-        return
-      }
-      if (marker) {
-        fence = marker[1]
-        return
-      }
-      if (/^(?: {4}|\t)/.test(value)) return
+      if (!visibleLine(state, value, i + 1)) return
       if (eligible) eligible.add(i + 1)
       var claim = statement(value)
       if (claim) choices.push({ line: i + 1, claim: claim })
     })
-    check(!header, "invalid_frontmatter")
-    return { text: lines.slice(firstLine - 1).join("\n"), firstLine: firstLine, choices: choices }
+    check(!state.header, "invalid_frontmatter")
+    return { text: lines.slice(state.firstLine - 1).join("\n"), firstLine: state.firstLine, choices: choices }
   }
 
   // Only a profile can nominate a Studio registration. It cannot double as an MCP.
@@ -211,7 +319,7 @@ var MiniADiscoveryAcquisition = (function() {
   }
 
   return {
-    validate: validate, bytes: bytes, reviewLines: reviewLines, read: read, focus: focus, order: order, stalled: stalled,
+    validate: validate, bytes: bytes, reviewLines: reviewLines, rfcRows: rfcRows, visibleLine: visibleLine, statement: statement, read: read, focus: focus, order: order, stalled: stalled,
     validateImport: validateImport, bindImport: bindImport, receiptPath: receiptPath, importPath: importPath
   }
 })()

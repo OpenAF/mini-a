@@ -311,15 +311,26 @@ var MiniAWikiOntology = (function() {
     var rows = []
     var choices = prose(raw, isDef(visible) ? visible : outsideExamples(raw))
     choices = choices.concat(structured(raw, page))
+    var envelope = /^---\r?\n([\s\S]{1,4096}?)\r?\n---\r?\n# [^\r\n]+\r?\n\r?\n/.exec(raw)
+    var source = envelope && /^source: ([^\r\n]+)$/m.exec(envelope[1])
+    if (source && /^ingest_source_key: [a-f0-9]{40}$/m.test(envelope[1])) {
+      MiniADiscoveryAcquisition.rfcRows(raw.slice(envelope[0].length), source[1]).forEach(function(row) {
+        row.start += envelope[0].length
+        row.end += envelope[0].length
+        choices.push(row)
+      })
+    }
     if (!choices.length) return rows
     var positions = MiniAWikiRetrievalV2.positions(raw)
-    choices.forEach(function(choice, index) {
+    choices.forEach(function(choice) {
       // Locate one covering posting without loading all the other passages on long pages.
       var low = 0
       var high = page.passageIds.length
       // An existing citation can locate a posting. Recheck ownership, range and hash below.
-      if (prior && prior[index]) {
-        var hint = page.passageIds.indexOf(prior[index].support?.passageId)
+      // A choice crossing a passage boundary produces no row. Align by span, not input ordinal.
+      var previous = prior && prior[rows.length]?.support
+      if (previous && previous.charStart === choice.start && previous.charEnd === choice.end) {
+        var hint = page.passageIds.indexOf(previous.passageId)
         if (hint >= 0) {
           low = hint
           high = hint + 1
@@ -355,7 +366,7 @@ var MiniAWikiOntology = (function() {
   function extract(engine, pin, page) {
     var raw = engine._body(pin, page)
     var visible = outsideExamples(raw)
-    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 5, rows: [],
+    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 7, rows: [],
       prose: proseRows(engine, pin, page, raw, __, visible) }
     if (raw.length > 1048576) {
       entry.skipped = true
@@ -404,7 +415,7 @@ var MiniAWikiOntology = (function() {
     var candidates = 0
     eligible.forEach(function(page) {
       var entry = state.pages[page.path]
-      if (!entry || entry.proseVersion !== 5 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!entry || entry.proseVersion !== 7 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
         if (changed >= maxPages) {
           pending++
           return

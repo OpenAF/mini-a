@@ -519,29 +519,78 @@ var MiniADiscoveryStaged = (function() {
     return { gap: "No match in the selected files at this position." }
   }
 
+  // Reconstruct visibility without materializing the prefix or retaining model samples.
+  // This path is restricted to incremental, deterministic, non-publishing scans.
+  function advance(task, deadline, add) {
+    var text = task.staged.text
+    var start = task.resumeOffset
+    var windows = task.coverageWindows || 1
+    check(Number.isInteger(start) && start > 0 && start < text.length &&
+      Number.isInteger(windows) && windows > 0 && windows <= 12, "invalid_offset")
+    var stop = Math.min(start + windows * 32 * 800, text.length)
+    if (/[\uD800-\uDBFF]/.test(text.charAt(stop - 1))) stop--
+    var state = {}
+    var line = 1
+    var offset = 0
+    var headings = 0
+    var statements = 0
+    var heading
+    while (offset < stop) {
+      if (line % 256 === 1) check(now() < deadline, "deadline")
+      var end = text.indexOf("\n", offset)
+      if (end < 0) end = text.length
+      if (end > stop) {
+        // Retry a split line intact. A line longer than a full window cannot be a claim.
+        if (offset > start) stop = offset
+        break
+      }
+      var value = text.slice(offset, end).replace(/\r$/, "")
+      if (MiniADiscoveryAcquisition.visibleLine(state, value, line)) {
+        var title = /^#{1,6}\s+(.{1,96})$/.exec(value)
+        if (title) heading = title[1]
+        if (offset >= start && value.length <= 800) {
+          var claim = !task.staged.vision && MiniADiscoveryAcquisition.statement(value)
+          if (title && ++headings > Math.min(96, 16 * windows) || claim && ++statements > 100) {
+            stop = offset
+            break
+          }
+          if (title || claim) {
+            var ref = passage(task, offset, offset + value.length, line, line, heading)
+            if (title) add(ref, task.rule.name, "covers", "term-" + sha256(heading).slice(0, 24), heading)
+            else add(ref, claim.subject, claim.predicate, claim.object)
+          }
+        }
+      }
+      offset = end + 1
+      line++
+    }
+    check(stop > start, "invalid_offset")
+    task.nextOffset = stop
+    task.truncated = stop < text.length
+  }
+
   // Use extracted coordinates for conversions, never invent a PDF page or sheet number.
   function read(task, deadline) {
     var file = task.staged
     var source = task.source
-    // Bound the parse before splitting lines, even for newline-heavy input.
-    // Reconstruct fence and frontmatter state from a bounded prefix. Emit only new spans.
-    var startAt = task.resumeOffset || 0
-    check(Number.isInteger(startAt) && startAt >= 0 && startAt <= 8 * 32 * 800, "invalid_offset")
-    var raw = file.text.slice(0, startAt + 32 * 800)
+    var rows = []
+    if (task.resumeOffset) {
+      advance(task, deadline, add)
+      return finish()
+    }
+    // Bound the initial read before allocating line and sample arrays.
+    var raw = file.text.slice(0, 32 * 800)
     var lines = raw.split("\n")
     var incomplete = raw.length < file.text.length && file.text.charAt(raw.length) !== "\n"
-    var rows = []
     var eligible = new Set()
     var choices = MiniADiscoveryAcquisition.reviewLines(new java.lang.String(raw).getBytes("UTF-8"), eligible).choices
     var heading
     var headingCount = 0
     var headings = []
-    var offset = startAt
+    var offset = 0
     var line = 1
     var starts = [0]
     lines.forEach(function(value) { starts.push(starts[starts.length - 1] + value.length + 1) })
-    while (line < lines.length && starts[line] <= startAt) line++
-    choices = choices.filter(c => starts[c.line - 1] >= startAt)
     var next = choices.length > 100 ? starts[choices[100].line - 1] : raw.length
     task.samples = []
 
@@ -590,7 +639,7 @@ var MiniADiscoveryStaged = (function() {
     // Retry an incomplete final line unless it alone exceeds the read window.
     if (next < file.text.length && file.text.charAt(next - 1) !== "\n") {
       var boundary = raw.lastIndexOf("\n", next - 1) + 1
-      if (boundary > startAt) next = boundary
+      if (boundary > 0) next = boundary
     }
     task.nextOffset = next
     task.truncated = next < file.text.length
@@ -600,7 +649,24 @@ var MiniADiscoveryStaged = (function() {
       var claim = choice.claim
       add(sample(starts[n - 1], starts[n] - 1, n, n), claim.subject, claim.predicate, claim.object)
     })
-    return rows
+    return finish()
+
+    // Backfill older checkpoints once. Only cite text inside the scanned prefix.
+    function finish() {
+      if (file.vision || !/rfc[0-9]+\.txt$/i.test(file.path)) return rows
+      var complete = task.truncated ? file.text.lastIndexOf("\n", task.nextOffset - 1) + 1 : task.nextOffset
+      var prefix = file.text.slice(0, complete)
+      MiniADiscoveryAcquisition.rfcRows(prefix, file.path).forEach(function(row) {
+        if (row.recognizedAt <= (task.rfcOffset || 0)) return
+        var ref = passage(task, row.start, row.end, lineAt(prefix, row.start), lineAt(prefix, row.end - 1), row.context)
+        var subject = MiniADiscoveryPolicy.identifier(row.subject) ? row.subject : "term-" + sha256(row.subject).slice(0, 24)
+        var object = MiniADiscoveryPolicy.identifier(row.object) ? row.object : "term-" + sha256(row.object).slice(0, 24)
+        add(ref, subject, row.predicate, object, row.object)
+        rows[rows.length - 1].subjectLabel = row.subject
+      })
+      task.rfcOffset = complete
+      return rows
+    }
   }
 
   // Resolve only exact page associations after a later import of this revision.

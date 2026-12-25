@@ -887,16 +887,43 @@ and the `fullyExplored`, `truncated` and `failed` file lists. Coverage describes
 bounded deterministic scan of extracted text. It makes no claim about semantic
 recall, unselected files or model review.
 
-For an unchanged private input, run the same standalone command with
-`continuecoverage=true` to scan one more window per truncated file. Keep the
-same source, selection, goal, wiki and state directory. Each read samples up
-to 32 spans of 800 UTF-16 units, 16 headings and 100 explicit statements.
-The parser reconstructs fence state from the bounded prefix. Offsets and
-evidence refer to the original extracted text. The standard history ceiling
-of eight refreshes still applies. Large files can remain partial. For larger
-jobs split inputs at logical boundaries before acquisition. A changed
-revision starts at the beginning of each changed file. This flag does not
-grant model access, publication, unattended scheduling or approval.
+For unchanged private inputs, repeat the standalone command with
+`continuecoverage=true`. Keep the source, selection, goal, wiki and state
+directory unchanged. Each invocation advances truncated files by one window
+unless you set `coveragewindows` to an integer from 1 to 12. For example,
+after the initial scan of the same input, run
+
+```sh
+ojob utils/wikiDiscovery.yaml wikiroot=/data/wiki source=./docs maxfiles=20 goal="Trace billing" continuecoverage=true coveragewindows=12
+```
+
+Check `coverage.complete` after each run. Each new window covers up to
+25,600 UTF-16 units. Each continuation stops at 100 explicit statements,
+16 headings per window (96 per file per invocation), or the existing deadline.
+The operator can compare each round's `startOffset`, `nextOffset` and
+`extractedLength`. The reader reconstructs fence state from earlier lines
+without building arrays of all prior lines or sending more evidence to models.
+The history ceiling remains eight refreshes, so large or very dense inputs
+can still need partitioning. Changed files start from the beginning. These
+options grant no model, publication, scheduling or approval rights.
+
+#### IETF plain-text RFCs
+
+For an IETF plain-text file named `rfc<number>.txt` with a matching masthead
+and abstract, the deterministic reader recognizes titles, updates, obsoletions
+and numbered normative and informative references with matching RFC and DOI
+numbers. It also recognizes HTTP method, status class, cache directive, transfer
+coding and frame definition headings, and selected direct protocol statements.
+The reader limits this extraction to 192 candidate relationships per document
+and prefixes up to 1,048,576 UTF-16 units. These are reviewable suggestions.
+A bibliographic reference alone never establishes protocol use.
+
+Use raw ingestion, V2 indexing and ontology reconciliation for the page view.
+Reconcile an existing indexed wiki to rebuild its older projection. Standalone
+Discovery uses sealed input text and its own review history. A new private
+state directory allows a fresh comparison without changing completed runs.
+Run `oaf -f tests/wikiRfcDiscovery.js` and `python3 tests/wikiDiscoveryCoverage.py`
+for the RFC, reopening and large-cursor regression cases.
 
 The default workspace is under `~/.openaf-mini-a/investigations`. Set `state`
 to a dedicated empty private directory outside the source and wiki. Use a

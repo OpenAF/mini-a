@@ -1859,6 +1859,7 @@ var MiniADiscovery = (function() {
         reuse.observations = reuse.observations.concat(rows)
         if (prior.truncated && prior.nextOffset > 0) {
           task.resumeOffset = prior.nextOffset
+          task.rfcOffset = prior.rfcOffset
           reuse.pending.push(task)
         } else {
           reuse.files.push(prior)
@@ -2049,7 +2050,7 @@ var MiniADiscovery = (function() {
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "continueCoverage", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "continueCoverage", "coverageWindows", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
     // Saved evidence is a separate refresh mode. Never fall back to a live inventory.
     if (isDef(p.reprocess)) {
       requireSafe(action === "refresh" && p.reprocess === true && !trigger && policy.exploration &&
@@ -2083,6 +2084,8 @@ var MiniADiscovery = (function() {
       requireSafe(p.defer === true && (unattended || action === "clarify" && isUnDef(p.calls) && !p.goal), "invalid_deferral")
     }
     if (isDef(p.approval)) requireSafe(action === "resume" && identifier(p.approval), "invalid_approval")
+    if (isDef(p.coverageWindows)) requireSafe(p.continueCoverage === true && Number.isInteger(p.coverageWindows) &&
+      p.coverageWindows >= 1 && p.coverageWindows <= 12, "invalid_parameters")
     if (isDef(p.continueCoverage)) requireSafe(p.continueCoverage === true && p.incremental === true && !p.defer &&
       !policy.exploration && !policy.requireApproval && !policy.publish && policy.sources.every(s => s.stagedSource), "invalid_parameters")
     if (policy.requireApproval) requireSafe(p.incremental !== true, "approval_requires_full_refresh")
@@ -2277,6 +2280,9 @@ var MiniADiscovery = (function() {
     }
     maintenance.rank(tasks, base)
     var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision, p.continueCoverage) : { count: 0, observations: [], pending: tasks }
+    if (p.continueCoverage) reuse.pending.forEach(function(task) {
+      if (task.resumeOffset) task.coverageWindows = p.coverageWindows || 1
+    })
     if (p.reprocess) {
       requireSafe(base.scope === policy.fingerprint, "scope_changed")
       reuse.count = base.exploration.samples.length
@@ -2632,6 +2638,7 @@ var MiniADiscovery = (function() {
           maintenance.remember(s, policy, task, accepted)
           var after = documented(s)
           s.rounds.push({ source: task.source.id, tool: task.rule.name, file: task.staged?.path,
+            extractedLength: task.staged?.text.length, rfcOffset: task.rfcOffset,
             fileRevision: task.staged ? task.revision : __, nextOffset: task.staged && accepted ? task.nextOffset : __,
             startOffset: task.staged ? task.resumeOffset || 0 : __, truncated: task.staged ? task.truncated : __, ok: accepted, checks: checks,
             route: task.source.worker ? "remote" : "local", error: reply.error, claims: accepted ? reply.claims : __,

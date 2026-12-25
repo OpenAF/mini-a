@@ -17,6 +17,8 @@ help:
     desc: JSON or SLON file filters, Office options and limits
   - name: continuecoverage
     desc: Continue one bounded window per truncated file in the same private state
+  - name: coveragewindows
+    desc: Number of windows per file on explicit continuation (1 to 12, default 1)
   - name: maxfiles
     desc: File limit up to 50
   - name: goal
@@ -51,6 +53,8 @@ jobs:
           !isArray(spec.selection.formats) || !spec.selection.formats.length) throw "Invalid schedule"
     }
     if (!isString(spec.wikiroot) || !isString(spec.source) || !spec.source.length) throw "Specify wikiroot and source"
+    var windows = isDef(spec.coveragewindows) ? Number(spec.coveragewindows) : 1
+    if (!Number.isInteger(windows) || windows < 1 || windows > 12) throw "Invalid coverage window count"
     var root = WikiStudio.canonical(spec.wikiroot)
     var type = spec.type || "local"
     if (!["local", "repository", "web", "youtube", "s3", "s3browse"].includes(type)) throw "Invalid source type"
@@ -172,7 +176,10 @@ jobs:
         MiniADiscoveryProfile.manage(cfg, { action: "save", profile: profile, revision: active.revision, confirm: true })
       }
       var params = { runId: "local", goal: spec.goal || "" }
-      if (advance) params.continueCoverage = true
+      if (advance) {
+        params.continueCoverage = true
+        params.coverageWindows = windows
+      }
       if (last.completed) params.incremental = true
       var result = MiniADiscovery.execute(cfg, last.completed ? "refresh" : "start", params)
       if (result.ok && result.status === "completed" && !result.failures) {
