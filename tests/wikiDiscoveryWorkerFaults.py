@@ -1,6 +1,7 @@
 """Policy, transport, reservation and recovery gates for discovery children."""
 import json
 import os
+import signal
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,7 +28,8 @@ def faults(lab):
     lab.delay = .05
     for mode in ("old", "missing", "tamper", "zone", "schema", "lost", "partition"):
         proxy.mode = mode
-        policy = lab.configure("remote", seconds=10 if mode == "partition" else 30)
+        # The partition lease must span a second cold coordinator launch.
+        policy = lab.configure("remote", seconds=30)
         if mode == "zone":
             policy["sources"][0]["worker"]["zone"] = "elsewhere"
         if mode == "schema":
@@ -56,10 +58,12 @@ def faults(lab):
         print(mode, "PASS", operations, lab.calls(), flush=True)
     proxy.mode = "ok"
     lab.configure("remote")
-    blocked, = invoke(lab.path, ["start", {"runId": "held"}])
-    assert lab.calls() == [0, 1] and blocked["skipped"], blocked
     window = next((lab.path.parent / "state").glob("*.window"))
     until = max(json.loads(window.read_text())["pending"].values())
+    assert until == result["deadline"], (until, result["deadline"])
+    blocked, = invoke(lab.path, ["start", {"runId": "held"}])
+    assert time.time() * 1000 < until, "lease expired during the cold coordinator launch"
+    assert lab.calls() == [0, 1] and blocked["skipped"], blocked
     time.sleep(max(0, until / 1000 - time.time()) + .1)
     print("Uncertain lease held, unaffected source continued PASS", flush=True)
 
@@ -106,7 +110,20 @@ var results = parallel4Array(["raceA", "raceB"], function(id) {
 print("RESULT " + JSON.stringify(results))
 """
     env = dict(os.environ, MINIA_DISCOVERY_PROFILE=str(lab.path), FIXTURE_ROOT=str(lab.path.parent / "wiki"))
-    out = subprocess.check_output(["oaf", "-c", script], env=env, text=True, timeout=30)
+    # The oaf launcher may fork a JVM. A timeout must also stop the test JVM.
+    with subprocess.Popen(["oaf", "-c", script], env=env, text=True, stdout=subprocess.PIPE,
+                          start_new_session=True) as proc:
+        try:
+            out, _ = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate()
+            raise
+        if proc.returncode:
+            raise subprocess.CalledProcessError(proc.returncode, proc.args, out)
     results = json.loads(next(line[7:] for line in out.splitlines() if line.startswith("RESULT ")))
     assert lab.calls() == [1, 1] and len(results) == 2 and sum(bool(r.get("publication")) for r in results) == 1, results
     assert any(r.get("error") == "source_busy" for r in results), results

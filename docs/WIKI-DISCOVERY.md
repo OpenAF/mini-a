@@ -181,7 +181,44 @@ the stored range, truncation flag and next unread excerpt ID. The model can
 page by ID or search the current result for literal text. A repeated successful
 read with unseen excerpts advances to the next saved page without calling the
 MCP again. Failed calls and mutations do not qualify. Only excerpts visible in
-the current model turn can support a new claim.
+the current model turn can support a new model claim.
+
+For a single source offering independent parameterless reads, the model can
+return `{"reads":[1,0]}` using the tool IDs offered in that turn. A plan selects
+up to four distinct reads and reserves a step for interpretation. A fresh
+read-only inventory asks for a plan without competing single-call examples.
+A complete map of offered tool names to booleans is also accepted when all
+names are unique and unambiguous. Only checked tools enter the plan. Each call
+still consumes its own step and requires an unchanged grant and live schema.
+A failed read cancels the rest of the plan. Writes and argument-bearing tools
+use the single-call path.
+
+A reviewed read can declare `annotations["mini-a/predicate"]` with an identifier
+such as `references`. Discovery checks the pinned tool digest and accepts compact
+JSON of the form `{"rows":[{"subject":"Child","object":"Parent"}]}` for local
+candidate extraction. Each pair must fit in one saved excerpt. The annotation
+grants no access. The scoped database MCP advertises table types, column
+membership, table references and column references this way. Review the
+new tool digests before using a profile pinned to older descriptors.
+
+Wiki reconciliation also looks for short affirmative English definitions and
+direct relations in prose. For example, “A Finch is a songbird that eats seeds.”
+suggests `Finch type songbird`. The suggestion retains its page revision,
+passage, line and exact offsets. Run `ontology.reconcile` until pending work
+reaches zero to refresh older projections. The first reconciliation after the
+upgrade rescans pages with older prose projections. Short multiword names,
+simple Markdown link labels and emphasis can supply a subject or object.
+The parser preserves offsets in the original text and ignores link targets.
+Multiword terms receive page-scoped identifiers. Identical spellings across
+pages require resolution before treating them as one entity. The existing declaration
+grammar still controls documented statements. Prose suggestions and MCP
+pairs remain candidates and require review. The parser is conservative around
+markup, examples, hidden text and multiword names.
+
+Explicit ontology index and identity browsing use a five-second cooperative
+deadline to revalidate the inventory. Answers and individual claim details
+retain their two-second deadline. Check the partial flag even when browsing
+succeeds.
 
 These pages live in the run checkpoint and remain available on resume. The
 model cannot specify a filesystem path. Browsing uses the existing model-call,

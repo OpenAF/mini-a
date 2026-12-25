@@ -44,10 +44,180 @@ var MiniAWikiOntology = (function() {
     return value
   }
 
+  // Bind selected postings to the authorized page and its exact verified text.
+  function boundPassage(engine, pin, page, id, raw, positions) {
+    var passage = engine.lookupPassage(pin, id)
+    check(passage && passage.passageId === id && passage.path === page.path &&
+      passage.wikiId === pin.manifest.catalogue.wikiId && passage.pageId === page.pageId &&
+      passage.revision === page.revision && Number.isInteger(passage.charStart) &&
+      Number.isInteger(passage.charEnd) && passage.charStart >= 0 && passage.charStart < passage.charEnd &&
+      passage.charEnd <= raw.length && passage.startLine === positions.lineFor(passage.charStart) &&
+      passage.endLine === positions.lineFor(passage.charEnd - 1) &&
+      passage.byteStart === positions.byteAt(passage.charStart) && passage.byteEnd === positions.byteAt(passage.charEnd) &&
+      passage.textHash === sha1(raw.substring(passage.charStart, passage.charEnd)),
+      "invalid_passage")
+    return passage
+  }
+
+  // Recognize short affirmative definitions and direct relations in visible English prose.
+  // These are review candidates only. Preserve the exact span even across a soft wrap.
+  function prose(raw) {
+    var found = []
+    if (raw.length > 1048576) return found
+    // Balanced inline HTML code blocks only invalidate their own markup, never unrelated paragraphs.
+    var structure = raw.replace(/<code>[^<>\r\n]{0,512}<\/code>/gi, "")
+    if (/<(?:pre|script|code|details|style|template|textarea)\b/i.test(structure) ||
+        /<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(raw)) return found
+    var offset = 0
+    var first = 0
+    var last = 0
+    var header = false
+    var fence
+    var comment = false
+    var blocked = false
+    var seen = new Set()
+
+    // A phrase boundary prevents treating the first word of a longer name as the object.
+    function paragraph() {
+      if (!last || blocked || last - first > 4096 || found.length >= 12) return
+      var text = raw.slice(first, last)
+      var labels = []
+      // Mask balanced inline decoration and link destinations, preserving UTF-16 offsets.
+      // Only a short noun label may survive. Never expose a sentence inside inline code.
+      text = text.replace(/(^|[\s(])(?:\[([*_]{0,2})([A-Za-z][A-Za-z0-9 _-]{0,63}?)\2\]\((?:https?:\/\/|[./#])[^\s()<>]{1,512}\)|([*_]{1,2}|\x60)([A-Za-z][A-Za-z0-9 _-]{0,63}?)\4)(?=$|[\s.,;:!?)]|\r)/g,
+        function(token, prefix, decoration, linked, marker, emphasized, index) {
+          var label = linked || emphasized
+          var at = prefix.length + (linked ? 1 + decoration.length : marker.length)
+          labels.push({ first: index + at, last: index + at + label.length })
+          return " ".repeat(at) + label + " ".repeat(token.length - at - label.length)
+        })
+      // Ignore isolated filename spans without turning punctuation inside them into sentence breaks.
+      text = text.replace(/\x60[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+\x60/g, token => "~".repeat(token.length))
+      var markup = text.search(/[<>{}|\[\]_*]|\x60|https?:\/\//i)
+      if (markup >= 0) text = text.slice(0, markup)
+      var pattern = /(?:^\s*|[.!?]\s+)((?:(?:A|An|The)\s+([A-Za-z][A-Za-z0-9-]+(?: [A-Za-z][A-Za-z0-9-]*){0,3}?)|([A-Z][A-Za-z0-9-]+(?: [A-Z][A-Za-z0-9-]*){0,2}?))\s+(is\s+an?|requires|uses|contains|manages|supports|provides|depends on|creates|stores|defines|controls|represents|implements|includes|exposes|runs|enables)\s+(?:(?:a|an|the)\s+)?([A-Za-z][A-Za-z0-9-]*(?: [A-Za-z][A-Za-z0-9-]*){0,3}?))(?=\s*[.,;](?:\s|$)|\s+(?:that|which|for|to|with|in|from|by|when|where|of)\s)/g
+      var match
+      while (found.length < 12 && (match = pattern.exec(text))) {
+        // A relation verb must be outside any inline label or code span.
+        var subject = match[2] || match[3]
+        var verbAt = pattern.lastIndex - match[1].length + match[1].indexOf(match[4], match[1].indexOf(subject) + subject.length)
+        // Never clip an object at a preposition inside a longer linked title.
+        if (labels.some(span => (span.first <= verbAt && span.last > verbAt) ||
+            (span.first < pattern.lastIndex && span.last > pattern.lastIndex))) continue
+        var verb = match[4].replace(/\s+/g, " ")
+        var object = match[5]
+        if (/\b(?:and|or|not|never|no|if|when|that|this|these|which|following|previous|example|above|below|can|may|should|must|to|with|from|in|for|on|by|of|has|is|it|you|we|they|there|its|your|our|their)\b/i.test(subject)) continue
+        if (/^(?:It|This|That|There|Here|Below|Above|Following|Each|One|Another|These|They|What|Which|Who|Example|He|She|You|We|Any|All|Such|Either|None|Some|Most|Both|If|When|As|For|Note)$/i.test(subject)) continue
+        if (/\b(?:since|while|then|also|now|itself|each|first|second|third|earlier|preceding|listed|[a-z]+ly)\b/i.test(subject)) continue
+        // Reject references to the surrounding document and dangling modifiers.
+        if (/^(?:article|document|page|result|output|tutorial|file|example|caption)$/i.test(subject)) continue
+        if (/\b(?:each|what|how|few|all|various|other|about|through|inside|instead|at|on|than)\b/i.test(object)) continue
+        if (/(?:^| )[a-z]+(?:ed|ible|ous|ive|ly|ilar|ary)$/.test(object) || / taken$/.test(object)) continue
+        var start = first + pattern.lastIndex - match[1].length
+        var quote = raw.slice(start, first + pattern.lastIndex)
+        if (!quote.includes(subject) || !quote.includes(object)) continue
+        if (subject.length > 64 || object === subject || object.length > 64 ||
+            /(?:^| )(?:and|or|not|never|no|only|either|neither|several|many|also|such|the|of|to|a|an|in|for|with|by|that|if|can|must|should|may|often|usually|sometimes|as|this|these|it|you|them|those|its|their|your|our|both|following)(?: |$)/i.test(object) ||
+            /^(?:example|way|kind|type|set|list|number|variety|part|collection|good fit|following|one)$/i.test(object)) continue
+        // Reject vague quantifiers and unfinished verb phrases.
+        if (/\b(?:ways?|things?|options?|kinds?|types?|methods?|parts?)$/i.test(object) ||
+            /\b[a-z]+ing$/.test(object) || /^(?:two|three|four|five|multiple|more|different) /i.test(object)) continue
+        // Leave explicit alias and subtype relations to the declaration grammar.
+        if (verb.startsWith("is ") && /^(?:alias|subtype)$/i.test(object) &&
+            /^\s+of\s/.test(text.slice(pattern.lastIndex))) continue
+        var predicate = verb.startsWith("is ") ? "type" : verb === "depends on" ? "requires" : verb
+        var key = JSON.stringify([subject, predicate, object])
+        if (seen.has(key)) continue
+        seen.add(key)
+        found.push({ start: start, end: first + pattern.lastIndex, subject: subject, predicate: predicate, object: object })
+      }
+    }
+
+    // Reject mixed markup paragraphs. Never join text across comments, frontmatter or fences.
+    raw.split("\n").forEach(function(value, i) {
+      var text = value.replace(/\r$/, "")
+      var at = offset
+      offset += value.length + 1
+      if (i === 0 && text.trim() === "---") header = true
+      if (header) {
+        if (i && text.trim() === "---") header = false
+        return
+      }
+      var marker = /^ {0,3}(\x60{3,}|~{3,})/.exec(text)
+      if (fence) {
+        if (marker && marker[1].startsWith(fence) && text.trim() === marker[1]) fence = __
+        return
+      }
+      if (!comment && marker) {
+        paragraph()
+        last = 0
+        blocked = false
+        fence = marker[1]
+        return
+      }
+      if (!text.trim()) {
+        paragraph()
+        last = 0
+        blocked = false
+        return
+      }
+      if (!last) first = at
+      last = at + text.length
+      if (comment || /<!--|-->|^(?:\s|#|>|[-*+] |\d+\. )/.test(text)) blocked = true
+      if (text.includes("<!--")) comment = true
+      if (text.lastIndexOf("-->") > text.lastIndexOf("<!--")) comment = false
+    })
+    paragraph()
+    return found
+  }
+
+  // Keep suggestions separate from the documented row store and from verified proofs.
+  function proseRows(engine, pin, page, raw, prior) {
+    var rows = []
+    var choices = prose(raw)
+    if (!choices.length) return rows
+    var positions = MiniAWikiRetrievalV2.positions(raw)
+    choices.forEach(function(choice, index) {
+      // Locate one covering posting without loading all the other passages on long pages.
+      var low = 0
+      var high = page.passageIds.length
+      // An existing citation can locate a posting. Recheck ownership, range and hash below.
+      if (prior && prior[index]) {
+        var hint = page.passageIds.indexOf(prior[index].support?.passageId)
+        if (hint >= 0) {
+          low = hint
+          high = hint + 1
+        }
+      }
+      while (low < high) {
+        var middle = Math.floor((low + high) / 2)
+        var id = page.passageIds[middle]
+        var passage = boundPassage(engine, pin, page, id, raw, positions)
+        if (passage.charEnd <= choice.start) low = middle + 1
+        else if (passage.charStart > choice.start) high = middle
+        else {
+          if (choice.end > passage.charEnd) return
+          var quote = raw.slice(choice.start, choice.end)
+          var support = { wikiId: page.wikiId, pageId: page.pageId, revision: page.revision, page: page.path,
+            passageId: id, charStart: choice.start, charEnd: choice.end, textHash: sha1(quote) }
+          var subject = MiniADiscoveryPolicy.identifier(choice.subject) ? choice.subject :
+            "term-" + sha256(JSON.stringify([page.pageId, choice.subject])).slice(0, 24)
+          var object = MiniADiscoveryPolicy.identifier(choice.object) ? choice.object :
+            "term-" + sha256(JSON.stringify([page.pageId, choice.object])).slice(0, 24)
+          rows.push({ line: positions.lineFor(choice.start), support: support, inferred: true,
+            statement: { subject: subject, subjectLabel: choice.subject, predicate: choice.predicate,
+              object: object, objectLabel: choice.object, kind: "inferred" } })
+          return
+        }
+      }
+    })
+    return rows
+  }
+
   // Graph memberships are candidate routes only. Ground every documentary assertion in a V2 range.
   function extract(engine, pin, page) {
     var raw = engine._body(pin, page)
-    var entry = { revision: page.revision, pageId: page.pageId, rows: [] }
+    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 2, rows: [], prose: proseRows(engine, pin, page, raw) }
     if (raw.length > 1048576) {
       entry.skipped = true
       return entry
@@ -63,15 +233,22 @@ var MiniAWikiOntology = (function() {
     }
     // Both declarations and validated passage postings are in source order.
     var cursor = 0
-    var passages = pin.catalog.passages
+    if (!choices.length) return entry
+    engine._validatePageMetadata(pin, page)
+    var positions = MiniAWikiRetrievalV2.positions(raw)
+    var passage
     choices.forEach(function(row) {
       var text = lines[row.line - 1].replace(/\r$/, "")
       var start = offsets[row.line - 1]
       var end = start + text.length
-      while (cursor < page.passageIds.length && passages[page.passageIds[cursor]].charEnd <= start) cursor++
-      var passage = passages[page.passageIds[cursor]]
+      while (cursor < page.passageIds.length) {
+        if (!passage) passage = boundPassage(engine, pin, page, page.passageIds[cursor], raw, positions)
+        if (passage.charEnd > start) break
+        cursor++
+        passage = __
+      }
       if (!passage || passage.path !== page.path || passage.charStart > start || passage.charEnd < end) return
-      var support = { wikiId: pin.catalog.wikiId, pageId: page.pageId, revision: page.revision, page: page.path,
+      var support = { wikiId: pin.manifest.catalogue.wikiId, pageId: page.pageId, revision: page.revision, page: page.path,
         passageId: passage.passageId, charStart: start, charEnd: end, textHash: sha1(text) }
       entry.rows.push({ line: row.line, statement: row.claim, support: support })
     })
@@ -85,9 +262,10 @@ var MiniAWikiOntology = (function() {
     var pending = 0
     var skipped = 0
     var claims = 0
+    var candidates = 0
     eligible.forEach(function(page) {
       var entry = state.pages[page.path]
-      if (!entry || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!entry || entry.proseVersion !== 2 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
         if (changed >= maxPages) {
           pending++
           return
@@ -96,10 +274,11 @@ var MiniAWikiOntology = (function() {
         changed++
       }
       if (entry.skipped) skipped++
+      candidates += entry.prose.length
       claims += entry.rows.length
       pages[page.path] = entry
     })
-    check(claims <= maxClaims, "claim_limit")
+    check(claims + candidates <= maxClaims, "claim_limit")
     var removed = Object.keys(state.pages).filter(path => !pages[path]).length
     var dirty = changed || removed || state.generation !== pin.generation
     if (dirty) {
@@ -110,7 +289,7 @@ var MiniAWikiOntology = (function() {
       __miniAWikiMaintenanceJson(file, state)
     }
     return { ok: true, changed: changed, removed: removed, pending: pending, skipped: skipped,
-      statements: claims, writes: dirty ? 1 : 0, modelCalls: 0 }
+      statements: claims, proseCandidates: candidates, writes: dirty ? 1 : 0, modelCalls: 0 }
   }
 
   // Consult already grounded Graph V2 extractions only. A matching quote proves a mention,
@@ -120,6 +299,7 @@ var MiniAWikiOntology = (function() {
     var edges = graph && isFunction(graph.groundedRelations) && graph.groundedRelations(page.path, page.revision)
     if (!edges || !edges.length) return
     var raw
+    var postings
     var vocabulary = { IS_A: "type", INSTANCE_OF: "type", SUBCLASS_OF: "subClassOf", REQUIRES: "requires",
       MAPS_TO: "mapsTo", REFERENCES: "references", ALIAS_OF: "aliasOf", PRECEDES: "nextStep" }
     edges.forEach(function(edge) {
@@ -129,18 +309,22 @@ var MiniAWikiOntology = (function() {
       var to = edge.right
       var quote = props.evidence.quote
       if (![from, to].every(MiniADiscoveryPolicy.identifier) || !isString(quote) || !quote.includes(from) || !quote.includes(to)) return
-      if (!raw) raw = wm._retrievalV2._body(pin, page)
+      if (!raw) {
+        wm._retrievalV2._validatePageMetadata(pin, page)
+        raw = wm._retrievalV2._body(pin, page)
+        var positions = MiniAWikiRetrievalV2.positions(raw)
+        postings = page.passageIds.map(id => boundPassage(wm._retrievalV2, pin, page, id, raw, positions))
+      }
       var start = raw.indexOf(quote)
       if (start < 0 || raw.lastIndexOf(quote) !== start) return
-      var passage = page.passageIds.map(id => wm._retrievalV2.lookupPassage(pin, id))
-        .filter(p => p.charStart <= start && p.charEnd >= start + quote.length)[0]
+      var passage = postings.find(p => p.charStart <= start && p.charEnd >= start + quote.length)
       if (!passage) return
       observations.push({ id: sha256(JSON.stringify([page.revision, source, edge.from, edge.type, edge.to, start])),
         source: source, domain: "wiki", subject: from, predicate: vocabulary[edge.type], object: to, support: "candidate",
         method: "model", tool: "graph", lineage: source, observed: observed, page: page.path,
         graph: { from: edge.from, to: edge.to, type: edge.type },
         line: raw.substring(0, start).split("\n").length, revision: page.revision, passage: {
-          wikiId: pin.catalog.wikiId, pageId: page.pageId, page: page.path, revision: page.revision,
+          wikiId: pin.manifest.catalogue.wikiId, pageId: page.pageId, page: page.path, revision: page.revision,
           passageId: passage.passageId, charStart: start, charEnd: start + quote.length, textHash: sha1(quote)
         } })
     })
@@ -149,7 +333,7 @@ var MiniAWikiOntology = (function() {
 
   // Keep the page namespace distinct from Discovery source identifiers.
   function pageSource(pin, page) {
-    return "page:" + sha256(pin.catalog.wikiId + "/" + page.pageId).slice(0, 24)
+    return "page:" + sha256(pin.manifest.catalogue.wikiId + "/" + page.pageId).slice(0, 24)
   }
 
   // Recheck passage permissions, pending writes, source revisions and content hashes before reasoning.
@@ -159,20 +343,39 @@ var MiniAWikiOntology = (function() {
     eligible.forEach(function(page) {
       check(now() < deadline, "time_limit")
       var entry = state ? state.pages[page.path] : extract(wm._retrievalV2, pin, page)
-      if (!entry || entry.skipped || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!entry || entry.revision !== page.revision || entry.pageId !== page.pageId) {
         missing++
         return
+      }
+      if (entry.skipped) {
+        missing++
+        if (!entry.prose?.length) return
       }
       var source = pageSource(pin, page)
       // Reconstruct all claims, passage bindings and hashes from the same authorized
       // body once per page. Never trust a cached predicate or reuse a prior request.
-      var rows = state && entry.rows.length ? extract(wm._retrievalV2, pin, page).rows : entry.rows
-      if (JSON.stringify(rows) !== JSON.stringify(entry.rows)) {
+      var rebuilt = state && entry.rows.length ? extract(wm._retrievalV2, pin, page) : entry
+      var rows = rebuilt.rows
+      var suggestions = rebuilt.prose || []
+      if (state && !rows.length && suggestions.length) {
+        var raw = wm._retrievalV2._body(pin, page, deadline)
+        suggestions = proseRows(wm._retrievalV2, pin, page, raw, suggestions)
+      }
+      if (JSON.stringify(rows) !== JSON.stringify(entry.rows) ||
+          JSON.stringify(suggestions) !== JSON.stringify(entry.prose || [])) {
         missing++
         return
       }
       var before = observations.length
-      graphCandidates(wm, pin, page, source, state ? state.updated : 0, observations)
+      if (!entry.skipped) graphCandidates(wm, pin, page, source, state ? state.updated : 0, observations)
+      suggestions.forEach(function(row) {
+        observations.push(Object.assign({}, row.statement, {
+          id: sha256(JSON.stringify([row.support, row.statement])), source: source, domain: "wiki",
+          support: "candidate", method: "structure", tool: "wiki", lineage: source,
+          observed: state ? state.updated : 0, page: page.path, line: row.line,
+          revision: page.revision, passage: row.support
+        }))
+      })
       if (!rows.length && before === observations.length) return
       // Recheck pending writes and access after extraction, before admitting any observation.
       if (!wm._retrievalV2._active(page, wm._retrievalV2._pending(), __, deadline, __, __, pin)) {
@@ -201,7 +404,7 @@ var MiniAWikiOntology = (function() {
     var file = new java.io.File(ctx.mergeFile)
     check(String(file.getCanonicalPath()) === ctx.mergeFile &&
       new MiniAFileAccess(ctx.cfg.fileallow).allows(ctx.mergeFile), "scope_denied")
-    var wiki = ctx.pin.catalog.wikiId
+    var wiki = ctx.pin.manifest.catalogue.wikiId
     if (!file.exists()) return { version: 1, wiki: wiki, batches: [] }
     check(file.isFile() && file.length() <= 8388608, "invalid_merge_store")
     var log = io.readFileJSON(ctx.mergeFile)
@@ -745,7 +948,7 @@ var MiniAWikiOntology = (function() {
     if (ctx.editLog) return ctx.editLog
     var file = new java.io.File(ctx.editsFile)
     check(String(file.getCanonicalPath()) === ctx.editsFile && ctx.wm._fileAccess.allows(ctx.editsFile), "scope_denied")
-    var wiki = ctx.pin.catalog.wikiId
+    var wiki = ctx.pin.manifest.catalogue.wikiId
     var log = { version: 1, wiki: wiki, events: [] }
     if (file.exists()) {
       check(file.isFile() && file.length() <= 4194304, "state_limit")
@@ -1291,7 +1494,7 @@ var MiniAWikiOntology = (function() {
     var p = hit.passage
     if (!retired.size) return [hit]
     var page = ctx.pin.catalog.pages[hit.path]
-    if (!page || page.revision !== hit.revision || p.wikiId !== ctx.pin.catalog.wikiId ||
+    if (!page || page.revision !== hit.revision || p.wikiId !== ctx.pin.manifest.catalogue.wikiId ||
         p.generation !== ctx.pin.generation || p.page !== page.path || p.revision !== page.revision) return null
     if (isUnDef(pages[hit.path])) pages[hit.path] = retiredLines(ctx, page, retired)
     var info = pages[hit.path]
@@ -1389,7 +1592,7 @@ var MiniAWikiOntology = (function() {
     // Require a current, visible page and one matching line within the exact excerpt.
     function matches(c) {
       var page = ctx.guidePages.get(c.page)
-      if (!page || page.revision !== c.revision || c.passage.wikiId !== ctx.pin.catalog.wikiId ||
+      if (!page || page.revision !== c.revision || c.passage.wikiId !== ctx.pin.manifest.catalogue.wikiId ||
         c.passage.generation !== ctx.pin.generation || route.source && pageSource(ctx.pin, page) !== route.source) return false
       if (!c.excerpt || !c.excerpt.split("\n").some(line => patterns.every(pattern => pattern.test(line)))) return false
       var engine = ctx.wm._retrievalV2
@@ -1623,7 +1826,7 @@ var MiniAWikiOntology = (function() {
         while (start < record.charEnd) {
           var end = Math.min(record.charEnd, start + 1200)
           if (end < record.charEnd && /[\uD800-\uDBFF]/.test(raw[end - 1])) end--
-          var ref = { wikiId: pin.catalog.wikiId, generation: pin.generation, page: page.path, pageId: page.pageId,
+          var ref = { wikiId: pin.manifest.catalogue.wikiId, generation: pin.generation, page: page.path, pageId: page.pageId,
             revision: page.revision, passageId: record.passageId, charStart: start, charEnd: end }
           var content = raw.substring(start, end)
           var parts = excerptSlices(ctx, { passage: ref, path: page.path, revision: page.revision,
@@ -2192,7 +2395,7 @@ var MiniAWikiOntology = (function() {
     var pending = engine._pending()
     var state
     try {
-      if (selection.pages || !selecting && action !== "answer") state = ctx.state = read(ctx.file, pin.catalog.wikiId)
+      if (selection.pages || !selecting && action !== "answer") state = ctx.state = read(ctx.file, pin.manifest.catalogue.wikiId)
     } catch (e) {
       if (action !== "answer") throw e
       data.missing++
@@ -2218,13 +2421,23 @@ var MiniAWikiOntology = (function() {
         return { ok: true, deleted: true }
       }
       // Build in memory. Only replace the old generation once extraction succeeds.
-      state = { version: 1, wiki: pin.catalog.wikiId, pages: {}, decisions: {} }
+      state = { version: 1, wiki: pin.manifest.catalogue.wikiId, pages: {}, decisions: {} }
     }
     var eligible = []
-    if (selection.pages) Object.keys(pin.catalog.pages).forEach(function(path) {
+    // Resolve only the page shards for inventory. Check each contributed passage at use.
+    var pages = {}
+    if (selection.pages) {
+      var inventory = ["query", "status", "reconcile"].includes(action)
+      pages = inventory ? engine._resolveCatalogue(pin.dir, pin.manifest, __, true).pages : pin.catalog.pages
+      check(Object.keys(pages).length === Number(pin.manifest.catalogue.stats.pageCount), "invalid_catalogue")
+    }
+    Object.keys(pages).forEach(function(path) {
       check(now() < ctx.deadline, "time_limit")
       if (/^(?:@|discovery-[a-f0-9]{20}\.md$)|(?:^|\/)(?:log|index|AGENTS)\.md$/i.test(path)) return
-      var page = pin.catalog.pages[path]
+      var page = pages[path]
+      check(isMap(page) && page.path === path && wm._normalizeRetrievalPath(path) === path &&
+        page.wikiId === pin.manifest.catalogue.wikiId && /^[a-f0-9]{40}$/.test(page.revision) &&
+        page.locator === "blocks/" + page.revision + ".md" && isArray(page.passageIds), "invalid_page")
       if (wm._fileAccess.allows(ctx.settings.root + "/" + path) &&
           engine._constraints(page, { applicability: p.applicability }) &&
           engine._active(page, pending, __, ctx.deadline, __, __, pin)) eligible.push(page)
@@ -2288,7 +2501,9 @@ var MiniAWikiOntology = (function() {
   // Never hold the Wiki writer or a retrieval pin during an investigative call.
   function execute(wm, settings, action, p) {
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
-    var ctx = { wm: wm, settings: settings, deadline: now() + (write ? 30000 : 2000),
+    // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
+    var inventory = action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
+    var ctx = { wm: wm, settings: settings, deadline: now() + (write ? 30000 : inventory ? 5000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
       mergeFile: settings.root + "/.mini-a-wiki-state/ontology-merges.json",
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",

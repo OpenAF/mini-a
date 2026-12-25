@@ -449,6 +449,7 @@ var MiniADiscovery = (function() {
     var entry = MiniAWikiOntology.extract(index.engine, index.pin, page)
     requireSafe(!entry.skipped, "wiki_page_skipped")
     var rows = source.wiki.statements === false ? [] : entry.rows
+    if (source.wiki.semantic && source.wiki.statements !== false) rows = rows.concat(entry.prose)
     var raw = index.engine._body(index.pin, page, deadline)
     requireSafe(!/^# Discovery [A-Za-z0-9_-]+\r?\n\r?\nDocumented claims at collection time\./.test(raw), "derived_evidence")
     var lines = raw.split("\n")
@@ -520,7 +521,7 @@ var MiniADiscovery = (function() {
       return Object.assign({}, row.statement, { id: sha256(JSON.stringify([source.id, row.support, row.statement])),
         source: source.id, domain: source.domain, page: page.path, revision: page.revision, line: row.line,
         passage: row.support, observed: now(), lineage: task.rule.name, tool: task.rule.name,
-        method: row.inferred ? "model" : "metadata", support: row.inferred ? "candidate" : "documented" })
+        method: row.statement.kind === "inferred" ? "structure" : row.inferred ? "model" : "metadata", support: row.inferred ? "candidate" : "documented" })
     })
     if (source.wiki.semantic) exploration.wiki(task, raw, observations, deadline)
     observations.forEach(function(o) {

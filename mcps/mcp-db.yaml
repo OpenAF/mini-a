@@ -64,24 +64,34 @@ todo:
             type: object
             properties: {}
             additionalProperties: false
-          annotations: &READ
+          annotations:
             readOnlyHint: true
             idempotentHint: true
+            mini-a/predicate: type
         db-columns:
           name: db-columns
           description: Column identifiers and their containing table.
           inputSchema: *EMPTY
-          annotations: *READ
+          annotations:
+            readOnlyHint: true
+            idempotentHint: true
+            mini-a/predicate: columnOf
         db-foreign-keys:
           name: db-foreign-keys
-          description: Referencing table to referenced table within the approved scope.
+          description: Directed foreign key relationships within the approved scope. Each row means the subject table references the object table.
           inputSchema: *EMPTY
-          annotations: *READ
+          annotations:
+            readOnlyHint: true
+            idempotentHint: true
+            mini-a/predicate: references
         db-column-links:
           name: db-column-links
           description: Foreign key column to referenced column within the approved scope.
           inputSchema: *EMPTY
-          annotations: *READ
+          annotations:
+            readOnlyHint: true
+            idempotentHint: true
+            mini-a/predicate: columnReferences
       ((fns)):
         db-tables: Read database tables
         db-columns: Read database columns
@@ -426,7 +436,7 @@ jobs:
               }
             } else if (kind === "db-columns") {
               rows.push({ subject: column(table, cursor.getString("COLUMN_NAME")), object: table })
-            } else if (["TABLE", "BASE TABLE"].includes(String(cursor.getString("TABLE_TYPE")))) {
+            } else if (["TABLE", "BASE TABLE", "PARTITIONED TABLE"].includes(String(cursor.getString("TABLE_TYPE")))) {
               rows.push({ subject: table, object: "Table" })
             }
           }

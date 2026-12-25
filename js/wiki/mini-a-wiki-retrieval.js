@@ -686,7 +686,7 @@ MiniAWikiRetrievalV2.prototype._sameCatalogue = function(left, right) {
     return a.length === b.length && a.every(function(key, index) { return key === b[index] && stringify(left[name][key], __, "") === stringify(right[name][key], __, "") })
   })
 }
-MiniAWikiRetrievalV2.prototype._resolveCatalogue = function(dir, manifest, seen) {
+MiniAWikiRetrievalV2.prototype._resolveCatalogue = function(dir, manifest, seen, pagesOnly) {
   if (manifest.schema !== 3) throw new Error("reindex-required")
   var descriptor = this._catalogueDescriptor(manifest)
   seen = seen || {}
@@ -699,10 +699,12 @@ MiniAWikiRetrievalV2.prototype._resolveCatalogue = function(dir, manifest, seen)
     if (!io.fileExists(parentManifestPath) || java.nio.file.Files.isSymbolicLink(new java.io.File(parentDir).toPath()) || MiniAWikiRetrievalV2.digest(parentManifestPath) !== manifest.catalogue.parent.checksum) throw new Error("catalogue-parent-unavailable")
     var parentManifest = af.fromJson(io.readFileString(parentManifestPath))
     if (parentManifest.parser !== manifest.parser || parentManifest.fingerprint !== manifest.fingerprint || !MiniAWikiRetrievalV2.sameMetadata(parentManifest.indexContract, manifest.indexContract) || MiniAWikiRetrievalV2.manifestMerkle(parentManifest) !== parentManifest.merkle) throw new Error("invalid-catalogue-lineage")
-    catalog = this._resolveCatalogue(parentDir, parentManifest, seen)
+    catalog = this._resolveCatalogue(parentDir, parentManifest, seen, pagesOnly)
   }
   var self = this
-  ;["pages", "passages", "reverseLinks", "moveReverse", "blockRefs"].forEach(function(name) {
+  // Ontology inventory needs page revisions, without materializing unrelated posting lists.
+  var maps = pagesOnly ? ["pages"] : ["pages", "passages", "reverseLinks", "moveReverse", "blockRefs"]
+  maps.forEach(function(name) {
     Object.keys(descriptor.shards[name]).forEach(function(shard) {
       var operation = self._readCatalogueShard(dir, name, shard, descriptor.shards[name][shard])
       operation.tombstones.forEach(function(key) { if (!Object.prototype.hasOwnProperty.call(catalog[name], key)) throw new Error("invalid-catalogue-tombstone"); delete catalog[name][key] })

@@ -1098,12 +1098,19 @@ MiniAWikiManager.prototype._graphResolveLinks = function(path, body, catalog) {
     var bits = raw.split("#")
     var target = bits.shift()
     var resolved = raw
-    if (target.length === 0 || target.charAt(0) === "@") resolved = raw
+    // A fragment alone refers to the current document, not another graph node.
+    if (target.length === 0) return
+    if (target.charAt(0) === "@") resolved = raw
     else if (entry.type === "md") {
       var md = self.resolveLink(path, target)
-      if (isString(md) && !catalog.paths[md]) {
-        if (catalog.paths[md + ".md"]) md = md + ".md"
-        else if (catalog.paths[md.replace(/\/$/, "") + "/index.md"]) md = md.replace(/\/$/, "") + "/index.md"
+      // resolveLink accepts Markdown paths only. Probe explicit file and directory forms.
+      if (!md && !/^[a-z][a-z0-9+.-]*:|^\/\/|\.md$/i.test(target)) {
+        var stem = target.replace(/\/$/, "")
+        var file = self.resolveLink(path, stem + ".md")
+        var index = self.resolveLink(path, stem + "/index.md")
+        if (!target.endsWith("/") && file && catalog.paths[file]) md = file
+        else if (index && catalog.paths[index]) md = index
+        else if (file && catalog.paths[file]) md = file
       }
       if (isString(md)) resolved = md
     } else if (!catalog.paths[target]) {
@@ -2223,7 +2230,7 @@ MiniAWikiManager.prototype.graph = function(op, params) {
     }
     return rres
   }
-  if (action === "query") return this._graph.query(isString(p.text) ? p.text : (isString(p.query) ? p.query : ""))
+  if (action === "query") return this._graph.query(isString(p.text) ? p.text : (isString(p.query) ? p.query : ""), p)
   if (action === "neighbors") return this._graph.neighbors(isString(p.node) ? p.node : (isString(p.path) ? ("doc:" + p.path) : ""), p)
   if (action === "path") return this._graph.path(p.from || p.a || "", p.to || p.b || "", p)
   if (action === "communities") return this._graph.detectCommunities()

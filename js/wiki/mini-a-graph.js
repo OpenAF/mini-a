@@ -2309,7 +2309,7 @@ MiniAWikiGraph.prototype._ensureTokenIndex = function() {
 
 // query: nodes matching the words of text, ranked by summed IDF of the matched words, so a
 // rare word outweighs a common one. A word matches every indexed token that contains it.
-MiniAWikiGraph.prototype.query = function(text) {
+MiniAWikiGraph.prototype.query = function(text, options) {
   var q = isString(text) ? text.toLowerCase().trim() : ""
   if (q.length === 0) return []
   var index = this._ensureTokenIndex()
@@ -2333,8 +2333,19 @@ MiniAWikiGraph.prototype.query = function(text) {
     var idf = Math.log(1 + total / df)
     Object.keys(matched).forEach(function(id) { scores[id] = (scores[id] || 0) + idf })
   })
-  return Object.keys(scores)
-               .map(function(id) { var n = self._state.nodes[id]; return { id: id, type: n.type, score: Number(scores[id].toFixed(4)), props: n.props } })
+  // Filter before truncation so link placeholders cannot crowd out indexed pages.
+  var ids = Object.keys(scores)
+  if (options && options.pagesOnly === true) {
+    ids = ids.filter(function(id) {
+      var node = self._state.nodes[id]
+      return node.type === "document" && isMap(node.props) && isString(node.props.hash) &&
+        isMap(self._state.summaries.pages[node.props.path])
+    })
+  }
+  return ids.map(function(id) {
+               var n = self._state.nodes[id]
+               return { id: id, type: n.type, score: Number(scores[id].toFixed(4)), props: n.props }
+             })
                .sort(function(a, b) { return b.score - a.score || a.id.localeCompare(b.id) })
                .slice(0, 20)
 }
