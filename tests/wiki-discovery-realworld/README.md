@@ -1,5 +1,9 @@
 # Wiki Discovery real-world acceptance
 
+[Autonomous agent comparison](autonomous/REPORT.md) · [Results](autonomous/results.json) · [Linked timing](autonomous/timing.json) · [Reproduce](autonomous/README.md)
+
+[Ingestion, graph, linked MCP and generated answer comparison](answers/REPORT.md) · [Answer metrics](answers/answerResults.json) · [Offline packets and replies](answers/answers.json.gz)
+
 [Latest report](coverage/REPORT.md) · [Four-run comparison](coverage/comparison.json) · [Results](coverage/results.json) · [Capture](coverage/captures.json.gz)
 
 [Third report](prose-relations/REPORT.md) · [Three-run comparison](prose-relations/comparison.json) · [Results](prose-relations/results.json) · [Capture](prose-relations/captures.json.gz)

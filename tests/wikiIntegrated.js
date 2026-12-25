@@ -92,6 +92,14 @@ editRelationship("reject", { id: manualId })
 editRelationship("restore", { id: manualId })
 expect(invoke("ontology.query", { browse: "detail", id: manualId }).history.length === 3, "manual history")
 
+// Reversing the requested pair must preserve the direction of the documented statement.
+var prerequisite = invoke("wiki.answer", { question: "What is required for INV12?" })
+var relationship = invoke("wiki.answer", { question: "What is the relationship between Payment and INV12?" })
+expect(prerequisite.status === "supported" && prerequisite.answer === "INV12 requires Payment [1]", prerequisite)
+expect(relationship.status === "supported" && relationship.answer === prerequisite.answer, relationship)
+var unrelated = invoke("wiki.answer", { question: "What is the relationship between Bill and Payment?" })
+expect(!unrelated.claims.length && unrelated.status !== "supported", unrelated)
+
 // A documented alias may extend a proof. A manual alias can only locate a related passage.
 var indirect = { question: "What does Bill require?", reasoning: "both" }
 var hinted = { question: "What does NewBill require?", reasoning: "both" }

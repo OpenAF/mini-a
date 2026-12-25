@@ -447,11 +447,23 @@ var MiniADiscovery = (function() {
     var source = task.source
     requireSafe(page.charLength <= 1048576, "wiki_page_skipped")
     var entry = MiniAWikiOntology.extract(index.engine, index.pin, page)
-    requireSafe(!entry.skipped, "wiki_page_skipped")
-    var rows = source.wiki.statements === false ? [] : entry.rows
-    if (source.wiki.semantic && source.wiki.statements !== false) rows = rows.concat(entry.prose)
+    // A standalone Markdown comment can block declaration review while leaving
+    // other V2 passages usable for explicitly enabled semantic discovery.
     var raw = index.engine._body(index.pin, page, deadline)
     requireSafe(!/^# Discovery [A-Za-z0-9_-]+\r?\n\r?\nDocumented claims at collection time\./.test(raw), "derived_evidence")
+    if (entry.skipped) {
+      var visible = raw.replace(/^ *<!--[^<>\r\n]*--> *\r?$/gm, "")
+      requireSafe(source.wiki.semantic && !task.assist && visible.length < raw.length &&
+        !/<!--|-->|<(?:pre|script|code|details|style|template|textarea)\b/i.test(visible) &&
+        !/<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(visible), "wiki_page_skipped")
+      var tentative = []
+      exploration.wiki(task, raw, tentative, deadline, true)
+      requireSafe(tentative.length || task.samples.length, "wiki_page_skipped")
+      task.truncated = true
+      return tentative
+    }
+    var rows = source.wiki.statements === false ? [] : entry.rows
+    if (source.wiki.semantic && source.wiki.statements !== false) rows = rows.concat(entry.prose)
     var lines = raw.split("\n")
     var positions = [0]
     lines.forEach(line => positions.push(positions[positions.length - 1] + line.length + 1))
@@ -1254,6 +1266,8 @@ var MiniADiscovery = (function() {
     // Internal bounded projection of a single, already authorized generation. No pagination race.
     if (cfg.wikiProjection === true && action === "query") {
       requireSafe(claims.length <= 4096 && snapshot.observations.length <= 8192, "projection_limit")
+      // Answering never consumes browse tokens or document link exports.
+      if (cfg.answerProjection === true) return { ok: true, claims: claims, evidence: snapshot.observations, links: [] }
       return { ok: true, claims: claims, evidence: snapshot.observations,
         generation: selected.started, completed: selected.completed, complete: selected.status === "completed" || selected !== state,
         snapshot: browseOntology(state, versions, selected, claims, { browse: "index", limit: 1, asOf: p.asOf }, cfg, policy, deadline).snapshot,
@@ -1868,7 +1882,9 @@ var MiniADiscovery = (function() {
       if (!o.passage) return
       var key = JSON.stringify([o.page, o.revision, o.passage.pageId, o.passage.wikiId])
       if (checked[key]) return
-      var index = wikiIndex(cfg, deadline)
+      var index = cfg.wikiProjection === true && cfg.answerProjection === true && cfg.projectionReader
+      if (!index) index = wikiIndex(cfg, deadline)
+      else if (!pending) requireSafe(!index.wm._knowledgeJournalPending() && !index.wm.knowledgeMovePending(), "wiki_reindex_required")
       var page = index.pin.catalog.pages[o.page]
       if (!pending) pending = index.engine._pending()
       requireSafe(page && page.revision === o.revision && page.pageId === o.passage.pageId &&

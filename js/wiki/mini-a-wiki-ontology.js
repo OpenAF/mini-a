@@ -426,7 +426,12 @@ var MiniAWikiOntology = (function() {
       check(now() < ctx.deadline, "time_limit")
       var params = { runId: runId }
       if (isDef(asOf)) params.asOf = asOf
-      var result = MiniADiscovery.execute(Object.assign({}, ctx.cfg, { wikiProjection: true }), "query", params)
+      // Borrow only the live reader for this request. Discovery still validates all source permissions.
+      var config = Object.assign({}, ctx.cfg, { wikiProjection: true, answerProjection: ctx.answerOnly })
+      if (ctx.answerOnly && ctx.pin && ctx.wm._backendType === "fs") {
+        config.projectionReader = { wm: ctx.wm, engine: ctx.wm._retrievalV2, pin: ctx.pin }
+      }
+      var result = MiniADiscovery.execute(config, "query", params)
       ctx.projections.set(key, result)
     }
     return ctx.projections.get(key)
@@ -1375,6 +1380,11 @@ var MiniAWikiOntology = (function() {
     if (flow) return { workflow: flow[1] }
     var type = /^is ([\w-]+) (?:a|an) ([\w-]+)$/i.exec(text)
     if (type) return { subject: type[1], instanceOf: type[2] }
+    // For undirected questions keep both endpoints and report only the recorded direction.
+    var pair = /^what is the relationship between ([\w-]+) and ([\w-]+)$/i.exec(text)
+    if (pair) return { pair: [pair[1], pair[2]], excerpts: true }
+    var need = /^what (?:is required for|are the prerequisites for) ([\w-]+)$/i.exec(text)
+    if (need) return { predicate: "requires", subject: need[1], excerpts: true }
     var forms = [
       [/^what does ([\w-]+) map to$/i, "mapsTo"],
       [/^what does ([\w-]+) (?:require|depend on)$/i, "requires"],
@@ -1406,6 +1416,8 @@ var MiniAWikiOntology = (function() {
       return { status: chain.length && !flow.continuation ? "supported" : "unknown", claims: flow.continuation ? [] : chain }
     }
     var rows = data.claims.filter(function(c) {
+      if (query.pair) return c.subject === query.pair[0] && c.object === query.pair[1] ||
+        c.subject === query.pair[1] && c.object === query.pair[0]
       if (query.instanceOf) return c.subject === query.subject && ["type", "aliasOf"].includes(c.predicate)
       return c.predicate === query.predicate && (query.subject ? c.subject === query.subject : c.object === query.object)
     })
@@ -1416,7 +1428,7 @@ var MiniAWikiOntology = (function() {
       // Only corroborated direct statements qualify. Never infer a proof from a manual merge.
       var first = rows[0]
       var group = data.members && data.members.get(rules.endpoints(first)[0].id)
-      if (!group || !group.automatic || !group.merged || query.object || first.predicate === "aliasOf" ||
+      if (!group || !group.automatic || !group.merged || query.object || query.pair || first.predicate === "aliasOf" ||
           !rows.every(c => !c.runId && c.state === "documented" && c.predicate === first.predicate &&
             c.object === first.object && group.sources.includes(c.source)) ||
           query.instanceOf && (first.predicate !== "type" || first.object !== query.instanceOf)) {
@@ -1532,7 +1544,7 @@ var MiniAWikiOntology = (function() {
 
   // Follow unique local aliases only when the direct proof is absent. Never join page namespaces.
   function reason(data, query, mode) {
-    if (!mode || mode === "off" || !query || query.workflow || data.missing) return
+    if (!mode || mode === "off" || !query || query.workflow || query.pair || data.missing) return
     var manual = mode === "documented" ? [] : data.guides || []
     var claims = data.claims.concat(manual)
     var key = query.subject ? "subject" : "object"
@@ -1625,6 +1637,39 @@ var MiniAWikiOntology = (function() {
   }
 
   // Quotes from free-text retrieval are excerpts, never an inferred answer or proof of absence.
+  // Prefer a contiguous sentence that covers the question over boilerplate at the top of a passage.
+  function answerQuotes(question, citations) {
+    var terms = new Set((question.toLowerCase().match(/[a-z0-9_-]{3,}/g) || []).filter(t =>
+      !/^(?:the|which|what|how|why|where|when|does|are|can|for|and|with|from|this|that|between)$/.test(t)))
+    var focus = MiniAWikiRetrievalV2.answerFocus(question)
+    var choices = []
+    citations.forEach(function(citation, index) {
+      var text = citation.excerpt
+      var passageFocus = focus ? focus(text) : 0
+      var parts = text.split(/(?:[.!?]\s+|\n\s*\n)/)
+      var best = { score: 0, quote: text.trim(), number: index + 1 }
+      parts.forEach(function(part) {
+        part = part.trim()
+        if (!part || /^(?:#|<!--|\{\{|\x60{3}|~~~)/.test(part)) return
+        var words = new Set(part.toLowerCase().match(/[a-z0-9_-]{3,}/g) || [])
+        var score = 0
+        terms.forEach(function(term) {
+          if (words.has(term)) score++
+        })
+        // Preserve the context of a requirements heading when quoting its body.
+        if (passageFocus) score += focus(part) + (score && passageFocus === 3 ? 2 : 0)
+        // Break ties in favor of prose over lists of navigation links.
+        if (score && /\]\([\s\S]*\)[\s\S]*\]\(/.test(part)) score -= 0.5
+        if (score > best.score) best = { score: score, quote: part, number: index + 1 }
+      })
+      if (best.score) choices.push(best)
+    })
+    if (!choices.length) return []
+    choices.sort((a, b) => b.score - a.score || a.number - b.number)
+    return choices.slice(0, 3).map(item =>
+      item.quote.slice(0, 240) + (item.quote.length > 240 ? "…" : "") + " [" + item.number + "]")
+  }
+
   function answer(ctx, data, p) {
     var q = p.question
     check(isString(q) && q.trim().length && q.length <= 1000, "invalid_question")
@@ -1691,9 +1736,18 @@ var MiniAWikiOntology = (function() {
           passage: e.passage, excerpt: e.content })
         if (!quotes.length) quotes.push(e.content.slice(0, 320) + (e.content.length > 320 ? "…" : "") + " [1]")
       })
-      if (!query && quotes.length && !/\b(read[s]?|write[s]?|prove|uses?|which table)\b/i.test(q)) {
-        out.status = "excerpts"
-        out.answer = quotes.join("\n")
+      if ((!query || query.excerpts) && quotes.length && !/\b(read[s]?|write[s]?|prove|which table)\b/i.test(q)) {
+        var selected = answerQuotes(q, out.citations)
+        // Keep the original fallback within the response budget when expanded excerpts do not fit.
+        var expanded = selected.join("\n")
+        if (selected.length && af.fromString2Bytes(JSON.stringify(out)).length +
+            af.fromString2Bytes(JSON.stringify(expanded)).length < 15900) {
+          out.status = "excerpts"
+          out.answer = expanded
+        } else if (!/\buses?\b/i.test(q)) {
+          out.status = "excerpts"
+          out.answer = quotes.join("\n")
+        }
       }
       out.partial = out.partial || hits.truncated === true || !!hits.error
     }
@@ -2503,7 +2557,7 @@ var MiniAWikiOntology = (function() {
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
     var inventory = action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
-    var ctx = { wm: wm, settings: settings, deadline: now() + (write ? 30000 : inventory ? 5000 : 2000),
+    var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", deadline: now() + (write ? 30000 : inventory ? 5000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
       mergeFile: settings.root + "/.mini-a-wiki-state/ontology-merges.json",
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",

@@ -1971,8 +1971,39 @@ MiniAWikiRetrievalV2.prototype._answerAlternatives = function(text) {
   return extra
 }
 
+// Prefer passages that actually connect the requested subjects. These are ranking
+// hints only. A matching sentence never establishes a formal ontology edge.
+MiniAWikiRetrievalV2.requirementQuestion = /\b(?:prerequisites?|required for|requirements? for|needs? to|depends? on|necessary for)\b/i
+
+// Score only simple questions. Compound prompts keep their existing clause coverage.
+MiniAWikiRetrievalV2.answerFocus = function(query) {
+  if (/\band\b[\s\S]*\band\b|[?;]\s+\S/i.test(query)) return
+  var pair = /\brelationship between (.+?) and (.+?)\s*[?.!]*$/i.exec(query)
+  var need = MiniAWikiRetrievalV2.requirementQuestion
+  if (!pair && !need.test(query)) return
+  var words = function(text) {
+    return text.toLowerCase().match(/[a-z0-9_-]+/g) || []
+  }
+  var subjects = pair ? pair.slice(1).map(part => words(part).filter(w => !/^(?:a|an|the)$/.test(w))) :
+    [words(query.replace(need, "")).filter(w => w.length > 2 && !/^(?:the|what|how|are|which|does|for|and|with)$/.test(w))]
+  if (subjects.some(group => !group.length)) return
+
+  // Keep the original ranking for ties and unrelated passages.
+  return function(text) {
+    var tokens = new Set(words(text))
+    if (pair) {
+      if (!subjects.every(group => group.every(w => tokens.has(w)))) return 0
+      return /\b(?:creates?|created|manages?|managed|uses?|depends? on|references?|contains?|owns?)\b/i.test(text) ? 2 : 1
+    }
+    if (!subjects[0].some(w => tokens.has(w))) return 0
+    if (/^#{1,6}\s+(?:prerequisites?|requirements?|dependencies)\b/im.test(text)) return 3
+    return /\b(?:must|requires?|needed|depends? on|necessary)\b/i.test(text) ? 1 : 0
+  }
+}
+
 // Connect recurring question constructions to language used in documentation.
 MiniAWikiRetrievalV2.answerPhrases = [
+  [MiniAWikiRetrievalV2.requirementQuestion, "prerequisites", "must be", "requires", "depends on"],
   [/\b(?:at the same time|simultaneous\w*|in parallel|overlap\w*)\b/i, "one at a time", "concurrent execution", "wait for the end"],
   [/\b(?:beats? me to|another (?:editor|writer)|simultaneous edits)\b/i, "revision conflict", "concurrent modification"],
   [/\b(?:runs? out of|exceed\w*|go(?:es|ing)? over) (?:the |a |its )?(?:\w+ )?(?:budget|limit|quota)\b/i, "budget exhaustion", "limit exceeded", "over budget"],
@@ -2868,6 +2899,13 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
           self._answerCoverage(ordered, body.branches[0].branch)
           self._answerNamed(ordered, body.branches[0].branch)
           self._answerCueSelection(ordered, body.branches[0].branch)
+        }
+        // Promote one strong match from the authorized pool without additional reads.
+        var focus = body && MiniAWikiRetrievalV2.answerFocus(query)
+        if (focus && ordered.length) {
+          var scores = ordered.map(hit => focus(hit.text))
+          var bestMatch = scores.indexOf(Math.max.apply(null, scores))
+          if (bestMatch > 0) ordered.unshift(ordered.splice(bestMatch, 1)[0])
         }
         pending = []
       }

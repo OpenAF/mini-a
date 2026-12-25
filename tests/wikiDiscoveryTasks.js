@@ -13,6 +13,7 @@ function reply(prompt, goal, stats) {
   if (unified) {
     stats.guided++
     var knowledge = JSON.parse(unified[1])
+    if (goal.recordEvidence === true) stats.packet = knowledge
     return { action: "final", answer: knowledge.answer }
   }
   var block = /BEGIN_UNTRUSTED_DISCOVERY\s+([^\n]+)\s+END_UNTRUSTED_DISCOVERY/.exec(prompt)
@@ -57,7 +58,7 @@ goals.forEach(function(goal, index) {
     model: stringify({ type: "openai", model: "fixture", key: "fixture", url: "http://127.0.0.1:1" }),
     debug: true, usejsonschema: "off", usejsontool: true, raw: true, maxsteps: 3, usememory: false, useshell: false,
     usewiki: true, wikiaccess: "ro", wikiroot: root, usedecide: false, usestream: false,
-    wikiunifiedretrieval: goal.integrated, wikiontology: goal.integrated,
+    wikiunifiedretrieval: goal.integrated, wikiontology: goal.integrated, usewikigraph: goal.graph === true,
     useutils: false, usetools: false, homedir: root, outfile: root + "/../out" + index + ".txt"
   })
   stats.ms = now() - start

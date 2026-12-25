@@ -403,7 +403,7 @@ var MiniADiscoveryExploration = (function() {
   }
 
   // A page is evidence for its topics. A heading or folder alone never asserts inheritance.
-  function wiki(task, raw, rows, deadline) {
+  function wiki(task, raw, rows, deadline, visibleOnly) {
     var page = task.page
     var index = task.wikiIndex
     var source = task.source
@@ -414,7 +414,7 @@ var MiniADiscoveryExploration = (function() {
     var samples = []
     var graph = index.wm._graph
     var graphRows = []
-    MiniAWikiOntology.graphCandidates(index.wm, index.pin, page, source.id, now(), graphRows)
+    if (!visibleOnly) MiniAWikiOntology.graphCandidates(index.wm, index.pin, page, source.id, now(), graphRows)
     graphRows.forEach(function(o) {
       o.domain = source.domain
       o.tool = task.rule.name
@@ -424,12 +424,20 @@ var MiniADiscoveryExploration = (function() {
     })
 
     // Sample indexed passages. Every excerpt is a contiguous, hash-bound range.
+    var comments = []
+    if (visibleOnly) {
+      var pattern = /<!--[^<>\r\n]*-->/g
+      var comment
+      while ((comment = pattern.exec(raw))) comments.push([comment.index, pattern.lastIndex])
+    }
     page.passageIds.slice(0, 32).forEach(function(id) {
       check(now() < deadline, "deadline")
       var passage = index.pin.catalog.passages[id]
       var start = passage.charStart
       var end = Math.min(start + 800, passage.charEnd)
       if (end < passage.charEnd) task.truncated = true
+      // Exclude the whole excerpt even if a comment crosses the excerpt boundary.
+      if (visibleOnly && comments.some(span => span[0] < end && span[1] > start)) return
       var excerpt = raw.slice(start, end)
       var line = passage.startLine || raw.slice(0, start).split("\n").length
       var sample = { source: source.id, domain: source.domain, page: page.path, revision: page.revision,
