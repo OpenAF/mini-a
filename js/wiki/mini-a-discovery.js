@@ -5,6 +5,7 @@ loadLib(__miniAPath("js/wiki/mini-a-wiki-maintenance.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-planner.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-policy.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-acquisition.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-staged.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-exploration.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-ontology.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-coordinator.js"))
@@ -18,6 +19,7 @@ var MiniADiscovery = (function() {
   var coordinator = MiniADiscoveryCoordinator
   var ontology = MiniADiscoveryOntology
   var acquisition = MiniADiscoveryAcquisition
+  var staged = MiniADiscoveryStaged
 
   // Never include upstream messages, selectors or response bodies in errors.
   function requireSafe(condition, code) {
@@ -94,7 +96,7 @@ var MiniADiscovery = (function() {
       return
     }
     policy.sources = policy.sources.map(function(id) {
-      if (isMap(id) && (id.wiki || id.mcp)) return id
+      if (isMap(id) && (id.wiki || id.mcp || id.stagedSource)) return id
       requireSafe(identifier(id), "connection_id_required")
       var matches = entries.filter(entry => isMap(entry) && entry.id === id)
       requireSafe(matches.length === 1, "connection_unavailable")
@@ -163,10 +165,11 @@ var MiniADiscovery = (function() {
       policy.sources.every(s => isMap(s) && !s.worker && (s.wiki || s.mcp || s.document)), "scope_denied")
     var seen = []
     policy.sources.forEach(function(source) {
-      var allowed = ["wiki", "mcp", "id", "domain", "url", "protocol", "inventory", "readOnly", "enforcedLimits", "publicRelease", "ownerRelease", "maskedAtSource", "minimumGroup", "perMinute", "allow", "deny", "planningModel", "planningProviders", "recheckSeconds", "allowedFields", "maxRows", "maxResponseBytes", "retention", "planningUrl", "inventoryNames", "document", "studioImport", "worker"]
+      var allowed = ["wiki", "mcp", "id", "domain", "url", "protocol", "inventory", "readOnly", "enforcedLimits", "publicRelease", "ownerRelease", "maskedAtSource", "minimumGroup", "perMinute", "allow", "deny", "planningModel", "planningProviders", "recheckSeconds", "allowedFields", "maxRows", "maxResponseBytes", "retention", "planningUrl", "inventoryNames", "document", "studioImport", "stagedSource", "worker"]
       requireSafe(isMap(source) && Object.keys(source).every(k => allowed.indexOf(k) >= 0), "unsupported_policy")
       requireSafe(identifier(source.id) && identifier(source.domain) && seen.indexOf(source.id) < 0, "invalid_source")
       seen.push(source.id)
+      if (Object.prototype.hasOwnProperty.call(source, "stagedSource")) return staged.validate(cfg, policy, source, !!draft)
       if (Object.prototype.hasOwnProperty.call(source, "wiki")) return validateWiki(source, policy)
       if (Object.prototype.hasOwnProperty.call(source, "document")) acquisition.validate(source, cfg, policy)
       if (Object.prototype.hasOwnProperty.call(source, "studioImport")) acquisition.validateImport(source, cfg, policy)
@@ -586,6 +589,11 @@ var MiniADiscovery = (function() {
         return
       }
       if (source.mcp) return exploration.inventory(cfg, source, plan, summary, deadline)
+      if (source.stagedSource) {
+        staged.inventory(cfg, source, plan, summary)
+        requireSafe(plan.inspected <= 4096, "inventory_limit")
+        return
+      }
       if (source.wiki) return wikiInventory(cfg, source, plan, summary, deadline)
       // Inventory a reviewed document without opening it, including in preview.
       if (source.document) {
@@ -750,7 +758,7 @@ var MiniADiscovery = (function() {
     if (policy.audience !== "public") ownerOnly(path, false)
     var state = JSON.parse(io.readFileString(path))
     requireSafe(state.version === 1, "unsupported_version")
-    requireSafe(state.scope === policy.fingerprint && state.root === policy.root &&
+    requireSafe((state.scope === policy.fingerprint || staged.retained(policy, state)) && state.root === policy.root &&
       state.authorizationScope === policy.authorizationScope, "scope_changed")
     requireSafe(!state.deleted, "run_deleted")
     if (policy.authorizationScope && !state.purged) {
@@ -795,7 +803,7 @@ var MiniADiscovery = (function() {
 
   // A completed run can continue only by raising a still-live, reduced call limit.
   function canExtend(policy, state) {
-    return state.status === "completed" && state.reason === "budget" && !state.budgetStop &&
+    return state.scope === policy.fingerprint && state.status === "completed" && state.reason === "budget" && !state.budgetStop &&
       !state.trigger && state.limit < policy.calls && !policy.requireApproval && now() < state.deadline &&
       !state.publishPending && !(state.publication && state.publication.pending)
   }
@@ -868,6 +876,7 @@ var MiniADiscovery = (function() {
     var rule = task.rule
     var source = task.source
     requireSafe(now() < deadline, "deadline")
+    if (task.staged) return staged.read(task, deadline)
     if (source.wiki) return wikiRows(task, deadline, meter)
     if (source.document) {
       requireSafe(!MiniADiscoveryPolicy.restriction(source), "read_denied")
@@ -1131,7 +1140,7 @@ var MiniADiscovery = (function() {
   // Suppress repeated requests on the same evidence, including across refresh.
   function gaps(state) {
     var reasons = []
-    if (state.unchecked.length || state.exploration && (state.exploration.truncated ||
+    if (state.unchecked.length || state.reusedPartial?.length || state.rounds?.some(r => r.truncated) || state.exploration && (state.exploration.truncated ||
         state.exploration.continuation || state.exploration.consolidation?.partial ||
         state.exploration.seen.length < state.exploration.samples.length)) reasons.push("unexplored")
     if (!state.observations.length) reasons.push("no_evidence")
@@ -1151,8 +1160,9 @@ var MiniADiscovery = (function() {
 
   // Reuse Graph V2 document identities only for unchanged reviewed pages
   // and a verified generated receipt. Never attach by a matching title.
-  function graphLinks(state, selected, evidence, claims, cfg) {
+  function graphLinks(state, selected, evidence, claims, cfg, policy) {
     var links = []
+    staged.pageLinks(cfg, policy, evidence, links)
     evidence.forEach(function(o) {
       ;[o, o.witness].forEach(function(ref) {
         if (ref && ref.passage) links.push({ evidence: o.id, document: "doc:" + ref.page, line: ref.line, graph: ref.graph })
@@ -1245,7 +1255,7 @@ var MiniADiscovery = (function() {
     result.corrections = (state.corrections || []).filter(r => r.claim === p.id)
     result.evidence = origin.observations.filter(o => availableAt(o) <= cutoff && references.includes(o.id))
     if (origin !== selected) checkWikiEvidence(cfg, policy, { observations: result.evidence }, deadline)
-    result.links = graphLinks(state, origin, result.evidence, [claim], cfg)
+    result.links = graphLinks(state, origin, result.evidence, [claim], cfg, policy)
     return result
   }
 
@@ -1271,7 +1281,7 @@ var MiniADiscovery = (function() {
       return { ok: true, claims: claims, evidence: snapshot.observations,
         generation: selected.started, completed: selected.completed, complete: selected.status === "completed" || selected !== state,
         snapshot: browseOntology(state, versions, selected, claims, { browse: "index", limit: 1, asOf: p.asOf }, cfg, policy, deadline).snapshot,
-        links: graphLinks(state, selected, snapshot.observations, claims, cfg) }
+        links: graphLinks(state, selected, snapshot.observations, claims, cfg, policy) }
     }
     if (p.browse) return browseOntology(state, versions, selected, claims, p, cfg, policy, deadline)
     if (action === "history") {
@@ -1294,7 +1304,7 @@ var MiniADiscovery = (function() {
       // Do not silently turn a filtered request into a whole-run export.
       requireSafe(Object.keys(p).every(k => ["runId", "asOf", "format", "view"].includes(k)), "invalid_parameters")
       var exported = encode(snapshot, claims, p.format, p.view)
-      requireSafe(profile(cfg).fingerprint === state.scope, "scope_changed")
+      requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
       return exported
     }
     if (isDef(p.instanceOf)) {
@@ -1345,7 +1355,7 @@ var MiniADiscovery = (function() {
     if (p.view === "ontology") {
       result.more = matches.length > (p.offset || 0) + page.length
       result.edges = page.map(typedEdge)
-      result.links = graphLinks(state, selected, result.evidence, page, cfg)
+      result.links = graphLinks(state, selected, result.evidence, page, cfg, policy)
     }
     return result
   }
@@ -1625,7 +1635,7 @@ var MiniADiscovery = (function() {
         truncated: !!state.exploration.truncated, similarities: state.exploration.similarities.length } : __,
       verified: state.verified, remaining: state.queue.length - state.cursor, gap: state.gap,
       publishPending: state.publishPending, questions: state.questions, publication: state.publication, conflict: state.conflict,
-      limit: state.limit, deadline: state.deadline, rounds: state.rounds
+      limit: state.limit, deadline: state.deadline, rounds: state.rounds, reusedPartial: state.reusedPartial
     }
   }
 
@@ -1734,7 +1744,7 @@ var MiniADiscovery = (function() {
     while (state.cursor < state.queue.length && batch.length < 16) {
       var next = state.queue[state.cursor]
       var local = byName[next]
-      if (!local || !local.source.wiki) break
+      if (!local || !local.page) break
       if (local.source.model && state.calls < state.limit) {
         local.assist = true
         state.calls++
@@ -1746,7 +1756,7 @@ var MiniADiscovery = (function() {
       state.execution.local++
       if (local.assist || state.cursor - (state.resumedAt || 0) >= 100) break
     }
-    while (batch.length < width && (!batch.length || !batch[0].task.source.wiki)) {
+    while (batch.length < width && (!batch.length || !batch[0].task.page)) {
       if (state.cursor >= state.queue.length || state.calls >= state.limit) break
       var name = state.queue[state.cursor]
       var task = name === "@explore" ? exploration.step(policy, state, plan) : byName[name]
@@ -1758,7 +1768,7 @@ var MiniADiscovery = (function() {
         continue
       }
       var source = task.source
-      if (source.wiki) break
+      if (task.page) break
       var endpoint = source.worker ? source.worker.url : source.document ? source.document.path : source.url
       if (task.adaptive) endpoint = source.id
       else if (!source.document) endpoint = String(new java.net.URI(endpoint).getAuthority())
@@ -1798,7 +1808,7 @@ var MiniADiscovery = (function() {
     }
     if (batch.length) {
       var stats = state.execution
-      stats.peak = Math.max(stats.peak, batch[0].task.source.wiki ? 1 : batch.length)
+      stats.peak = Math.max(stats.peak, batch[0].task.page ? 1 : batch.length)
       stats.mode = stats.remote ? (stats.local ? "mixed" : "remote") : stats.peak > 1 ? "local_parallel" : "sequential"
       state.reservation = { token: token, until: state.deadline, task: batch[0].name,
         tasks: batch.map(child => child.name), leases: batch.map(child => child.lease) }
@@ -1827,13 +1837,13 @@ var MiniADiscovery = (function() {
     tasks.forEach(function(task) {
       var key = task.source.id + "/" + task.rule.name
       var rows = byTask[key] || []
-      var ttl = Math.min(policy.freshSeconds, task.source.wiki ? policy.freshSeconds : task.source.recheckSeconds) * 1000
+      var ttl = Math.min(policy.freshSeconds, task.page ? policy.freshSeconds : task.source.recheckSeconds) * 1000
       // Even unresolved links depend on which destinations are currently eligible.
-      var linksChanged = previous.wikiRevision !== wikiRevision && task.page && task.source.wiki.links !== false &&
+      var linksChanged = previous.wikiRevision !== wikiRevision && task.source.wiki && task.source.wiki.links !== false &&
         task.page.links.length > 0
 
       // Older checkpoints cannot identify which pages were truncated.
-      var legacyCoverage = task.page && task.source.wiki.semantic && previous.exploration?.truncated &&
+      var legacyCoverage = task.page && (task.staged || task.source.wiki.semantic) && previous.exploration?.truncated &&
         (!previous.exploration.coverage || previous.exploration.coverage.legacy)
       if (!linksChanged && !legacyCoverage && !task.source.worker && task.revision && rows.length && !affected(previous, rows[0]) &&
           rows.every(o => !unresolved[o.id] && o.revision === task.revision && now() - o.observed < ttl && now() >= o.observed)) {
@@ -1860,6 +1870,17 @@ var MiniADiscovery = (function() {
   // Revalidate all cited documents before releasing a generation.
   function checkDocuments(policy, state, cfg) {
     checkEnrichment(policy)
+    if (policy.sources.some(s => s.stagedSource)) {
+      var stagedRefs = []
+      ;(state.previous || []).concat([state]).forEach(function(version) {
+        version.observations.forEach(function(o) {
+          if (o.staged) stagedRefs.push(o)
+          if (o.witness?.staged) stagedRefs.push(o.witness)
+        })
+        stagedRefs = stagedRefs.concat(version.exploration?.samples || [])
+      })
+      staged.verifyEvidence(cfg, policy, stagedRefs)
+    }
     policy.sources.forEach(function(source) {
       if (!source.document || !(state.previous || []).concat([state]).some(v => v.observations.some(o => o.source === source.id))) return
       if (source.studioImport) {
@@ -1878,6 +1899,7 @@ var MiniADiscovery = (function() {
     var pending
     var refs = version.observations.concat(version.observations.map(o => o.witness).filter(Boolean))
     if (version.exploration) refs = refs.concat(version.exploration.samples)
+    staged.verifyEvidence(cfg, policy, refs)
     refs.forEach(function(o) {
       if (!o.passage) return
       var key = JSON.stringify([o.page, o.revision, o.passage.pageId, o.passage.wikiId])
@@ -2189,7 +2211,7 @@ var MiniADiscovery = (function() {
       if (isDef(p.calls)) requireSafe(p.calls >= prior.calls && (!policy.requireApproval || p.calls <= prior.limit), "invalid_limit")
       requireSafe(!prior.reservation || prior.reservation.until < now(), "lease_active")
       requireSafe(prior.approval === p.approval, "approval_required")
-      if (!prior.approval && (!policy.sources.some(s => s.wiki) || policy.exploration && prior.reason !== "wiki_batch")) {
+      if (!prior.approval && (!policy.sources.some(s => s.wiki || s.stagedSource) || policy.exploration && prior.reason !== "wiki_batch")) {
         deadline = Math.min(deadline, prior.deadline)
       }
     }
@@ -2215,7 +2237,7 @@ var MiniADiscovery = (function() {
     })
     if (terms.length) plan.tasks.sort((a, b) => b.match - a.match)
     var tasks = acquisition.order(plan.tasks, focus)
-    var wikiTasks = tasks.filter(t => t.source.wiki)
+    var wikiTasks = tasks.filter(t => t.page)
     var wikiRevision = wikiTasks.length ? sha256(JSON.stringify(wikiTasks.map(t => key(t) + t.revision).sort())) : __
     if (savedEvidence) wikiRevision = savedEvidence.wikiRevision
     if (prior) requireSafe(prior.wikiRevision === wikiRevision, "wiki_refresh_required")
@@ -2226,12 +2248,21 @@ var MiniADiscovery = (function() {
     maintenance.rank(tasks, base)
     var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision) : { count: 0, observations: [], pending: tasks }
     if (p.reprocess) {
+      requireSafe(base.scope === policy.fingerprint, "scope_changed")
       reuse.count = base.exploration.samples.length
       reuse.observations = base.observations
     }
+    // A reused observation still has the coverage limits of its original read.
+    var reusedPartial
+    if (base && reuse.count && policy.sources.some(source => source.stagedSource)) {
+      var reusedFiles = new Set(reuse.observations.filter(o => o.staged).map(o => o.source + "/" + o.tool))
+      var partial = (base.reusedPartial || []).concat(base.rounds.filter(r => r.file && r.truncated)
+        .map(r => ({ source: r.source, tool: r.tool, file: r.file })))
+      reusedPartial = partial.filter(r => reusedFiles.has(r.source + "/" + r.tool))
+    }
     var byName = Object.create(null)
     tasks.forEach(t => byName[key(t)] = t)
-    if (policy.exploration && p.incremental && base.wikiRevision === wikiRevision &&
+    if (policy.exploration && p.incremental && base.scope === policy.fingerprint && base.wikiRevision === wikiRevision &&
         exploration.unchanged(base, plan, reuse, sources, goal, policy.freshSeconds)) {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
       return { ok: true, runId: id, status: "completed", reason: "unchanged", calls: 0, reused: reuse.count, traffic: plan.traffic }
@@ -2318,6 +2349,7 @@ var MiniADiscovery = (function() {
           budget: { workload: 0, responseBytes: 0, rows: 0, received: 0, childTokens: 0, childCost: 0 },
           corrections: corrections, freshSeconds: policy.freshSeconds, root: policy.root,
           wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint,
+          stagedDigests: staged.digests(policy), reusedPartial: reusedPartial,
           authorizationScope: policy.authorizationScope, queue: queue,
           exploration: investigation,
           cursor: 0, status: waiting ? "paused" : "running", calls: 0, limit: cap, failures: 0, rounds: [],
@@ -2507,7 +2539,7 @@ var MiniADiscovery = (function() {
         return result
       }
       var recoveryDelay = 0
-      var replies = batch[0].task.source.wiki ? batch.map(dispatch) : batch.length === 1 ? [dispatch(batch[0])] :
+      var replies = batch[0].task.page ? batch.map(dispatch) : batch.length === 1 ? [dispatch(batch[0])] :
         coordinator.manager(batch.length).runDiscoveryBatch(batch, dispatch)
       locked(policy, function() {
         var s = current()
@@ -2568,13 +2600,13 @@ var MiniADiscovery = (function() {
           s.budget.received += task.source.worker ? (reply.meter.sourceBytes || 0) : reply.meter.received
           maintenance.remember(s, policy, task, accepted)
           var after = documented(s)
-          s.rounds.push({ source: task.source.id, tool: task.rule.name, ok: accepted, checks: checks,
+          s.rounds.push({ source: task.source.id, tool: task.rule.name, file: task.staged?.path, truncated: task.staged ? task.truncated : __, ok: accepted, checks: checks,
             route: task.source.worker ? "remote" : "local", error: reply.error, claims: accepted ? reply.claims : __,
             added: s.observations.length - before, gained: Object.keys(after).filter(id => !known[id]).length,
             lost: Object.keys(known).filter(id => !after[id]).length })
           known = after
         })
-        if (!batch[0].task.source.wiki) coordinator.settle(win.ledger, token, outcomes)
+        if (!batch[0].task.page) coordinator.settle(win.ledger, token, outcomes)
         // Respect the source cooldown before a corrective decision, outside the writer lock.
         var first = batch[0].task
         if (first.adaptive && !outcomes[0].success && s.cursor < s.queue.length && s.calls < s.limit) {

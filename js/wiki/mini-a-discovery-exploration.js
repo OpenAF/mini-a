@@ -65,7 +65,7 @@ var MiniADiscoveryExploration = (function() {
     var sources = ids.map(function(id) {
       var source = policy.sources.find(item => item.id === id)
       check(source && !source.restriction, "invalid_sources")
-      var kind = source.wiki ? "wiki" : source.importSource ? "import" : source.document ? "document" : "MCP"
+      var kind = source.wiki ? "wiki" : source.stagedSource ? "staged" : source.importSource ? "import" : source.document ? "document" : "MCP"
       return { id: id, kind: kind, domain: source.domain, scope: source.wiki?.scope,
         tools: source.tools, writeCapable: source.writes }
     })
@@ -331,7 +331,7 @@ var MiniADiscoveryExploration = (function() {
     check(Object.keys(options).every(k => ["recipient", "tokens", "inputTokens", "outputTokens", "maxCostUsd"].includes(k)) &&
       policy.audience === "public" && !policy.planner && !policy.agent && !policy.assist && !policy.publish &&
       policy.sources.length && policy.sources.every(s => s.inventory === true &&
-        (s.wiki && s.wiki.semantic === true && !s.model || s.mcp)))
+        (s.wiki && s.wiki.semantic === true && !s.model || s.mcp || s.stagedSource)))
     if (isDef(options.tokens)) limit(options.tokens, 1048576)
     if (isDef(options.maxCostUsd)) {
       check(model.pricing, "model_pricing_required")
@@ -1248,7 +1248,7 @@ var MiniADiscoveryExploration = (function() {
     var reused = visible.length
     for (var i = cursor; i < phase.total && visible.length < 12; i++) {
       var sample = x.samples[i]
-      context.evidence.push({ id: i, source: sample.source, tool: sample.tool, page: sample.page, excerpt: sample.excerpt })
+      context.evidence.push({ id: i, source: sample.source, tool: sample.tool, page: sample.page || sample.staged?.path, excerpt: sample.excerpt })
       body.messages[1].content = JSON.stringify(context)
       if (af.fromString2Bytes(JSON.stringify(body)).length + 128 > model.inputTokens) {
         context.evidence.pop()
@@ -1363,7 +1363,8 @@ var MiniADiscoveryExploration = (function() {
       while (last + 1 < samples.length && samples[last + 1].request === current.request) last++
       if (first < last) {
         saved = context.savedResult = { source: current.source, tool: current.tool, first: first, last: last,
-          truncated: !!coverage(x).tools[current.request], nextOffset: null }
+          truncated: current.staged ? !!coverage(x).pages[pageCoverage(current.source, current.staged.path, current.revision)] :
+            !!coverage(x).tools[current.request], nextOffset: null }
         body.messages[0].content += ' savedResult gives the stored sample range. Only a window is visible. Do not fetch the list again. Use {"offset":N} with nextOffset for the next unread page or {"readresult":{"op":"grep","pattern":"literal"}} to locate text in it. Include claims on each page. A null nextOffset means all stored pages were shown.'
       }
     }
@@ -1372,6 +1373,31 @@ var MiniADiscoveryExploration = (function() {
     function fits() {
       body.messages[1].content = JSON.stringify(context)
       return af.fromString2Bytes(JSON.stringify(body)).length + 128 <= model.inputTokens
+    }
+    // Expose an index of already authorized excerpts. Model choices are offsets
+    // into the checkpoint, never filesystem paths or arbitrary expressions.
+    if (samples.some(s => s.staged)) {
+      var indexHint = ' stagedFiles lists [first offset, source, file, unseen passages]. Use {"offset":N} to inspect a file or passage, or {"readresult":{"op":"searchFiles","pattern":"literal"}} to locate related text across staged files.'
+      body.messages[0].content += indexHint
+      context.stagedFiles = []
+      var inspected = new Set(x.seen)
+      var groups = new Map()
+      samples.forEach(function(sample, i) {
+        if (!sample.staged) return
+        if (!groups.has(sample.revision)) groups.set(sample.revision, [i, sample.source, sample.staged.path, 0])
+        if (!inspected.has(i)) groups.get(sample.revision)[3]++
+      })
+      for (var entry of groups.values()) {
+        context.stagedFiles.push(entry)
+        if (!fits() || model.inputTokens - af.fromString2Bytes(JSON.stringify(body)).length < 1300) {
+          context.stagedFiles.pop()
+          break
+        }
+      }
+      if (!context.stagedFiles.length) {
+        delete context.stagedFiles
+        body.messages[0].content = body.messages[0].content.slice(0, -indexHint.length)
+      }
     }
     // Never use a write as a probe in broad exploration or background maintenance.
     var availableTools = task.tools.filter(t => available(t, state))
@@ -1594,8 +1620,17 @@ var MiniADiscoveryExploration = (function() {
     screenClaims(decision, result, state)
     if (isMap(decision.readresult)) {
       var read = decision.readresult
-      check(saved && read.op === "grep" && Object.keys(read).every(key => ["op", "pattern"].includes(key)), "invalid_decision")
-      var match = searchResult(samples, saved, read.pattern)
+      check(Object.keys(read).every(key => ["op", "pattern"].includes(key)) &&
+        isString(read.pattern) && read.pattern.trim().length && read.pattern.length <= 128, "invalid_decision")
+      var match
+      if (read.op === "searchFiles" && context.stagedFiles) {
+        var term = read.pattern.toLowerCase()
+        var hits = (s, i) => s.staged && unread(s, i) && s.excerpt.toLowerCase().includes(term)
+        match = samples.findIndex(hits)
+      } else {
+        check(saved && read.op === "grep", "invalid_decision")
+        match = searchResult(samples, saved, read.pattern)
+      }
       if (match >= 0) result.offset = match
       else result.gap = "No literal match in the saved result. Inspect another page or choose a different read."
     }
@@ -1698,14 +1733,14 @@ var MiniADiscoveryExploration = (function() {
   function begin(base, reuse, sources, tools, incremental, model) {
     var previous = base && base.exploration
     var history = previous && JSON.stringify(base.sources) === JSON.stringify(sources) ? previous.history : []
-    var samples = previous ? previous.samples.filter(s => s.page && reuse.observations.some(o =>
+    var samples = previous ? previous.samples.filter(s => (s.page || s.staged) && reuse.observations.some(o =>
       o.page === s.page && o.source === s.source && o.revision === s.revision)) : []
     var retained = []
     var entries = { pages: {}, tools: {} }
     var priorCoverage = previous && previous.coverage
     if (priorCoverage) {
       reuse.observations.forEach(function(o) {
-        var key = pageCoverage(o.source, o.page, o.revision)
+        var key = pageCoverage(o.source, o.staged?.path || o.page, o.revision)
         if (priorCoverage.pages[key]) entries.pages[key] = true
       })
     }

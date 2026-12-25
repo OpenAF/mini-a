@@ -244,17 +244,21 @@ MiniAIngestOutbound.youtube = function(video, lang, includeRetrieved) {
   var ch = String(cu.getHost()).toLowerCase()
   MiniAIngestAdapter.assert(String(cu.getScheme()) === "https" && (ch === "youtube.com" || /\.youtube\.com$/.test(ch)) && cu.getUserInfo() === null && cu.getPort() === -1 && String(cu.getPath()) === "/api/timedtext", 502, "bad_response", "YouTube returned an unexpected caption URL")
   var capUrl = sel.url.replace(/([?&])fmt=[^&]*&?/g, "$1").replace(/[?&]$/, ""); capUrl += (capUrl.indexOf("?") >= 0 ? "&" : "?") + "fmt=json3"
-  var caps = json(this.ok(this.request(capUrl, { sameHost: true }), "Captions"), "Captions"), lines = []
+  var caps = json(this.ok(this.request(capUrl, { sameHost: true }), "Captions"), "Captions"), lines = [], timings = []
   MiniAIngestAdapter.assert(isMap(caps) && isArray(caps.events), 502, "bad_response", "Invalid caption response")
   caps.events.forEach(function(e) {
     if (!isArray(e.segs)) return
     var text = e.segs.map(function(s) { return isString(s.utf8) ? s.utf8 : "" }).join("").replace(/\s+/g, " ").trim()
-    if (text) lines.push(text)
+    if (text) {
+      lines.push(text)
+      timings.push(isNumber(e.tStartMs) && e.tStartMs >= 0 ? e.tStartMs : null)
+    }
   })
   MiniAIngestAdapter.assert(lines.length, 422, "empty_conversion", "The selected caption track contains no text")
   var title = String(details.title || id).replace(/\s+/g, " ").trim()
   var md = "# " + title + "\n\nChannel: " + String(details.author || "").replace(/\s+/g, " ") + "\nSource: " + url + "\nCaptions: " + sel.language + " (" + sel.source + ")" + (includeRetrieved === false ? "" : "\nRetrieved: " + new Date().toISOString()) + "\n\n## Transcript\n\n" + lines.join("\n") + "\n"
-  return { name: "youtube-" + id + ".md", markdown: md, origin: url }
+  return { name: "youtube-" + id + ".md", markdown: md, origin: url,
+    captions: { video: id, language: sel.language, firstLine: md.split("\n").length - lines.length, timings: timings } }
 }
 
 // Permit operator-configured internal source origins alongside public HTTPS.

@@ -53,7 +53,7 @@ var MiniADiscoveryAcquisition = (function() {
   }
 
   // Never offer frontmatter, fenced examples or indented code as documented facts.
-  function reviewLines(data) {
+  function reviewLines(data, eligible) {
     var text = String(java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)))
     var lines = text.split(/\r?\n/)
     var header = lines[0].trim() === "---"
@@ -78,6 +78,7 @@ var MiniADiscoveryAcquisition = (function() {
         return
       }
       if (/^(?: {4}|\t)/.test(value)) return
+      if (eligible) eligible.add(i + 1)
       var claim = statement(value)
       if (claim) choices.push({ line: i + 1, claim: claim })
     })

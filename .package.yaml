@@ -350,6 +350,7 @@ files:
 - js/wiki/mini-a-discovery-planner.js
 - js/wiki/mini-a-discovery-policy.js
 - js/wiki/mini-a-discovery-profile.js
+- js/wiki/mini-a-discovery-staged.js
 - js/wiki/mini-a-discovery-tasks.js
 - js/wiki/mini-a-discovery.js
 - js/wiki/mini-a-graph-connectivity.js
@@ -367,6 +368,7 @@ files:
 - js/wiki/mini-a-mcp-wiki.js
 - js/wiki/mini-a-office-parts.js
 - js/wiki/mini-a-source-links.js
+- js/wiki/mini-a-source-reader.js
 - js/wiki/mini-a-wiki-embeddings.js
 - js/wiki/mini-a-wiki-export.js
 - js/wiki/mini-a-wiki-folders.js

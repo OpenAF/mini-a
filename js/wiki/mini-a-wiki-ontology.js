@@ -1693,7 +1693,7 @@ var MiniAWikiOntology = (function() {
       if (ids.length <= 5 && citations.every(o => o)) {
         out.citations = citations.map(function(o) {
           return { id: o.id, runId: o.runId, source: o.source, page: o.page, line: o.line,
-            revision: o.revision, passage: o.passage, tool: o.tool }
+            revision: o.revision, passage: o.passage, staged: o.staged, tool: o.tool }
         })
         out.claims = proof.claims.map(c => resolvedEdge(data, c))
         out.answer = out.status === "disputed" ? "Conflicting evidence. The relationship is unresolved." :

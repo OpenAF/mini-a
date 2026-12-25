@@ -248,10 +248,10 @@ WikiStudioServer.prototype.dispatch = function(req) {
     if (p.length === 6 && p[4] === "discovery" && p[5] === "profile" && req.method === "POST") {
       WikiStudio.authorize(role, "admin")
       this.registry.verify(w)
-      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content", "connection", "defaults", "review", "confirmWrites"])
-      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback", "catalog", "saveDefaults"].includes(body.action),
+      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content", "connection", "defaults", "review", "confirmWrites", "selection"])
+      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback", "catalog", "saveDefaults", "stagePreview", "stagePrepare"].includes(body.action),
         403, "disabled", "Managed Discovery requires wikidiscoverydir")
-      if (["save", "rollback", "catalog", "saveDefaults"].includes(body.action)) {
+      if (["save", "rollback", "catalog", "saveDefaults", "stagePreview", "stagePrepare"].includes(body.action)) {
         WikiStudio.authorize(role, "admin", w)
         this.assertIdle(w.id, false)
       }
@@ -283,6 +283,14 @@ WikiStudioServer.prototype.dispatch = function(req) {
         }
         var code = e.discoveryCode || "profile_unavailable"
         var hints = {
+          staged_revision_unavailable: "Reload the source library and select a retained revision.",
+          staged_revision_changed: "The source changed. Preview the current revision again.",
+          staged_file_changed: "The staged bytes changed. Stage a new revision.",
+          staged_extraction_failed: "Check document format, installed extractors and selected includes. Try a smaller selection.",
+          extracted_limit: "Select fewer files or reduce the input size.",
+          vision_model_required: "Configure a vision model or set vision calls to zero.",
+          vision_consent_required: "Preview the vision recipient and approve it again.",
+          invalid_staged_source: "Select a retained source with a public profile and disable automatic publication.",
           invalid_defaults: "Select up to 64 distinct tools. A read-only account cannot authorize writes.",
           write_confirmation_required: "Confirm the selected automatic writes before saving.",
           read_restriction_required: "Review the read-only Discovery settings for this MCP connection.",

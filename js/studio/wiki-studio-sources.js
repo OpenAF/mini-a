@@ -273,6 +273,7 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
         source.remote = remote
         source.origin = remote.spec.origin
       }
+      if (fetched && fetched.captions) source.captions = fetched.captions
       if (filter.values.length) source.excludeRegex = filter.values
       if (adhoc) source.adhoc = true
       WikiStudio.atomic(dir + "/sealed.json", { wikiId: w.id, sourceId: source.id, checksum: source.inventoryChecksum })
@@ -336,6 +337,7 @@ WikiStudioServer.prototype.sourcePurge = function(w, record) {
 WikiStudioServer.publicSource = function(s) {
   var out = JSON.parse(JSON.stringify(s))
   delete out.staging
+  delete out.captions
   if (out.remote) {
     var path = Object.keys(out.files).filter(function(file) { return /\.(md|adoc|asciidoc|asc|txt|pdf|docx?)$/i.test(file) })[0]
     if (path) out.remote.example = __miniASourceLinkRender(__miniASourceLinkRecord(out.remote.spec, path, out.remote.links, out.id))

@@ -397,6 +397,13 @@ empty-source destructive authorization is not exposed. No force-overwrite option
 is exposed. Ingestion recovery list/resume/discard is available through the
 ingestions endpoint with `action` and optional `recoveryId`; discard is not rollback.
 
+### Explore a staged revision
+
+Choose **Explore with Discovery** in the source library or immediately after
+staging. Select files and review the public evidence scope before preparing
+the snapshot. This works before the first import. See [staged Discovery,
+limits and revision history](WIKI-DISCOVERY.md#investigate-staged-files-before-import).
+
 ### Import an MCP tool result
 
 In **Import → Add source**, choose **MCP tool call**. Studio lists the connections supplied with `mcp=` and servers from enabled Mini-A plugins. For example, start Studio with `mcp='(id:math,type:ojob,options:(job:mcps/mcp-math.yaml))'`. The picker shows the configured name, job filename or another connection hint. Selecting a connection adds its advertised server title or name when available. Give connections stable IDs so saved sources can find them after a configuration change.

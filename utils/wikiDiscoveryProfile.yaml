@@ -10,6 +10,10 @@ help:
   - name: wikiroot
     desc: Existing local wiki directory the profile governs
     mandatory: true
+  - name: staged
+    desc: Preview a Studio selection (JSON or SLON). Set confirm=true to prepare and print its pinned grant.
+  - name: confirm
+    desc: Prepare an explicitly selected staged revision
   - name: store
     desc: Discovery state directory outside the wiki (created rwx------ when its parent exists; default under ~/.openaf-mini-a/discovery)
   - name: out
@@ -37,6 +41,17 @@ jobs:
 
     // Print a sample when no output file is named; otherwise write it safely.
     var root = String(new java.io.File(String(args.wikiroot)).getCanonicalPath())
+    // Resolve only files from the registered Studio wiki.
+    if (isDef(args.staged)) {
+      loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+      loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+      var selection = isMap(args.staged) ? args.staged : af.fromJSSLON(args.staged)
+      var confirm = toBoolean(args.confirm) === true
+      var result = MiniADiscoveryStaged.manage({ root: root, access: "rw", fileallow: args.fileallow },
+        { action: confirm ? "stagePrepare" : "stagePreview", selection: selection, confirm: confirm })
+      print(JSON.stringify(result, null, 2))
+      return
+    }
     var suggested = MiniADiscoveryProfile.suggest(root)
     if (isUnDef(args.out) || String(args.out) === "") {
       var sample = MiniADiscoveryProfile.sample({ root: root, store: args.store, audience: args.audience, format: args.format })

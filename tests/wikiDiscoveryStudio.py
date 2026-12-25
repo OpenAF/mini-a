@@ -351,7 +351,8 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
         manual = wikiStudioOntology.seed(profile, server)
     token = os.urandom(24).hex()
     env = dict(os.environ, STUDIO_TOKEN=token, MINIA_DISCOVERY_PROFILE=str(profile))
-    managed = os.getenv("DISCOVERY_MANAGED_TEST")
+    staged = os.getenv("DISCOVERY_STAGED_TEST")
+    managed = staged or os.getenv("DISCOVERY_MANAGED_TEST")
     launch = []
     if managed:
         from wikiDiscoveryAutonomous import connections
@@ -420,7 +421,7 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
         env["OAF_MODEL"] = json.dumps(dict(type="openai", model="studio-main", key="fake-studio-secret",
             url=f"http://127.0.0.1:{server.server_port}/v1", pricing=dict(input_per_million=2, output_per_million=4)))
         env["OAF_LC_MODEL"] = json.dumps(dict(type="ollama", model="studio-lc", url=f"http://127.0.0.1:{server.server_port}"))
-        if os.getenv("DISCOVERY_NO_MODEL_TEST"):
+        if staged or os.getenv("DISCOVERY_NO_MODEL_TEST"):
             for key in ("OAF_MODEL", "OAF_LC_MODEL", "MINIA_DISCOVERY_WIKI_MODEL"):
                 del env[key]
     with socket.socket() as sock:
@@ -445,16 +446,17 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             id="fixture", name="Fixture", root=str(profile.parent/"wiki"), access="rw")).encode(),
             {"Authorization": "Bearer "+token, "Content-Type": "application/json"})
         urllib.request.urlopen(request).close()
-        if imports:
+        if imports or staged:
             def api(path, body=None, headers=None):
                 data = body if isinstance(body, bytes) else json.dumps(body).encode() if body else None
                 req = urllib.request.Request(url+"api/v1/"+path, data, headers or {"Content-Type": "application/json"})
                 req.add_header("Authorization", "Bearer "+token)
                 return json.load(urllib.request.urlopen(req, timeout=15))
 
-            settings = api("wikis/fixture/discovery/policy", {"params": {}})
-            assert settings["ok"] and settings["control"], settings
-            assert api("wikis/fixture")["discoveryImports"] == [{"id": "manual", "sourceId": "guide"}]
+            if imports:
+                settings = api("wikis/fixture/discovery/policy", {"params": {}})
+                assert settings["ok"] and settings["control"], settings
+                assert api("wikis/fixture")["discoveryImports"] == [{"id": "manual", "sourceId": "guide"}]
             upload = str(uuid.uuid4())
             guide = (b"# Order processing\n\nInvoice maps to Orders.\n\nReview precedes Payment.\n\n"
                      b"Payment may require verification.\n\n```\nFake maps to Example.\n```\n")
@@ -473,9 +475,14 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
                 assert completed["status"] == "completed", completed["status"]
                 return completed
 
+            if staged:
+                before = {f: f.read_bytes() for f in (root/"wiki").rglob("*.md")}
+                subprocess.run(["node", str(base/"tests/wikiDiscoveryStagedStudio.js")], check=True, env=env, timeout=70)
+                assert before == {f: f.read_bytes() for f in (root/"wiki").rglob("*.md")}
             completed = ingest(upload)
             imported = root/"wiki"/completed["result"]["written"][0]
             original = imported.read_bytes()
+        if imports:
             review = "wikis/fixture/discovery/import"
             base_params = dict(sourceId="guide", revision=upload, id="manual")
             pages = api(review, dict(params=base_params))["pages"]
@@ -499,7 +506,21 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
                     assert error.code == status, error.code
             rejected = api(review, dict(params=dict(params, selection=invalid), confirm=True))
             assert rejected.get("error") == "invalid_review" and not list((root/"state").glob("*.import")), rejected
-        if managed:
+        if staged:
+            runs = api("wikis/fixture/discovery/runs", dict(params={}))
+            params = dict(runId=runs["runs"][0]["runId"], view="ontology")
+            query = "wikis/fixture/discovery/query"
+            result = api(query, dict(params=params))
+            page = "doc:" + imported.relative_to(root/"wiki").as_posix()
+            linked = {x["evidence"] for x in result["links"]
+                      if x.get("job") == completed["id"] and x["document"] == page}
+            assert linked and not server.trace, result.keys()
+            imported.write_bytes(original + b"\nEdited after import\n")
+            edited = api(query, dict(params=params))
+            assert not any(x.get("job") == completed["id"] for x in edited["links"])
+            assert linked <= {o["id"] for o in edited["evidence"] if o.get("staged")}
+            print("Staged citation, import and edited page checks passed")
+        elif managed:
             subprocess.run(["node", str(base/"tests/wikiDiscoveryManagedStudio.js")], check=True, env=env, timeout=70)
             if not os.getenv("DISCOVERY_NO_MODEL_TEST"):
                 assert [[s["id"] for s in items] for items in server.suggestions] == [["reef"], ["current-wiki", "reef"], ["current-wiki", "reef"]]

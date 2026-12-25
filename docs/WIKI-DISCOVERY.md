@@ -726,6 +726,117 @@ Wall time can exceed the deadline during I/O and cleanup. No client-side
 guarantee can terminate a remote workload. Failed calls consume reservations.
 There is no automatic replay of a source call. Keep one stable store per wiki.
 
+### Investigate staged files before import
+
+Use **Import → Source library → Explore with Discovery** or **Discovery →
+Configure → Add source → Staged source**. **Prepare new source** opens the
+same Studio acquisition form inside the editor. A sealed upload, extracted
+ZIP, directory snapshot, web page, caption track, S3 or Browse snapshot, or
+captured MCP result can supply evidence. Discovery reads the staged bytes
+locally. Repeating an investigation does not call the original tool or fetch
+the origin again.
+
+1. Choose a registration and revision. Enter exact relative files or folder
+   prefixes and optional exclusions and extensions. An empty include list
+   selects the eligible inventory. **Preview evidence** lists files in path
+   order and reports exclusions and deferrals. Uncheck any files to omit.
+2. Check the release and recipient permissions. For an ad-hoc upload,
+   **Keep this ad-hoc source** retains it in the source library after import.
+   **Prepare selected files** extracts text and stores a private snapshot
+   under the sealed revision. It can run independently of a wiki import.
+3. Validate and save the public profile with automatic publication disabled.
+   Remove **Current wiki** for a staged-only run. For mixed investigations,
+   select a semantic current wiki and authorized MCP tools and approve the
+   exploration model. The same source is available in **WikiMan →
+   Discovery setup → Sources**. Session-scoped MCP profiles exclude staged
+   files.
+4. Preview sources and start a run with a blank or directed goal. Review
+   **Findings** and **Ontology**. Staged claims begin as candidates.
+   Deterministic reads identify headings and explicit statements. Autonomous
+   exploration can browse saved excerpts, search for literal text across files
+   and compare passages with other authorized evidence.
+5. Import separately when ready. A successful Studio write associates the
+   source path with the resulting page and job. The graph offers that link
+   while the page bytes still match. The citation continues to identify the
+   original staged passage.
+
+Each selection allows up to 50 files, 8 MiB per file, 32 MiB of input and
+4 MiB of extracted UTF-8 text. Lower limits in **Advanced options**.
+Preparation is sequential. Reduce the selection if extraction exceeds the
+limit. Include AsciiDoc dependencies explicitly. Only selected files can
+supply includes. Office, PDF and RTF use Tika. Supported structured formats
+use the installed oafp. A failed conversion stops preparation.
+
+Vision defaults to zero calls. Set a ceiling of 1–8 and approve the displayed
+recipient to describe images during preparation. This separate preparation
+budget applies before run-level model limits. Successful image descriptions
+are cached by revision, input digest, model settings and prompt. Recheck
+the displayed recipient after changing the model configuration.
+
+Each file contributes up to 32 contiguous excerpts of at most 800 characters.
+Deterministic reads accept up to 16 headings and 100 statements per file.
+They skip frontmatter, fenced examples and indented code. The run flags
+partial coverage when it reaches these limits and omits evidence, including
+when a later refresh reuses a partially read file. Review the file rounds
+and the existing run-wide sample, call and token limits. Citations contain
+the source ID, revision, relative path, original and extracted hashes, line
+range, character bounds and passage hash. Converted documents use extracted
+text coordinates. New caption snapshots retain timing when provided. MCP
+snapshots identify the captured tool and projection. An image description
+cites the generated text. No original PDF page, cell or timestamp is inferred
+from flattened text.
+
+**Review latest revision** compares the new selection with the pinned one.
+Choose **Keep previous selections authorized** to preserve access to the
+earlier evidence and allow incremental refresh. Save the profile, then refresh
+the completed run with `incremental=true`. Unchanged files may reuse the prior
+citation. The previous grant must reproduce the complete old policy, including
+the model and MCP permissions. Other policy changes require a new run.
+Up to eight preceding selections can be retained. Leaving retention unchecked
+when preparing the same selection drops older grants from the new profile.
+Validation and rollback check both the snapshot and the selected files.
+Removing the registration,
+losing a sealed revision or changing its bytes can invalidate historical reads.
+Deleting a registration also removes its retained upload snapshots.
+
+#### Prepare a selection from the CLI
+
+List the registrations for the trusted Studio home and wiki ID using JSON
+or SLON. Use canonical server paths.
+
+```sh
+ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main \
+  staged='{"home":"/data/studio","wikiId":"main"}'
+ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main \
+  staged='(home: "/data/studio", wikiId: "main")'
+```
+
+Copy the returned source ID, revision and inventory checksum into the
+selection. Preview it first and add `confirm=true` to prepare it.
+
+```sh
+ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main \
+  staged='{"home":"/data/studio","wikiId":"main","sourceId":"guide","revision":"<uuid>","inventory":"<sha256>","include":["docs"],"formats":["md","txt"],"maxFiles":10}'
+ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main \
+  staged='(home: "/data/studio", wikiId: "main", sourceId: "guide", revision: "<uuid>", inventory: "<sha256>", include: ["docs"], formats: ["md" | "txt"], maxFiles: 10)' confirm=true
+```
+
+Add the returned `stagedSource` object to a source with `id`, `domain`,
+`inventory: true` and `publicRelease: true`. Keep the profile outside the wiki.
+Use `keep: true` for an ad-hoc registration. For vision, include `visionCalls`
+and copy the preview's `vision.recipient` to `recipient` after review.
+For a comparison, pass the previous `stagedSource` as `previous` and set
+`retainPrevious: true` to continue authorizing it. Studio administrators
+can use the same `selection` object with the managed profile actions
+`stagePreview` and `stagePrepare`. Studio supplies the home and wiki binding.
+
+Run `python3 -B tests/wikiDiscoveryStaged.py` with OpenAF and loopback
+access for the disposable source, scripted model and revision checks.
+With Playwright and local Chrome, run
+`DISCOVERY_STAGED_TEST=1 python3 -B tests/wikiDiscoveryStudio.py`
+to verify the picker, pre-import evidence and link removal after a page edit.
+
+
 ### Review a Studio import
 
 Studio can use an existing imported Markdown page as evidence without

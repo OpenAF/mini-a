@@ -218,7 +218,7 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
     var rates = model.pricing
     self.show(rates ? "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output" :
       "Cost unknown. Call, time and token limits apply. Configure pricing to enforce a USD limit.")
-    if (!self.yes("Share the goal, selected public wiki excerpts, tool schemas and results with " + model.label + "?")) throw new Error("cancelled")
+    if (!self.yes("Share the goal, selected public wiki and staged file excerpts, tool schemas and results with " + model.label + "?")) throw new Error("cancelled")
     draft.exploration = Object.assign({}, draft.exploration, { recipient: model.recipient })
     if (model.role === "gateway") {
       delete draft.exploration.inputTokens
@@ -259,9 +259,41 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
     }
   }
 
+  // Prepare a bounded selection before changing the draft.
+  function stagedSource(previous) {
+    var selection = { home: self.input("Studio home", previous?.home), wikiId: self.input("Studio wiki ID", previous?.wikiId) }
+    var entries = service.manage(cfg, { action: "stagePreview", selection: selection }).sources
+    if (!entries.length) throw new Error("Stage a source in Studio first.")
+    var entry = entries[pick("Staged revision", entries.map(item => item.name + " · " + item.sourceId + " · " + item.revision))]
+    Object.assign(selection, { sourceId: entry.sourceId, revision: entry.revision, inventory: entry.inventory })
+    if (previous && previous.sourceId === entry.sourceId && previous.home === selection.home &&
+        previous.wikiId === selection.wikiId) selection.previous = previous
+    selection.include = paths("Files or folders", [])
+    selection.exclude = paths("Exclude", [])
+    selection.formats = paths("File extensions", [])
+    selection.maxFiles = Number(self.input("Maximum files", "50"))
+    selection.visionCalls = Number(self.input("Vision calls during preparation", "0"))
+    var plan = service.manage(cfg, { action: "stagePreview", selection: selection })
+    self.show(plan)
+    if (!plan.files.length) throw new Error("No eligible files. Adjust the selection.")
+    if (entry.adhoc) {
+      selection.keep = self.yes("Keep this ad-hoc source in the library for Discovery?")
+      if (!selection.keep) throw new Error("cancelled")
+    }
+    if (plan.vision) {
+      if (!self.yes("Send up to " + plan.visionCalls + " images to " + plan.vision.label + " now? Provider charges may apply.")) throw new Error("cancelled")
+      selection.recipient = plan.vision.recipient
+    }
+    if (selection.previous) selection.retainPrevious = self.yes("Keep previous selections authorized for history and incremental refresh?")
+    if (!self.yes("Prepare these files for public Discovery and any approved exploration model?")) throw new Error("cancelled")
+    var prepared = service.manage(cfg, { action: "stagePrepare", selection: selection, confirm: true })
+    self.show(prepared.delta)
+    return prepared.stagedSource
+  }
+
   // Commit a source to the draft only after every prompt succeeds.
   function source() {
-    var labels = ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import", "Existing MCP connection"]
+    var labels = ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import", "Existing MCP connection", "Staged source"]
     var index = pick("Sources", draft.sources.map(s => "Edit " + (s.id || s)).concat(["Add source"]))
     var s = clone(draft.sources[index] || {})
     if (index < draft.sources.length && pick("Source", ["Edit", "Remove"]) === 1) {
@@ -269,7 +301,7 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
       return
     }
     var kind = index === draft.sources.length ? pick("Add source", labels) :
-      isString(s) ? 1 : s.wiki ? 0 : s.document ? 2 : s.mcp ? 4 : 3
+      isString(s) ? 1 : s.wiki ? 0 : s.document ? 2 : s.mcp ? 4 : s.stagedSource ? 5 : 3
     if (kind === 4) return selectConnection(index, s)
     if (kind === 1) {
       draft.sources[index] = self.input("Approved connection ID", isString(s) ? s : "")
@@ -291,7 +323,10 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
     } else {
       s.publicRelease = draft.audience === "public"
       if (!s.publicRelease) s.ownerRelease = true
-      if (kind === 2) {
+      if (kind === 5) {
+        if (!s.publicRelease || draft.publish) throw new Error("Use a public profile with automatic publication disabled.")
+        s.stagedSource = stagedSource(s.stagedSource)
+      } else if (kind === 2) {
         var doc = s.document || {}
         doc.path = self.input("Absolute wiki page path", doc.path || draft.root + "/")
         doc.sha256 = self.input("Reviewed SHA-256", doc.sha256)

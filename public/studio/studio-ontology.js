@@ -2008,10 +2008,10 @@ function ontologyView(content, pane) {
           if (!o) return el("p", "Observation unavailable.", inspector)
           var card = el("div", undefined, inspector)
           card.className = "onto-citation"
-          el("strong", o.page || o.source + " / " + o.tool, card)
+          el("strong", o.staged ? stagedCitation(o) : o.page || o.source + " / " + o.tool, card)
           if (o.excerpt) el("pre", o.excerpt, card)
           if (o.witness) {
-            el("strong", o.witness.page || o.witness.source + " / " + o.witness.tool, card)
+            el("strong", o.witness.staged ? stagedCitation(o.witness) : o.witness.page || o.witness.source + " / " + o.witness.tool, card)
             el("pre", o.witness.excerpt, card)
           }
           // Match each observation independently, including opposing and cross-source evidence.

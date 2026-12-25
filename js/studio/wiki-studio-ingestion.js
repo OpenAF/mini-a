@@ -200,6 +200,16 @@ WikiStudioServer.prototype.sourceUpdateRun = function(w, job, result) {
       return true
     }
 
+    // Keep associations alongside the sealed revision, independent of later updates.
+    if (!p.dryrun && result.ok && isArray(result.sourcePages) && result.sourcePages.length) {
+      var file = self.config.home + "/sources/uploads/" + record.revision + "/discovery-pages.json"
+      var pages = WikiStudio.json(file, {})
+      result.sourcePages.forEach(function(entry) {
+        if (!Object.prototype.hasOwnProperty.call(record.files, entry.path)) return
+        pages[sha256(entry.path)] = { page: entry.page, hash: entry.hash, job: job.id }
+      })
+      WikiStudio.atomic(file, pages)
+    }
     record.lastRun = job.id
     record.lastStatus = result.status === "cancelled" ? "cancelled" : result.ok === false ? "failed" : p.dryrun ? "previewed" : skipped ? "partially-imported" : "ingested"
     record.lastInventoryChecksum = p.inventoryChecksum

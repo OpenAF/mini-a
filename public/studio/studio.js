@@ -1431,7 +1431,7 @@ async function showView(name, content, pane, path) {
   }
   if (name === "Ontology" && (currentWiki.discovery || currentWiki.ontology)) return ontologyView(content, pane)
   if (name === "Discovery" && currentWiki.discoveryManaged) {
-    discoveryEditor(currentWiki, content)
+    discoveryEditor(currentWiki, content, pane?.startsWith("staged/") ? pane.slice(7) : undefined)
     if (!currentWiki.discovery && !currentWiki.investigations) return
   }
   if (name === "Discovery" && currentWiki.investigations) {
@@ -1535,7 +1535,15 @@ var DISCOVERY_ERRORS = {
   unsupported_policy: "The profile has keys Discovery does not support."
 }
 // Keep one draft per mounted editor, including fields only exposed in Advanced.
-async function discoveryEditor(wiki, host) {
+function stagedCitation(ref) {
+  var cite = ref.staged
+  if (!cite) return ref.page || ref.source + " / " + ref.tool
+  var range = cite.line === cite.lastLine ? cite.line : cite.line + "–" + cite.lastLine
+  return cite.sourceId + " / " + cite.path + " · " + cite.kind + " " + range + " · " + cite.revision.slice(0, 10)
+}
+
+// Edit the managed profile and optionally open a selection from Import.
+async function discoveryEditor(wiki, host, stagedId) {
   var panel = el("section", undefined, host)
   panel.className = "discovery-settings discovery-editor"
   var title = el("p", "Loading Discovery profile…", panel)
@@ -1557,7 +1565,7 @@ async function discoveryEditor(wiki, host) {
   title.className = "discovery-profile-status"
   var toggle = el("disclosure", undefined, panel)
   el("disclosure-toggle", "Configure", toggle)
-  toggle.open = !initial.active || activeView === "Settings"
+  toggle.open = !!stagedId || !initial.active || activeView === "Settings"
   var form = el("fieldset", undefined, toggle)
   var general = el("div", undefined, form)
   el("h4", "General", general)
@@ -1662,7 +1670,7 @@ async function discoveryEditor(wiki, host) {
         var saved = models.findIndex(m => m.recipient === draft.exploration?.recipient)
         var selector = field(box, "Exploration model", models.map(m => m.label))
         selector.selectedIndex = Math.max(0, saved)
-        consent = check(box, "Share selected wiki excerpts, the goal and authorized tool metadata and results with the selected model")
+        consent = check(box, "Share selected wiki excerpts, staged file excerpts, the goal and authorized tool metadata and results with the selected model")
         consent.checked = saved >= 0
         var budget = el("div", undefined, box)
         var prior = draft.exploration || {}
@@ -1968,6 +1976,118 @@ async function discoveryEditor(wiki, host) {
     }
   }
 
+  // Resolve a retained revision before editing the profile. No origin is contacted.
+  async function stagedPicker(parent, preferred, replacing) {
+    var box = el("section", undefined, parent)
+    box.className = "discovery-settings"
+    var message = el("p", "Loading staged revisions…", box)
+    message.setAttribute("role", "status")
+    var ready = () => active() && box.isConnected
+    button(box, "Cancel", () => box.remove())
+    try {
+      var result = await request({ action: "stagePreview" })
+      if (!ready()) return
+      var items = result.sources.filter(s => !preferred || s.sourceId === preferred)
+      if (!items.length) {
+        message.textContent = preferred ? "This registration is unavailable. Check the source library." : "Stage a source in Import first."
+        return
+      }
+      message.textContent = "Select the files to release as public evidence. Empty filters include the whole eligible collection."
+      var controls = el("fieldset", undefined, box)
+      var choice = field(controls, "Staged revision", items.map(s => s.name + " · " + s.sourceId + " · " + s.revision.slice(0, 8)))
+      var include = field(controls, "Files or folders, comma separated")
+      var exclude = field(controls, "Excluded paths, comma separated")
+      var formats = field(controls, "Extensions, comma separated")
+      var limits = advancedOptions(controls)
+      var values = {}
+      function ceiling(key, label, maximum, initial) {
+        var input = field(limits, label, null, String(initial))
+        input.type = "number"
+        input.min = key === "visionCalls" ? "0" : "1"
+        input.max = String(maximum)
+        values[key] = input
+      }
+      ceiling("maxFiles", "Files", 50, 50)
+      ceiling("maxFileBytes", "Bytes per file", 8388608, 8388608)
+      ceiling("maxTotalBytes", "Total input bytes", 33554432, 33554432)
+      ceiling("maxExtractedBytes", "Extracted bytes", 4194304, 4194304)
+      ceiling("visionCalls", "Vision calls during preparation", 8, 0)
+      var preview = el("div", undefined, box)
+      var sequence = 0
+      controls.oninput = function() {
+        sequence++
+        preview.replaceChildren()
+      }
+      var parts = input => input.value.split(",").map(s => s.trim()).filter(Boolean)
+      button(controls, "Preview evidence", async function() {
+        if (!form.reportValidity()) return
+        var item = items[choice.selectedIndex]
+        var selection = { sourceId: item.sourceId, revision: item.revision, inventory: item.inventory,
+          include: parts(include), exclude: parts(exclude), formats: parts(formats).map(s => s.toLowerCase()) }
+        Object.keys(values).forEach(key => { selection[key] = Number(values[key].value) })
+        if (replacing) selection.previous = replacing.stagedSource
+        var current = ++sequence
+        preview.replaceChildren()
+        message.textContent = "Checking selection…"
+        try {
+          var plan = await request({ action: "stagePreview", selection })
+          if (!ready() || sequence !== current) return
+          message.textContent = plan.files.length + " eligible · " + plan.bytes + " bytes · " + plan.excluded + " excluded · " + plan.deferred.length + " deferred"
+          var selected = []
+          plan.files.forEach(function(file) {
+            var input = check(preview, file.path + " · " + file.size + " bytes")
+            input.checked = true
+            selected.push({ input, path: file.path })
+          })
+          if (plan.deferred.length) technical(plan.deferred, preview, "Deferred files")
+          if (!selected.length) return
+          var retain = replacing && check(preview, "Keep previous selections authorized for history and incremental refresh")
+          var keep = item.adhoc && check(preview, "Keep this ad-hoc source in the library for Discovery")
+          var vision = plan.vision && check(preview, "Send up to " + plan.visionCalls + " images to " + plan.vision.label + " during preparation. Provider charges may apply.")
+          var approve = check(preview, "Allow the selected files as public Discovery evidence" +
+            (draft.exploration ? " and share excerpts with the approved exploration model" : ""))
+          button(preview, "Prepare selected files", async function() {
+            if (form.disabled || !ready()) return
+            var paths = selected.filter(entry => entry.input.checked).map(entry => entry.path)
+            if (!paths.length || !approve.checked || keep && !keep.checked || vision && paths.some(path => /\.(png|jpe?g)$/i.test(path)) && !vision.checked) {
+              message.textContent = "Select files and confirm the applicable permissions."
+              return
+            }
+            form.disabled = true
+            message.textContent = "Preparing evidence…"
+            try {
+              var prepared = await request({ action: "stagePrepare", confirm: true, selection: {
+                ...selection, include: paths, keep: !!keep, retainPrevious: !!retain?.checked, recipient: plan.vision?.recipient
+              } })
+              if (!ready() || sequence !== current) return
+              if (replacing) replacing.stagedSource = prepared.stagedSource
+              else {
+                var number = draft.sources.length + 1
+                while (draft.sources.some(s => s.id === "staged-" + number)) number++
+                draft.sources.push({ id: "staged-" + number, domain: "wiki", inventory: true,
+                  publicRelease: true, stagedSource: prepared.stagedSource })
+              }
+              render()
+              sync()
+              status.textContent = prepared.count + (prepared.count === 1 ? " file prepared." : " files prepared.") +
+                (prepared.stagedSource.previous ? " Save the profile, then refresh evidence." : " Validate and save the profile, then start a new run.")
+              technical(prepared.delta, comparison, "Selection changes")
+            } catch (error) {
+              if (ready()) message.textContent = error.message
+            } finally {
+              form.disabled = false
+            }
+          }, "graph")
+        } catch (error) {
+          if (ready() && current === sequence) message.textContent = error.message
+        }
+      }, "search")
+    } catch (error) {
+      if (ready()) message.textContent = error.message
+    }
+  }
+
+
   // Show only controls relevant to each selected source.
   function render() {
     publication.checked = draft.publish === true
@@ -1980,7 +2100,7 @@ async function discoveryEditor(wiki, host) {
       var card = el("section", undefined, sources)
       card.className = "discovery-settings"
       var bar = row(card)
-      el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : "MCP template catalog", bar)
+      el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : s.stagedSource ? "Staged source" : "MCP template catalog", bar)
       button(bar, "Remove", function() {
         draft.sources.splice(draft.sources.indexOf(s), 1)
         render()
@@ -2035,6 +2155,10 @@ async function discoveryEditor(wiki, host) {
         bind(checks, "Internal links", s.wiki, "links", null, true)
         bind(checks, "Explicit statements", s.wiki, "statements", null, true)
         if (!draft.exploration) bind(checks, "Discover topics and Graph V2 concepts", s.wiki, "semantic", null, false)
+      } else if (s.stagedSource) {
+        var grant = s.stagedSource
+        el("p", grant.sourceId + " · " + grant.revision, card)
+        button(card, "Review latest revision", () => stagedPicker(card, grant.sourceId, s))
       } else if (s.document) {
         bind(fields, "Absolute server page path", s.document, "path")
         bind(fields, "SHA-256", s.document, "sha256")
@@ -2043,12 +2167,22 @@ async function discoveryEditor(wiki, host) {
       } else if (s.studioImport) bind(fields, "Registered source ID", s.studioImport, "sourceId")
     })
     var add = row(sources)
-    var type = field(add, "Add source", ["Current wiki", "Reviewed document", "Studio import"])
+    var type = field(add, "Add source", ["Current wiki", "Reviewed document", "Studio import", "Staged source"])
     ;(initial.catalogIds || []).forEach(function(id) {
       if (!draft.sources.includes(id)) el("option", "Template catalog · " + id, type).value = "template-" + id
     })
+    if (wiki.access === "rw") button(add, "Prepare new source", async function() {
+      var container = el("div", undefined, sources)
+      button(container, "Close preparation", () => container.remove())
+      await sourcesView(el("div", undefined, container), function(source) {
+        if (!active() || !container.isConnected) return
+        container.remove()
+        stagedPicker(sources, source.id)
+      })
+    })
     explore(sources, type)
     button(add, "Add", function() {
+      if (type.value === "Staged source") return stagedPicker(sources)
       if (type.value.startsWith("mcp-")) return type.openMcp(Number(type.value.slice(4)))
       var s = { id: "source-" + (draft.sources.length + 1), domain: "wiki", inventory: true }
       if (type.selectedIndex === 0) s.wiki = { scope: "all", semantic: !!draft.exploration, modelAssistance: "off" }
@@ -2137,6 +2271,7 @@ async function discoveryEditor(wiki, host) {
     if (initial.rollback) button(actions, "Rollback", () => submit("rollback"))
   } else el("p", "Open with write access to activate a profile.", actions)
   render()
+  if (stagedId) stagedPicker(sources, stagedId)
 }
 
 async function discoverySettings(wiki, content) {
@@ -3546,7 +3681,7 @@ async function reviewImportedEvidence(body, source, grant, back) {
   await loadPage()
 }
 
-async function sourcesView(content) {
+async function sourcesView(content, onStaged) {
   const editable = currentWiki.access === "rw"
   content.replaceChildren()
   el("p", editable ? "Add content to " + currentWiki.name + ". Review changes before importing them into your wiki." : "Browse the sources registered for this read-only wiki.", content)
@@ -3734,6 +3869,10 @@ async function sourcesView(content) {
   }
   // An import never grants permission to use a source for Discovery.
   function discoveryAction(actions, source) {
+    if (currentWiki.discoveryManaged && editable) {
+      button(actions, "Explore with Discovery", () => onStaged ? onStaged(source) :
+        navigate("Discovery", true, undefined, "staged/" + source.id), "graph")
+    }
     if (source.adhoc) return
     var grants = (currentWiki.discoveryImports || []).filter(g => g.sourceId === source.id)
     grants.forEach(function(grant) {
@@ -3751,11 +3890,13 @@ async function sourcesView(content) {
     await library();
   }
   async function review(source){
+    if (onStaged) return onStaged(source)
     const wikiId = currentWiki.id
     body.replaceChildren();el("h4","3. Preview changes · "+source.name,body);
     el("p","Review this source revision before importing. Preview reports engine estimates; application revalidates the current source.",body);
     if (source.adhoc) el("p", "Ad-hoc import: this source is discarded after a successful import and will not appear in the library.", body).className = "muted"
 
+    discoveryAction(row(body), source)
     if (source.remote?.example?.primary) {
       var citation = el("p", "Citation preview ", body)
       var originalLink = el("a", "Open original", citation)
@@ -4100,7 +4241,8 @@ async function sourcesView(content) {
     indexPolicy.addEventListener("change", changed)
     technical(source,body,"Source revision details");
   }
-  await library();
+  if (onStaged) await prepare()
+  else await library()
 }
 async function absorbView(content) {
   el("p", "Absorption uses Mini-A saved plans and recovery journals. Source wikis remain unchanged. A plan may require a model; apply reuses the saved plan.", content);
@@ -5398,7 +5540,7 @@ function discoveryView(content, graphOnly, pane) {
         box.value = source.id
         box.checked = picked === null || picked.includes(source.id)
         boxes.push(box)
-        var kind = source.wiki ? "Current wiki · " + source.wiki.scope : source.importSource ? "Studio import · " + source.importSource : source.document ? "Document" : "MCP"
+        var kind = source.stagedSource ? "Staged source · " + source.stagedSource : source.wiki ? "Current wiki · " + source.wiki.scope : source.importSource ? "Studio import · " + source.importSource : source.document ? "Document" : "MCP"
         el("span", kind + " · " + source.domain, entry).className = "muted"
         if (source.writes?.length) el("p", "Automatic writes · " + source.writes.join(", ") + ". These tools are skipped when the goal is blank.", entry)
         if (source.restriction) el("span", human(source.restriction), entry).className = "badge"
@@ -5563,6 +5705,11 @@ function discoveryView(content, graphOnly, pane) {
     })
     var report = el("div", undefined, inputs)
     report.className = "discovery-estimate"
+    result.inventory.filter(item => item.files).forEach(function(item) {
+      el("p", item.source + " · " + item.files.length + " files · revision " + item.revision.slice(0, 10), report)
+      if (item.currentRevision !== item.revision) el("p", "A newer revision is available. Review it in Configure.", report)
+      technical(item.files, report, "Selected files")
+    })
     result.inventory.filter(item => item.methods).forEach(function(item) {
       if (item.methods.includes("adaptive")) {
         if (item.omitted.goal_required) {
@@ -5718,10 +5865,16 @@ function discoveryView(content, graphOnly, pane) {
     }
     if (result.planning) el("p", "Planning · " + result.planning.status + " · " + result.planning.reserved + " tokens reserved", usage)
     if (result.skipped) result.skipped.forEach(item => el("p", item.source + " · " + human(item.reason), usage))
+    // Reused files have no new investigation round.
+    if (result.reusedPartial?.length) {
+      result.reusedPartial.forEach(function(item) {
+        el("p", item.source + "/" + item.file + " · partial coverage from a previous run", output)
+      })
+    }
     if (result.rounds?.length) {
       var rounds = disclosure(output, "Investigations and provisional gains")
       result.rounds.forEach(function(r) {
-        el("p", r.source + "/" + r.tool + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed · " + human(r.error || "unavailable")), rounds)
+        el("p", r.source + "/" + (r.file || r.tool) + (r.truncated ? " · partial coverage" : "") + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed · " + human(r.error || "unavailable")), rounds)
       })
     }
   }
@@ -5777,7 +5930,7 @@ function discoveryView(content, graphOnly, pane) {
           var citation = o.source + " / " + o.tool + (o.lineage ? " · " + o.lineage : "")
           if (o.excerpt) el("pre", o.excerpt, body)
           if (o.witness) {
-            el("strong", o.witness.page || o.witness.source + " / " + o.witness.tool, body)
+            el("strong", stagedCitation(o.witness), body)
             el("pre", o.witness.excerpt, body)
           }
           if (o.passage) {
@@ -5794,6 +5947,10 @@ function discoveryView(content, graphOnly, pane) {
               var hash = Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("")
               excerpt.textContent = hash === o.passage.textHash ? text : "The cited line changed. Refresh this investigation."
             }, "pages")
+          }
+          if (o.staged) {
+            citation = stagedCitation(o)
+            technical(o.staged, ids, "Staged passage")
           }
           if (o.imported) {
             el("p", "Imported revision " + o.imported.revision + " · reviewed by " + o.imported.reviewer + " (self-reported)", ids)

@@ -372,6 +372,7 @@ var MiniADiscoveryProfile = (function() {
     if (!files || cfg.backend && cfg.backend !== "fs") fail("operator_managed")
     var access = new MiniAFileAccess(cfg.fileallow)
     if (!access.allows(root) || !access.allows(directory()) || Object.keys(files).some(k => !access.allows(files[k]))) fail("scope_denied")
+    if (["stagePreview", "stagePrepare"].includes(request.action)) return MiniADiscoveryStaged.manage(cfg, request)
     if (request.action === "catalog") return MiniADiscoveryExploration.catalog(cfg, request.connection, request.review)
     var saving = ["save", "rollback", "saveDefaults"].includes(request.action)
     var lock
@@ -405,7 +406,7 @@ var MiniADiscoveryProfile = (function() {
       if (request.action !== "get") {
         // Managed profiles may select catalog entries but never supply an MCP endpoint.
         if (!isArray(candidate.sources) || candidate.sources.some(s => !isString(s) && !(isMap(s) &&
-            (s.wiki || s.mcp || s.document && isString(s.document.path) && inside(s.document.path, root) || s.studioImport)))) fail("connection_id_required")
+            (s.wiki || s.mcp || s.stagedSource || s.document && isString(s.document.path) && inside(s.document.path, root) || s.studioImport)))) fail("connection_id_required")
         if (!isBoolean(candidate.control) || !isBoolean(candidate.publish) ||
             isDef(candidate.defaultAccess) && !["rw", "ro"].includes(candidate.defaultAccess)) fail("invalid_general")
         if (candidate.sources.length === 0) fail("source_required")
