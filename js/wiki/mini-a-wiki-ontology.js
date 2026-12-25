@@ -59,15 +59,54 @@ var MiniAWikiOntology = (function() {
     return passage
   }
 
+  // Check HTML outside closed Markdown examples. Keep the original body for all citations.
+  function outsideExamples(raw) {
+    if (!raw.includes("<") || raw.length > 1048576) return raw
+
+    // CLI tables often use a literal angle-bracket placeholder inside a short code span.
+    // Require one unambiguous pair on the line and leave surrounding HTML untouched.
+    raw = raw.replace(/^([^`\r\n]*)`([^`<>\r\n]{0,80})<code>`(?=[^`\r\n]*\r?$)/gim, "$1`$2value`")
+    if (!raw.includes("```") && !raw.includes("~~~")) return raw
+    var marker
+    var start
+    var offset = 0
+    var chunks = []
+    var lines = raw.split("\n")
+    var header = lines[0].trim() === "---"
+    for (var i = 0; i < lines.length; i++) {
+      if (header) {
+        if (i && lines[i].trim() === "---") header = false
+        continue
+      }
+      var line = lines[i].replace(/\r$/, "")
+      var match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+      if (marker) {
+        if (match && match[1].startsWith(marker) && !match[2].trim()) {
+          chunks.push(lines.slice(offset, start).join("\n"))
+          offset = i + 1
+          marker = __
+        }
+      } else if (match) {
+        if (match[1][0] === "`" && match[2].includes("`")) return raw
+        start = i
+        marker = match[1]
+      } else if (line.includes("<!--")) {
+        // Avoid interpreting fence-like lines in comments as Markdown delimiters.
+        return raw
+      }
+    }
+    return chunks.concat(lines.slice(offset)).join("\n")
+  }
+
   // Recognize short affirmative definitions and direct relations in visible English prose.
   // These are review candidates only. Preserve the exact span even across a soft wrap.
-  function prose(raw) {
+  function prose(raw, visible) {
     var found = []
     if (raw.length > 1048576) return found
     // Balanced inline HTML code blocks only invalidate their own markup, never unrelated paragraphs.
-    var structure = raw.replace(/<code>[^<>\r\n]{0,512}<\/code>/gi, "")
+    var structure = visible.replace(/<code>[^<>\r\n]{0,512}<\/code>/gi, "")
     if (/<(?:pre|script|code|details|style|template|textarea)\b/i.test(structure) ||
-        /<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(raw)) return found
+        /<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(visible)) return found
     var offset = 0
     var first = 0
     var last = 0
@@ -172,9 +211,9 @@ var MiniAWikiOntology = (function() {
   }
 
   // Keep suggestions separate from the documented row store and from verified proofs.
-  function proseRows(engine, pin, page, raw, prior) {
+  function proseRows(engine, pin, page, raw, prior, visible) {
     var rows = []
-    var choices = prose(raw)
+    var choices = prose(raw, isDef(visible) ? visible : outsideExamples(raw))
     if (!choices.length) return rows
     var positions = MiniAWikiRetrievalV2.positions(raw)
     choices.forEach(function(choice, index) {
@@ -217,7 +256,9 @@ var MiniAWikiOntology = (function() {
   // Graph memberships are candidate routes only. Ground every documentary assertion in a V2 range.
   function extract(engine, pin, page) {
     var raw = engine._body(pin, page)
-    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 2, rows: [], prose: proseRows(engine, pin, page, raw) }
+    var visible = outsideExamples(raw)
+    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 3, rows: [],
+      prose: proseRows(engine, pin, page, raw, __, visible) }
     if (raw.length > 1048576) {
       entry.skipped = true
       return entry
@@ -227,7 +268,7 @@ var MiniAWikiOntology = (function() {
     lines.forEach(line => offsets.push(offsets[offsets.length - 1] + line.length + 1))
     var choices = MiniADiscoveryAcquisition.reviewLines(new java.lang.String(raw).getBytes("UTF-8")).choices
     // Do not mistake hidden HTML, examples or unbounded lists for verified declarations.
-    if (/<!--|<(?:pre|script|code|details)\b/i.test(raw) || choices.length > 256) {
+    if (/<!--|<(?:pre|script|code|details)\b/i.test(visible) || choices.length > 256) {
       entry.skipped = true
       return entry
     }
@@ -265,7 +306,7 @@ var MiniAWikiOntology = (function() {
     var candidates = 0
     eligible.forEach(function(page) {
       var entry = state.pages[page.path]
-      if (!entry || entry.proseVersion !== 2 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!entry || entry.proseVersion !== 3 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
         if (changed >= maxPages) {
           pending++
           return
@@ -428,6 +469,7 @@ var MiniAWikiOntology = (function() {
       if (isDef(asOf)) params.asOf = asOf
       // Borrow only the live reader for this request. Discovery still validates all source permissions.
       var config = Object.assign({}, ctx.cfg, { wikiProjection: true, answerProjection: ctx.answerOnly })
+      if (ctx.deferLeads) config.answerDeadline = ctx.deadline
       if (ctx.answerOnly && ctx.pin && ctx.wm._backendType === "fs") {
         config.projectionReader = { wm: ctx.wm, engine: ctx.wm._retrievalV2, pin: ctx.pin }
       }
@@ -1455,7 +1497,7 @@ var MiniAWikiOntology = (function() {
   // Track only original assertions currently rejected or replaced. Restoration clears the exclusion.
   function retiredClaims(ctx) {
     var retired = new Map()
-    if (!ctx.settings.wikiontology || !ctx.editLog && !io.fileExists(ctx.editsFile)) return retired
+    if ((!ctx.settings.wikiontology && !ctx.passagesOnly) || (!ctx.editLog && !io.fileExists(ctx.editsFile))) return retired
     if (!ctx.pin) ctx.pin = ctx.wm._retrievalV2.acquire(ctx.deadline)
     var added = new Set()
     activeEvents(editLog(ctx)).forEach(function(event) {
@@ -1505,7 +1547,7 @@ var MiniAWikiOntology = (function() {
   function excerptSlices(ctx, hit, retired, pages) {
     var p = hit.passage
     if (!retired.size) return [hit]
-    var page = ctx.pin.catalog.pages[hit.path]
+    var page = ctx.wm._retrievalV2.lookupPage(ctx.pin, hit.path)
     if (!page || page.revision !== hit.revision || p.wikiId !== ctx.pin.manifest.catalogue.wikiId ||
         p.generation !== ctx.pin.generation || p.page !== page.path || p.revision !== page.revision) return null
     if (isUnDef(pages[hit.path])) pages[hit.path] = retiredLines(ctx, page, retired)
@@ -1705,12 +1747,13 @@ var MiniAWikiOntology = (function() {
       }
     }
     if (!out.claims.length && out.status !== "ambiguous" && now() < ctx.deadline) {
-      var graph = !!ctx.wm._graph && /relat|link|connect|depend|before|after|map|refer|require|fail/i.test(q)
-      var hits = ctx.wm.retrieve(q, { wiki: "primary", maxCandidates: 32, maxQueries: 16, __noTelemetry: true,
+      var graph = !ctx.passagesOnly && !!ctx.wm._graph && /relat|link|connect|depend|before|after|map|refer|require|fail/i.test(q)
+      var hits = ctx.wm.retrieve(q, { wiki: "primary", maxCandidates: ctx.passagesOnly ? 16 : 32,
+        maxQueries: ctx.passagesOnly ? 4 : 16, __noTelemetry: true,
         __answerPassages: !MiniAWikiRetrievalV2.explicitQuery(q),
         expandGraph: graph, maxGraphExpansion: graph ? 5 : 0, maxGraphEdges: 128,
-        maxInspected: 5, maxMillis: Math.max(1, ctx.deadline - now()), maxBytes: 12000,
-        chunks: 5, tokens: 3000, applicability: p.applicability })
+        maxInspected: 5, maxMillis: Math.max(1, ctx.deadline - now()), maxBytes: ctx.passagesOnly ? 10000 : 12000,
+        chunks: 5, tokens: ctx.passagesOnly ? 2400 : 3000, applicability: p.applicability })
       out.routes.push("search")
       if (graph) out.routes.push("graph")
       var quotes = []
@@ -1751,6 +1794,22 @@ var MiniAWikiOntology = (function() {
       }
       out.partial = out.partial || hits.truncated === true || !!hits.error
     }
+    // Secure a verified baseline before spending the remaining time on optional leads.
+    var baseline
+    if (ctx.deferLeads && now() < ctx.deadline) {
+      if (out.citations.length && af.fromString2Bytes(JSON.stringify(out)).length <= 16000) {
+        baseline = Object.assign({}, out, { partial: true, routes: out.routes.slice(), gaps: out.gaps.slice() })
+        if (baseline.status !== "excerpts") baseline.gaps.push(baseline.status)
+      }
+      try {
+        linked(ctx, data)
+        out.partial = out.partial || data.missing > 0
+      } catch (error) {
+        if (baseline) return baseline
+        throw error
+      }
+    }
+
     // Surface tentative routes separately from the answer and its verified citations.
     if (out.status !== "supported" && ctx.settings.runs.length) {
       var text = " " + q.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " "
@@ -1778,6 +1837,7 @@ var MiniAWikiOntology = (function() {
       out.routes.pop()
     }
     if (now() >= ctx.deadline || new java.lang.String(JSON.stringify(out)).getBytes("UTF-8").length > 16000) {
+      if (baseline) return baseline
       return { ok: true, status: "unknown", answer: "unknown", partial: true, claims: [], citations: [], gaps: ["limit"] }
     }
     if (route && route.guide && out.status === "unknown" && ctx.guidePages && now() < ctx.deadline) {
@@ -2439,13 +2499,24 @@ var MiniAWikiOntology = (function() {
       ctx.selection = selection
       settings.runs = selection.runs
     }
-    if (action === "answer" && (!settings.wikiontology || !engine || !isString(p.question) || !intent(p.question) && !settings.runs.length)) {
+    if (ctx.passagesOnly) {
+      check(!wm._knowledgeJournalPending() && !wm.knowledgeMovePending(), "pending_writes")
+      return answer(ctx, data, p)
+    }
+    if (action === "answer" && (!settings.wikiontology || !engine || !isString(p.question) || !intent(p.question.trim()) && !settings.runs.length)) {
       data.missing = settings.wikiontology && !engine ? 1 : 0
       return answer(ctx, data, p)
     }
     check(engine, "v2_required")
     check(!wm._knowledgeJournalPending() && !wm.knowledgeMovePending(), "pending_writes")
     var pin = ctx.pin = engine.acquire(ctx.deadline)
+    // Free-text answers use page excerpts and optional run leads. With no curation
+    // or merges there is no page proof to reconstruct or reconcile against a run.
+    if (action === "answer" && !intent(p.question.trim()) && !io.fileExists(ctx.mergeFile) &&
+        !editLog(ctx).events.length) {
+      ctx.deferLeads = isUnDef(p.applicability)
+      return answer(ctx, data, p)
+    }
     var pending = engine._pending()
     var state
     try {
@@ -2481,7 +2552,7 @@ var MiniAWikiOntology = (function() {
     // Resolve only the page shards for inventory. Check each contributed passage at use.
     var pages = {}
     if (selection.pages) {
-      var inventory = ["query", "status", "reconcile"].includes(action)
+      var inventory = ["query", "status", "reconcile", "answer"].includes(action)
       pages = inventory ? engine._resolveCatalogue(pin.dir, pin.manifest, __, true).pages : pin.catalog.pages
       check(Object.keys(pages).length === Number(pin.manifest.catalogue.stats.pageCount), "invalid_catalogue")
     }
@@ -2552,8 +2623,107 @@ var MiniAWikiOntology = (function() {
     return review(ctx, data, action, p)
   }
 
+  // Recognize explicit lists of named sources. Never fan an ordinary question out to mounts.
+  function comparison(wm, goal) {
+    if (!isString(goal) || goal.length > 1000 || !wm.wikiIntegration().wikiunifiedretrieval) return
+    var list = /\b(?:repositories|repository|repos?|wikis?|folders?|mounts?|sources?)\s*:\s*([^\n]+)/i.exec(goal)
+    if (!list) return
+    var parts = list[1].split(/[.!?](?:\s|$)/)[0].split(/\s*[,;]\s*/)
+    if (parts.length < 2 || parts.length > 6) return
+    var targets = wm.resolveWikiSelection("*").targets
+    var mounted = targets.length > 1
+    var seen = new Set()
+
+    // Compare complete path segments, including the slug used by source-layout ingestion.
+    function slug(name) {
+      return name.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+    }
+
+    var requests = []
+    var unmatched = 0
+    for (var part of parts) {
+      var match = /^(?:and\s+)?@?([a-z0-9][a-z0-9_.-]{0,62})\s+(.{2,160})$/i.exec(part)
+      if (!match || seen.has(slug(match[1]))) return
+      var label = slug(match[1])
+      seen.add(label)
+      var matches = targets.filter(t => t.mounted && slug(t.name) === label)
+      if (matches.length > 1 || (!matches.length && /^(?:and\s+)?@/i.test(part))) return
+      if (!matches.length) unmatched++
+      requests.push({ label: label, query: match[1] + " " + match[2], topic: match[2], target: matches[0] || targets[0] })
+    }
+    // The primary has no public alias. Infer it only by elimination in a complete list.
+    if (mounted && unmatched && (unmatched !== 1 || parts.length !== targets.length)) return
+
+    // Rank short command examples and option declarations alongside prose matches.
+    function relevance(text, terms, verb) {
+      var words = text.toLowerCase()
+      var score = terms.filter(term => words.includes(term)).length
+      if (/^\s*(?:\x60{3,}|~{3,})(?:bash|sh|shell|console)\b/i.test(text) &&
+          verb && words.includes(" " + verb[1].toLowerCase() + " ")) score += 3
+      // Reward a setting explained in the same sentence as the requested operation.
+      var best = 0
+      words.split(/[.!?]\s+|\n/).forEach(function(sentence) {
+        if (!/\x60[\w.-]+(?:=|:\s+)[^\x60\n]+\x60/.test(sentence)) return
+        var explanation = sentence.replace(/\x60[^\x60]*\x60/g, " ")
+        best = Math.max(best, terms.filter(term => explanation.includes(term)).length)
+      })
+      score += best * 2
+      if (/^\s*(?:\x60{3,}|~{3,})/.test(text) && text.length < 200) score += 1
+      if (terms.some(term => words.includes(term + " <") || words.includes(" " + term + "\x60"))) score += 2
+      return score
+    }
+
+    var deadline = now() + 2000
+    var citations = []
+    var missing = []
+    requests.forEach(function(request) {
+      var target = request.target
+      var manager = target.manager
+      var settings = manager.wikiIntegration()
+      var count = 0
+      if (settings.root && manager._retrievalV2 && now() < deadline) {
+        // Use the ordinary passage reader, including suppression checks, within one shared deadline.
+        var result = execute(manager, settings, "answer", { question: request.query }, deadline)
+        var remaining = Math.floor(11000 / requests.length)
+        var terms = request.topic.toLowerCase().split(/[^a-z0-9]+/)
+                                 .filter(term => term.length >= 4)
+                                 .map(term => term.replace(/^(.{3,}?)(?:ation|ing|es|s)$/, "$1"))
+        var rows = (result.citations || []).filter(c => isString(c.excerpt))
+        // Verb tables can omit the executable. Look for an example on the same page.
+        var verb = /^([a-z]{4,})ing\s/i.exec(request.topic)
+        if (verb && rows.length && now() < deadline) {
+          var examples = execute(manager, settings, "answer", { question: verb[1] }, deadline)
+          var example = (examples.citations || []).find(c => c.excerpt &&
+            /^\s*(?:\x60{3,}|~{3,})/.test(c.excerpt) &&
+            rows.some(row => row.page === c.page && row.revision === c.revision) &&
+            !rows.some(row => row.page === c.page && row.line === c.line))
+          if (example) rows.push(example)
+        }
+        rows.sort((a, b) => relevance(b.excerpt, terms, verb) - relevance(a.excerpt, terms, verb))
+        rows.forEach(function(c) {
+          if (!c.excerpt || remaining < 100 || count >= 3) return
+          if (!mounted) {
+            var owner = c.page.split("/").slice(0, -1).map(slug).find(segment => seen.has(segment))
+            if (owner !== request.label) return
+          }
+          var excerpt = c.excerpt.slice(0, Math.min(850, remaining))
+          if (/[\uD800-\uDBFF]$/.test(excerpt)) excerpt = excerpt.slice(0, -1)
+          var path = (target.mounted ? "@" + target.name + "/" : "") + c.page
+          citations.push({ topic: request.topic, page: path, line: c.line, excerpt: excerpt, clipped: excerpt.length < c.excerpt.length })
+          remaining -= excerpt.length
+          count++
+        })
+      }
+      if (!count) missing.push(request.label)
+    })
+    if (!citations.length) return
+    var packet = { ok: true, status: "excerpts", routes: ["comparison"], partial: true,
+      citations: citations, missing: missing }
+    if (af.fromString2Bytes(JSON.stringify(packet)).length <= 16000) return packet
+  }
+
   // Never hold the Wiki writer or a retrieval pin during an investigative call.
-  function execute(wm, settings, action, p) {
+  function execute(wm, settings, action, p, passageDeadline) {
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
     var inventory = action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
@@ -2563,6 +2733,10 @@ var MiniAWikiOntology = (function() {
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
+    if (action === "answer" && isNumber(passageDeadline)) {
+      ctx.deadline = Math.min(ctx.deadline, passageDeadline)
+      ctx.passagesOnly = true
+    }
     var lock
     try {
       var selectionFields = ["runId", "snapshot", "asOf", "all", "selected", "entities", "tentative", "disputed", "mappings"]
@@ -2612,5 +2786,5 @@ var MiniAWikiOntology = (function() {
     }
   }
 
-  return { execute: execute, extract: extract, graphCandidates: graphCandidates }
+  return { comparison: comparison, execute: execute, extract: extract, graphCandidates: graphCandidates }
 })()

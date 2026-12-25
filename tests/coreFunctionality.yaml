@@ -257,6 +257,11 @@ jobs:
   to  : oJob Test
   exec: args.func = args.tests.testShellToolCallAliasWorksInProxyMode
 
+- name: MiniA Core Tests::MarkdownCommandPlaceholders
+  from: MiniA Core Tests::Init
+  to: oJob Test
+  exec: args.func = args.tests.testMarkdownCommandPlaceholders
+
 - name: MiniA Core Tests::ProcessFinalAnswerJson
   from: MiniA Core Tests::Init
   to  : oJob Test
@@ -1326,6 +1331,7 @@ todo:
 - MiniA Core Tests::ShellToolCallAliasFallsBackToShell
 - MiniA Core Tests::ShellToolCallAliasPreservesRealBashTool
 - MiniA Core Tests::ShellToolCallAliasWorksInProxyMode
+- MiniA Core Tests::MarkdownCommandPlaceholders
 - MiniA Core Tests::ProcessFinalAnswerJson
 - MiniA Core Tests::ProcessFinalAnswerOutfileJson
 - MiniA Core Tests::ProcessFinalAnswerYaml

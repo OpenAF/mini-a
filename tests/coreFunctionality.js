@@ -170,7 +170,19 @@
     var shim = agent._createJsonToolMcpConfig({ usejsontool: true }).options.fns.json
     ow.test.assert(shim({ action: "wiki", params: { op: "search", query: "fixture" } }).accepted, false, "Native shim cannot acknowledge unexecuted wiki action")
     ow.test.assert(agent._normalizeActionBatch({ action: '[{"action":"wiki","params":{"op":"search"}},{"action":"final","answer":"done"}]' }).action.length, 2, "Decode JSON-encoded batch")
-    ;['[broken', '[{}]', '[]', '[null]'].forEach(function(action) {
+
+    // A wrapped read follows normal dispatch. Ambiguous requests and writes stay invalid.
+    var lookup = { action: "wiki", params: { op: "mounts" } }
+    var wrapped = agent._normalizeActionBatch({ thought: "inspect", action: lookup })
+    ow.test.assert(wrapped.action, "wiki", "Recover nested wiki lookup")
+    ow.test.assert(wrapped.params.op, "mounts", "Keep lookup parameters")
+    ow.test.assert(wrapped.thought, "inspect", "Keep thought")
+    ow.test.assert(isMap(agent._normalizeActionBatch({ action: lookup, params: {} }).action), true, "Reject competing params")
+    var write = { action: "wiki", params: { op: "delete", path: "page.md" } }
+    ow.test.assert(isMap(agent._normalizeActionBatch({ action: write }).action), true, "Never unwrap writes")
+
+    var malformed = ['[broken', '[{}]', '[]', '[null]']
+    malformed.forEach(function(action) {
       var rejected = false
       try { agent._normalizeActionBatch({ action: action }) } catch(e) { rejected = String(e).indexOf("Invalid action batch") >= 0 }
       ow.test.assert(rejected, true, "Malformed batches have actionable errors")
@@ -983,6 +995,18 @@
     var recovered = agent._recoverToolCallPayloadFromConversation(llmStub, ["proxy-dispatch"], { useshell: true })
     ow.test.assert(isArray(recovered) && recovered.length === 1, true, "Should recover tool calls from conversation history when top-level response is empty")
     ow.test.assert(recovered[0].params.tool === "showMessage", true, "Conversation recovery should preserve downstream tool name")
+  }
+
+  // Verify the rendered terminal answer as well as the preserved Markdown.
+  exports.testMarkdownCommandPlaceholders = function() {
+    var agent = createAgent()
+    agent.fnI = function() {}
+    agent._logLcCostSummary = function() {}
+    var command = "opack install <path|name|url>"
+    var text = "Use `" + command + "` or `ojob <file.yaml>`."
+    var display = agent._processFinalAnswer(text, { format: "md" })
+    ow.test.assert(display.includes(command) && display.includes("<file.yaml>"), true, "Keep inline argument placeholders")
+    ow.test.assert(agent.getOrigAnswer().trim(), text, "Preserve the original answer")
   }
 
   exports.testProcessFinalAnswerUnwrapsFencedJson = function() {

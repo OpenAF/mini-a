@@ -152,6 +152,22 @@ the previous selection path. No model or application calls
 occur during the answer operation. The reader targets two seconds, five
 citations and a 16,000-byte response. Time checks are cooperative.
 
+### Compare named wikis in an agent goal
+
+With `wikiunifiedretrieval=true` and Retrieval V2, start a list with
+`Compare repositories: Atlas setup command, Comet.io hello world. Cite paths.`
+Use two to six comma-separated or semicolon-separated items on one line.
+Each item starts with a source name followed by its topic. In a combined
+wiki these names identify folders. With local mounts, `Comet.io` matches
+`@comet-io`. Include every mount when naming the primary by elimination.
+An unknown explicit `@mount` or duplicate name disables the comparison.
+
+The agent receives up to three excerpts per source, with paths, line
+numbers and a list of missing sources. The searches share a two-second
+budget. The agent can follow up on missing evidence. These excerpts
+do not establish relationships across ontologies. Ordinary goals and
+direct `wiki.answer` calls retain their primary-wiki scope.
+
 ### Follow aliases and retrieve curated leads
 
 Enable `wikiunifiedretrieval=true` and `wikiontology=true` and refresh the page

@@ -75,6 +75,21 @@ try {
   })
   io.writeFileString(root + "/garden.md", "Edited\n")
   assertProse(wm.ontology("query", { browse: "index" }).edges.length === 0, "stale")
+  // HTML examples in fenced blocks must neither suppress the guide nor supply claims.
+  var guide = [
+    "---", "title: Search", "---", "", "Search requires Catalog", "",
+    "````html", "<script src='/example'></script>", "```", "Fake requires Access", "````", "",
+    "~~~", "<!-- example -->", "Example uses secrets.", "~~~", "",
+    "| `-c <code>` | Execute code |", "", "Search uses filters."
+  ].join("\r\n")
+  io.writeFileString(root + "/guide.md", guide)
+  io.writeFileString(root + "/script.md", "```html\n<script></script>\n```\n<script>\n\nHidden requires Key\n\n</script>")
+  assertProse(wm.reindex().ok, "reindex examples")
+  var refresh = wm.ontology("reconcile")
+  assertProse(refresh.ok && refresh.statements === 1 && refresh.proseCandidates === 1, refresh)
+  var examples = wm.ontology("query", { browse: "index" })
+  assertProse(examples.ok && examples.edges.length === 2 &&
+    examples.edges.every(e => e.subject.value === "Search"), examples)
   print("Prose contracts passed")
 } catch (e) {
   printErr(String(e) + " " + e.stack)

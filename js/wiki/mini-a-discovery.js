@@ -1904,13 +1904,16 @@ var MiniADiscovery = (function() {
       if (!o.passage) return
       var key = JSON.stringify([o.page, o.revision, o.passage.pageId, o.passage.wikiId])
       if (checked[key]) return
+      if (isNumber(cfg.answerDeadline)) requireSafe(now() < cfg.answerDeadline, "time_limit")
       var index = cfg.wikiProjection === true && cfg.answerProjection === true && cfg.projectionReader
       if (!index) index = wikiIndex(cfg, deadline)
       else if (!pending) requireSafe(!index.wm._knowledgeJournalPending() && !index.wm.knowledgeMovePending(), "wiki_reindex_required")
-      var page = index.pin.catalog.pages[o.page]
+      // A pinned answer reader needs only the validated page shard for this citation.
+      var page = index.engine.lookupPage(index.pin, o.page)
       if (!pending) pending = index.engine._pending()
-      requireSafe(page && page.revision === o.revision && page.pageId === o.passage.pageId &&
-        index.pin.catalog.wikiId === o.passage.wikiId && index.wm._fileAccess.allows(policy.root + "/" + o.page) &&
+      requireSafe(page && page.path === o.page && page.wikiId === o.passage.wikiId &&
+        page.revision === o.revision && page.pageId === o.passage.pageId &&
+        index.pin.manifest.catalogue.wikiId === o.passage.wikiId && index.wm._fileAccess.allows(policy.root + "/" + o.page) &&
         index.engine._constraints(page, {}) && index.engine._active(page, pending, __, deadline, __, __, index.pin), "wiki_refresh_required")
       checked[key] = true
     })
@@ -2758,6 +2761,7 @@ var MiniADiscovery = (function() {
       var policy = profile(cfg)
       requireSafe(!policy.agent, "worker_only")
       var deadline = now() + policy.seconds * 1000
+      if (cfg.answerProjection === true && isNumber(cfg.answerDeadline)) deadline = Math.min(deadline, cfg.answerDeadline)
       if (action === "runs") return savedRuns(cfg, policy, params)
       if (action === "delete") return deleteRun(cfg, policy, params)
       if (action === "preview" || action === "policy") {

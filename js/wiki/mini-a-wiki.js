@@ -4658,6 +4658,21 @@ MiniAWikiManager.prototype.enrichOntology = function(trigger, result) {
   }
 }
 
+// Only agent goals can request a comparison across explicitly named local sources.
+MiniAWikiManager.prototype.agentAnswer = function(goal) {
+  if (this.wikiIntegration().wikiunifiedretrieval) {
+    loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+    var comparison = MiniAWikiOntology.comparison(this, goal)
+    if (comparison) return comparison
+
+    // Keep trailing presentation instructions out of lexical scoring for a single question.
+    // The full goal still reaches the agent and multiple questions retain their original scope.
+    var question = isString(goal) && /^([^?\n]{4,500}\?)\s+(?:Cite|Keep|Respond|Answer|Use only|Verify)\b[^?\n]*$/i.exec(goal)
+    if (question && goal.length <= 1000) return this.answer(question[1])
+  }
+  return this.answer(goal)
+}
+
 // The agent and trusted MCP share one bounded, read-only answer path.
 MiniAWikiManager.prototype.answer = function(question, options) {
   return this.ontology("answer", { question: question, applicability: options && options.applicability,
