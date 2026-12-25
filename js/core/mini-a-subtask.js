@@ -458,12 +458,13 @@ SubtaskManager.prototype._ensureForkPolicy = function(subtask) {
       } else if (prepared.legacy && prepared.knowledge) prepared.scope = "context"
       prepared.estimated_tokens = Math.ceil(((prepared.state || "").length + (prepared.knowledge || "").length) / 4)
       prepared.latency_ms += now() - finalizingAt
-      this._forkPrepared[subtask.id] = prepared
       subtask.forkPolicy = MiniAForkPolicy.diagnostics(prepared)
       if (!prepared.legacy) subtask.fork = prepared.scope !== "clean"
       subtask.forkState = __
       var metrics = this.forkMetrics
+      var policies = this._forkPrepared
       sync(function() {
+        policies[subtask.id] = prepared
         metrics.resolutions++
         metrics.scopes[prepared.scope] = (metrics.scopes[prepared.scope] || 0) + 1
         metrics.sources[prepared.source] = (metrics.sources[prepared.source] || 0) + 1
@@ -2050,7 +2051,6 @@ SubtaskManager.prototype.submit = function(goal, childArgs, opts) {
     metrics: __,
     agentState: __,
     createdAt: now,
-    queueOrder: this.metrics.total,
     startedAt: __,
     completedAt: __,
     deadlineMs: _$(opts.deadlineMs, "opts.deadlineMs").isNumber().default(this.defaultDeadlineMs),
@@ -2102,15 +2102,19 @@ SubtaskManager.prototype.submit = function(goal, childArgs, opts) {
     subtask.taskId = spec.id
   }
   if (isMap(subtask.forkState)) subtask.forkState = MiniAForkPolicy.copy(subtask.forkState)
-  this._forkInputs[subtaskId] = input
-  this._startWatchdog()
-  this.subtasks[subtaskId] = subtask
-  this.pendingQueue.push(subtaskId)
-  this.metrics.total++
-  
-  if (depth > this.metrics.maxDepthUsed) {
-    this.metrics.maxDepthUsed = depth
-  }
+
+  // Publish the captured input and queue entry together. Concurrent writes can lose Rhino object properties.
+  var manager = this
+  sync(function() {
+    if (manager._running !== true) throw new Error("Subtask manager stopped")
+    manager._startWatchdog()
+    subtask.queueOrder = manager.metrics.total
+    manager._forkInputs[subtaskId] = input
+    manager.subtasks[subtaskId] = subtask
+    manager.pendingQueue.push(subtaskId)
+    manager.metrics.total++
+    manager.metrics.maxDepthUsed = Math.max(depth, manager.metrics.maxDepthUsed)
+  }, this._transitionLock)
   
   return subtaskId
 }
