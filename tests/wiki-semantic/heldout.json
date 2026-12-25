@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["StatefulSet","isA","controller"],["Pods","managedBy","StatefulSet"],["Deployment","creates","ReplicaSets"]],
+    "negative": [["CronJob","creates","ReplicaSets"],["ReplicaSets","creates","Deployment"]]
+  },
+  "python": {
+    "positive": [["dictionary","stores","keys"],["dictionary","stores","values"],["deque","supports","rotation"]],
+    "negative": [["tuple","supports","item assignment"],["rotation","supports","deque"]]
+  },
+  "rfc": {
+    "positive": [["proxy","type","intermediary"],["proxy","forwards","requests"],["cache","stores","responses"]],
+    "negative": [["proxy","stores","responses"],["requests","forwards","proxy"]]
+  },
+  "pet": {
+    "positive": [["Pet","contains","Tags"],["Orders","createdBy","placeOrder"]],
+    "negative": [["getPetById operation","creates","Orders"],["Orders","creates","placeOrder"]]
+  },
+  "air": {
+    "positive": [["Andorra","includes","Canillo"],["Andorra","includes","Encamp"],["Portugal","contains","Lisbon"]],
+    "negative": [["Andorra","contains","Lisbon"],["Lisbon","contains","Portugal"]]
+  }
+}

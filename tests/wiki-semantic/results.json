@@ -1,0 +1,1086 @@
+{
+  "before-snapshot": {
+    "entities": 1168,
+    "relationships": 1086,
+    "observations": 1131,
+    "candidates": 1086,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": true
+    },
+    "probe": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 10,
+      "precision": null,
+      "recall": 0.0
+    },
+    "controls": 10,
+    "missing": [
+      [
+        "rfc9110",
+        "HTTP",
+        "type",
+        "client/server protocol"
+      ],
+      [
+        "rfc9110",
+        "proxy",
+        "type",
+        "message-forwarding agent"
+      ],
+      [
+        "rfc9111",
+        "cache",
+        "stores",
+        "cacheable responses"
+      ],
+      [
+        "rfc9111",
+        "shared cache",
+        "type",
+        "cache"
+      ],
+      [
+        "rfc9112",
+        "chunk-size field",
+        "type",
+        "string of hex digits"
+      ],
+      [
+        "rfc9112",
+        "request-target",
+        "identifies",
+        "target resource"
+      ],
+      [
+        "rfc9113",
+        "PRIORITY frame",
+        "identifies",
+        "stream"
+      ],
+      [
+        "rfc9113",
+        "field section",
+        "type",
+        "collection of field lines"
+      ],
+      [
+        "rfc9114",
+        "CANCEL_PUSH frame",
+        "identifies",
+        "server push"
+      ],
+      [
+        "rfc9114",
+        "clients",
+        "uses",
+        "MAX_PUSH_ID frame"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 1650.3,
+    "wallSeconds": 8.86
+  },
+  "published-snapshot": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1242,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 1511.0,
+    "wallSeconds": 22.83
+  },
+  "verified-main": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1242,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 2,
+    "peakMiB": 2301.7,
+    "wallSeconds": 142.66,
+    "promptHashes": [
+      "0b1c15217f1cca1c58838de11b1a62b686a624dfe36d6d57ac527429bf1228cd",
+      "27cab81ae91ac3ffc8ee05832c1df62182f4336aed9854c23f420c3553296e14",
+      "50206d8bca3b0249b9fc4f10d74ea11da2920fa0855350ab25c841483c848768"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {},
+      "errors": {
+        "invalid_decision": 2
+      },
+      "inputTokens": 7625,
+      "outputTokens": 4385,
+      "proposed": 0,
+      "accepted": 0,
+      "confirmations": 0,
+      "additionalEvidence": 0,
+      "novel": 0
+    }
+  },
+  "verified-lc": {
+    "entities": 1316,
+    "relationships": 1200,
+    "observations": 1252,
+    "candidates": 1200,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 619,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 2434.7,
+    "wallSeconds": 237.09,
+    "promptHashes": [
+      "0b1c15217f1cca1c58838de11b1a62b686a624dfe36d6d57ac527429bf1228cd",
+      "93b28d0e43680749d721f72c0d377b3803d89fb95a7f82ff521af3275e93b28a",
+      "af9694e5bc684f9b13103588b2a36be08414d62d2b166881da35c2118ae79486"
+    ],
+    "models": {
+      "calls": 99,
+      "rejected": {
+        "label_not_found": 12,
+        "statement_mismatch": 206,
+        "duplicate": 1,
+        "invalid_shape": 13,
+        "invalid_fields": 17
+      },
+      "errors": {},
+      "inputTokens": 340962,
+      "outputTokens": 7384,
+      "proposed": 259,
+      "accepted": 10,
+      "confirmations": 5,
+      "additionalEvidence": 0,
+      "novel": 5
+    },
+    "audit": {
+      "confirmation": 4,
+      "new": 4,
+      "qualification": 1,
+      "purpose": 1
+    }
+  },
+  "orig-lc": {
+    "entities": 1168,
+    "relationships": 1086,
+    "observations": 1135,
+    "candidates": 1086,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 24,
+      "windows": 11,
+      "complete": true
+    },
+    "probe": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 10,
+      "precision": null,
+      "recall": 0.0
+    },
+    "controls": 10,
+    "missing": [
+      [
+        "rfc9110",
+        "HTTP",
+        "type",
+        "client/server protocol"
+      ],
+      [
+        "rfc9110",
+        "proxy",
+        "type",
+        "message-forwarding agent"
+      ],
+      [
+        "rfc9111",
+        "cache",
+        "stores",
+        "cacheable responses"
+      ],
+      [
+        "rfc9111",
+        "shared cache",
+        "type",
+        "cache"
+      ],
+      [
+        "rfc9112",
+        "chunk-size field",
+        "type",
+        "string of hex digits"
+      ],
+      [
+        "rfc9112",
+        "request-target",
+        "identifies",
+        "target resource"
+      ],
+      [
+        "rfc9113",
+        "PRIORITY frame",
+        "identifies",
+        "stream"
+      ],
+      [
+        "rfc9113",
+        "field section",
+        "type",
+        "collection of field lines"
+      ],
+      [
+        "rfc9114",
+        "CANCEL_PUSH frame",
+        "identifies",
+        "server push"
+      ],
+      [
+        "rfc9114",
+        "clients",
+        "uses",
+        "MAX_PUSH_ID frame"
+      ]
+    ],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 1327.1,
+    "wallSeconds": 12.53,
+    "promptHashes": [],
+    "models": {
+      "calls": 6,
+      "rejected": {
+        "statement_mismatch": 1,
+        "invalid_shape": 1,
+        "self_link": 1,
+        "invalid_fields": 1
+      },
+      "errors": {},
+      "inputTokens": 6137,
+      "outputTokens": 447,
+      "proposed": 8,
+      "accepted": 4
+    }
+  },
+  "orig-main": {
+    "entities": 1168,
+    "relationships": 1086,
+    "observations": 1133,
+    "candidates": 1086,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 16,
+      "windows": 11,
+      "complete": false
+    },
+    "probe": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 10,
+      "precision": null,
+      "recall": 0.0
+    },
+    "controls": 10,
+    "missing": [
+      [
+        "rfc9110",
+        "HTTP",
+        "type",
+        "client/server protocol"
+      ],
+      [
+        "rfc9110",
+        "proxy",
+        "type",
+        "message-forwarding agent"
+      ],
+      [
+        "rfc9111",
+        "cache",
+        "stores",
+        "cacheable responses"
+      ],
+      [
+        "rfc9111",
+        "shared cache",
+        "type",
+        "cache"
+      ],
+      [
+        "rfc9112",
+        "chunk-size field",
+        "type",
+        "string of hex digits"
+      ],
+      [
+        "rfc9112",
+        "request-target",
+        "identifies",
+        "target resource"
+      ],
+      [
+        "rfc9113",
+        "PRIORITY frame",
+        "identifies",
+        "stream"
+      ],
+      [
+        "rfc9113",
+        "field section",
+        "type",
+        "collection of field lines"
+      ],
+      [
+        "rfc9114",
+        "CANCEL_PUSH frame",
+        "identifies",
+        "server push"
+      ],
+      [
+        "rfc9114",
+        "clients",
+        "uses",
+        "MAX_PUSH_ID frame"
+      ]
+    ],
+    "status": "budget",
+    "failures": 2,
+    "peakMiB": 1260.9,
+    "wallSeconds": 45.91,
+    "promptHashes": [],
+    "models": {
+      "calls": 6,
+      "rejected": {
+        "label_not_found": 2
+      },
+      "errors": {
+        "invalid_decision": 2
+      },
+      "inputTokens": 6446,
+      "outputTokens": 11059,
+      "proposed": 4,
+      "accepted": 2
+    }
+  },
+  "matched-lc": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1244,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 1553.2,
+    "wallSeconds": 26.18,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 5
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 139,
+      "proposed": 7,
+      "accepted": 2,
+      "confirmations": 2,
+      "additionalEvidence": 0,
+      "novel": 0
+    }
+  },
+  "matched-main": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1243,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 1750.1,
+    "wallSeconds": 38.03,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 7
+      },
+      "errors": {},
+      "inputTokens": 2649,
+      "outputTokens": 4120,
+      "proposed": 8,
+      "accepted": 1,
+      "confirmations": 1,
+      "additionalEvidence": 0,
+      "novel": 0
+    }
+  },
+  "before-kube": {
+    "entities": 136,
+    "relationships": 127,
+    "observations": 127,
+    "candidates": 127,
+    "coverage": null,
+    "probe": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 6,
+      "precision": null,
+      "recall": 0.0
+    },
+    "controls": 6,
+    "missing": [
+      [
+        "cron-jobs",
+        "CronJob",
+        "creates",
+        "Job object"
+      ],
+      [
+        "daemonset",
+        "DaemonSet controller",
+        "creates",
+        "Pod"
+      ],
+      [
+        "job",
+        "Job",
+        "creates",
+        "Pods"
+      ],
+      [
+        "replicaset",
+        "Deployment",
+        "manages",
+        "ReplicaSets"
+      ],
+      [
+        "replicaset",
+        "ReplicaSet",
+        "identifies",
+        "new Pods"
+      ],
+      [
+        "replicationcontroller",
+        "ReplicationController",
+        "ensures",
+        "a specified number of pod replicas are running at any one time"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 550.7,
+    "wallSeconds": 3.15
+  },
+  "published-kube": {
+    "entities": 140,
+    "relationships": 130,
+    "observations": 130,
+    "candidates": 130,
+    "coverage": {
+      "total": 623,
+      "examined": 612,
+      "excluded": 11,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": false,
+      "candidatePassages": 3,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 4,
+      "precision": 1.0,
+      "recall": 0.3333333333333333
+    },
+    "controls": 6,
+    "missing": [
+      [
+        "daemonset",
+        "DaemonSet controller",
+        "creates",
+        "Pod"
+      ],
+      [
+        "job",
+        "Job",
+        "creates",
+        "Pods"
+      ],
+      [
+        "replicaset",
+        "Deployment",
+        "manages",
+        "ReplicaSets"
+      ],
+      [
+        "replicationcontroller",
+        "ReplicationController",
+        "ensures",
+        "a specified number of pod replicas are running at any one time"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 601.3,
+    "wallSeconds": 9.41
+  },
+  "before-python": {
+    "entities": 51,
+    "relationships": 48,
+    "observations": 48,
+    "candidates": 48,
+    "coverage": null,
+    "probe": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 6,
+      "precision": null,
+      "recall": 0.0
+    },
+    "controls": 6,
+    "missing": [
+      [
+        "collections",
+        "Counter",
+        "subClassOf",
+        "dict"
+      ],
+      [
+        "collections",
+        "defaultdict",
+        "subClassOf",
+        "dict"
+      ],
+      [
+        "functools",
+        "key function",
+        "type",
+        "callable"
+      ],
+      [
+        "functools",
+        "partial",
+        "usedFor",
+        "partial function application"
+      ],
+      [
+        "functools",
+        "singledispatch.register attribute",
+        "returns",
+        "undecorated function"
+      ],
+      [
+        "pathlib",
+        "Windows",
+        "supports",
+        "junctions"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 545.4,
+    "wallSeconds": 3.4
+  },
+  "published-python": {
+    "entities": 54,
+    "relationships": 51,
+    "observations": 51,
+    "candidates": 51,
+    "coverage": {
+      "total": 673,
+      "examined": 673,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 7,
+      "complete": true,
+      "candidatePassages": 3,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.5
+    },
+    "controls": 6,
+    "missing": [
+      [
+        "functools",
+        "partial",
+        "usedFor",
+        "partial function application"
+      ],
+      [
+        "functools",
+        "singledispatch.register attribute",
+        "returns",
+        "undecorated function"
+      ],
+      [
+        "pathlib",
+        "Windows",
+        "supports",
+        "junctions"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 628.5,
+    "wallSeconds": 8.47
+  },
+  "before-pet": {
+    "entities": 91,
+    "relationships": 138,
+    "observations": 158,
+    "candidates": 138,
+    "coverage": null,
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 122,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 631.4,
+    "wallSeconds": 4.73
+  },
+  "published-pet": {
+    "entities": 91,
+    "relationships": 138,
+    "observations": 158,
+    "candidates": 138,
+    "coverage": {
+      "total": 25,
+      "examined": 25,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 1,
+      "complete": true,
+      "candidatePassages": 21,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 122,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 749.1,
+    "wallSeconds": 12.42
+  },
+  "before-air": {
+    "entities": 378,
+    "relationships": 336,
+    "observations": 336,
+    "candidates": 336,
+    "coverage": null,
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 288,
+      "fp": 0,
+      "fn": 12177,
+      "precision": 1.0,
+      "recall": 0.023104693140794223
+    },
+    "peakMiB": 1884.0,
+    "wallSeconds": 11.31
+  },
+  "published-air": {
+    "entities": 378,
+    "relationships": 336,
+    "observations": 336,
+    "candidates": 336,
+    "coverage": {
+      "total": 808,
+      "examined": 808,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 8,
+      "complete": true,
+      "candidatePassages": 20,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 288,
+      "fp": 0,
+      "fn": 12177,
+      "precision": 1.0,
+      "recall": 0.023104693140794223
+    },
+    "peakMiB": 1423.4,
+    "wallSeconds": 38.48
+  },
+  "before-blind": {
+    "entities": 15,
+    "relationships": 8,
+    "observations": 8,
+    "candidates": 8,
+    "coverage": null,
+    "probe": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 9,
+      "precision": 1.0,
+      "recall": 0.35714285714285715
+    },
+    "controls": 10,
+    "missing": [
+      [
+        "air",
+        "Andorra",
+        "includes",
+        "Canillo"
+      ],
+      [
+        "air",
+        "Andorra",
+        "includes",
+        "Encamp"
+      ],
+      [
+        "kube",
+        "Deployment",
+        "creates",
+        "ReplicaSets"
+      ],
+      [
+        "kube",
+        "StatefulSet",
+        "manages",
+        "Pods"
+      ],
+      [
+        "pet",
+        "placeOrder",
+        "creates",
+        "Orders"
+      ],
+      [
+        "python",
+        "dictionary",
+        "stores",
+        "keys"
+      ],
+      [
+        "python",
+        "dictionary",
+        "stores",
+        "values"
+      ],
+      [
+        "rfc",
+        "proxy",
+        "forwards",
+        "requests"
+      ],
+      [
+        "rfc",
+        "proxy",
+        "type",
+        "intermediary"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "allFacts": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 9,
+      "precision": 1.0,
+      "recall": 0.35714285714285715
+    },
+    "domains": {
+      "kube": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333
+      },
+      "python": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333
+      },
+      "rfc": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333
+      },
+      "pet": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.5
+      },
+      "air": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333
+      }
+    },
+    "peakMiB": 296.0,
+    "wallSeconds": 6.26
+  },
+  "published-blind": {
+    "entities": 32,
+    "relationships": 19,
+    "observations": 19,
+    "candidates": 19,
+    "coverage": {
+      "total": 5,
+      "examined": 5,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 5,
+      "complete": true,
+      "candidatePassages": 5,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 11,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.7857142857142857
+    },
+    "controls": 10,
+    "missing": [
+      [
+        "python",
+        "dictionary",
+        "stores",
+        "keys"
+      ],
+      [
+        "python",
+        "dictionary",
+        "stores",
+        "values"
+      ],
+      [
+        "rfc",
+        "proxy",
+        "forwards",
+        "requests"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "allFacts": {
+      "tp": 11,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.7857142857142857
+    },
+    "domains": {
+      "kube": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "python": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333
+      },
+      "rfc": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.6666666666666666
+      },
+      "pet": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "air": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "peakMiB": 353.5,
+    "wallSeconds": 6.15
+  },
+  "rules": {
+    "baseline": 650,
+    "added": 85,
+    "removed": 0,
+    "baselineReviewed": 20,
+    "addedReviewed": 20
+  }
+}

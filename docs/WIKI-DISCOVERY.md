@@ -417,7 +417,20 @@ The investigative call budget covers model and tool calls. The token ceiling
 reserves maximum input plus output before each model call. Use `requireApproval`
 to review the permitted scope before dispatch.
 
-### Full RFC passage scans
+### Indexed prose and RFC scans
+
+Use `wiki.semantic: true` and `wiki.proseWindow: 128` for a local pass
+over indexed prose. The window accepts 1 through 256 postings. Use it
+without a planner, exploration or model assistance. Leave both window
+options unset for ordinary sampling. Prose scans retain existing links,
+topics and declaration candidates. A limited English grammar also reads
+definitions, passive agents, coordinated verbs and lists. A short
+definition can resolve an immediately following “It” across two intact
+postings on the same page. Inspect both `passage` and `witness.passage`
+and check the exact `statementSpan` against the page revision. Generic
+prose rules abstain on ambiguous references, modal, negative and
+conditional statements. Structured data keeps its separate row limits.
+
 
 For an indexed wiki source, set `wiki.semantic: true`, `wiki.modelAssistance: "off"`
 and `wiki.rfcWindow: 128` on the approved profile. Select only numbered RFC
@@ -431,8 +444,10 @@ of at most the specified number of complete indexed passages. A short last
 window can be followed by the first window on the next page in one request.
 The saved offset advances only after successful processing. Resume checks
 the authorized source inventory, page revisions and ordered passage IDs.
-A changed index requires a fresh scan. An incremental refresh scans these
-pages again. A repeated start returns the existing receipt. Approvals,
+A changed index requires a fresh scan. An incremental refresh can
+reuse a complete, fresh, single-source scan for the same scope, ordered
+index, extractor revision and goal. Older checkpoints remain readable
+and require a fresh pass for that optimization. A repeated start returns the existing receipt. Approvals,
 cancellations and failures still require their normal handling.
 
 Inspect `passageCoverage` for the total, examined and excluded passage
@@ -453,7 +468,55 @@ Use `exploration.sampleCoverage` and revision-bound reprocessing for the
 remaining model calls. Token, time, retention and history limits still
 apply. A reviewer must still verify inferred candidates.
 
-A full scan also identifies scoped rules with explicit subjects. The
+To send **all** eligible RFC passages to a configured recipient, set
+`modelPassages` explicitly inside the sole wiki source. For example,
+use this wiki block with a separately confirmed `exploration` grant.
+
+```json
+{
+  "scope": "all",
+  "semantic": true,
+  "modelAssistance": "off",
+  "rfcWindow": 128,
+  "modelPassages": "all"
+}
+```
+
+This expands the text disclosed to that recipient. Review scope and
+pricing before saving. Existing profiles keep selection by default.
+Full review retains up to 4,096 passages. The host packs at most 32
+complete passages into the input allowance and checks the serialized
+request. Malformed or unavailable responses can trigger two smaller
+attempts at the same cursor (8 then 2). An overflowing initial batch
+keeps validated claims and retries at a smaller size. Each dispatch
+requires a new reservation. Oversized evidence remains incomplete.
+
+On `model_rate_limit`, wait until `retryAt` (epoch milliseconds) and
+resume the run. Pauses consume the generation deadline. After a budget
+stop, inspect `exploration.sampleCoverage.pendingReview`. If
+`canReprocess` permits it, confirm `discovery.refresh` with
+`reprocess: true`, the run ID and current revision for a **new budget**.
+This continues an unfinished cursor against the pinned evidence.
+After process loss, wait for the lease to expire and resume to record
+the uncertain model call. Its reservation stays charged. Only a
+confirmed new generation can retry interrupted inference. Changed
+evidence requires a new scan. History and retention limits still apply.
+
+Read the counters separately.
+
+- `passageCoverage.complete` describes deterministic index traversal.
+- `modelExamined` counts distinct postings sent in parsed batches.
+  `modelComplete` also requires a complete index pass, no truncation
+  and no unresolved partial batches. A valid empty answer can still miss facts.
+- `candidatePassages` counts postings supplying non-topic candidates.
+  It cannot measure semantic recall. Compare facts with independent labels.
+- `exploration.claims` is per generation. It separates rejected duplicates,
+  deterministic confirmations, additional evidence and provisionally novel
+  page-local relations. Review novelty against equivalent phrasings and scope.
+
+See the [five-corpus evaluation and reproduction steps](../tests/wiki-semantic/REPORT.md).
+
+A full RFC scan also identifies scoped rules with explicit subjects. The
 predicates `scopedMust`, `scopedMustNot`, `scopedShould`, `scopedShouldNot`
 and `scopedMay` preserve the stated force. `scopedCan` denotes a
 capability. A `Choose` suffix keeps alternatives together. Descriptive
