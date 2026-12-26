@@ -1,0 +1,1263 @@
+{
+  "reviewedAdditions": {
+    "kube": 5,
+    "python": 3,
+    "snapshot": 47,
+    "blind": 3
+  },
+  "before-snapshot": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1242,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 488.0,
+    "wallSeconds": 13.48,
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 3,
+        "total": 20
+      }
+    }
+  },
+  "before-kube": {
+    "entities": 140,
+    "relationships": 130,
+    "observations": 130,
+    "candidates": 130,
+    "coverage": {
+      "total": 623,
+      "examined": 612,
+      "excluded": 11,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": false,
+      "candidatePassages": 3,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 4,
+      "precision": 1.0,
+      "recall": 0.3333333333333333
+    },
+    "controls": 6,
+    "missing": [
+      [
+        "daemonset",
+        "DaemonSet controller",
+        "creates",
+        "Pod"
+      ],
+      [
+        "job",
+        "Job",
+        "creates",
+        "Pods"
+      ],
+      [
+        "replicaset",
+        "Deployment",
+        "manages",
+        "ReplicaSets"
+      ],
+      [
+        "replicationcontroller",
+        "ReplicationController",
+        "ensures",
+        "a specified number of pod replicas are running at any one time"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 241.4,
+    "wallSeconds": 3.54
+  },
+  "before-python": {
+    "entities": 54,
+    "relationships": 51,
+    "observations": 51,
+    "candidates": 51,
+    "coverage": {
+      "total": 673,
+      "examined": 673,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 7,
+      "complete": true,
+      "candidatePassages": 3,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.5
+    },
+    "controls": 6,
+    "missing": [
+      [
+        "functools",
+        "partial",
+        "usedFor",
+        "partial function application"
+      ],
+      [
+        "functools",
+        "singledispatch.register attribute",
+        "returns",
+        "undecorated function"
+      ],
+      [
+        "pathlib",
+        "Windows",
+        "supports",
+        "junctions"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 240.1,
+    "wallSeconds": 3.52
+  },
+  "before-pet": {
+    "entities": 91,
+    "relationships": 138,
+    "observations": 158,
+    "candidates": 138,
+    "coverage": {
+      "total": 25,
+      "examined": 25,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 1,
+      "complete": true,
+      "candidatePassages": 21,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 122,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 354.5,
+    "wallSeconds": 5.65
+  },
+  "before-air": {
+    "entities": 378,
+    "relationships": 336,
+    "observations": 336,
+    "candidates": 336,
+    "coverage": {
+      "total": 808,
+      "examined": 808,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 8,
+      "complete": true,
+      "candidatePassages": 20,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 288,
+      "fp": 0,
+      "fn": 12177,
+      "precision": 1.0,
+      "recall": 0.023104693140794223
+    },
+    "peakMiB": 792.1,
+    "wallSeconds": 17.7
+  },
+  "before-blind": {
+    "entities": 32,
+    "relationships": 19,
+    "observations": 19,
+    "candidates": 19,
+    "coverage": {
+      "total": 5,
+      "examined": 5,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 5,
+      "complete": true,
+      "candidatePassages": 5,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 11,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.7857142857142857
+    },
+    "controls": 10,
+    "missing": [
+      [
+        "python",
+        "dictionary",
+        "stores",
+        "keys"
+      ],
+      [
+        "python",
+        "dictionary",
+        "stores",
+        "values"
+      ],
+      [
+        "rfc",
+        "proxy",
+        "forwards",
+        "requests"
+      ]
+    ],
+    "status": "exhausted",
+    "failures": 0,
+    "allFacts": {
+      "tp": 11,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.7857142857142857
+    },
+    "domains": {
+      "kube": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "python": {
+        "tp": 1,
+        "fp": 0,
+        "fn": 2,
+        "precision": 1.0,
+        "recall": 0.3333333333333333
+      },
+      "rfc": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 1,
+        "precision": 1.0,
+        "recall": 0.6666666666666666
+      },
+      "pet": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "air": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "peakMiB": 187.0,
+    "wallSeconds": 1.7
+  },
+  "before-challenge": {
+    "allFacts": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 8,
+      "precision": 1.0,
+      "recall": 0.38461538461538464
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "air",
+        "region",
+        "belongsTo",
+        "country"
+      ],
+      [
+        "kube",
+        "CronJob",
+        "creates",
+        "Jobs"
+      ],
+      [
+        "kube",
+        "CronJob",
+        "updates",
+        "status"
+      ],
+      [
+        "kube",
+        "scheduler",
+        "selects",
+        "nodes"
+      ],
+      [
+        "pet",
+        "store",
+        "contains",
+        "orders"
+      ],
+      [
+        "pet",
+        "store",
+        "contains",
+        "pets"
+      ],
+      [
+        "python",
+        "dict.keys method",
+        "returns",
+        "view"
+      ],
+      [
+        "rfc",
+        "gateway",
+        "forwards",
+        "messages"
+      ]
+    ],
+    "unexpected": []
+  },
+  "after-snapshot": {
+    "entities": 1322,
+    "relationships": 1205,
+    "observations": 1289,
+    "candidates": 1205,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 624,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 500.5,
+    "wallSeconds": 13.0,
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 8,
+        "total": 20
+      }
+    }
+  },
+  "after-kube": {
+    "entities": 148,
+    "relationships": 135,
+    "observations": 135,
+    "candidates": 135,
+    "coverage": {
+      "total": 623,
+      "examined": 612,
+      "excluded": 11,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": false,
+      "candidatePassages": 8,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 244.1,
+    "wallSeconds": 3.9
+  },
+  "after-python": {
+    "entities": 59,
+    "relationships": 54,
+    "observations": 54,
+    "candidates": 54,
+    "coverage": {
+      "total": 673,
+      "examined": 673,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 7,
+      "complete": true,
+      "candidatePassages": 6,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 241.7,
+    "wallSeconds": 6.42
+  },
+  "after-pet": {
+    "entities": 91,
+    "relationships": 138,
+    "observations": 158,
+    "candidates": 138,
+    "coverage": {
+      "total": 25,
+      "examined": 25,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 1,
+      "complete": true,
+      "candidatePassages": 21,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 122,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 374.9,
+    "wallSeconds": 5.54
+  },
+  "after-air": {
+    "entities": 12469,
+    "relationships": 12513,
+    "observations": 12513,
+    "candidates": 12513,
+    "coverage": {
+      "total": 808,
+      "examined": 808,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 8,
+      "complete": true,
+      "candidatePassages": 805,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 12465,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 1156.3,
+    "wallSeconds": 35.79,
+    "fields": {
+      "eligible": 12465,
+      "cited": 12465,
+      "excluded": 0,
+      "limited": 0,
+      "complete": true
+    }
+  },
+  "after-blind": {
+    "entities": 36,
+    "relationships": 22,
+    "observations": 22,
+    "candidates": 22,
+    "coverage": {
+      "total": 5,
+      "examined": 5,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 5,
+      "complete": true,
+      "candidatePassages": 5,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "allFacts": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "domains": {
+      "kube": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "python": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "rfc": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "pet": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "air": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "peakMiB": 188.3,
+    "wallSeconds": 1.81
+  },
+  "after-challenge": {
+    "allFacts": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 3,
+      "precision": 1.0,
+      "recall": 0.7692307692307693
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "air",
+        "region",
+        "belongsTo",
+        "country"
+      ],
+      [
+        "kube",
+        "CronJob",
+        "updates",
+        "status"
+      ],
+      [
+        "kube",
+        "scheduler",
+        "selects",
+        "nodes"
+      ]
+    ],
+    "unexpected": []
+  },
+  "old-main": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1243,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 4,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 2,
+    "peakMiB": 559.7,
+    "wallSeconds": 31.22,
+    "promptHashes": [
+      "355265005bf534fdaab93c3006ac391fa4f46d8ff19182b6577a42b2c5685118",
+      "4904424203da105dab00484083237b67b7d95e3e898848cce4bafabe2ef4c4dc",
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 1
+      },
+      "errors": {
+        "invalid_decision": 2
+      },
+      "inputTokens": 9016,
+      "outputTokens": 5190,
+      "proposed": 2,
+      "accepted": 1,
+      "confirmations": 1,
+      "additionalEvidence": 0,
+      "novel": 0
+    }
+  },
+  "old-lc": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1243,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 15,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 558.6,
+    "wallSeconds": 16.0,
+    "promptHashes": [
+      "355265005bf534fdaab93c3006ac391fa4f46d8ff19182b6577a42b2c5685118",
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 11
+      },
+      "errors": {},
+      "inputTokens": 5782,
+      "outputTokens": 236,
+      "proposed": 12,
+      "accepted": 1,
+      "confirmations": 1,
+      "additionalEvidence": 0,
+      "novel": 0
+    }
+  },
+  "prior-main": {
+    "entities": 1310,
+    "relationships": 1195,
+    "observations": 1245,
+    "candidates": 1195,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 549.9,
+    "wallSeconds": 27.33,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 5
+      },
+      "errors": {},
+      "inputTokens": 2649,
+      "outputTokens": 4292,
+      "proposed": 8,
+      "accepted": 3,
+      "confirmations": 2,
+      "additionalEvidence": 0,
+      "novel": 1
+    }
+  },
+  "prior-lc": {
+    "entities": 1308,
+    "relationships": 1194,
+    "observations": 1245,
+    "candidates": 1194,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 617,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 563.3,
+    "wallSeconds": 14.61,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 3
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 113,
+      "proposed": 6,
+      "accepted": 3,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 0
+    }
+  },
+  "check-main": {
+    "entities": 1324,
+    "relationships": 1206,
+    "observations": 1292,
+    "candidates": 1206,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 624,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 561.3,
+    "wallSeconds": 32.3,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 5
+      },
+      "errors": {},
+      "inputTokens": 2649,
+      "outputTokens": 4292,
+      "proposed": 8,
+      "accepted": 3,
+      "confirmations": 2,
+      "additionalEvidence": 0,
+      "novel": 1
+    },
+    "reviewed": {
+      "confirmation": 2,
+      "new": 1
+    }
+  },
+  "check-lc": {
+    "entities": 1322,
+    "relationships": 1205,
+    "observations": 1292,
+    "candidates": 1205,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 624,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 573.9,
+    "wallSeconds": 18.78,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 3
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 113,
+      "proposed": 6,
+      "accepted": 3,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 0
+    },
+    "reviewed": {
+      "confirmation": 3
+    }
+  },
+  "full-main": {
+    "entities": 1328,
+    "relationships": 1208,
+    "observations": 1296,
+    "candidates": 1208,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 626,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 2,
+    "peakMiB": 1138.1,
+    "wallSeconds": 2026.3,
+    "promptHashes": [
+      "0b1c15217f1cca1c58838de11b1a62b686a624dfe36d6d57ac527429bf1228cd",
+      "6fa99463569baae01228eb169c559b5bf340d865ce36b921ecaadf3ec4968331",
+      "c80fec4d44e3fe316e09358fe20c0cbac33c5634716d065e05f2c82fd6ca7635"
+    ],
+    "models": {
+      "calls": 259,
+      "rejected": {
+        "statement_mismatch": 131,
+        "invalid_fields": 13,
+        "label_not_found": 9
+      },
+      "errors": {
+        "output_limit": 44,
+        "deadline": 4,
+        "lease_lost": 1
+      },
+      "inputTokens": 417308,
+      "outputTokens": 268849,
+      "proposed": 161,
+      "accepted": 8,
+      "confirmations": 4,
+      "additionalEvidence": 0,
+      "novel": 4
+    },
+    "generations": [
+      {
+        "calls": 42,
+        "requests": 42,
+        "reserved": 774144,
+        "reviewed": 252,
+        "stop": "output_limit"
+      },
+      {
+        "calls": 4,
+        "requests": 4,
+        "reserved": 73728,
+        "reviewed": 1,
+        "stop": "output_limit"
+      },
+      {
+        "calls": 1,
+        "requests": 1,
+        "reserved": 18432,
+        "reviewed": 0,
+        "stop": "output_limit"
+      },
+      {
+        "calls": 53,
+        "requests": 53,
+        "reserved": 976896,
+        "reviewed": 517,
+        "stop": "deadline"
+      },
+      {
+        "calls": 44,
+        "requests": 44,
+        "reserved": 811008,
+        "reviewed": 452,
+        "stop": "deadline"
+      },
+      {
+        "calls": 27,
+        "requests": 26,
+        "reserved": 497664,
+        "reviewed": 249,
+        "stop": "lease_lost"
+      },
+      {
+        "calls": 37,
+        "requests": 36,
+        "reserved": 681984,
+        "reviewed": 329,
+        "stop": "deadline"
+      },
+      {
+        "calls": 39,
+        "requests": 38,
+        "reserved": 718848,
+        "reviewed": 421,
+        "stop": "deadline"
+      },
+      {
+        "calls": 12,
+        "requests": 12,
+        "reserved": 221184,
+        "reviewed": 103,
+        "stop": "exhausted"
+      }
+    ],
+    "requests": 256,
+    "pending": 0,
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 7,
+        "total": 20
+      }
+    },
+    "reviewed": {
+      "new": 3,
+      "refinement": 1,
+      "confirmation": 4
+    }
+  },
+  "full-lc": {
+    "entities": 1328,
+    "relationships": 1209,
+    "observations": 1298,
+    "candidates": 1209,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 626,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 1179.8,
+    "wallSeconds": 126.24,
+    "promptHashes": [
+      "0b1c15217f1cca1c58838de11b1a62b686a624dfe36d6d57ac527429bf1228cd",
+      "93b28d0e43680749d721f72c0d377b3803d89fb95a7f82ff521af3275e93b28a",
+      "af9694e5bc684f9b13103588b2a36be08414d62d2b166881da35c2118ae79486"
+    ],
+    "models": {
+      "calls": 96,
+      "rejected": {
+        "label_not_found": 10,
+        "statement_mismatch": 177,
+        "duplicate": 1,
+        "invalid_shape": 23,
+        "invalid_fields": 23
+      },
+      "errors": {},
+      "inputTokens": 334054,
+      "outputTokens": 7058,
+      "proposed": 244,
+      "accepted": 10,
+      "confirmations": 6,
+      "additionalEvidence": 0,
+      "novel": 4
+    },
+    "generations": [
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 1205,
+        "stop": "budget"
+      },
+      {
+        "calls": 42,
+        "requests": 42,
+        "reserved": 774144,
+        "reviewed": 1119,
+        "stop": "exhausted"
+      }
+    ],
+    "requests": 96,
+    "pending": 0,
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 7,
+        "total": 20
+      }
+    },
+    "reviewed": {
+      "confirmation": 5,
+      "new": 3,
+      "refinement": 2
+    }
+  },
+  "distinctReviewedNew": 6
+}

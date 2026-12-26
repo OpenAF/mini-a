@@ -427,9 +427,40 @@ topics and declaration candidates. A limited English grammar also reads
 definitions, passive agents, coordinated verbs and lists. A short
 definition can resolve an immediately following “It” across two intact
 postings on the same page. Inspect both `passage` and `witness.passage`
-and check the exact `statementSpan` against the page revision. Generic
-prose rules abstain on ambiguous references, modal, negative and
-conditional statements. Structured data keeps its separate row limits.
+and check the exact `statementSpan` against the page revision. A
+`statementSpan.qualifier` preserves explicit time or exclusive focus.
+The grammar also recognizes literal markup, relative clauses, guarantees,
+definitions of values and enumerated activities. A numbered table needs
+both a named column and a corroborating identifier and label. Strong
+explicit prohibitions have separate directed predicates such as
+`forbids` and `forbidsStorageBy`. Read the full sentence for the affected
+object. A prohibition never implies a positive action.
+
+In the local prose scan a posting containing a standalone HTML comment
+stays excluded from full coverage and model input. Separately delimited
+visible paragraphs can contribute exact local citations. References
+cannot cross that comment.
+
+#### Structured record coverage
+
+The same local `proseWindow` option scans fields in complete JSON record
+envelopes produced by ingestion, including converted CSV files. Keep
+statement extraction enabled. IDs are page-local and checked for
+uniqueness across the whole page. The first available identifier is
+`id`, `code` or `uid`. Supported nonempty string fields are `name`, `code`,
+`iso_country`, `countryCode` and `type`, excluding the identity field.
+Other columns and joins across files are outside this metric. Review the
+JSON pointer in `passage.context` with the exact serialized value.
+
+`fieldCoverage` reports eligible, cited, excluded and limited counts.
+Invalid envelopes, ambiguous identities, values crossing posting boundaries
+and overflow can leave field coverage incomplete even when traversal
+finishes. Reduce the window size if the 4,096 candidate limit per window
+is reached. Start a fresh scan after changing the profile or correcting
+the input. Ordinary sampling retains the 96-field ceiling. OpenAPI
+extraction keeps its separate 192-candidate ceiling. Large runs can
+exceed the existing ontology projection bounds. Use the paginated
+discovery query for inspection.
 
 
 For an indexed wiki source, set `wiki.semantic: true`, `wiki.modelAssistance: "off"`
@@ -491,6 +522,18 @@ attempts at the same cursor (8 then 2). An overflowing initial batch
 keeps validated claims and retries at a smaller size. Each dispatch
 requires a new reservation. Oversized evidence remains incomplete.
 
+For selected RFC-only evidence with no tools, the first model call
+reviews evidence directly even when embeddings are configured. In full
+mode, an output ceiling switches the remaining scan to a single-fact
+prompt with at most 12 postings per batch. On a confirmed reprocess,
+the last retry isolates one posting. If it still exceeds the output
+ceiling and other postings remain, the coordinator can defer that
+posting and revisit it after the first pass. The posting stays unseen
+until a complete response arrives. Inspect
+`exploration.consolidation.deferredPostings` and the distinct coverage
+counters. The cursor alone can advance past deferred work. Transport
+failures, missing usage and uncertain requests cannot trigger deferral.
+
 On `model_rate_limit`, wait until `retryAt` (epoch milliseconds) and
 resume the run. Pauses consume the generation deadline. After a budget
 stop, inspect `exploration.sampleCoverage.pendingReview`. If
@@ -514,7 +557,8 @@ Read the counters separately.
   deterministic confirmations, additional evidence and provisionally novel
   page-local relations. Review novelty against equivalent phrasings and scope.
 
-See the [five-corpus evaluation and reproduction steps](../tests/wiki-semantic/REPORT.md).
+See the [follow-up evaluation](../tests/wiki-semantic/ROUND2.md) and
+[original five-corpus evaluation](../tests/wiki-semantic/REPORT.md).
 
 A full RFC scan also identifies scoped rules with explicit subjects. The
 predicates `scopedMust`, `scopedMustNot`, `scopedShould`, `scopedShouldNot`

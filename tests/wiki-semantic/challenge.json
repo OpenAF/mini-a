@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["scheduler","isA","component"],["scheduler","selects","nodes"],["CronJob","creates","Jobs"],["CronJob","updates","status"]],
+    "negative": [["Jobs","creates","CronJob"],["nodes","selects","scheduler"]]
+  },
+  "python": {
+    "positive": [["deque","stores","elements"],["dict.keys method","returns","view"]],
+    "negative": [["tuple","supports","item assignment"],["elements","stores","deque"]]
+  },
+  "rfc": {
+    "positive": [["gateway","isA","intermediary"],["gateway","forwards","messages"]],
+    "negative": [["shared cache","stores","private responses"],["messages","forwards","gateway"]]
+  },
+  "pet": {
+    "positive": [["store","contains","orders"],["store","contains","pets"],["order","identifies","pet"]],
+    "negative": [["order","contains","shipping date"],["pet","identifies","order"]]
+  },
+  "air": {
+    "positive": [["country code","identifies","country"],["region","belongsTo","country"]],
+    "negative": [["region code","type","airport code"],["country","identifies","country code"]]
+  }
+}
