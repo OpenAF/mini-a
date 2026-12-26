@@ -465,7 +465,9 @@ var MiniADiscovery = (function() {
     var page = task.page
     var source = task.source
     requireSafe(page.charLength <= 1048576, "wiki_page_skipped")
-    var entry = MiniAWikiOntology.extract(index.engine, index.pin, page)
+    var window = source.wiki.proseWindow && source.wiki.statements !== false ?
+      { first: task.scanStart || 0, size: task.scanSize } : __
+    var entry = MiniAWikiOntology.extract(index.engine, index.pin, page, window)
     // A standalone Markdown comment can block declaration review while leaving
     // other V2 passages usable for explicitly enabled semantic discovery.
     var raw = index.engine._body(index.pin, page, deadline)
@@ -475,14 +477,27 @@ var MiniADiscovery = (function() {
       requireSafe(source.wiki.semantic && !task.assist && visible.length < raw.length &&
         !/<!--|-->|<(?:pre|script|code|details|style|template|textarea)\b/i.test(visible) &&
         !/<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(visible), "wiki_page_skipped")
+      if (window?.fields) {
+        task.fields = Object.assign({}, window.fields, { cited: 0,
+          excluded: window.fields.eligible - window.fields.limited, invalid: true })
+      }
       var tentative = []
       exploration.wiki(task, raw, tentative, deadline, true)
       requireSafe(task.passageWindow || tentative.length || task.samples.length, "wiki_page_skipped")
       task.truncated = true
       return tentative
     }
+    if (window?.fields) task.fields = window.fields
+
+    // A resumed window emits just its structured fields and passage observations.
+    function observation(row) {
+      return Object.assign({}, row.statement, { id: sha256(JSON.stringify([source.id, row.support, row.statement])),
+        source: source.id, domain: source.domain, page: page.path, revision: page.revision, line: row.line,
+        passage: row.support, observed: now(), lineage: task.rule.name, tool: task.rule.name,
+        method: row.statement.kind === "inferred" ? "structure" : row.inferred ? "model" : "metadata", support: row.inferred ? "candidate" : "documented" })
+    }
     if (task.scanStart) {
-      var continued = []
+      var continued = task.fields ? entry.prose.map(observation) : []
       exploration.wiki(task, raw, continued, deadline)
       return continued
     }
@@ -553,12 +568,7 @@ var MiniADiscovery = (function() {
             lines[c.line - 1].includes(c.subject) && lines[c.line - 1].includes(c.object)) add(c.line, c.subject, c.predicate, c.object, true)
       })
     }
-    var observations = rows.map(function(row) {
-      return Object.assign({}, row.statement, { id: sha256(JSON.stringify([source.id, row.support, row.statement])),
-        source: source.id, domain: source.domain, page: page.path, revision: page.revision, line: row.line,
-        passage: row.support, observed: now(), lineage: task.rule.name, tool: task.rule.name,
-        method: row.statement.kind === "inferred" ? "structure" : row.inferred ? "model" : "metadata", support: row.inferred ? "candidate" : "documented" })
-    })
+    var observations = rows.map(observation)
     if (source.wiki.semantic) exploration.wiki(task, raw, observations, deadline)
     observations.forEach(function(o) {
       if (o.predicate !== "references" || !linked[o.object]) return
@@ -815,7 +825,14 @@ var MiniADiscovery = (function() {
   }
 
   // Include older exhausted checkpoints whose last investigative step failed.
+  // Traversing a posting does not guarantee a grounded citation for each field.
+  function incompleteFields(scan) {
+    var fields = scan?.fields
+    return fields && (fields.invalid || fields.excluded || fields.limited || fields.cited !== fields.eligible)
+  }
+
   function incompleteReason(state) {
+    if (state.status === "completed" && incompleteFields(state.passageScan)) return "partial_fields"
     var last = state.rounds && state.rounds[state.rounds.length - 1]
     return state.exploration && state.status === "completed" &&
       (state.exploration.lastError || last && !last.ok && last.error ||
@@ -1166,7 +1183,7 @@ var MiniADiscovery = (function() {
   // Suppress repeated requests on the same evidence, including across refresh.
   function gaps(state) {
     var reasons = []
-    if (state.unchecked.length || state.reusedPartial?.length || state.rounds?.some(r => r.truncated) || state.exploration && (state.exploration.truncated ||
+    if (incompleteFields(state.passageScan) || state.unchecked.length || state.reusedPartial?.length || state.rounds?.some(r => r.truncated) || state.exploration && (state.exploration.truncated ||
         state.exploration.continuation || state.exploration.consolidation?.partial ||
         state.exploration.seen.length < state.exploration.samples.length)) reasons.push("unexplored")
     if (!state.observations.length) reasons.push("no_evidence")
@@ -1671,7 +1688,9 @@ var MiniADiscovery = (function() {
     var cited = scan && new Set(state.observations.filter(o => o.passage && o.support === "candidate" &&
       !["mentions", "covers", "describes"].includes(o.predicate) && (scan.sources || []).includes(o.source))
       .map(o => JSON.stringify([o.source, o.passage.passageId])))
+    var fields = scan?.fields
     return {
+      fieldCoverage: fields && Object.assign({}, fields, { complete: !!(scanned && !incompleteFields(scan)) }),
       passageCoverage: scan && { total: scan.total, examined: scan.examined, excluded: scan.excluded, modelExamined: reviewed,
         windows: scan.windows, complete: scanned, candidatePassages: scan.sources ? cited.size : __,
         modelComplete: !!(scanned && reviewed === scan.total && !review.truncated && !review.consolidation?.partial) },
@@ -2350,7 +2369,7 @@ var MiniADiscovery = (function() {
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.page)
     var scanTasks = wikiTasks.filter(t => t.scanSize)
-    var scan = scanTasks.length ? { extractor: 2, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
+    var scan = scanTasks.length ? { extractor: 3, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
       total: scanTasks.reduce((n, t) => n + t.page.passageIds.length, 0),
       examined: 0, excluded: 0, windows: 0 } : savedEvidence?.passageScan
     // A resumed window must use the same passage order even after an index rebuild.
@@ -2387,11 +2406,11 @@ var MiniADiscovery = (function() {
     tasks.forEach(t => byName[key(t)] = t)
     // A complete, fresh, single-source scan is reusable only for the identical ordered index.
     // Older checkpoints without the extractor revision must be rebuilt once.
-    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 2 &&
+    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 3 &&
         base.scope === policy.fingerprint && base.wikiRevision === wikiRevision && base.goal === goal &&
         base.reason === "exhausted" && !base.failures && !base.uncertain && !base.skipped.length &&
         !plan.skipped.length && base.passageScan.total === scan.total && base.passageScan.examined === scan.total &&
-        !base.passageScan.excluded && now() >= base.started && now() - base.started < policy.freshSeconds * 1000 &&
+        !base.passageScan.excluded && !incompleteFields(base.passageScan) && now() >= base.started && now() - base.started < policy.freshSeconds * 1000 &&
         (!policy.exploration || base.exploration?.allPassages && base.exploration.seen.length === scan.total &&
           !base.exploration.truncated && !base.exploration.consolidation?.partial)) {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
@@ -2478,6 +2497,7 @@ var MiniADiscovery = (function() {
               investigation.continuation = base.exploration.continuation
               investigation.deferredWindows = base.exploration.deferredWindows
               investigation.seen = base.exploration.seen
+              if (base.exploration.compactScan) investigation.compactScan = true
               if (base.exploration.batchRetries) investigation.batchRetries = base.exploration.batchRetries
             }
           }
@@ -2609,7 +2629,7 @@ var MiniADiscovery = (function() {
           s.status = "completed"
           s.completed = now()
           s.reason = s.cursor >= s.queue.length ? "exhausted" : "budget"
-          if (s.reason === "exhausted" && (s.exploration?.lastError || s.exploration?.consolidation?.partial)) s.reason = "incomplete"
+          if (s.reason === "exhausted" && (incompleteFields(s.passageScan) || s.exploration?.lastError || s.exploration?.consolidation?.partial)) s.reason = "incomplete"
           if (!s.queue.length) s.reason = s.reused ? "unchanged" : "no_safe_tools"
           // A budget stop may leave a rival mapping unread. Restrict its
           // predicate without suppressing unrelated completed investigations.
@@ -2760,6 +2780,14 @@ var MiniADiscovery = (function() {
             delete s.scanOffset
             if (accepted && task.passageWindow) {
               var window = task.passageWindow
+              if (task.fields) {
+                var fields = s.passageScan.fields || { eligible: 0, cited: 0, excluded: 0, limited: 0 }
+                for (var field of ["eligible", "cited", "excluded", "limited"]) {
+                  fields[field] += task.fields[field]
+                }
+                if (task.fields.invalid) fields.invalid = true
+                s.passageScan.fields = fields
+              }
               s.passageScan.examined += window.end - window.start - window.excluded
               s.passageScan.excluded += window.excluded
               s.passageScan.windows++

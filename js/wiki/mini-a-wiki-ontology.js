@@ -215,7 +215,7 @@ var MiniAWikiOntology = (function() {
   }
 
   // Only process a complete converter envelope. Never interpret fenced examples in prose.
-  function structured(raw, page) {
+  function structured(raw, page, window) {
     if (raw.length > 2097152 || !raw.startsWith("---\n")) return []
     var boundary = raw.indexOf("\n---\n", 4)
     if (boundary < 0 || !/^ingest_source_key: [a-f0-9]{40}$/m.test(raw.slice(0, boundary))) return []
@@ -223,13 +223,27 @@ var MiniAWikiOntology = (function() {
     if (base < 0 || !/^# [^\n]+\n*$/.test(raw.slice(boundary + 5, base))) return []
     base += 9
     var end = raw.lastIndexOf("\n\x60\x60\x60")
-    if (end <= base || raw.slice(end + 4).trim()) return []
     var body = raw.slice(base, end)
     var data
-    try { data = JSON.parse(body) } catch(ignore) { return [] }
+    try {
+      if (end <= base || raw.slice(end + 4).trim()) throw new Error("layout")
+      data = JSON.parse(body)
+    } catch (ignore) {
+      // An incomplete converter envelope is not a successful empty field scan.
+      if (window) window.fields = { eligible: 0, cited: 0, excluded: 0, limited: 0, invalid: true }
+      return []
+    }
     var out = []
     var api = isMap(data) && /^3\./.test(data.openapi) && isMap(data.paths)
-    var cap = api ? 192 : 96
+    // Validate identities across the entire page, but bind only fields owned by this window.
+    // The ordinary index and OpenAPI sampler keep their original bounds.
+    if (window && api && window.first) return []
+    var fields
+    if (window && !api) {
+      fields = { eligible: 0, cited: 0, excluded: 0, limited: 0 }
+      window.fields = fields
+    }
+    var cap = api ? 192 : fields ? 4096 : 96
     var records = isArray(data) ? data : [data]
     var ids = new Set()
     var duplicate = new Set()
@@ -279,7 +293,16 @@ var MiniAWikiOntology = (function() {
       var row = isArray(data) ? data[path[0]] : data
       var id = identity(row)
       var field = path[path.length - 1]
-      if (!id || duplicate.has(id) || !/^(name|code|iso_country|countryCode|type)$/.test(field) || id.startsWith(field + "=") || !isString(value)) return
+      if (!/^(name|code|iso_country|countryCode|type)$/.test(field) || id.startsWith(field + "=") || !isString(value) || !value.length) return
+      if (fields) {
+        if (base + at < window.start || base + at >= window.end) return
+        fields.eligible++
+        if (out.length >= cap) {
+          fields.limited++
+          return
+        }
+      }
+      if (!id || duplicate.has(id)) return
       var predicate = field === "iso_country" ? "hasIsoCountry" : "has" + field[0].toUpperCase() + field.slice(1)
       emit(page.path + " " + id, predicate, value, path, at, size)
     }
@@ -295,32 +318,40 @@ var MiniAWikiOntology = (function() {
       if (path.length) extract(path, value, cite.index, cite[0].length)
       if (!container) return
       var keys = Object.keys(value)
-      for (var n = 0; n < keys.length && out.length < cap; n++) {
+      for (var n = 0; n < keys.length && (fields || out.length < cap); n++) {
         var key = isArray(value) ? undefined : tokens.exec(body)
         var k = key ? JSON.parse(key[0]) : keys[n]
         walk(value[k], path.concat([k]), key)
       }
-      if (out.length < cap && !/^[}\]]$/.test(tokens.exec(body)[0])) throw new Error("layout")
+      if ((fields || out.length < cap) && !/^[}\]]$/.test(tokens.exec(body)[0])) throw new Error("layout")
     }
-    try { walk(data, []) } catch(ignore) { return [] }
+    try {
+      walk(data, [])
+      if (fields && tokens.exec(body)) throw new Error("layout")
+    } catch (ignore) {
+      if (fields) fields.invalid = true
+      return []
+    }
     return out
   }
 
   // Keep suggestions separate from the documented row store and from verified proofs.
-  function proseRows(engine, pin, page, raw, prior, visible) {
+  function proseRows(engine, pin, page, raw, prior, visible, window) {
     var rows = []
-    var choices = prose(raw, isDef(visible) ? visible : outsideExamples(raw))
-    choices = choices.concat(structured(raw, page))
+    var choices = window?.first ? [] : prose(raw, isDef(visible) ? visible : outsideExamples(raw))
+    choices = choices.concat(structured(raw, page, window))
     var envelope = /^---\r?\n([\s\S]{1,4096}?)\r?\n---\r?\n# [^\r\n]+\r?\n\r?\n/.exec(raw)
     var source = envelope && /^source: ([^\r\n]+)$/m.exec(envelope[1])
-    if (source && /^ingest_source_key: [a-f0-9]{40}$/m.test(envelope[1])) {
+    if (!window?.first && source && /^ingest_source_key: [a-f0-9]{40}$/m.test(envelope[1])) {
       MiniADiscoveryAcquisition.rfcRows(raw.slice(envelope[0].length), source[1]).forEach(function(row) {
         row.start += envelope[0].length
         row.end += envelope[0].length
         choices.push(row)
       })
     }
-    if (!choices.length) return rows
+    if (!choices.length && !window?.fields) return rows
+    // Cache validated postings only for this pinned page and this call.
+    var postings = new Map()
     var positions = MiniAWikiRetrievalV2.positions(raw)
     choices.forEach(function(choice) {
       // Locate one covering posting without loading all the other passages on long pages.
@@ -339,7 +370,8 @@ var MiniAWikiOntology = (function() {
       while (low < high) {
         var middle = Math.floor((low + high) / 2)
         var id = page.passageIds[middle]
-        var passage = boundPassage(engine, pin, page, id, raw, positions)
+        if (!postings.has(id)) postings.set(id, boundPassage(engine, pin, page, id, raw, positions))
+        var passage = postings.get(id)
         if (passage.charEnd <= choice.start) low = middle + 1
         else if (passage.charStart > choice.start) high = middle
         else {
@@ -347,7 +379,10 @@ var MiniAWikiOntology = (function() {
           var quote = raw.slice(choice.start, choice.end)
           var support = { wikiId: page.wikiId, pageId: page.pageId, revision: page.revision, page: page.path,
             passageId: id, charStart: choice.start, charEnd: choice.end, textHash: sha1(quote) }
-          if (choice.context) support.context = choice.context
+          if (choice.context) {
+            support.context = choice.context
+            if (window?.fields) window.fields.cited++
+          }
           var subject = MiniADiscoveryPolicy.identifier(choice.subject) ? choice.subject :
             "term-" + sha256(JSON.stringify([page.pageId, choice.subject])).slice(0, 24)
           var object = MiniADiscoveryPolicy.identifier(choice.object) ? choice.object :
@@ -359,15 +394,25 @@ var MiniAWikiOntology = (function() {
         }
       }
     })
+    if (window?.fields) {
+      var stats = window.fields
+      stats.excluded = stats.eligible - stats.cited - stats.limited
+    }
     return rows
   }
 
   // Graph memberships are candidate routes only. Ground every documentary assertion in a V2 range.
-  function extract(engine, pin, page) {
+  function extract(engine, pin, page, window) {
     var raw = engine._body(pin, page)
+    // Partition by the next posting start, so an unmapped gap is counted as excluded.
+    if (window) {
+      window.start = window.first ? engine.lookupPassage(pin, page.passageIds[window.first]).charStart : 0
+      var next = window.first + window.size
+      window.end = next < page.passageIds.length ? engine.lookupPassage(pin, page.passageIds[next]).charStart : raw.length
+    }
     var visible = outsideExamples(raw)
     var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 7, rows: [],
-      prose: proseRows(engine, pin, page, raw, __, visible) }
+      prose: proseRows(engine, pin, page, raw, __, visible, window) }
     if (raw.length > 1048576) {
       entry.skipped = true
       return entry
