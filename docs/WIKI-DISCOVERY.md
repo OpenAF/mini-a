@@ -436,6 +436,23 @@ explicit prohibitions have separate directed predicates such as
 `forbids` and `forbidsStorageBy`. Read the full sentence for the affected
 object. A prohibition never implies a positive action.
 
+An action constrained by a named operation or a prerequisite can yield
+a scoped relationship. For example, “A guard MUST NOT stop processing
+on a channel before checking the key” produces a
+`mustCheckBeforeStopping` candidate on the channel. This applies when
+stopping. It does not impose a separate duty to check every key. Read
+`statementSpan.qualifier` together with the predicate and source.
+
+Adjacent sentences can supply the context for a reference, a numeric
+width or a worked conversion. The two sentences must be in the same
+posting and paragraph. The parser checks the repeated topic, matching
+resource and exponent, or matching input and output kinds respectively.
+Both sentences stay in the citation. An example mapping retains its
+“For example” qualifier and does not establish a universal conversion.
+A counted list of direct subclasses must be complete and distinct.
+Storage location (`storedIn`) and a passive agent (`stores`) have
+different directions.
+
 In the local prose scan a posting containing a standalone HTML comment
 stays excluded from full coverage and model input. Separately delimited
 visible paragraphs can contribute exact local citations. References
@@ -523,10 +540,20 @@ keeps validated claims and retries at a smaller size. Each dispatch
 requires a new reservation. Oversized evidence remains incomplete.
 
 For selected RFC-only evidence with no tools, the first model call
-reviews evidence directly even when embeddings are configured. In full
-mode, an output ceiling switches the remaining scan to a single-fact
-prompt with at most 12 postings per batch. On a confirmed reprocess,
-the last retry isolates one posting. If it still exceeds the output
+reviews evidence directly even when embeddings are configured. Selected
+mode still asks for up to three explicit triples. Full mode asks the
+recipient to choose one complete declarative sentence and its verb,
+for example `{"claims":[[42,"Alpha uses Beta.","uses",0.9]]}`. The
+host checks the visible numeric ID and confidence, locates that exact
+sentence with whitespace normalized, then verifies argument boundaries,
+direction, predicate and scope. The citation uses the original text
+and offsets. An invented sentence cannot borrow support from another
+sentence in the posting. Existing tuple formats remain readable.
+
+A failed full batch shrinks for retry. A successful response restores
+normal packing for the next cursor. One output ceiling no longer caps
+every subsequent batch at twelve passages. On a confirmed reprocess
+after an output ceiling, the last retry isolates one posting. If it still exceeds the output
 ceiling and other postings remain, the coordinator can defer that
 posting and revisit it after the first pass. The posting stays unseen
 until a complete response arrives. Inspect
@@ -557,7 +584,8 @@ Read the counters separately.
   deterministic confirmations, additional evidence and provisionally novel
   page-local relations. Review novelty against equivalent phrasings and scope.
 
-See the [follow-up evaluation](../tests/wiki-semantic/ROUND2.md) and
+See the [context and efficiency evaluation](../tests/wiki-semantic/ROUND3.md),
+[follow-up evaluation](../tests/wiki-semantic/ROUND2.md) and
 [original five-corpus evaluation](../tests/wiki-semantic/REPORT.md).
 
 A full RFC scan also identifies scoped rules with explicit subjects. The
