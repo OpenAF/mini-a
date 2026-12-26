@@ -126,6 +126,13 @@ var MiniADiscoveryModel = (function() {
       result = plain ? client.promptWithStats(prompt) : client.promptJSONWithStats(prompt)
     }).timeout(remaining).exec()
     check(done === true && now() <= deadline, "deadline")
+    // Ollama can return an error envelope without counters or HTTP status.
+    // Reducing the batch will not cure a quota failure. Stop without
+    // disclosing the error body or treating a generated answer as a limit.
+    if (config.type === "ollama" && !isDef(result?.stats?.tokens) && isString(result?.response?.error) &&
+        /\b(?:429|too many requests|rate[-_ ]?limit(?:ed|ing)?|usage limit|quota (?:has been )?exceeded)\b/i.test(result.response.error)) {
+      check(false, "provider_limited")
+    }
     check(result && isMap(result.stats), "model_usage_required")
     var usage = __miniAReportedUsage(result.stats, true)
     check(Number.isInteger(usage.input) && usage.input > 0 && Number.isInteger(usage.output) && usage.output > 0 &&
