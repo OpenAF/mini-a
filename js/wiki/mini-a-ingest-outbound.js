@@ -119,12 +119,25 @@ MiniAIngestOutbound.request = function(target, opts) {
   opts = opts || {}
   var deadline = new Date().getTime() + (opts.timeout || this.timeoutMs), method = opts.body !== undefined ? "POST" : "GET", url = target
   for (var hop = 0; hop <= this.maxRedirects; hop++) {
-    var res = this.once(this.parse(url), method, opts.body, opts.headers, deadline)
+    var current = this.parse(url)
+    var res = this.once(current, method, opts.body, opts.headers, deadline)
     if ([301, 302, 303, 307, 308].indexOf(res.status) >= 0 && res.headers.location) {
       var next
-      try { next = new java.net.URI(url).resolve(new java.net.URI(res.headers.location)).toString() } catch(e) { MiniAIngestOutbound.fail("bad_redirect", "Invalid redirect location") }
-      if (opts.sameHost) MiniAIngestAdapter.assert(new java.net.URI(next).getHost() === new java.net.URI(url).getHost(), 403, "outbound_blocked", "Cross-host redirect refused")
-      url = next
+      try {
+        next = current.uri.resolve(new java.net.URI(res.headers.location))
+      } catch (e) {
+        MiniAIngestOutbound.fail("bad_redirect", "Invalid redirect location")
+      }
+
+      // Compare hostname values, since OpenAF can wrap identical Java strings separately.
+      if (opts.sameHost) {
+        var fromHost = current.host.toLowerCase()
+        var toHost = String(next.getHost() || "").toLowerCase()
+        MiniAIngestAdapter.assert(fromHost === toHost, 403, "outbound_blocked",
+          "Cross-host redirect refused (" + fromHost + " -> " + (toHost || "invalid host") + ")")
+      }
+
+      url = String(next.toString())
       if (res.status === 303 || (res.status !== 307 && res.status !== 308)) method = "GET"
       if (method === "GET") opts = { timeout: opts.timeout, headers: opts.headers, sameHost: opts.sameHost }
       continue

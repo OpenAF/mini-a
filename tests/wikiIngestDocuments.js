@@ -10,6 +10,38 @@ function requireThat(value, detail) {
   if (!value) throw new Error(detail)
 }
 
+// Exercise the real redirect loop without contacting YouTube.
+var originalOnce = MiniAIngestOutbound.once
+var watchUrl = "https://www.youtube.com/watch?v=abcdefghijk"
+var redirects = ["/watch", "https://WWW.YOUTUBE.COM/next"]
+var visited = []
+try {
+  // Record each request so a refused redirect cannot silently reach its target.
+  MiniAIngestOutbound.once = function(parsed) {
+    visited.push(parsed.href)
+    if (redirects.length === 0) return { status: 200, headers: {} }
+    return { status: 302, headers: { location: redirects.shift() } }
+  }
+
+  var response = MiniAIngestOutbound.request(watchUrl, { sameHost: true })
+  requireThat(response.status === 200 && visited.length === 3, "Same-host redirects should succeed")
+
+  // Report only the hosts, even if the redirect includes sensitive query parameters.
+  redirects.push("https://consent.youtube.com/continue?token=private")
+  var blocked
+  try {
+    MiniAIngestOutbound.request(watchUrl, { sameHost: true })
+  } catch (e) {
+    blocked = e
+  }
+  requireThat(blocked && blocked.status === 403 && blocked.code === "outbound_blocked" && visited.length === 4,
+    "Cross-host redirect should be blocked before the next request")
+  requireThat(blocked.message === "Cross-host redirect refused (www.youtube.com -> consent.youtube.com)",
+    "Redirect error should identify only the hosts")
+} finally {
+  MiniAIngestOutbound.once = originalOnce
+}
+
 var root = io.createTempDir("ingest_documents")
 var originalMcp = MiniAIngestAdapter.openMcp, originalRequest = MiniAIngestOutbound.request
 var calls = 0, label = "First", toolFailure = ""
