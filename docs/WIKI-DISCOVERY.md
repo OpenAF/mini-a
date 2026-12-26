@@ -481,6 +481,21 @@ Version directives and introductory column descriptions can qualify
 literal parameter or field names across adjacent verified postings.
 These also store the introduction as a witness.
 
+Plural subjects can share a predicate with its singular and passive
+forms. For example, “Parsers decode frames” and “Frames are decoded
+by Parsers” both give the triple `(Parsers, decodes, frames)`. Two passive actions
+can share an explicit agent. An adjacent plural subclass definition
+can resolve “They” when the verb agrees, including across verified
+posting boundaries. A modifier such as “automatically” stays in the
+statement qualifier.
+
+Event-dependent actions keep their own predicates. For example,
+“When a sensor detects a fault, the monitor sends a warning” gives
+`monitor sendsWhen warning` with `When a sensor detects a fault`
+as the qualifier. Consumers must read the condition before presenting
+the claim. Index scans predating extractor revision 7 rebuild once
+on incremental refresh. Saved model inventories retain their order.
+
 In the local prose scan a posting containing a standalone HTML comment
 stays excluded from full coverage and model input. Separately delimited
 visible paragraphs can contribute exact local citations. References
@@ -590,10 +605,15 @@ For selected RFC-only evidence with no tools, the first model call
 reviews evidence directly even when embeddings are configured. Selected
 mode still asks for up to three explicit triples. Full mode asks the
 recipient to choose one complete declarative sentence and its verb,
-for example `{"claims":[[42,"Alpha uses Beta.","uses",0.9]]}`. The
-prompt requests fewer than 80 tokens and no analysis. This is a
-length target. The configured output ceiling and reservation still
-apply, including any provider reasoning tokens. The host checks the
+for example `{"claims":[[42,"Alpha uses Beta.","uses",0.9]]}`.
+An individual passage normally gets an exact transcription request
+with an 80-token target. For numbered or bulleted openings, ordinary
+batches and retries, the prompt starts with the empty response format
+and tells the model to skip lists and ambiguous cases. The entire
+posting still goes to the authorized recipient. A complete empty
+answer counts toward passage coverage only. The configured output
+ceiling and reservation still apply, including any provider reasoning
+tokens. The host checks the
 visible numeric ID and confidence, locates that exact
 sentence with whitespace normalized, then verifies argument boundaries,
 direction, predicate and scope. The citation uses the original text
@@ -604,6 +624,14 @@ allowing a terminal reference. A verb such as “relies” can match
 “relies on” only when the quote contains the complete phrase. Generic
 subjects such as “the field value” cannot establish a relationship
 across a whole page. Existing tuple formats remain readable.
+
+During a single full-scan model reservation the coordinator rereads
+the checkpoint on each authorization and at settlement. It can reuse
+the parsed data when the entire file text is identical and maintenance
+is disabled. Changes such as an operator cancellation take effect on
+the next read. The usual ownership, freshness and scope checks still
+run. Candidate-only rounds can skip computing a graph for the provisional
+documented-claim counts. Completion and queries assess evidence as usual.
 
 If the native Ollama adapter reports an explicit quota or rate limit
 without token counters, `provider_limited` stops the generation. The
@@ -646,7 +674,8 @@ Read the counters separately.
   deterministic confirmations, additional evidence and provisionally novel
   page-local relations. Review novelty against equivalent phrasings and scope.
 
-See the [individual review and yield evaluation](../tests/wiki-semantic/ROUND5.md),
+See the [LC latency and prose evaluation](../tests/wiki-semantic/ROUND6.md),
+[individual review and yield evaluation](../tests/wiki-semantic/ROUND5.md),
 [scope and batching evaluation](../tests/wiki-semantic/ROUND4.md),
 [context and efficiency evaluation](../tests/wiki-semantic/ROUND3.md),
 [follow-up evaluation](../tests/wiki-semantic/ROUND2.md) and

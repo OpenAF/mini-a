@@ -1,0 +1,19 @@
+[
+  ["kube","deployment","Each new ReplicaSet updates the revision of the Deployment.","Each new ReplicaSet","updates","revision of the Deployment"],
+  ["kube","deployment","Each rollback updates the revision of the Deployment.","Each rollback","updates","revision of the Deployment"],
+  ["kube","deployment","The ReplicaSet creates Pods in the background.","ReplicaSet","creates","Pods"],
+  ["kube","job","After the Job meets the success policy, the job controller terminates the lingering Pods.","job controller","terminatesAfter","lingering Pods","After the Job meets the success policy"],
+  ["kube","job","Once the Job meets a rule, the job controller ignores remaining rules.","job controller","ignoresOnce","remaining rules","Once the Job meets a rule"],
+  ["python","pathlib","Concrete paths are subclasses of the pure path classes.","Concrete paths","subClassOf","pure path classes"],
+  ["python","pathlib","Pure path objects implement the :class:`os.PathLike` interface, allowing them to be used anywhere the interface is accepted.","Pure path objects","implements","os.PathLike interface"],
+  ["python","collections","The underlying mappings are stored in a list.","underlying mappings","storedIn","list"],
+  ["python","collections","Elements are returned in the order first encountered.","Elements","returnedIn","order first encountered"],
+  ["snapshot","rfc9110","HTTP is a stateless request/response protocol for exchanging \"messages\" across a connection.","HTTP","type","stateless request/response protocol"],
+  ["snapshot","rfc9111","Field names are case-insensitive.","Field names","hasProperty","case-insensitive"],
+  ["snapshot","rfc9112","Each HTTP connection maps to one underlying transport connection.","Each HTTP connection","mapsTo","one underlying transport connection"],
+  ["snapshot","rfc9112","The client derives a request-target from its desired target URI.","client","derives","request-target"],
+  ["snapshot","rfc9113","All numeric values are in network byte order.","All numeric values","inOrder","network byte order"],
+  ["snapshot","rfc9113","Appendix B lists notable changes.","Appendix B","lists","notable changes"],
+  ["snapshot","rfc9114","Each request-response pair consumes a single QUIC stream.","Each request-response pair","consumes","single QUIC stream"],
+  ["snapshot","rfc9114","HTTP/3 relies on QUIC version 1 as the underlying transport.","HTTP/3","reliesOn","QUIC version 1 as the underlying transport"]
+]

@@ -1,0 +1,1843 @@
+{
+  "reviewedAdditions": {
+    "snapshot": 11,
+    "kube": 2,
+    "python": 2
+  },
+  "before-snapshot": {
+    "entities": 1352,
+    "relationships": 1222,
+    "observations": 1306,
+    "candidates": 1222,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 631,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 505.9,
+    "wallSeconds": 11.98,
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 18,
+        "total": 20
+      }
+    }
+  },
+  "before-kube": {
+    "entities": 155,
+    "relationships": 140,
+    "observations": 140,
+    "candidates": 140,
+    "coverage": {
+      "total": 623,
+      "examined": 612,
+      "excluded": 11,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": false,
+      "candidatePassages": 12,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 249.5,
+    "wallSeconds": 3.69
+  },
+  "before-python": {
+    "entities": 62,
+    "relationships": 56,
+    "observations": 58,
+    "candidates": 56,
+    "coverage": {
+      "total": 673,
+      "examined": 673,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 7,
+      "complete": true,
+      "candidatePassages": 10,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 250.7,
+    "wallSeconds": 3.65
+  },
+  "before-pet": {
+    "entities": 91,
+    "relationships": 138,
+    "observations": 158,
+    "candidates": 138,
+    "coverage": {
+      "total": 25,
+      "examined": 25,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 1,
+      "complete": true,
+      "candidatePassages": 21,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 122,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 367.3,
+    "wallSeconds": 5.76
+  },
+  "before-air": {
+    "entities": 12469,
+    "relationships": 12513,
+    "observations": 12513,
+    "candidates": 12513,
+    "coverage": {
+      "total": 808,
+      "examined": 808,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 8,
+      "complete": true,
+      "candidatePassages": 805,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 12465,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 1168.0,
+    "wallSeconds": 27.75,
+    "fields": {
+      "eligible": 12465,
+      "cited": 12465,
+      "excluded": 0,
+      "limited": 0,
+      "complete": true
+    }
+  },
+  "before-blind": {
+    "entities": 36,
+    "relationships": 22,
+    "observations": 22,
+    "candidates": 22,
+    "coverage": {
+      "total": 5,
+      "examined": 5,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 5,
+      "complete": true,
+      "candidatePassages": 5,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "allFacts": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "domains": {
+      "kube": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "python": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "rfc": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "pet": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "air": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "peakMiB": 188.3,
+    "wallSeconds": 1.9
+  },
+  "before-challenge": {
+    "allFacts": {
+      "tp": 13,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [],
+    "unexpected": []
+  },
+  "before-transfer": {
+    "allFacts": {
+      "tp": 19,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1.0,
+      "recall": 0.95
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "rfc",
+        "envelope",
+        "includes",
+        "prefix"
+      ]
+    ],
+    "unexpected": []
+  },
+  "after-snapshot": {
+    "entities": 1368,
+    "relationships": 1232,
+    "observations": 1317,
+    "candidates": 1232,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 632,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 416.3,
+    "wallSeconds": 111.56,
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 18,
+        "total": 20
+      }
+    }
+  },
+  "after-kube": {
+    "entities": 158,
+    "relationships": 142,
+    "observations": 142,
+    "candidates": 142,
+    "coverage": {
+      "total": 623,
+      "examined": 612,
+      "excluded": 11,
+      "modelExamined": 0,
+      "windows": 11,
+      "complete": false,
+      "candidatePassages": 13,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 230.9,
+    "wallSeconds": 26.24
+  },
+  "after-python": {
+    "entities": 66,
+    "relationships": 58,
+    "observations": 60,
+    "candidates": 58,
+    "coverage": {
+      "total": 673,
+      "examined": 673,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 7,
+      "complete": true,
+      "candidatePassages": 12,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 225.7,
+    "wallSeconds": 24.26
+  },
+  "after-pet": {
+    "entities": 91,
+    "relationships": 138,
+    "observations": 158,
+    "candidates": 138,
+    "coverage": {
+      "total": 25,
+      "examined": 25,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 1,
+      "complete": true,
+      "candidatePassages": 21,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 122,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 351.1,
+    "wallSeconds": 24.0
+  },
+  "after-air": {
+    "entities": 12469,
+    "relationships": 12513,
+    "observations": 12513,
+    "candidates": 12513,
+    "coverage": {
+      "total": 808,
+      "examined": 808,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 8,
+      "complete": true,
+      "candidatePassages": 805,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 6,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "registry": {
+      "tp": 12465,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "peakMiB": 1123.0,
+    "wallSeconds": 118.62,
+    "fields": {
+      "eligible": 12465,
+      "cited": 12465,
+      "excluded": 0,
+      "limited": 0,
+      "complete": true
+    }
+  },
+  "after-blind": {
+    "entities": 36,
+    "relationships": 22,
+    "observations": 22,
+    "candidates": 22,
+    "coverage": {
+      "total": 5,
+      "examined": 5,
+      "excluded": 0,
+      "modelExamined": 0,
+      "windows": 5,
+      "complete": true,
+      "candidatePassages": 5,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "allFacts": {
+      "tp": 14,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "domains": {
+      "kube": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "python": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "rfc": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "pet": {
+        "tp": 2,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "air": {
+        "tp": 3,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "peakMiB": 186.7,
+    "wallSeconds": 12.74
+  },
+  "after-challenge": {
+    "allFacts": {
+      "tp": 13,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [],
+    "unexpected": []
+  },
+  "after-transfer": {
+    "allFacts": {
+      "tp": 19,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1.0,
+      "recall": 0.95
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "rfc",
+        "envelope",
+        "includes",
+        "prefix"
+      ]
+    ],
+    "unexpected": []
+  },
+  "before-contrast": {
+    "allFacts": {
+      "tp": 17,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [],
+    "unexpected": []
+  },
+  "after-contrast": {
+    "allFacts": {
+      "tp": 17,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [],
+    "unexpected": []
+  },
+  "before-variants": {
+    "allFacts": {
+      "tp": 17,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1.0,
+      "recall": 0.9444444444444444
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "python",
+        "iterator",
+        "yields",
+        "elements"
+      ]
+    ],
+    "unexpected": []
+  },
+  "after-variants": {
+    "allFacts": {
+      "tp": 18,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [],
+    "unexpected": []
+  },
+  "pairedTiming": {
+    "before-snapshot": {
+      "wallSeconds": 22.68,
+      "peakMiB": 510.3
+    },
+    "after-snapshot": {
+      "wallSeconds": 18.98,
+      "peakMiB": 424.6
+    },
+    "before-kube": {
+      "wallSeconds": 4.96,
+      "peakMiB": 248.8
+    },
+    "after-kube": {
+      "wallSeconds": 5.55,
+      "peakMiB": 233.8
+    },
+    "before-python": {
+      "wallSeconds": 6.17,
+      "peakMiB": 252.5
+    },
+    "after-python": {
+      "wallSeconds": 6.95,
+      "peakMiB": 214.7
+    },
+    "before-pet": {
+      "wallSeconds": 7.35,
+      "peakMiB": 352.2
+    },
+    "after-pet": {
+      "wallSeconds": 6.32,
+      "peakMiB": 350.2
+    },
+    "before-air": {
+      "wallSeconds": 36.65,
+      "peakMiB": 1151.0
+    },
+    "after-air": {
+      "wallSeconds": 39.19,
+      "peakMiB": 1138.6
+    }
+  },
+  "before-publicProse": {
+    "kube": {
+      "found": 2,
+      "total": 5,
+      "negativeHits": 0,
+      "missing": [
+        [
+          "deployment",
+          "creates"
+        ],
+        [
+          "job",
+          "terminatesAfter"
+        ],
+        [
+          "job",
+          "ignoresOnce"
+        ]
+      ]
+    },
+    "python": {
+      "found": 1,
+      "total": 4,
+      "negativeHits": 0,
+      "missing": [
+        [
+          "pathlib",
+          "subClassOf"
+        ],
+        [
+          "pathlib",
+          "implements"
+        ],
+        [
+          "collections",
+          "returnedIn"
+        ]
+      ]
+    },
+    "snapshot": {
+      "found": 2,
+      "total": 8,
+      "negativeHits": 0,
+      "missing": [
+        [
+          "rfc9110",
+          "type"
+        ],
+        [
+          "rfc9111",
+          "hasProperty"
+        ],
+        [
+          "rfc9112",
+          "mapsTo"
+        ],
+        [
+          "rfc9112",
+          "derives"
+        ],
+        [
+          "rfc9113",
+          "inOrder"
+        ],
+        [
+          "rfc9114",
+          "consumes"
+        ]
+      ]
+    }
+  },
+  "before-agreement": {
+    "allFacts": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 14,
+      "precision": null,
+      "recall": 0.0
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "air",
+        "Registries",
+        "exports",
+        "regions"
+      ],
+      [
+        "air",
+        "airport code",
+        "mapsTo",
+        "station"
+      ],
+      [
+        "air",
+        "local directory",
+        "mirrors",
+        "registry"
+      ],
+      [
+        "kube",
+        "Workers",
+        "subClassOf",
+        "Processes"
+      ],
+      [
+        "kube",
+        "Workers",
+        "watches",
+        "resources"
+      ],
+      [
+        "kube",
+        "controller",
+        "creates",
+        "Snapshots"
+      ],
+      [
+        "kube",
+        "controller",
+        "publishes",
+        "Snapshots"
+      ],
+      [
+        "pet",
+        "Tags",
+        "hasProperty",
+        "case-insensitive"
+      ],
+      [
+        "pet",
+        "service",
+        "sendsAfter",
+        "receipt"
+      ],
+      [
+        "python",
+        "Adapters",
+        "implements",
+        "protocols"
+      ],
+      [
+        "python",
+        "decoder",
+        "parses",
+        "tokens"
+      ],
+      [
+        "rfc",
+        "client",
+        "decodes",
+        "Frames"
+      ],
+      [
+        "rfc",
+        "client",
+        "receives",
+        "Frames"
+      ],
+      [
+        "rfc",
+        "sender",
+        "encodes",
+        "frames"
+      ]
+    ],
+    "unexpected": []
+  },
+  "after-publicProse": {
+    "kube": {
+      "found": 4,
+      "total": 5,
+      "negativeHits": 0,
+      "missing": [
+        [
+          "deployment",
+          "creates"
+        ]
+      ]
+    },
+    "python": {
+      "found": 3,
+      "total": 4,
+      "negativeHits": 0,
+      "missing": [
+        [
+          "collections",
+          "returnedIn"
+        ]
+      ]
+    },
+    "snapshot": {
+      "found": 5,
+      "total": 8,
+      "negativeHits": 0,
+      "missing": [
+        [
+          "rfc9110",
+          "type"
+        ],
+        [
+          "rfc9112",
+          "derives"
+        ],
+        [
+          "rfc9113",
+          "inOrder"
+        ]
+      ]
+    }
+  },
+  "after-agreement": {
+    "allFacts": {
+      "tp": 13,
+      "fp": 0,
+      "fn": 1,
+      "precision": 1.0,
+      "recall": 0.9285714285714286
+    },
+    "controls": 10,
+    "negativeHits": 0,
+    "missing": [
+      [
+        "air",
+        "local directory",
+        "mirrors",
+        "registry"
+      ]
+    ],
+    "unexpected": []
+  },
+  "before-lc": {
+    "entities": 1352,
+    "relationships": 1222,
+    "observations": 1308,
+    "candidates": 1222,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 631,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 581.9,
+    "wallSeconds": 17.34,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 4
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 121,
+      "proposed": 6,
+      "accepted": 2,
+      "confirmations": 2,
+      "additionalEvidence": 0,
+      "novel": 0
+    },
+    "generations": [
+      {
+        "calls": 3,
+        "requests": 3,
+        "reserved": 55296,
+        "reviewed": 12,
+        "stop": "budget"
+      }
+    ],
+    "requests": 3,
+    "reviewed": {
+      "confirmation": 2
+    },
+    "cpuSeconds": 17.33
+  },
+  "selected-lc": {
+    "entities": 1368,
+    "relationships": 1232,
+    "observations": 1320,
+    "candidates": 1232,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 632,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 543.9,
+    "wallSeconds": 21.96,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 3
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 115,
+      "proposed": 6,
+      "accepted": 3,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 0
+    },
+    "generations": [
+      {
+        "calls": 3,
+        "requests": 3,
+        "reserved": 55296,
+        "reviewed": 12,
+        "stop": "budget"
+      }
+    ],
+    "requests": 3,
+    "reviewed": {
+      "confirmation": 3
+    },
+    "cpuSeconds": 22.69
+  },
+  "compact-selected-lc": {
+    "entities": 1368,
+    "relationships": 1232,
+    "observations": 1319,
+    "candidates": 1232,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 632,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 553.6,
+    "wallSeconds": 17.1,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 4
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 121,
+      "proposed": 6,
+      "accepted": 2,
+      "confirmations": 2,
+      "additionalEvidence": 0,
+      "novel": 0
+    },
+    "generations": [
+      {
+        "calls": 3,
+        "requests": 3,
+        "reserved": 55296,
+        "reviewed": 12,
+        "stop": "budget"
+      }
+    ],
+    "requests": 3,
+    "reviewed": {
+      "confirmation": 2
+    },
+    "cpuSeconds": 17.37
+  },
+  "trial-selected-lc": {
+    "entities": 1368,
+    "relationships": 1232,
+    "observations": 1320,
+    "candidates": 1232,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 12,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 632,
+      "modelComplete": false
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "budget",
+    "failures": 0,
+    "peakMiB": 504.1,
+    "wallSeconds": 22.32,
+    "promptHashes": [
+      "4075dddd0015c88789fe43e31d3f6030066622c7f86b20bccca1b50f4320a347",
+      "dd48a1c4ba4c243317c8a87d9ff8cb07bec91a21ac8425b2e85e352a347d8902",
+      "fc5554de20f9afecb5126d8c1aa9886baf8405b6b45c0ab80986e0d7aefcda91"
+    ],
+    "models": {
+      "calls": 3,
+      "rejected": {
+        "statement_mismatch": 3
+      },
+      "errors": {},
+      "inputTokens": 2657,
+      "outputTokens": 113,
+      "proposed": 6,
+      "accepted": 3,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 0
+    },
+    "generations": [
+      {
+        "calls": 3,
+        "requests": 3,
+        "reserved": 55296,
+        "reviewed": 12,
+        "stop": "budget"
+      }
+    ],
+    "requests": 3,
+    "reviewed": {
+      "confirmation": 3
+    },
+    "cpuSeconds": 23.46
+  },
+  "direct-before-lc": {
+    "entities": 1368,
+    "relationships": 1233,
+    "observations": 1319,
+    "candidates": 1233,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 637,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 1162.4,
+    "wallSeconds": 224.9,
+    "promptHashes": [
+      "1175b578f1e2670a918232f82c14c9e05da9067bf77b3b2a9d36189840b2237d",
+      "d6640f9d1eef7d54aaa177cf3062d85ed4c881bc2533c4f4c4f6bbc7f076f5ec",
+      "23045d465de9d0513920231223c181e5782150c35a2020f09e560d8cff14186b"
+    ],
+    "models": {
+      "calls": 143,
+      "rejected": {
+        "evidence_not_visible": 2,
+        "statement_mismatch": 103,
+        "invalid_fields": 10
+      },
+      "errors": {
+        "output_limit": 9
+      },
+      "inputTokens": 341244,
+      "outputTokens": 23163,
+      "proposed": 128,
+      "accepted": 13,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 10
+    },
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 18,
+        "total": 20
+      }
+    },
+    "generations": [
+      {
+        "calls": 34,
+        "requests": 34,
+        "reserved": 626688,
+        "reviewed": 288,
+        "stop": "output_limit"
+      },
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 544,
+        "stop": "budget"
+      },
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 1491,
+        "stop": "output_limit"
+      },
+      {
+        "calls": 1,
+        "requests": 1,
+        "reserved": 18432,
+        "reviewed": 1,
+        "stop": "exhausted"
+      }
+    ],
+    "requests": 143,
+    "requestCheck": {
+      "prompts": {
+        "parent": 143
+      },
+      "routes": {
+        "parentSingle": {
+          "requests": 33,
+          "accepted": 13
+        },
+        "parentBatch": {
+          "requests": 110,
+          "accepted": 0
+        }
+      },
+      "outputLimits": [
+        [
+          "parentBatch",
+          13,
+          31
+        ],
+        [
+          "parentBatch",
+          53,
+          64
+        ],
+        [
+          "parentSingle",
+          288,
+          289
+        ],
+        [
+          "parentSingle",
+          288,
+          289
+        ],
+        [
+          "parentSingle",
+          288,
+          289
+        ],
+        [
+          "parentSingle",
+          288,
+          289
+        ],
+        [
+          "parentBatch",
+          289,
+          309
+        ],
+        [
+          "parentBatch",
+          1991,
+          2023
+        ],
+        [
+          "parentSingle",
+          288,
+          289
+        ]
+      ],
+      "matched": 143,
+      "successful": 134,
+      "distinctSeen": 2324,
+      "digest": "c43e9049afca8a8e20e2d26701bdefdebff80224f7c9900cc988d4157bf4db08"
+    },
+    "evidenceOrder": "239a76e748207341b5cb1e88a090a74c672f6b14a75ba5857ca0a60e7684a07b",
+    "pending": 0,
+    "reviewed": {
+      "refinement": 1,
+      "new": 10,
+      "confirmation": 2
+    },
+    "distinctNew": 10,
+    "reportedTokensPerNew": 36440.7,
+    "cpuSeconds": 123.21
+  },
+  "adaptive-lc": {
+    "entities": 1384,
+    "relationships": 1243,
+    "observations": 1330,
+    "candidates": 1243,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 638,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 2,
+    "peakMiB": 1165.4,
+    "wallSeconds": 200.11,
+    "promptHashes": [
+      "1175b578f1e2670a918232f82c14c9e05da9067bf77b3b2a9d36189840b2237d",
+      "97505170b050b7be4926c5fea5004db826add8f72ac6954c59fbd5d6692b483d",
+      "230ee39bf349b61246efb18d2d52ff55093c64b55482eb3e08cb4d0cf06c9ef3"
+    ],
+    "models": {
+      "calls": 135,
+      "rejected": {
+        "evidence_not_visible": 2,
+        "statement_mismatch": 65,
+        "invalid_fields": 1,
+        "label_not_found": 1
+      },
+      "errors": {
+        "output_limit": 3
+      },
+      "inputTokens": 328619,
+      "outputTokens": 9360,
+      "proposed": 82,
+      "accepted": 13,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 10
+    },
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 18,
+        "total": 20
+      }
+    },
+    "generations": [
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 545,
+        "stop": "budget"
+      },
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 1028,
+        "stop": "budget"
+      },
+      {
+        "calls": 27,
+        "requests": 27,
+        "reserved": 497664,
+        "reviewed": 751,
+        "stop": "exhausted"
+      }
+    ],
+    "requests": 135,
+    "requestCheck": {
+      "prompts": {
+        "parent": 27,
+        "compact": 108
+      },
+      "routes": {
+        "parentSingle": {
+          "requests": 27,
+          "accepted": 13
+        },
+        "compactBatch": {
+          "requests": 104,
+          "accepted": 0
+        },
+        "compactSingle": {
+          "requests": 4,
+          "accepted": 0
+        }
+      },
+      "outputLimits": [
+        [
+          "parentSingle",
+          96,
+          97
+        ],
+        [
+          "compactBatch",
+          1797,
+          1829
+        ],
+        [
+          "compactBatch",
+          1797,
+          1805
+        ]
+      ],
+      "matched": 135,
+      "successful": 132,
+      "distinctSeen": 2324,
+      "digest": "cc56498a836b5919eab658cf241798b0f4071e8275cc8e22a66b64c06feb48c6"
+    },
+    "evidenceOrder": "239a76e748207341b5cb1e88a090a74c672f6b14a75ba5857ca0a60e7684a07b",
+    "pending": 0,
+    "reviewed": {
+      "refinement": 1,
+      "new": 10,
+      "confirmation": 2
+    },
+    "distinctNew": 10,
+    "reportedTokensPerNew": 33797.9,
+    "cpuSeconds": 125.44
+  },
+  "compact-lc": {
+    "entities": 1374,
+    "relationships": 1237,
+    "observations": 1324,
+    "candidates": 1237,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 634,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 0,
+    "peakMiB": 1155.8,
+    "wallSeconds": 159.4,
+    "promptHashes": [
+      "6de02cfc08e935b8097ce8307f3bad8edeb90c74cf6abd10a5f1dc92b0e5da15",
+      "97505170b050b7be4926c5fea5004db826add8f72ac6954c59fbd5d6692b483d",
+      "230ee39bf349b61246efb18d2d52ff55093c64b55482eb3e08cb4d0cf06c9ef3"
+    ],
+    "models": {
+      "calls": 131,
+      "rejected": {
+        "evidence_not_visible": 1,
+        "statement_mismatch": 65,
+        "invalid_fields": 2
+      },
+      "errors": {},
+      "inputTokens": 325164,
+      "outputTokens": 3089,
+      "proposed": 75,
+      "accepted": 7,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 4
+    },
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 18,
+        "total": 20
+      }
+    },
+    "generations": [
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 567,
+        "stop": "budget"
+      },
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 1038,
+        "stop": "budget"
+      },
+      {
+        "calls": 23,
+        "requests": 23,
+        "reserved": 423936,
+        "reviewed": 719,
+        "stop": "exhausted"
+      }
+    ],
+    "requests": 131,
+    "requestCheck": {
+      "prompts": {
+        "compact": 131
+      },
+      "routes": {
+        "compactSingle": {
+          "requests": 29,
+          "accepted": 7
+        },
+        "compactBatch": {
+          "requests": 102,
+          "accepted": 0
+        }
+      },
+      "outputLimits": [],
+      "matched": 131,
+      "successful": 131,
+      "distinctSeen": 2324,
+      "digest": "2615e6439c3ffa5b9a7bb0940a44c64373865acbe23a15543407cdebe21d625a"
+    },
+    "evidenceOrder": "239a76e748207341b5cb1e88a090a74c672f6b14a75ba5857ca0a60e7684a07b",
+    "pending": 0,
+    "reviewed": {
+      "refinement": 1,
+      "new": 4,
+      "confirmation": 2
+    },
+    "distinctNew": 4,
+    "reportedTokensPerNew": 82063.2,
+    "cpuSeconds": 94.64
+  },
+  "adaptive-trial-lc": {
+    "entities": 1384,
+    "relationships": 1243,
+    "observations": 1330,
+    "candidates": 1243,
+    "coverage": {
+      "total": 2324,
+      "examined": 2324,
+      "excluded": 0,
+      "modelExamined": 2324,
+      "windows": 11,
+      "complete": true,
+      "candidatePassages": 637,
+      "modelComplete": true
+    },
+    "probe": {
+      "tp": 10,
+      "fp": 0,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "controls": 10,
+    "missing": [],
+    "status": "exhausted",
+    "failures": 2,
+    "peakMiB": 1084.3,
+    "wallSeconds": 229.05,
+    "promptHashes": [
+      "1175b578f1e2670a918232f82c14c9e05da9067bf77b3b2a9d36189840b2237d",
+      "97505170b050b7be4926c5fea5004db826add8f72ac6954c59fbd5d6692b483d",
+      "230ee39bf349b61246efb18d2d52ff55093c64b55482eb3e08cb4d0cf06c9ef3"
+    ],
+    "models": {
+      "calls": 135,
+      "rejected": {
+        "evidence_not_visible": 2,
+        "statement_mismatch": 65,
+        "invalid_fields": 2,
+        "label_not_found": 2
+      },
+      "errors": {
+        "output_limit": 3
+      },
+      "inputTokens": 328619,
+      "outputTokens": 9412,
+      "proposed": 84,
+      "accepted": 13,
+      "confirmations": 3,
+      "additionalEvidence": 0,
+      "novel": 10
+    },
+    "frozen": {
+      "combined": {
+        "tp": 67,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Rule citations": {
+        "total": 750,
+        "conditional": 448,
+        "exception": 89
+      },
+      "Normative sample": {
+        "tp": 19,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "Stratified sample": {
+        "tp": 28,
+        "fp": 0,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0
+      },
+      "freeForm": {
+        "found": 18,
+        "total": 20
+      }
+    },
+    "generations": [
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 545,
+        "stop": "budget"
+      },
+      {
+        "calls": 54,
+        "requests": 54,
+        "reserved": 995328,
+        "reviewed": 1028,
+        "stop": "budget"
+      },
+      {
+        "calls": 27,
+        "requests": 27,
+        "reserved": 497664,
+        "reviewed": 751,
+        "stop": "exhausted"
+      }
+    ],
+    "requests": 135,
+    "requestCheck": {
+      "prompts": {
+        "parent": 27,
+        "compact": 108
+      },
+      "routes": {
+        "parentSingle": {
+          "requests": 27,
+          "accepted": 12
+        },
+        "compactBatch": {
+          "requests": 104,
+          "accepted": 1
+        },
+        "compactSingle": {
+          "requests": 4,
+          "accepted": 0
+        }
+      },
+      "outputLimits": [
+        [
+          "parentSingle",
+          96,
+          97
+        ],
+        [
+          "compactBatch",
+          1797,
+          1829
+        ],
+        [
+          "compactBatch",
+          1797,
+          1805
+        ]
+      ],
+      "matched": 135,
+      "successful": 132,
+      "distinctSeen": 2324,
+      "digest": "cc56498a836b5919eab658cf241798b0f4071e8275cc8e22a66b64c06feb48c6"
+    },
+    "evidenceOrder": "239a76e748207341b5cb1e88a090a74c672f6b14a75ba5857ca0a60e7684a07b",
+    "pending": 0,
+    "reviewed": {
+      "refinement": 1,
+      "new": 10,
+      "confirmation": 2
+    },
+    "distinctNew": 10,
+    "reportedTokensPerNew": 33803.1,
+    "cpuSeconds": 157.55
+  }
+}
