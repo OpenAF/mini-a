@@ -133,6 +133,14 @@ MiniAIngestOutbound.request = function(target, opts) {
       if (opts.sameHost) {
         var fromHost = current.host.toLowerCase()
         var toHost = String(next.getHost() || "").toLowerCase()
+
+        // A Google traffic challenge requires an interactive browser and cannot supply captions.
+        if (/(^|\.)youtube\.com$/.test(fromHost) && toHost === "www.google.com" && /^\/sorry(?:\/|$)/.test(String(next.getPath()))) {
+          MiniAIngestAdapter.fail(403, "outbound_blocked",
+            "YouTube redirected to Google's unusual traffic check (" + fromHost + " -> " + toHost +
+            "). Mini-A cannot complete browser verification. Retry later or import a saved transcript as a .txt file.")
+        }
+
         MiniAIngestAdapter.assert(fromHost === toHost, 403, "outbound_blocked",
           "Cross-host redirect refused (" + fromHost + " -> " + (toHost || "invalid host") + ")")
       }
@@ -231,33 +239,74 @@ MiniAIngestOutbound.videoId = function(video) {
   MiniAIngestAdapter.assert(/^[a-zA-Z0-9_-]{11}$/.test(id), 400, "invalid_video", "Invalid YouTube video ID; playlists are not supported")
   return id
 }
+
+// Read only the JSON assignment inside the watch page. Never execute page scripts.
+MiniAIngestOutbound.watchPlayer = function(page) {
+  var marker = /\bytInitialPlayerResponse\s*=\s*(?=\{)/.exec(page)
+  if (!marker) return
+  var start = marker.index + marker[0].length
+  var end = page.indexOf("</script>", start)
+  if (end < 0) return
+  var json = page.slice(start, end).trim().replace(/;$/, "")
+  try { return JSON.parse(json) } catch (ignore) {}
+}
+
+// Proof-bound tracks can return HTTP 200 with no payload. Do not fetch them anonymously.
+MiniAIngestOutbound.publicTracks = function(info) {
+  var tracks = info?.captions?.playerCaptionsTracklistRenderer?.captionTracks
+  if (!isArray(tracks)) return []
+  return tracks.filter(t => isString(t?.languageCode) && isString(t.baseUrl) && t.baseUrl.length > 0)
+               .map(t => ({ language: t.languageCode, source: t.kind === "asr" ? "automatic" : "manual",
+                 url: t.baseUrl, proof: /[?&]exp=xpe(?:&|$)/.test(t.baseUrl) }))
+}
+
+// Use embedded public tracks when possible. Stop immediately on a sign-in challenge.
 MiniAIngestOutbound.youtube = function(video, lang, includeRetrieved) {
-  var self = this, id = this.videoId(video); lang = String(lang || "en").trim()
+  var self = this
+  var id = this.videoId(video)
+  lang = String(lang || "en").trim()
   MiniAIngestAdapter.assert(/^[a-zA-Z0-9_-]{1,20}$/.test(lang), 400, "invalid_language", "Invalid caption language code")
   var url = "https://www.youtube.com/watch?v=" + id
-  var json = function(res, stage) { try { return JSON.parse(self.text(res)) } catch(e) { MiniAIngestAdapter.fail(502, "bad_response", stage + " returned invalid JSON") } }
+  var json = function(res, stage) {
+    try {
+      return JSON.parse(self.text(res))
+    } catch (e) {
+      MiniAIngestAdapter.fail(502, "bad_response", stage + " returned invalid JSON")
+    }
+  }
   var page = this.text(this.ok(this.request(url, { sameHost: true, headers: { "Accept-Language": "en-US,en;q=0.9" } }), "Watch page"))
-  var key = page.match(/"INNERTUBE_API_KEY"\s*:\s*"([a-zA-Z0-9_-]+)"/)
-  MiniAIngestAdapter.assert(key, 502, "youtube_unavailable", "YouTube player configuration is unavailable (consent page, bot check or changed page format)")
-  var info = json(this.ok(this.request("https://www.youtube.com/youtubei/v1/player?key=" + key[1], { sameHost: true, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ context: { client: { clientName: "ANDROID", clientVersion: "20.10.38", hl: "en" } }, videoId: id }) }), "Player"), "Player")
+  var info = this.watchPlayer(page)
+  var status = info?.playabilityStatus?.status
+  var tracks = this.publicTracks(info)
+  var eligible = tracks.filter(t => !t.proof && this.captionMatches(t, lang))
+  if (!status || (status === "OK" && !eligible.length && page.includes('"INNERTUBE_API_KEY"'))) {
+    var key = page.match(/"INNERTUBE_API_KEY"\s*:\s*"([a-zA-Z0-9_-]+)"/)
+    MiniAIngestAdapter.assert(key, 502, "youtube_unavailable", "YouTube player configuration is unavailable (consent page, bot check or changed page format)")
+    info = json(this.ok(this.request("https://www.youtube.com/youtubei/v1/player?key=" + key[1], {
+      sameHost: true, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ context: { client: { clientName: "ANDROID", clientVersion: "20.10.38", hl: "en" } }, videoId: id })
+    }), "Player"), "Player")
+    tracks = this.publicTracks(info)
+  }
   MiniAIngestAdapter.assert(isMap(info) && (info.playabilityStatus || {}).status === "OK", 502, "youtube_unavailable", "YouTube cannot serve this video: " + ((info.playabilityStatus || {}).reason || "unknown status"))
   var details = info.videoDetails || {}
   MiniAIngestAdapter.assert(details.videoId === id, 502, "youtube_unavailable", "YouTube returned unexpected video metadata")
-  var tracks = []
-  var renderer = (info.captions || {}).playerCaptionsTracklistRenderer || {}
-  ;(isArray(renderer.captionTracks) ? renderer.captionTracks : []).forEach(function(t) {
-    if (isString(t.languageCode) && isString(t.baseUrl)) tracks.push({ language: t.languageCode, source: t.kind === "asr" ? "automatic" : "manual", url: t.baseUrl })
-  })
-  var low = lang.toLowerCase(), candidates = tracks.filter(function(t) { var l = t.language.toLowerCase(); return l === low || l.indexOf(low + "-") === 0 })
-  candidates.sort(function(a, b) { var r = function(t) { return (t.source === "manual" ? 0 : 10) + (t.language.toLowerCase() === low ? 0 : 1) }; return r(a) - r(b) })
-  MiniAIngestAdapter.assert(candidates.length, 404, "no_captions", "No captions for language '" + lang + "'. This adapter retrieves existing captions; it does not transcribe audio.")
-  var sel = candidates[0], cu
+  var matching = tracks.filter(t => this.captionMatches(t, lang))
+  MiniAIngestAdapter.assert(!matching.length || matching.some(t => !t.proof), 403, "youtube_unavailable",
+    "YouTube requires verification to download this caption track. You can import a saved transcript as a .txt file.")
+  var sel = this.selectCaption(matching.filter(t => !t.proof), lang)
+  var cu
   try { cu = new java.net.URI(sel.url) } catch(e) { MiniAIngestAdapter.fail(502, "bad_response", "Unexpected caption URL") }
   var ch = String(cu.getHost()).toLowerCase()
   MiniAIngestAdapter.assert(String(cu.getScheme()) === "https" && (ch === "youtube.com" || /\.youtube\.com$/.test(ch)) && cu.getUserInfo() === null && cu.getPort() === -1 && String(cu.getPath()) === "/api/timedtext", 502, "bad_response", "YouTube returned an unexpected caption URL")
-  var capUrl = sel.url.replace(/([?&])fmt=[^&]*&?/g, "$1").replace(/[?&]$/, ""); capUrl += (capUrl.indexOf("?") >= 0 ? "&" : "?") + "fmt=json3"
-  var caps = json(this.ok(this.request(capUrl, { sameHost: true }), "Captions"), "Captions"), lines = [], timings = []
+  var capUrl = sel.url.replace(/([?&])fmt=[^&]*&?/g, "$1").replace(/[?&]$/, "")
+  capUrl += (capUrl.indexOf("?") >= 0 ? "&" : "?") + "fmt=json3"
+  var response = this.ok(this.request(capUrl, { sameHost: true }), "Captions")
+  MiniAIngestAdapter.assert(response.bytes.length > 0, 502, "youtube_unavailable",
+    "YouTube returned an empty caption response. You can import a saved transcript as a .txt file.")
+  var caps = json(response, "Captions")
+  var lines = []
+  var timings = []
   MiniAIngestAdapter.assert(isMap(caps) && isArray(caps.events), 502, "bad_response", "Invalid caption response")
   caps.events.forEach(function(e) {
     if (!isArray(e.segs)) return
@@ -267,6 +316,31 @@ MiniAIngestOutbound.youtube = function(video, lang, includeRetrieved) {
       timings.push(isNumber(e.tStartMs) && e.tStartMs >= 0 ? e.tStartMs : null)
     }
   })
+  return this.captionDocument(id, details, sel, lines, timings, includeRetrieved)
+}
+
+// A base language request also accepts regional variants.
+MiniAIngestOutbound.captionMatches = function(track, lang) {
+  var language = track.language.toLowerCase()
+  var low = lang.toLowerCase()
+  return language === low || language.indexOf(low + "-") === 0
+}
+
+// Prefer manual tracks, then an exact language match within the same kind.
+MiniAIngestOutbound.selectCaption = function(tracks, lang) {
+  var low = lang.toLowerCase()
+  var candidates = tracks.filter(track => this.captionMatches(track, lang))
+  var rank = function(track) {
+    return (track.source === "manual" ? 0 : 10) + (track.language.toLowerCase() === low ? 0 : 1)
+  }
+  candidates.sort((a, b) => rank(a) - rank(b))
+  MiniAIngestAdapter.assert(candidates.length, 404, "no_captions", "No captions for language '" + lang + "'. This adapter retrieves existing captions; it does not transcribe audio.")
+  return candidates[0]
+}
+
+// Share page layout and citation offsets across public and authorized downloads.
+MiniAIngestOutbound.captionDocument = function(id, details, sel, lines, timings, includeRetrieved) {
+  var url = "https://www.youtube.com/watch?v=" + id
   MiniAIngestAdapter.assert(lines.length, 422, "empty_conversion", "The selected caption track contains no text")
   var title = String(details.title || id).replace(/\s+/g, " ").trim()
   var md = "# " + title + "\n\nChannel: " + String(details.author || "").replace(/\s+/g, " ") + "\nSource: " + url + "\nCaptions: " + sel.language + " (" + sel.source + ")" + (includeRetrieved === false ? "" : "\nRetrieved: " + new Date().toISOString()) + "\n\n## Transcript\n\n" + lines.join("\n") + "\n"

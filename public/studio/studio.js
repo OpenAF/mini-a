@@ -3713,6 +3713,44 @@ async function reviewImportedEvidence(body, source, grant, back) {
   await loadPage()
 }
 
+// Start in the click handler so Safari can open the consent window. Keep PKCE in this tab.
+async function youtubeGrant(settings, active) {
+  var popup = window.open("about:blank", "_blank", "popup,width=550,height=720")
+  if (!popup) throw new Error("Allow pop-ups for Wiki Studio and try again.")
+  popup.opener = null
+  var channel
+  var timer
+  try {
+    var state = crypto.randomUUID()
+    var encode = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+    var verifier = encode(crypto.getRandomValues(new Uint8Array(32)))
+    var digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))
+    var params = new URLSearchParams({
+      client_id: settings.clientId, redirect_uri: settings.redirect, response_type: "code",
+      scope: "https://www.googleapis.com/auth/youtube.force-ssl", access_type: "online",
+      state: state, code_challenge_method: "S256", code_challenge: encode(new Uint8Array(digest))
+    })
+
+    // Same-origin delivery on a random channel also works when Google isolates its window.
+    channel = new BroadcastChannel("studio-youtube-" + state)
+    return await new Promise(function(resolve, reject) {
+      var deadline = Date.now() + 300000
+      channel.onmessage = function(event) {
+        if (!active() || !event.data?.code) return reject(new Error("Google sign-in cancelled or denied."))
+        resolve({ code: event.data.code, verifier: verifier })
+      }
+      timer = setInterval(function() {
+        if (!active() || Date.now() >= deadline) reject(new Error("Google sign-in expired. Try again."))
+      }, 500)
+      popup.location.replace("https://accounts.google.com/o/oauth2/v2/auth?" + params)
+    })
+  } finally {
+    clearInterval(timer)
+    channel?.close()
+    popup.close()
+  }
+}
+
 async function sourcesView(content, onStaged) {
   const editable = currentWiki.access === "rw"
   content.replaceChildren()
@@ -3769,6 +3807,7 @@ async function sourcesView(content, onStaged) {
     if (existing?.git && methods.includes("Git repository")) method.value = "Git repository"
     if (existing?.type === "s3") method.value = "S3 bucket"
     if (existing?.type === "s3browse") method.value = "oJob Browse API"
+    if (existing?.type === "youtube") method.value = "YouTube captions"
     if (existing?.type === "mcp") method.value = "MCP tool call"
 
     // Ad-hoc imports go straight to preview and import, and are discarded once imported
@@ -3789,10 +3828,25 @@ async function sourcesView(content, onStaged) {
       el("p",existing?"This creates a new revision of the existing source.":"Use a descriptive name. The source ID identifies future updates.",panel).className="muted";
       let idEdited=!!existing;id.oninput=()=>{idEdited=true;};name.oninput=()=>{if(!idEdited)id.value=name.value.toLowerCase().replace(/[^a-z0-9_-]+/g,"-").replace(/^-|-$/g,"").slice(0,64);};
       const inputRow=row(panel),status=el("p","",panel);status.setAttribute("role","status");let submit;
-      async function stage(payload){
-        if(!name.value.trim()||!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id.value))throw new Error("Enter a source name and a valid lower-case source ID.");
-        if(!existing){const known=await allItems(wikiPath("sources"));if(known.some(source=>source.id===id.value))throw new Error("That source ID already exists. Choose Update source from the library.");}
-        const source=await StudioApi.wiki("sources","POST",{id:id.value,name:name.value.trim(),...payload,excludeRegex:readSourceExclusions(exclusions),...(adhoc?.checked?{adhoc:true}:{})});await review(source);
+      // Capture the destination before any asynchronous approval or source lookup.
+      var wiki = currentWiki
+      var session = StudioApi.mcpSession
+      var active = () => inputRow.isConnected && wiki === currentWiki && session === StudioApi.mcpSession
+      async function stage(payload, authorize) {
+        if (!name.value.trim() || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(id.value)) throw new Error("Enter a source name and a valid lower-case source ID.")
+        var version = navigationVersion
+        var current = () => active() && version === navigationVersion
+        var request = { id: id.value, name: name.value.trim(), ...payload, excludeRegex: readSourceExclusions(exclusions) }
+        if (adhoc?.checked) request.adhoc = true
+        if (authorize) request.google = await authorize(current)
+        if (!current()) return
+        if (!existing) {
+          var known = await allItems(wikiPath("sources"))
+          if (!current()) return
+          if (known.some(source => source.id === request.id)) throw new Error("That source ID already exists. Choose Update source from the library.")
+        }
+        var source = await StudioApi.wiki("sources", "POST", request)
+        if (current()) await review(source)
       }
       if (method.value === "MCP tool call") {
         var mcpPanel = el("div", undefined, panel)
@@ -3837,8 +3891,9 @@ async function sourcesView(content, onStaged) {
         const url=field(inputRow,"Webpage URL");url.type="url";url.placeholder="https://example.com/article";
         var format = field(advancedIdentity, "Page format", ["Automatic", "AsciiDoc"])
         submit=button(inputRow,"Download webpage",()=>stage({type:"web",url:url.value.trim(),format:format.value === "AsciiDoc" ? "asciidoc" : undefined}),"download");
-      }else if(method.value==="YouTube captions"){
-        const video=field(inputRow,"YouTube URL or video ID"),lang=field(inputRow,"Caption language",null,"en");
+      } else if (method.value === "YouTube captions") {
+        var video = field(inputRow, "YouTube URL or video ID", null, existing?.origin || "")
+        var lang = field(inputRow, "Caption language", null, "en")
 
         // Optional page file name; an update proposes the file name of the previous revision
         var previous = existing?.type === "youtube" ? Object.keys(existing.files || {}) : []
@@ -3857,14 +3912,78 @@ async function sourcesView(content, onStaged) {
         fileName.oninput = showName
         showName()
 
-        submit = button(inputRow, "Download captions", function() {
+        // A separate action keeps public downloads independent of Google consent.
+        var settings = studioSession.adapters.youtubeOAuth
+        var googleButton
+        var cancel
+        var cancelled = false
+
+        // Safari needs a fresh click to open the consent popup after the public request.
+        function offerGoogle(offer) {
+          if (!googleButton) return
+          googleButton.classList.toggle("primary", offer)
+          submit.classList.toggle("primary", !offer)
+          if (offer) {
+            status.textContent += " If you can edit this video's captions, try signing in with Google below."
+            googleButton.focus()
+          }
+        }
+
+        // Preserve the draft for a single authorized retry without repeating the public request.
+        async function download(useGoogle) {
+          if (submit.disabled) return
           var slug = markdownSlug(fileName.value)
           if (fileName.value.trim().length > 0 && slug.length === 0) throw new Error("Use letters or digits in the file name.")
-
           var payload = { type: "youtube", video: video.value.trim(), lang: lang.value.trim() || "en" }
+          if (!payload.video.length) throw new Error("Enter a YouTube URL or video ID.")
+          if (!/^[a-zA-Z0-9_-]{1,20}$/.test(payload.lang)) throw new Error("Enter a valid caption language code.")
           if (slug.length > 0) payload.filename = slug + ".md"
-          return stage(payload)
-        }, "download")
+          cancelled = false
+          var fallback = false
+          offerGoogle(false)
+          submit.disabled = true
+          if (googleButton) googleButton.disabled = true
+          status.className = "muted"
+          status.textContent = useGoogle ? "Waiting for Google sign-in…" : "Downloading captions…"
+          try {
+            await stage(payload, useGoogle ? async function(current) {
+              cancel.hidden = false
+              var grant = await youtubeGrant(settings, () => current() && !cancelled)
+              cancel.hidden = true
+              status.textContent = "Downloading authorized captions…"
+              return grant
+            } : undefined)
+          } catch (error) {
+            if (active()) {
+              fallback = !useGoogle && error.details?.youtubeOAuth === true && payload.video === video.value.trim()
+              status.className = cancelled ? "muted" : "error"
+              status.textContent = cancelled ? "Google sign-in cancelled." : error.message
+            }
+          } finally {
+            submit.disabled = false
+            if (googleButton) googleButton.disabled = false
+            if (cancel) cancel.hidden = true
+            if (fallback) offerGoogle(true)
+          }
+        }
+        submit = button(inputRow, "Download captions", () => download(false), "download")
+        if (settings && settings.redirect === location.origin + "/oauth/youtube") {
+          var googleRow = row(panel)
+          googleButton = button(googleRow, "Sign in with Google and download", () => download(true), "download")
+          video.oninput = lang.oninput = function() {
+            if (submit.disabled) return
+            status.textContent = ""
+            offerGoogle(false)
+          }
+          cancel = button(googleRow, "Cancel sign-in", function() {
+            cancelled = true
+          })
+          cancel.hidden = true
+          el("p", "For videos whose captions you can edit. Google requests broad YouTube permissions. Studio only reads video details and captions for this download and does not save tokens.", panel).className = "muted"
+        } else {
+          el("p", settings ? "Open Studio at " + new URL(settings.redirect).origin + " to sign in with Google." :
+            "For videos you manage, configure a private youtube-oauth.json in Studio home or set STUDIO_YOUTUBE_CLIENT_ID and STUDIO_YOUTUBE_CLIENT_SECRET on the server.", panel).className = "muted"
+        }
       } else if (method.value === "Git repository") {
         var repository = field(inputRow, "Repository", studioSession.adapters.repositories)
         if (existing?.git?.repository) repository.value = existing.git.repository
@@ -3899,11 +4018,31 @@ async function sourcesView(content, onStaged) {
           await stage({ type: "upload", uploadId: uploadId })
         }, "upload")
       }
-      disable(submit,writeReason());
-      const action=submit.onclick;submit.onclick=async event=>{status.className="";submit.disabled=true;try{await action(event);}finally{if(submit.isConnected)submit.disabled=!!writeReason();}};
-      // Errors stay with their form as well as in the global status line.
-      const original=submit.onclick;submit.onclick=async event=>{await original(event);if(document.getElementById("message").classList.contains("error")){status.textContent=document.getElementById("message").textContent;status.className="error";}};
-      if(["Webpage","YouTube captions"].includes(method.value))technical({network:"Public HTTP/HTTPS only; redirects checked; private addresses refused; 5 MiB limit",result:"Staged Markdown. Downloading does not import into the wiki."},panel,"Download details");
+      disable(submit, writeReason())
+      if (googleButton) disable(googleButton, writeReason())
+
+      // The YouTube actions share a busy state while consent is pending.
+      if (method.value !== "YouTube captions") {
+        var action = submit.onclick
+        submit.onclick = async function(event) {
+          status.className = ""
+          submit.disabled = true
+          try {
+            await action(event)
+          } finally {
+            if (submit.isConnected) submit.disabled = !!writeReason()
+          }
+          var notice = document.getElementById("message")
+          if (notice.classList.contains("error")) {
+            status.textContent = notice.textContent
+            status.className = "error"
+          }
+        }
+      }
+      if (["Webpage", "YouTube captions"].includes(method.value)) {
+        technical({ network: "Public HTTP/HTTPS only, private addresses refused, 5 MiB limit",
+          result: "Staged Markdown. Downloading does not import into the wiki." }, panel, "Download details")
+      }
     }
     method.onchange=draw;draw();
   }

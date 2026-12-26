@@ -132,7 +132,23 @@ WikiStudioServer.prototype.dispatch = function(req) {
   if (read && p.length === 3 && p[2] === "token-usage" && this.tokenUsage) return this.tokenUsage.snapshot()
   if (read && p.length === 3 && p[2] === "session") {
     var models = WikiStudio.modelAvailability()
-    return { role: role, version: 1, browseUri: c.browseUri || "/browse", models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, discoveryProfile: role === "admin" ? WikiStudioServer.discoveryStatus() : __, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted", repositories: role === "admin" ? WikiStudio.gitRepositories() : [], url: true, youtube: true, s3: true, s3browse: true }, limits: { pageBytes: c.maxPageBytes } }
+    var youtubeOAuth = role === "admin" && isFunction(WikiStudio.youtubeOAuth) ? WikiStudio.youtubeOAuth(c) : __
+    return {
+      role: role, version: 1, browseUri: c.browseUri || "/browse", models: models,
+      webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test,
+      discoveryProfile: role === "admin" ? WikiStudioServer.discoveryStatus() : __,
+      csrf: "bearer-header-and-same-origin",
+      backends: {
+        fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio",
+        es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio"
+      },
+      adapters: {
+        upload: true, directory: (c.directories || []).map(d => ({ id: d.id })),
+        git: "allowlisted", repositories: role === "admin" ? WikiStudio.gitRepositories() : [],
+        url: true, youtube: true, youtubeOAuth: youtubeOAuth, s3: true, s3browse: true
+      },
+      limits: { pageBytes: c.maxPageBytes }
+    }
   }
   if (p[2] === "wikis" && p.length === 3) {
     // The list carries each root's health so the dashboard can offer Change root for moved wikis.
@@ -433,7 +449,24 @@ WikiStudioServer.prototype.handle = function(ex) {
     WikiStudio.assert(!/%|[\x00-\x1f]/.test(rawPath) && !/\/\//.test(path), 400, "invalid_route", "Encoded route paths are not accepted")
     var iterator = ex.getRequestHeaders().entrySet().iterator()
     while (iterator.hasNext()) { var item = iterator.next(); WikiStudio.assert(item.getValue().size() === 1, 400, "duplicate_header", "Duplicate headers are not accepted"); headers[String(item.getKey()).toLowerCase()] = String(item.getValue().get(0)) }
-    if (path.indexOf("/api/") !== 0) {
+    // A public callback page relays the code only on the initiating tab’s random channel. Never interpolate the query or load Studio credentials here.
+    if (path === "/oauth/youtube" && method === "GET" && isFunction(WikiStudio.youtubeOAuth) && WikiStudio.youtubeOAuth(c)) {
+      mime = "text/html; charset=utf-8"
+      result = `<!doctype html><meta charset="utf-8"><title>Wiki Studio</title>
+        <p>Return to Wiki Studio to continue. You can close this window.</p>
+        <script nonce="${c.graphNonce}">
+          var query = new URLSearchParams(location.search)
+          history.replaceState(null, "", location.pathname)
+          var state = query.get("state")
+          if (/^[a-f0-9-]{36}$/.test(state) && query.getAll("state").length === 1) {
+            var channel = new BroadcastChannel("studio-youtube-" + state)
+            var ok = !query.has("error") && query.getAll("code").length === 1
+            channel.postMessage({ code: ok ? query.get("code") : null })
+            channel.close()
+            window.close()
+          }
+        </script>`
+    } else if (path.indexOf("/api/") !== 0) {
       WikiStudio.assert(method === "GET", 405, "method_not_allowed", "Method not allowed")
       var assets = c.assets || {
         "/": ["index.html", "text/html"],

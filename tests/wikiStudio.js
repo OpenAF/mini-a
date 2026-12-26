@@ -725,6 +725,93 @@
     assert(new WikiStudioJobs(s.config).get(j.id).status,"completed","Job durable after reopen")
     assert(WikiStudio.json(jobs.dir(j.id)+"/changes.json").changedPageCount,0,"Plan has no page mutation")
   }) }
+  // Only an authenticated Studio source request may supply a one-use Google grant.
+  exports.testYoutubeOAuth = function() { fixture(function(server, temp) {
+    var wiki = add(server, temp)
+    var origin = "http://127.0.0.1:18891"
+    server.config.origin = origin
+    var video = "abcdefghijk"
+    var body = { id: "talk", name: "Talk", type: "youtube", video: video, lang: "en", filename: "New talk",
+      google: { code: "fixture-code", verifier: "v".repeat(43) } }
+    var stage = function(from) {
+      return server.jobWikiRoute({ method: "POST", headers: { origin: from }, body: body }, wiki, ["sources"], "admin")
+    }
+    rejects(() => stage("https://other.invalid"), "youtube_origin")
+    rejects(() => stage(), "youtube_origin")
+    ow.loadServer()
+    var settings = WikiStudio.youtubeClient
+    var exchange = ow.server.oauth.__exchange
+    var once = WikiStudioOutbound.once
+    var calls = []
+    var mode = "ok"
+    var scope = "https://www.googleapis.com/auth/youtube.force-ssl"
+    try {
+      // Resolve the Google web-client download without leaking its private fields to Studio.
+      var path = server.config.home + "/youtube-oauth.json"
+      var redirect = origin + "/oauth/youtube"
+      var web = { client_id: "test", client_secret: "test-secret", redirect_uris: [redirect] }
+      io.writeFileString(path, JSON.stringify({ web: web }))
+      var permissions = java.nio.file.attribute.PosixFilePermissions
+      java.nio.file.Files.setPosixFilePermissions(WikiStudio.path(path), permissions.fromString("rw-r--r--"))
+      assert(isUnDef(WikiStudio.youtubeClientFile(server.config.home, redirect)), true, "Reject shared credentials")
+      java.nio.file.Files.setPosixFilePermissions(WikiStudio.path(path), permissions.fromString("rw-------"))
+      assert(isUnDef(WikiStudio.youtubeClientFile(server.config.home, redirect + "x")), true, "Require registered redirect")
+      assert(WikiStudio.youtubeClientFile(server.config.home, redirect), web, "Read downloaded web credentials")
+      WikiStudio.youtubeClient = () => ({ clientId: "test", clientSecret: "test-secret", redirect: redirect })
+      assert(WikiStudio.youtubeOAuth(server.config), { clientId: "test", redirect: redirect }, "Only public configuration reaches the browser")
+      ow.server.oauth.__exchange = function(options, target, params) {
+        if (mode === "exchange") throw new Error("sensitive provider message")
+        if (options.clientSecret !== "test-secret" || target !== "https://oauth2.googleapis.com/token" || params.code !== body.google.code ||
+            params.code_verifier !== body.google.verifier || params.redirect_uri !== origin + "/oauth/youtube") throw new Error("Unexpected exchange")
+        return { token_type: "Bearer", access_token: "fixture-access", scope: mode === "scope" ? "openid" : scope }
+      }
+
+      // Simulate Data API responses at the socket boundary, including denied requests.
+      WikiStudioOutbound.once = function(target, method, data, headers) {
+        assert(target.host, "youtube.googleapis.com", "Data API only")
+        assert(method, "GET", "Read only")
+        assert(headers.Authorization, "Bearer fixture-access", "One-request token")
+        calls.push(target.path)
+        if (mode === "redirect") return { status: 302, headers: { location: "https://example.com" } }
+        if (mode === "forbidden") return { status: 403 }
+        var result
+        if (target.path.includes("tfmt=srt")) {
+          result = "1\r\n00:00:02,321 --> 00:00:04,000\r\nFirst\r\nline\r\n\r\n2\r\n00:00:05,100 --> 00:00:06,000\r\nNext"
+        } else if (target.path.includes("/videos?")) {
+          result = JSON.stringify({ items: [{ id: video, snippet: { title: "Test", channelTitle: "Demo" } }] })
+        } else {
+          result = JSON.stringify({ items: [
+            { id: "auto", snippet: { videoId: video, status: "serving", language: "en", trackKind: "ASR" } },
+            { id: "manual", snippet: { videoId: video, status: "serving", language: "en-US" } }
+          ] })
+        }
+        return { status: 200, bytes: WikiStudio.bytes(result) }
+      }
+      var source = stage(origin)
+      assert(calls[2], "/youtube/v3/captions/manual?tfmt=srt", "Prefer manual captions")
+      var saved = io.readFileString(server.sourcePath(wiki, body.id))
+      assert(/fixture-code|fixture-access|verifier/.test(saved + JSON.stringify(source)), false, "Keep credentials out of sources")
+      var record = JSON.parse(saved)
+      assert(record.captions.timings, [2321, 5100], "Retain cue offsets")
+      var text = io.readFileString(record.staging + "/new-talk.md")
+      assert(text.includes("First line\nNext"), true, "Stage SRT as Markdown")
+      mode = "redirect"
+      rejects(() => stage(origin), "upstream_error")
+      assert(calls.length, 4, "Never follow bearer redirects")
+      mode = "forbidden"
+      rejects(() => stage(origin), "youtube_forbidden")
+      mode = "scope"
+      rejects(() => stage(origin), "youtube_scope")
+      mode = "exchange"
+      rejects(() => stage(origin), "youtube_exchange")
+      assert(calls.length, 5, "Fail closed without a usable grant")
+    } finally {
+      WikiStudio.youtubeClient = settings
+      ow.server.oauth.__exchange = exchange
+      WikiStudioOutbound.once = once
+    }
+  }) }
+
   exports.testSources = function() { fixture(function(s,t) {
     var w=add(s,t),id=WikiStudio.id()
     WikiStudio.privateDir(s.config.home+"/sources")

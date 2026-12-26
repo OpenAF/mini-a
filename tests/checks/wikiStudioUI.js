@@ -288,6 +288,14 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   await run('navigate("Import")')
   await click(view, 'Add your first source')
   const method = field(view, 'Source method')
+  // Google sign-in is opt-in. Denial must never fall back to the public adapter.
+  method.value = 'YouTube captions'
+  await method.fire('change')
+  const signIn = 'Sign in with Google and download'
+  assert(!find(view, 'button', signIn))
+  run('location.origin = "https://studio.example"')
+  run('studioSession.adapters.youtubeOAuth = { clientId: "test", redirect: location.origin + "/oauth/youtube" }')
+  run('youtubeGrant = async function() { throw new Error("Consent denied") }')
   method.value = 'YouTube captions'
   await method.fire('change')
   const video = field(view, 'YouTube URL or video ID'), language = field(view, 'Caption language'), download = find(view, 'button', 'Download captions')
@@ -297,6 +305,28 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   sourceName.value = 'Team notes'
   await sourceName.fire('input')
   assert.equal(field(view, 'Stable source ID').value, 'team-notes')
+  video.value = 'abcdefghijk'
+  // A blocked public fetch offers a direct, user-initiated retry without losing the form.
+  const normalApi = run("StudioApi.request")
+  context.publicFailure = async function(path, method, body) {
+    if (method === "POST" && path.endsWith("/sources")) {
+      assert(!body.google)
+      throw Object.assign(new Error("Public request blocked"), { details: { youtubeOAuth: true } })
+    }
+    return normalApi(path, method, body)
+  }
+  run("StudioApi.request = publicFailure")
+  await click(view, 'Download captions')
+  assert(view.textContent.includes("try signing in with Google"))
+  assert.equal(document.activeElement, find(view, 'button', signIn))
+  context.normalApi = normalApi
+  run("StudioApi.request = normalApi")
+  const beforeApproval = calls.filter(c => c.method === 'POST' && c.path.endsWith('/sources')).length
+  await click(view, signIn)
+  assert(view.textContent.includes('Consent denied'))
+  assert.equal(calls.filter(c => c.method === 'POST' && c.path.endsWith('/sources')).length, beforeApproval)
+  assert.equal(video.value, 'abcdefghijk')
+  assert(!download.disabled && !find(view, 'button', signIn).disabled)
   await run('navigate("Activity")')
   await run('navigate("Import")')
   assert.equal(field(view, 'Source name').value, 'Team notes', 'Import draft survives navigation')

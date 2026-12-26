@@ -12,7 +12,10 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   }
   if (route === "sources") {
     if (req.method === "GET") return WikiStudioServer.paginate(this.sourceList(w).map(WikiStudioServer.publicSource), req.query || {})
-    if (req.method === "POST") { WikiStudio.authorize(role, "admin", w); return this.sourceAdd(w, body) }
+    if (req.method === "POST") {
+      WikiStudio.authorize(role, "admin", w)
+      return this.sourceAdd(w, body, __, (req.headers || {}).origin)
+    }
   }
   if (parts.length === 2 && parts[0] === "sources") {
     WikiStudio.assert(req.method === "DELETE", 405, "method_not_allowed", "Use DELETE to remove a source")

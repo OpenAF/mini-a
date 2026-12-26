@@ -387,6 +387,62 @@ preferred, then automatic; no speech-to-text) from fixed YouTube hosts, mirrorin
 the `ytTranscript.yaml` recipe. Both are staged as a normal source revision
 (`type: web|youtube`, with `origin`), and ingested only after Preview/Apply.
 API: `POST /sources {id,name,type:"web",url}` or `{type:"youtube",video,lang}`.
+
+### Google sign-in for YouTube captions
+
+In **Import → Add source → YouTube captions**, choose **Download captions** first.
+Mini-A reads public caption tracks from the watch page when available. If no
+usable track matches the language, it can use the existing public player request.
+It skips tracks marked as requiring proof and stops on a sign-in challenge.
+Availability can vary between requests.
+
+When public retrieval fails and Google OAuth is configured, Studio highlights
+**Sign in with Google and download** and keeps the form filled in. Click it
+to start consent in a popup. You can also choose it directly. The authorized
+download uses the YouTube Data API exclusively. Choose a channel with
+[permission to edit the video's captions](https://developers.google.com/youtube/v3/docs/captions/download).
+Being able to watch a video or view its transcript does not grant this permission.
+For other videos, you can import a transcript you have saved as a text file.
+
+1. In [Google Cloud](https://console.cloud.google.com/), enable **YouTube Data API v3**.
+   Configure the OAuth consent screen and add your account as a test user if the app is in testing.
+2. Create a [Web application OAuth client](https://developers.google.com/identity/protocols/oauth2/web-server).
+   Register the exact redirect URI `http://127.0.0.1:8890/oauth/youtube` for the
+   default listener. For a different port or a trusted HTTPS proxy, use the exact
+   Studio browser origin plus `/oauth/youtube`. Set `studioorigin` to that origin
+   and preserve the Host and Origin headers. Plain HTTP is supported only on
+   127.0.0.1 or localhost. Exclude callback query strings from proxy access logs.
+3. Download the web client JSON from Google Cloud after registering the redirect.
+   For the default Studio home, install it with owner-only permissions.
+
+   ```sh
+   mkdir -p "$HOME/.openaf-mini-a/wiki-studio"
+   install -m 600 /path/to/client_secret.json "$HOME/.openaf-mini-a/wiki-studio/youtube-oauth.json"
+   ```
+
+   With a custom `studiohome`, place `youtube-oauth.json` there instead. Studio
+   checks the exact callback against `web.redirect_uris` and ignores linked,
+   oversized or shared files. Alternatively, inject `STUDIO_YOUTUBE_CLIENT_ID`
+   and `STUDIO_YOUTUBE_CLIENT_SECRET` into the server environment and restart.
+   Setting either value disables file lookup to avoid mixing clients. Keep the
+   file outside source control, wiki roots and public directories. Each deployment
+   uses its own credentials. Studio requires OpenAF with `ow.server.oauth.__exchange`
+   (tested with OpenAF 20261225).
+4. Open Studio at the configured origin. Enter a source name, video and language,
+   allow the sign-in popup, and approve the requested permission. Review the
+   staged Markdown before importing. If access is denied, check channel permissions,
+   API enablement and quota. Studio does not retry through the public endpoint.
+
+Google's [caption API](https://developers.google.com/youtube/v3/docs/captions/list)
+requires the broad `https://www.googleapis.com/auth/youtube.force-ssl` scope.
+Studio only reads track listings, video metadata and the selected published
+caption track. Consent uses a one-time authorization code with PKCE. The server
+exchanges it for this download, without storing Google tokens or requesting offline
+access. Each subsequent authorized download starts a new sign-in. Google may
+remember consent, which you can revoke in your Google account. The staged
+transcript remains in the wiki source library unless you use an ad-hoc import
+or delete the source. CLI and scheduled imports do not use browser authorization.
+
 ### Git repository revisions
 
 Set `STUDIO_GIT_REPOSITORIES` to a JSON array of exact, trusted HTTPS URLs

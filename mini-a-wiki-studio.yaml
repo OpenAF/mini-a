@@ -5,6 +5,10 @@ help:
     The browser opens automatically (disable with openbrowser=false).
     Uses STUDIO_TOKEN, or prints a new process-scoped token once at startup.
     STUDIO_TOKEN must contain at least 32 characters when set.
+    Optional Google sign-in for videos whose captions you can edit uses
+    a private youtube-oauth.json in Studio home or both STUDIO_YOUTUBE_CLIENT_ID
+    and STUDIO_YOUTUBE_CLIENT_SECRET. Register the Studio
+    origin plus /oauth/youtube as the OAuth redirect URI (see docs/WIKI-STUDIO.md).
     Configure OAF_MODEL for model-backed operations and wiki test servers;
     OAF_LC_MODEL optionally configures the low-cost model.
     OAF_MINI_A_LIBS loads comma-separated libraries in Studio and its workers.

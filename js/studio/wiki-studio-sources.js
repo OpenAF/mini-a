@@ -266,9 +266,14 @@ WikiStudio.gitSnapshot = function(config, body, skip) {
   }
 }
 
-WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
-  WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "filename", "adhoc", "remote", "excludeRegex", "format", "repository", "ref"])
+WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigin) {
+  WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "google", "filename", "adhoc", "remote", "excludeRegex", "format", "repository", "ref"])
   WikiStudio.name(body.id)
+
+  if (Object.prototype.hasOwnProperty.call(body, "google")) {
+    WikiStudio.assert(body.type === "youtube" && isMap(body.google) && isString(browserOrigin) && browserOrigin === this.config.origin,
+      403, "youtube_origin", "Use Google sign-in from the configured Studio origin.")
+  }
 
   // Ad-hoc sources are imported once and then discarded instead of kept in the library
   WikiStudio.assert(isUnDef(body.adhoc) || isBoolean(body.adhoc), 400, "invalid_source", "Ad-hoc must be true or false")
@@ -295,9 +300,30 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
     var snapshot = WikiStudio.gitSnapshot(this.config, body, skip)
     body = merge(body, { type: "upload", uploadId: snapshot.revision })
   }
-  if(body.type==="web"||body.type==="youtube") {
-    WikiStudio.assert(isString(body.name)&&body.name.length<=120,400,"invalid_source","Provide a source display name")
-    var fetched=body.type==="web"?(WikiStudio.assert(isString(body.url)&&body.url.length<=2048,400,"invalid_url","Provide a URL"),WikiStudioOutbound.webpage(body.url, body.format, skip, !this.config.reuseSnapshot)):(WikiStudio.assert(isString(body.video),400,"invalid_video","Provide a YouTube URL or video ID"),WikiStudioOutbound.youtube(body.video, body.lang, !this.config.reuseSnapshot))
+  if (body.type === "web" || body.type === "youtube") {
+    WikiStudio.assert(isString(body.name) && body.name.length <= 120, 400, "invalid_source", "Provide a source display name")
+    var fetched
+    if (body.type === "web") {
+      WikiStudio.assert(isString(body.url) && body.url.length <= 2048, 400, "invalid_url", "Provide a URL")
+      fetched = WikiStudioOutbound.webpage(body.url, body.format, skip, !this.config.reuseSnapshot)
+    } else {
+      WikiStudio.assert(isString(body.video), 400, "invalid_video", "Provide a YouTube URL or video ID")
+      if (body.google) {
+        fetched = WikiStudio.youtubeDownload(this.config, body)
+      } else {
+        // Only a public retrieval failure can offer consent. Never retry a staging error.
+        try {
+          fetched = WikiStudioOutbound.youtube(body.video, body.lang, !this.config.reuseSnapshot)
+        } catch (error) {
+          if (browserOrigin === this.config.origin && error.status >= 403 &&
+              ["outbound_blocked", "upstream_error", "youtube_unavailable", "no_captions", "bad_response", "empty_conversion"].includes(error.code) &&
+              WikiStudio.youtubeOAuth(this.config)) {
+            error.details = { youtubeOAuth: true }
+          }
+          throw error
+        }
+      }
+    }
     if (isDef(fileName)) fetched.name = fileName
     var webUpload=WikiStudio.id(),webStage=this.config.home+"/sources/uploads/"+webUpload+"/files"
     WikiStudio.privateDir(webStage)

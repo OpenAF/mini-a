@@ -87,6 +87,9 @@ jobs:
 - name: Studio durable jobs
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testJobs
+- name: Studio YouTube OAuth
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testYoutubeOAuth
 - name: Studio source boundaries
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testSources
@@ -128,6 +131,7 @@ todo:
 - Studio wiki exports
 - Studio dream safety
 - Studio hydration
+- Studio YouTube OAuth
 - Studio source boundaries
 - Studio durable jobs
 - Studio graph

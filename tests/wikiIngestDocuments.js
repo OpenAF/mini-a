@@ -38,6 +38,59 @@ try {
     "Cross-host redirect should be blocked before the next request")
   requireThat(blocked.message === "Cross-host redirect refused (www.youtube.com -> consent.youtube.com)",
     "Redirect error should identify only the hosts")
+
+  // Identify Google's challenge without following it or exposing the continuation URL.
+  redirects.push("https://www.google.com/sorry/index?continue=private")
+  var challenge
+  try {
+    MiniAIngestOutbound.youtube("abcdefghijk", "en", false)
+  } catch (e) {
+    challenge = e
+  }
+  requireThat(challenge && challenge.status === 403 && challenge.code === "outbound_blocked" && visited.length === 5,
+    "YouTube verification should stop at the watch page")
+  requireThat(/unusual traffic check/.test(challenge.message) && !/private/.test(challenge.message),
+    "YouTube verification should explain the challenge without leaking the redirect query")
+} finally {
+  MiniAIngestOutbound.once = originalOnce
+}
+
+// A page with usable metadata needs just the watch page and its caption track.
+try {
+  var embeddedCalls = []
+  var embeddedInfo = {
+    videoDetails: { videoId: "abcdefghijk", title: "Test }; title" },
+    playabilityStatus: { status: "OK" },
+    captions: { playerCaptionsTracklistRenderer: { captionTracks: [
+      { languageCode: "en", baseUrl: "https://www.youtube.com/api/timedtext?v=abcdefghijk&fmt=srv3" }
+    ] } }
+  }
+  MiniAIngestOutbound.once = function(parsed, method, data, headers) {
+    embeddedCalls.push(parsed.path)
+    requireThat(method === "GET" && !headers?.Authorization, "Public downloads must not send OAuth credentials")
+    var page = "<script>var ytInitialPlayerResponse = " + JSON.stringify(embeddedInfo) + ";</script>"
+    var captions = JSON.stringify({ events: [{ tStartMs: 1200, segs: [{ utf8: "Embedded cue" }] }] })
+    return { status: 200, headers: {}, bytes: MiniAIngestAdapter.bytes(parsed.path.includes("/watch?") ? page : captions) }
+  }
+  var document = MiniAIngestOutbound.youtube("abcdefghijk", "en", false)
+  requireThat(embeddedCalls.length === 2 && embeddedCalls[1] === "/api/timedtext?v=abcdefghijk&fmt=json3" &&
+    document.markdown.includes("Embedded cue") && document.captions.timings[0] === 1200, "Watch metadata should avoid the player POST")
+  embeddedInfo.captions.playerCaptionsTracklistRenderer.captionTracks[0].baseUrl += "&exp=xpe"
+  var proofError
+  try {
+    MiniAIngestOutbound.youtube("abcdefghijk", "en", false)
+  } catch (error) {
+    proofError = error
+  }
+  requireThat(proofError?.code === "youtube_unavailable" && embeddedCalls.length === 3, "Skip proof-bound captions")
+  embeddedInfo.playabilityStatus.status = "LOGIN_REQUIRED"
+  var denied
+  try {
+    MiniAIngestOutbound.youtube("abcdefghijk", "en", false)
+  } catch (error) {
+    denied = error
+  }
+  requireThat(denied?.code === "youtube_unavailable" && embeddedCalls.length === 4, "Stop at an explicit sign-in challenge")
 } finally {
   MiniAIngestOutbound.once = originalOnce
 }
