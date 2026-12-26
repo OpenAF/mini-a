@@ -2687,7 +2687,10 @@ var MiniADiscovery = (function() {
             var authorize = function() {
               var latest = current()
               requireSafe(latest.status === "running" && latest.reservation?.token === token &&
-                latest.goal === state.goal && now() < latest.deadline, "lease_lost")
+                latest.goal === state.goal, "lease_lost")
+              // Loading a large scan can consume the last milliseconds of an
+              // otherwise valid reservation. Keep pre-dispatch write handling intact.
+              requireSafe(now() < latest.deadline, task.action ? "lease_lost" : "deadline")
               checkWikiEvidence(cfg, policy, latest, latest.deadline)
             }
             if (task.action) {

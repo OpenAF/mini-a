@@ -72,6 +72,7 @@ r = settle(r)
 for (var i = 0; i < Number(getEnv("REFRESHES")) && r.exploration?.canReprocess &&
     r.exploration.sampleCoverage.pendingReview && (r.reason === "budget" || r.skipped.some(s => s.reason === "rate_limit") ||
       getEnv("RETRY_OUTPUT") === "yes" && r.incompleteReason === "output_limit" ||
-      getEnv("RENEW_DEADLINE") === "yes" && !r.uncertain && r.incompleteReason === "deadline"); i++) {
+      getEnv("RENEW_DEADLINE") === "yes" && !r.uncertain && r.incompleteReason === "deadline" ||
+      i === 0 && getEnv("REOPEN") === "yes" && !r.uncertain && r.revision && getEnv("CONFIRM_REVISION") === r.revision); i++) {
   r = settle(execute("discovery.refresh", { runId: trial.runId, revision: r.revision, reprocess: true }))
 }
