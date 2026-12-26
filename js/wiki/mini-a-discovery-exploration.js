@@ -1406,10 +1406,17 @@ var MiniADiscoveryExploration = (function() {
     return { subject: parts[0], verb: /^is an?$/.test(verb) ? "is" : verb, object: object }
   }
 
+  // Recognized main verbs for complete prose statements.
+  var statementVerbs = /^(?:uses|defines|provides|requires|supports|incorporates|specifies|describes|enables|implements|extends|replaces|contains|includes|represents|identifies|indicates|carries|conveys|establishes|determines|stores|selects|requests|transfers|preserves|maintains|allows|controls|creates|generates|sends|receives|returns|reports|lists|expresses|denotes|encodes|decodes|transmits|processes|delivers|protects|prevents|maps|validates|updates|assigns|tracks|consists of|refers to|depends on|relies on|is an?)$/
+
+  // Extra transitive verbs must govern a complete literal complement.
+  // Restrict them to the quotation protocol so legacy partial tuples
+  // cannot use a noun or a subordinate verb as the main predicate.
+  var quotedActions = /^(?:permits|modifies|affects|declares|governs|restricts|computes|rejects|removes|associates|binds|limits|estimates|combines|records|produces|monitors|retains|serves|distributes|enforces|gives|publishes|exposes)$/
+
   // Verify a model-selected lexical relation independently of deterministic extraction.
   // Both arguments must occupy their grammatical slots in one complete affirmative sentence.
   function verifyProse(row, quote) {
-    var verbs = /^(?:uses|defines|provides|requires|supports|incorporates|specifies|describes|enables|implements|extends|replaces|contains|includes|represents|identifies|indicates|carries|conveys|establishes|determines|stores|selects|requests|transfers|preserves|maintains|allows|controls|creates|generates|sends|receives|returns|reports|lists|expresses|denotes|encodes|decodes|transmits|processes|delivers|protects|prevents|maps|validates|updates|assigns|tracks|consists of|refers to|depends on|relies on|is an?)$/
     var sentences = /(?:^|[.!?]\s+|\n[ \t]*\n)\s*((?:(?![.!?](?:\s|$)|\n[ \t]*\n)[\s\S]){1,640})\.(?=\s|$)/g
     var match
     while ((match = sentences.exec(row.excerpt))) {
@@ -1433,12 +1440,21 @@ var MiniADiscoveryExploration = (function() {
       if (!text.startsWith(subject + " ")) continue
       var rest = text.slice(subject.length + 1)
       var verb = rest.match(/^(?:is an?|relies on|depends on|refers to|consists of|[a-z]+)(?= )/)
-      if (!verb || !verbs.test(verb[0])) continue
+      if (!verb) continue
+      var extended = !statementVerbs.test(verb[0])
+      if (extended) {
+        if (!quote || !quotedActions.test(verb[0]) ||
+            /\b(?:is|are|has|was|were|have|for|to|from|by|in|of|as|with|on|who|whose|where|why|how|whether|when|cannot|do|does|did)\b|\w+ly\b/i.test(subject) ||
+            /\b(?:cannot|rarely|occasionally|sometimes|typically|often|generally|possibly|potentially|instead|also|while|if|then|except|unless)\b/i.test(sentence) ||
+            /\b(?:is|are|has|have|was|were|will|shall|could|does|do|did|to|than|who|whose|where|why|how|whether|different|another|such)\b/i.test(object) ||
+            subject.split(" ").concat(object.split(" ")).some(t => statementVerbs.test(t) || quotedActions.test(t))) continue
+      }
       var predicate = /^is /.test(verb[0]) ? "type" : relationName(verb[0])
       if (predicate !== row.predicate) continue
       var complement = rest.slice(verb[0].length + 1).replace(/^(?:an?|the) /, "")
       if (!complement.startsWith(object) || /\b(?:a|an|the|of|for|to|with|on|by|in|from|and|is|are|at|as|into|over|by|than)$/.test(object)) continue
       var qualifier = complement.slice(object.length)
+      if (extended && qualifier && !/^ (?:\[[\w.-]+\]|\(Section [\d.]+\))$/.test(qualifier)) continue
       // A prepositional complement is not a direct object. In a composition
       // statement, a parenthesis or citation can precede further members
       // of the list. Only a terminal reference may follow the object.
@@ -1463,10 +1479,22 @@ var MiniADiscoveryExploration = (function() {
     for (var i = 0; i + 1 < sentences.length; i++) {
       if ((!i && sample.openStart) || (i === sentences.length - 2 && sample.openEnd)) continue
       var line = sentences[i].replace(/\s+/g, " ")
-      if (line.length > 180 || !/^[A-Z][\w/-]*(?: [\w/-]+){0,6} [a-z]+s [\w/-]+(?: [\w/-]+){0,14}$/.test(line)) continue
-      if (/\b(?:and|or|not|never|unless|if|when|may|should|must|can|it|its|this|that|there|they|only|example|following|always|usually|normally|which)\b/i.test(line)) continue
-      var direct = /\b(?:uses|defines|provides|includes|requires|contains|identifies|carries|indicates|represents|specifies|describes|requests|enables|supports|sends|receives|relies on|consists of|depends on|allows|determines|creates|is an?) /.test(line)
-      best = Math.max(best, (direct ? 400 : 200) - line.length)
+      // Short reference suffixes and finite verbs outside the common
+      // vocabulary deserve a separate decision too. This is a scheduling
+      // signal only. Never remove the suffix from the model's evidence.
+      var core = line.replace(/ (?:\((?:[A-Z]{2,12}|Section [\d.]+(?: of \[[\w.-]+\])?)\)|\[[\w.-]+\])$/, "")
+      if (core.length > 180 || !/^[A-Z][\w/-]*(?: [\w/-]+){0,6} [a-z]+s [\w/-]+(?: [\w/-]+){0,14}$/.test(core)) continue
+      if (/\b(?:and|or|not|never|unless|if|when|may|should|must|can|it|its|this|that|there|they|only|example|following|always|usually|normally|which)\b/i.test(core)) continue
+      var direct = /\b(?:uses|defines|provides|includes|requires|contains|identifies|carries|indicates|represents|specifies|describes|requests|enables|supports|sends|receives|relies on|consists of|depends on|allows|determines|creates|is an?) /.test(core)
+      if (line !== core || !direct) {
+        if (direct || core.split(" ").slice(1, -1).some(t => quotedActions.test(t) || statementVerbs.test(t))) {
+          best = Math.max(best, 300 - Math.floor(core.length / 2))
+        } else if (line === core) {
+          best = Math.max(best, 200 - line.length)
+        }
+        continue
+      }
+      best = Math.max(best, 400 - line.length)
     }
     return best
   }
@@ -2419,7 +2447,7 @@ var MiniADiscoveryExploration = (function() {
   var directActions = new Set()
   var verbStems = ["mount", "list", "intercept", "load", "publish", "record", "inspect", "collect", "transport", "accept",
     "dispatch", "watch", "assign", "monitor", "track", "deliver", "filter", "export", "import",
-    "yield", "consume", "implement", "serialize", "deserialize", "encode", "decode", "transform", "parse"]
+    "yield", "consume", "implement", "serialize", "deserialize", "encode", "decode", "transform", "parse", "mirror"]
   verbStems.forEach(function(stem) {
     var active = stem + (/(?:s|x|ch|sh)$/.test(stem) ? "es" : "s")
     directActions.add(active)
@@ -2775,6 +2803,59 @@ var MiniADiscoveryExploration = (function() {
       members.forEach(label => emit(label, "subClassOf", list[1]))
     }
 
+    // Keep manner, source and purpose in the evidence. Only split a
+    // complete noun phrase from a recognized adjunct, never a condition.
+    function qualifiedClause(line) {
+      if (!/^[A-Z]/.test(line) ||
+          /\b(?:and|or|but|rather|cannot|does|do|did|has|have|except|unless|only|no|never|not|without|instead|otherwise|before|after|when|while|until|if|then|where|whose|which|that|always|usually|sometimes|often|rarely|generally|may|can|will|shall|might|could|would|must|should|example)\b/i.test(line)) return false
+      var text = line.replace(/^(?:An?|The) /, "")
+
+      // Separate a definition from its gerund purpose. Avoid classifying
+      // a kind, example or group as its members.
+      var definition = /^([\w/-]+(?: [\w/-]+){0,2}) is an? ([\w/-]+(?: [\w/-]+){0,4}) (for [a-z]+ing [\w/-]+(?: [\w/-]+){0,6})$/.exec(text)
+      if (definition && !/\b(?:in|of|for|to|on|with|by|from|as|at|set|class|subclass|subtype|type|form|kind|way|group|collection|alias|number)\b/i.test(definition[2])) {
+        qualifier = definition[3]
+        emit(definition[1], "type", definition[2])
+        return true
+      }
+
+      // In an indirect passive the grammatical subject is the
+      // recipient. The explicit agent governs the transferred item.
+      var transfer = /^([\w/-]+(?: [\w/-]+){0,3}) (?:is|are) (assigned|given|allocated|sent) (?:an?|the) ([\w/-]+(?: [\w/-]+){0,3}) by (?:the |an? )([\w/-]+(?: [\w/-]+){0,2})$/.exec(text)
+      if (transfer && noun(transfer[1]) &&
+          !/\b(?:by|of|to|at|for|using|from|with|on|as|in|through|during|via|per|deadline|end|start|hour|day|week|month|year|time|default|means|way|method|process)\b|\w+ly\b/i.test([transfer[1], transfer[3], transfer[4]].join(" "))) {
+        qualifier = line
+        var actions = { assigned: "assigns", given: "gives", allocated: "allocates", sent: "sends" }
+        emit(transfer[4], actions[transfer[2]], transfer[3])
+        return true
+      }
+
+      // Retain the relation's particle so that a representation or
+      // processing mode cannot be mistaken for class membership.
+      var role = /^([\w/-]+(?: [\w/-]+){0,3}) (?:is|are) (independent of|part of|a component of|a subset of|processed as|treated as|encoded as|interpreted as|represented as|expressed as) (?:an? |the )?([\w/-]+(?: [\w/-]+){0,3})$/.exec(text)
+      if (role && !/\b(?:by|to|at|for|using|from|with|on|as|in|during|via|than)\b|\w+ly\b/i.test(role[1] + " " + role[3])) {
+        emit(role[1], role[2].replace(/^a /, ""), role[3])
+        return true
+      }
+
+      // Ordered sequences are separate from agents in by-phrases.
+      var order = /^([\w/-]+(?: [\w/-]+){0,3}) (?:is|are) (?:(returned|emitted|listed|stored|processed|displayed|read|written) )?in (?:the )?((?:[\w-]+ ){0,2}(?:byte|bit|chronological|alphabetical|numerical|numeric|ascending|descending|sequential|insertion|creation|arrival|lexical|lexicographic|reverse|priority|source|original|sorted|specified) order|order (?:first |last )?(?:encountered|received|created|added|specified|submitted|inserted))$/.exec(text)
+      if (order && !/\b(?:by|of|to|at|for|using|from|with|on|as|in)\b/.test(order[1] + " " + order[3])) {
+        emit(order[1], order[2] ? order[2] + "In" : "inOrder", order[3])
+        return true
+      }
+
+      // A trailing execution mode qualifies an action, never its object.
+      var action = /^([\w/-]+(?: [\w/-]+){0,2}) (creates|deletes|generates|sends|receives|processes|updates|loads|stores|writes|reads|runs|executes) (?:the |an? )?([\w/-]+(?: [\w/-]+){0,2}) (in (?:the background|the foreground|parallel|sequence|batches)|asynchronously|synchronously)$/.exec(text)
+      var origin = /^([\w/-]+(?: [\w/-]+){0,2}) (derives|computes|extracts|constructs|generates|builds|obtains|reads|loads|imports|retrieves) (?:the |an? )?([\w/-]+(?: [\w/-]+){0,2}) (from (?:its |the |an? )?[\w/-]+(?: [\w/-]+){0,3})$/.exec(text)
+      var relation = action || origin
+      if (!relation || /\b(?:in|of|by|to|at|for|using|from|with|on|as|via|during|through|such)\b|\w+ly\b/i.test(relation[1] + " " + relation[3]) ||
+          (origin && /\b(?:in|by|to|at|for|using|with|on|as|during|via|from|through)\b/i.test(origin[4].slice(5)))) return false
+      qualifier = relation[4]
+      emit(relation[1], relation[2], relation[3])
+      return true
+    }
+
     // Qualifiers apply to their own clause. Preserve the full citation even
     // when an independent definition or passive clause also survives below.
     function complexFacts(line) {
@@ -2804,6 +2885,7 @@ var MiniADiscoveryExploration = (function() {
         return true
       }
       if (/\b(?:unless|except|only|if|when|otherwise|without|never|not|no|example|but|may|should|might|could|can|would|must|provided that)\b/i.test(line)) return false
+      if (qualifiedClause(line)) return true
       if (line.includes(", which includes ")) activities(line)
 
       if (line.includes(" direct subclasses: ")) subclasses(line)

@@ -1170,6 +1170,33 @@ var MiniADiscovery = (function() {
     return claims
   }
 
+  // The legacy page parser can cite just the opening of a qualified
+  // sentence. Preserve its original ID and support range, and attach
+  // the complete statement when the passage scanner reaches that window.
+  function bindStatementScope(observations, rows) {
+    var scopes = new Map()
+
+    // Neither repeated wording nor a common subject establishes identity.
+    function occurrence(o, start) {
+      return JSON.stringify([o.authorizationScope, o.source, o.domain, o.lineage, o.page, o.revision, o.passage.wikiId,
+        o.passage.pageId, o.passage.passageId, start, o.subjectLabel, o.predicate, o.objectLabel])
+    }
+
+    rows.forEach(function(o) {
+      var span = o.statementSpan
+      if (o.method !== "structure" || !span?.qualifier || o.witness || span.derivation ||
+          span.charStart < o.passage.charStart || span.charEnd > o.passage.charEnd) return
+      scopes.set(occurrence(o, span.charStart), span)
+    })
+    if (!scopes.size) return
+    observations.forEach(function(o) {
+      if (o.method !== "structure" || o.support !== "candidate" || o.statementSpan || o.rule ||
+          !o.passage || o.passage.context || o.witness) return
+      var span = scopes.get(occurrence(o, o.passage.charStart))
+      if (span && o.passage.charEnd < span.charEnd) o.statementSpan = Object.assign({}, span)
+    })
+  }
+
   // Provisional gains can fall when a later read contradicts an earlier one.
   function documented(state) {
     var ids = Object.create(null)
@@ -2381,7 +2408,7 @@ var MiniADiscovery = (function() {
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.page)
     var scanTasks = wikiTasks.filter(t => t.scanSize)
-    var scan = scanTasks.length ? { extractor: 7, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
+    var scan = scanTasks.length ? { extractor: 8, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
       total: scanTasks.reduce((n, t) => n + t.page.passageIds.length, 0),
       examined: 0, excluded: 0, windows: 0 } : savedEvidence?.passageScan
     // A resumed window must use the same passage order even after an index rebuild.
@@ -2418,7 +2445,7 @@ var MiniADiscovery = (function() {
     tasks.forEach(t => byName[key(t)] = t)
     // A complete, fresh, single-source scan is reusable only for the identical ordered index.
     // Older checkpoints without the extractor revision must be rebuilt once.
-    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 7 &&
+    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 8 &&
         base.scope === policy.fingerprint && base.wikiRevision === wikiRevision && base.goal === goal &&
         base.reason === "exhausted" && !base.failures && !base.uncertain && !base.skipped.length &&
         !plan.skipped.length && base.passageScan.total === scan.total && base.passageScan.examined === scan.total &&
@@ -2763,6 +2790,7 @@ var MiniADiscovery = (function() {
               if (!ids[o.id]) s.observations.push(o)
               ids[o.id] = true
             })
+            if (task.page && task.passageWindow) bindStatementScope(s.observations, reply.rows)
             s.budget.rows += reply.rows.length
             if (s.status === "running" && s.goal === state.goal) checks = ontology.investigate(s, tasks, reply.rows)
           }
