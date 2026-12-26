@@ -453,6 +453,23 @@ A counted list of direct subclasses must be complete and distinct.
 Storage location (`storedIn`) and a passive agent (`stores`) have
 different directions.
 
+For a named comparison followed by an explicit exception, inspect the
+whole two-sentence citation. The actor and affected items must agree.
+A conditional list item can use a heading in the immediately preceding
+verified posting. Its primary `passage` identifies the item and its
+`witness.passage` identifies the introduction. A stale digest, excluded
+span, changed topic or missing reference prevents this inference.
+
+Some local candidates name the role or activity described by the
+sentence. For example, “more than one open ticket” and a subsequent
+ordering requirement on “open tickets” can yield “multiple open
+tickets”. For these candidates `statementSpan.subjectAnchor` is the
+literal phrase and `statementSpan.derivation` identifies the grammar
+rule (`moreThanOne`, `operationRole` or `listActivity`). The original
+offsets and hash cover the complete supporting text. The model verifier
+still requires literal evidence for both endpoints. These candidates
+retain the ordinary review and approval process.
+
 In the local prose scan a posting containing a standalone HTML comment
 stays excluded from full coverage and model input. Separately delimited
 visible paragraphs can contribute exact local citations. References
@@ -539,20 +556,41 @@ attempts at the same cursor (8 then 2). An overflowing initial batch
 keeps validated claims and retries at a smaller size. Each dispatch
 requires a new reservation. Oversized evidence remains incomplete.
 
+Before assigning numeric references in a fresh full scan, the scheduler
+spreads passages containing short declarative sentences across the
+inventory and alternates larger and smaller postings. This avoids
+concentrating lists and conditional prose in a few requests. It uses
+the text alone. Every posting retains its exact bytes and citation,
+including identical passages at different offsets. Reopening or
+retrying keeps the checkpoint's order. A numeric reference is local
+to that run. Use the passage ID and revision to compare different runs.
+
 For selected RFC-only evidence with no tools, the first model call
 reviews evidence directly even when embeddings are configured. Selected
 mode still asks for up to three explicit triples. Full mode asks the
 recipient to choose one complete declarative sentence and its verb,
 for example `{"claims":[[42,"Alpha uses Beta.","uses",0.9]]}`. The
-host checks the visible numeric ID and confidence, locates that exact
+prompt requests fewer than 80 tokens and no analysis. This is a
+length target. The configured output ceiling and reservation still
+apply, including any provider reasoning tokens. The host checks the
+visible numeric ID and confidence, locates that exact
 sentence with whitespace normalized, then verifies argument boundaries,
 direction, predicate and scope. The citation uses the original text
 and offsets. An invented sentence cannot borrow support from another
-sentence in the posting. Existing tuple formats remain readable.
+sentence in the posting. A leading preposition cannot supply a direct
+object. A composition claim must include the complete complement,
+allowing a terminal reference. Existing tuple formats remain readable.
 
-A failed full batch shrinks for retry. A successful response restores
-normal packing for the next cursor. One output ceiling no longer caps
-every subsequent batch at twelve passages. On a confirmed reprocess
+If the native Ollama adapter reports an explicit quota or rate limit
+without token counters, `provider_limited` stops the generation. The
+reservation stays charged, the posting stays pending, and the error
+body stays out of the checkpoint. Reprocess after capacity returns.
+A metered model answer cannot signal a provider limit this way.
+
+For retryable failures, the next request uses a smaller batch. A
+successful response restores normal packing for the next cursor.
+One output ceiling no longer caps every subsequent batch at twelve
+passages. On a confirmed reprocess
 after an output ceiling, the last retry isolates one posting. If it still exceeds the output
 ceiling and other postings remain, the coordinator can defer that
 posting and revisit it after the first pass. The posting stays unseen
@@ -584,7 +622,8 @@ Read the counters separately.
   deterministic confirmations, additional evidence and provisionally novel
   page-local relations. Review novelty against equivalent phrasings and scope.
 
-See the [context and efficiency evaluation](../tests/wiki-semantic/ROUND3.md),
+See the [scope and batching evaluation](../tests/wiki-semantic/ROUND4.md),
+[context and efficiency evaluation](../tests/wiki-semantic/ROUND3.md),
 [follow-up evaluation](../tests/wiki-semantic/ROUND2.md) and
 [original five-corpus evaluation](../tests/wiki-semantic/REPORT.md).
 
