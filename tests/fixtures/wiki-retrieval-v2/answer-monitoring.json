@@ -1,0 +1,362 @@
+{
+  "revision": "b24a0fded7dd627f8b70a905ebf1ced082dd339f",
+  "pages": [
+    "docs/concepts/nAttrMon-Plugs.md",
+    "docs/concepts/nAttrMon-base-configuration.md",
+    "docs/concepts/nAttrMon-folder-structure.md",
+    "docs/concepts/nAttrMon-nInput_Init.md",
+    "docs/concepts/nAttrMon-nattrmonignore.md",
+    "docs/concepts/nAttrMon-single-mode.md",
+    "docs/concepts/nAttrMon-template-helpers.md",
+    "docs/guides/advanced/nattrmon-multiple-plugs-one-file.md",
+    "docs/guides/advanced/validating-over-warnings.md",
+    "docs/guides/beginner/nattrmon-cron.md",
+    "docs/guides/medium/output_https.md",
+    "docs/guides/medium/output_https_withBasicAuth.md",
+    "docs/guides/medium/store-wnots-in-external.md",
+    "docs/howto/Examples.md",
+    "docs/howto/add-new-object.md",
+    "docs/howto/add-new-validation.md",
+    "docs/howto/nAttrMon-Interconnect.md",
+    "docs/howto/nAttrMon-Warnings.md",
+    "docs/reference/inputs/nAttrMon-nInput-Channel.md",
+    "docs/reference/inputs/nAttrMon-nInput-DB.md",
+    "docs/reference/inputs/nAttrMon-nInput-DMPerformance.md",
+    "docs/reference/inputs/nAttrMon-nInput-EndPoints.md",
+    "docs/reference/inputs/nAttrMon-nInput-HTTPJson.md",
+    "docs/reference/inputs/nAttrMon-nInput-JMX.md",
+    "docs/reference/inputs/nAttrMon-nInput-Kube_Pods.md",
+    "docs/reference/inputs/nAttrMon-nInput-RemoteChannel.md",
+    "docs/reference/inputs/nAttrMon-nInput-Shell.md",
+    "docs/reference/nAttrMon-Objects.md",
+    "docs/reference/outputs/nAttrMon-nOutput-Channels.md",
+    "docs/reference/outputs/nAttrMon-nOutput-DSV.md",
+    "docs/reference/outputs/nAttrMon-nOutput-EmailWarnings.md",
+    "docs/reference/outputs/nAttrMon-nOutput-Notifications.md",
+    "docs/reference/outputs/nAttrMon-nOutput_ES.md",
+    "docs/reference/outputs/nAttrMon-nOutput_HTMLStatus.md",
+    "docs/reference/outputs/nAttrMon-nOutput_HTTP_Metrics.md",
+    "docs/reference/outputs/nAttrMon-nOutput_RemoteChannel.md",
+    "docs/reference/outputs/nAttrMon_nOutput_AWSCloudWatch.md",
+    "docs/reference/outputs/nAttrMon_nOutput_HK.md",
+    "docs/reference/outputs/nAttrMon_nOutput_HTTP_Status.md",
+    "docs/reference/outputs/nAttrMon_nOutput_NDJson.md",
+    "docs/reference/validations/nAttrMon-nValidation-Generic.md"
+  ],
+  "questions": [
+    {
+      "id": "m01",
+      "query": "Can runs of the same plug overlap when the next one starts before the first is done?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "not permitting concurrent execution"
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "query": "Can a plug be invoked only when its data channel changes?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "only execute upon changes on that channel"
+        }
+      ]
+    },
+    {
+      "id": "m03",
+      "query": "What happens if I leave out the delay between plug runs?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "won't be executed unless a chSubscribe or a cron is provided"
+        }
+      ]
+    },
+    {
+      "id": "m04",
+      "query": "How can the next reading leave the current value alone if nothing has changed?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "different from the previous execution"
+        }
+      ]
+    },
+    {
+      "id": "m05",
+      "query": "What collection strategy lets several inputs populate the same attribute?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "different input plugs can contribute to"
+        }
+      ]
+    },
+    {
+      "id": "m06",
+      "query": "What name is used for a plug group if category is missing?",
+      "split": "monitoring",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "defaults to 'uncategorized'"
+        }
+      ]
+    },
+    {
+      "id": "m07",
+      "query": "Could I run a short monitoring pass from the system scheduler without a resident service?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-single-mode.md",
+          "anchor": "can be executed directly from a **crontab**"
+        }
+      ]
+    },
+    {
+      "id": "m08",
+      "query": "Which stage runs straight away when starting a one-shot check?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-single-mode.md",
+          "anchor": "Input plugs** will be immediately executed"
+        }
+      ]
+    },
+    {
+      "id": "m09",
+      "query": "Which folder is used if a one-shot job starts without a configuration location?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-single-mode.md",
+          "anchor": "will default to the nAttrMon oPack folder"
+        }
+      ]
+    },
+    {
+      "id": "m10",
+      "query": "May the two declarative ways of disabling plug files be used together?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-nattrmonignore.md",
+          "anchor": "Both mechanisms co-exist"
+        }
+      ]
+    },
+    {
+      "id": "m11",
+      "query": "How should a note line be marked in .nattrmonignore?",
+      "split": "monitoring",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-nattrmonignore.md",
+          "anchor": "it's ignored and considered a comment"
+        }
+      ]
+    },
+    {
+      "id": "m12",
+      "query": "Does ignoring a pattern consider both file and directory names?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-nattrmonignore.md",
+          "anchor": "matched as a regular expression with each folder name and filename"
+        }
+      ]
+    },
+    {
+      "id": "m13",
+      "query": "How many background threads are chosen based on processor count?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-base-configuration.md",
+          "anchor": "2 times number of cores"
+        }
+      ]
+    },
+    {
+      "id": "m14",
+      "query": "How do I make log messages appear right away when the queue is small?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-base-configuration.md",
+          "anchor": "see logging immediately even with a small"
+        }
+      ]
+    },
+    {
+      "id": "m15",
+      "query": "Which template helper gives me the previous attribute reading?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-template-helpers.md",
+          "anchor": "Access any last value attribute entry by name"
+        }
+      ]
+    },
+    {
+      "id": "m16",
+      "query": "How can I give two checks separate schedules without putting them in separate files?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/guides/advanced/nattrmon-multiple-plugs-one-file.md",
+          "anchor": "if you define an array nAttrMon it will consider two plugs"
+        }
+      ]
+    },
+    {
+      "id": "m17",
+      "query": "What request verb is used if a JSON-reading probe omits its method?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/reference/inputs/nAttrMon-nInput-HTTPJson.md",
+          "anchor": "(defaults to \"get\")."
+        }
+      ]
+    },
+    {
+      "id": "m18",
+      "query": "Where does the alert delivery record move when CHANNEL_WNOTS is configured?",
+      "split": "monitoring",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/guides/medium/store-wnots-in-external.md",
+          "anchor": "notifications tracking data is no longer kept in the CHANNEL_WARNS"
+        }
+      ]
+    },
+    {
+      "id": "m19",
+      "query": "Can the cloud object store credentials be loaded from a secret for the notification log?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/guides/medium/store-wnots-in-external.md",
+          "anchor": "store the S3 access information in a secret"
+        }
+      ]
+    },
+    {
+      "id": "m20",
+      "query": "Where do shared plug implementations live so several jobs can reuse them?",
+      "split": "monitoring",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-folder-structure.md",
+          "anchor": "place for reusable inputs, outputs and validations"
+        }
+      ]
+    },
+    {
+      "id": "mp1",
+      "query": "Can runs of the same plug overlap when the next one starts before the first is done? Could I run a short monitoring pass from the system scheduler without a resident service?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-Plugs.md",
+          "anchor": "not permitting concurrent execution"
+        },
+        {
+          "path": "docs/concepts/nAttrMon-single-mode.md",
+          "anchor": "can be executed directly from a **crontab**"
+        }
+      ]
+    },
+    {
+      "id": "mp2",
+      "query": "Which folder is used if a one-shot job starts without a configuration location? Where does the alert delivery record move when CHANNEL_WNOTS is configured?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-single-mode.md",
+          "anchor": "will default to the nAttrMon oPack folder"
+        },
+        {
+          "path": "docs/guides/medium/store-wnots-in-external.md",
+          "anchor": "notifications tracking data is no longer kept in the CHANNEL_WARNS"
+        }
+      ]
+    },
+    {
+      "id": "mp3",
+      "query": "How should a note line be marked in .nattrmonignore? How can I give two checks separate schedules without putting them in separate files?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-nattrmonignore.md",
+          "anchor": "it's ignored and considered a comment"
+        },
+        {
+          "path": "docs/guides/advanced/nattrmon-multiple-plugs-one-file.md",
+          "anchor": "if you define an array nAttrMon it will consider two plugs"
+        }
+      ]
+    },
+    {
+      "id": "mp4",
+      "query": "How many background threads are chosen based on processor count? Which template helper gives me the previous attribute reading?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/concepts/nAttrMon-base-configuration.md",
+          "anchor": "2 times number of cores"
+        },
+        {
+          "path": "docs/concepts/nAttrMon-template-helpers.md",
+          "anchor": "Access any last value attribute entry by name"
+        }
+      ]
+    },
+    {
+      "id": "mn1",
+      "query": "What is the evening pager number for plug support?",
+      "split": "negative",
+      "support": [],
+      "absent": "pager number"
+    },
+    {
+      "id": "mn2",
+      "query": "Where is the mailing address of the monitoring team?",
+      "split": "negative",
+      "support": [],
+      "absent": "mailing address"
+    }
+  ]
+}

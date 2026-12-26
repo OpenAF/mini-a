@@ -8,12 +8,17 @@ loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
 var MiniAWikiOps = function(args, logFn) {
   this.args = MiniAWikiOps.settings(args || {})
   this.log = logFn || function() {}
+  // Keep the host's review configuration out of the ordinary wiki settings.
+  this.discoveryOptions = () => Object.assign({}, this.args, {
+    hitl: args?.hitl, hitlcheckpoints: args?.hitlcheckpoints, hitltimeout: args?.hitltimeout, shellbatch: args?.shellbatch,
+    hitlsign: args?.hitlsign, hitlsignkeyenv: args?.hitlsignkeyenv, hitlsignttl: args?.hitlsignttl
+  })
 }
 
 MiniAWikiOps.settings = function(args) {
   var out = {}
   Object.keys(args).forEach(function(k) {
-    if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modeldec", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor", "mcp", "plugins", "pluginsroot", "pluginsroots", "homedir", "agentDir"].indexOf(k) >= 0) out[k] = args[k]
+    if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modellc", "modeldec", "pricing", "policy", "policyfile", "_inheritedPolicies", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor", "mcp", "plugins", "pluginsroot", "pluginsroots", "homedir", "agentDir"].indexOf(k) >= 0) out[k] = args[k]
   })
   delete out.wikiman
   delete out.wikimanager
@@ -53,7 +58,7 @@ MiniAWikiOps.quote = function(value) { return "'" + String(value).replace(/'/g, 
 MiniAWikiOps.secretKey = function(key) { return /secret|password|credential|authorization|accesskey|apikey|api_key|(^|_)token$|^key$|^pass$|secpass|falkorpass|espass/i.test(key) }
 MiniAWikiOps.sensitive = function(key, value) {
   if (MiniAWikiOps.secretKey(key)) return true
-  if (["model", "modeldec"].indexOf(key) >= 0 && (isMap(value) || /^[({]/.test(String(value)))) return true
+  if (["model", "modellc", "modeldec"].indexOf(key) >= 0 && (isMap(value) || /^[({]/.test(String(value)))) return true
   if (isObject(value)) return Object.keys(value).some(function(k) { return MiniAWikiOps.sensitive(k, value[k]) })
   return isString(value) && (/:\/\/[^/\s]+@/.test(value) || /(?:[?&]|["'\s({,])(?:[^\s=]*token|secret|password|accesskey|key)["']?\s*[:=]/i.test(value))
 }
@@ -93,6 +98,33 @@ MiniAWikiOps.catalog = (function() {
   add("wiki.browse", "Inspect", "Browse a section", false, [path])
   add("wiki.read", "Inspect", "Read a page (bounded)", false, [["path", "Page path"]], { startLine: 1, maxLines: 100 })
   add("wiki.search", "Inspect", "Search", false, [["query", "Search query"]], { limit: 20 })
+  add("wiki.answer", "Inspect", "Ask with citations", false, [["question", "Question"]])
+  add("ontology.advise", "Ontology", "Suggest ontology", false, [], {},
+    "Requires wikiontologyadvisor=true. Sends selected wiki passages to the main model. No edits are saved.")
+  add("ontology.incremental", "Ontology", "Update advisor cache", true, [], {},
+    "Send changed passages to the main model and save review candidates. Never applies edits.")
+  add("ontology.pending", "Ontology", "Review cached proposals", false)
+  add("ontology.query", "Ontology", "Browse assertions", false)
+  add("ontology.curate", "Ontology", "Edit relationships and aliases or review suggestions", true, [], {},
+    "Save a manual wiki decision. Source pages and Discovery records stay intact.")
+  add("ontology.status", "Ontology", "Check freshness", false)
+  add("ontology.mergeCandidates", "Ontology", "List Discovery merge candidates", false)
+  add("ontology.mergePreview", "Ontology", "Preview Discovery merge", false)
+  add("ontology.mergeApply", "Ontology", "Merge Discovery objects", true)
+  add("ontology.mergeHistory", "Ontology", "List Discovery merges", false)
+  add("ontology.mergeUndo", "Ontology", "Undo Discovery merge", true)
+  add("ontology.sources", "Ontology", "List ontology sources", false)
+  add("ontology.previewSources", "Ontology", "Preview ontology sources", false)
+  add("ontology.saveSources", "Ontology", "Save ontology sources", true)
+  add("ontology.reconcile", "Ontology", "Refresh from current Wiki passages", true)
+  add("ontology.restart", "Ontology", "Restart wiki ontology", true, [["revision", "Ontology revision from status"]], {},
+    "Permanently discard existing ontology and investigation decisions. Rebuild from current indexed pages.")
+  add("ontology.delete", "Ontology", "Delete wiki ontology", true, [["revision", "Ontology revision from status"]], {},
+    "Permanently delete local ontology and investigation decisions. Wiki pages and Discovery runs remain.")
+  add("ontology.gaps", "Ontology", "Review investigations", false)
+  add("ontology.review", "Ontology", "Decide investigation", true,
+    [["id", "Gap ID"], ["revision", "Queue revision"], ["decision", "approved, deferred or dismissed"]])
+  add("ontology.investigate", "Ontology", "Run one authorized online investigation", true)
   add("wiki.backlinks", "Inspect", "Backlinks", false, [["path", "Page path"]])
   add("wiki.lint", "Inspect", "Lint", false, [], { limit: 50 })
   add("wiki.mounts", "Inspect", "Federation / mounts", false)
@@ -148,6 +180,21 @@ MiniAWikiOps.catalog = (function() {
   ;["show", "apply", "resume", "delete", "cancel"].forEach(function(op) {
     add("absorb." + op, "Ingestion & absorption", "Absorption: " + op, op !== "show", [["id", "Plan ID"]], {}, op === "delete" || op === "cancel" ? "Deletes the plan, not previously written pages. Pending recovery plans cannot be deleted." : "")
   })
+  // Discovery controls pass through the same primary-wiki mutation gates.
+  add("discovery.runs", "Discovery", "List saved runs", false)
+  add("discovery.delete", "Discovery", "Delete a saved run", true,
+    [["runId", "Run ID"], ["revision", "Revision from saved runs"]], {},
+    "Permanently delete findings and history. The ID stays reserved and published pages remain.")
+  ;["policy", "preview", "start", "refresh", "status", "pause", "resume", "cancel", "redirect", "clarify", "correct", "review", "query", "history", "export"].forEach(function(action) {
+    var write = ["policy", "preview", "status", "query", "history", "export"].indexOf(action) < 0
+    var fields = action === "preview" || action === "policy" ? [] : [["runId", "Run ID", "default"]]
+    if (action === "redirect") fields.push(["goal", "Updated goal"])
+    if (action === "correct" || action === "review") fields.push(["claim", "Claim ID"], ["reviewer", "Reviewer"])
+    if (action === "correct") fields.push(["value", "Corrected identifier"])
+    if (action === "review") fields.push(["decision", "Decision (dismissed or sustained)"])
+    if (action === "export") fields.push(["format", "Format (json, graph, markdown, jsonld, rdf, turtle)", "json"])
+    add("discovery." + action, "Discovery", "Discovery " + action, write, fields)
+  })
   return ops
 })()
 // Selection items arrive as an array (Studio, wikiman) or as typed text separated by commas/newlines.
@@ -171,7 +218,7 @@ MiniAWikiOps.prototype.spec = function(id, params) {
   })
   // Parameters are operation data, never a second route to connection/access/gate overrides.
   Object.keys(p).forEach(function(k) {
-    if (/^(wiki|dream|ingest|absorb|__)/.test(k) || ["confirm", "backupconfirmed", "model", "modeldec", "usedecide", "libs", "usewiki", "usewikigraph"].indexOf(k) >= 0) throw new Error("Use configuration arguments, not params, for " + k)
+    if (/^(wiki|dream|ingest|absorb|__)/.test(k) || ["confirm", "backupconfirmed", "model", "modellc", "modeldec", "pricing", "policy", "policyfile", "_inheritedPolicies", "usedecide", "libs", "usewiki", "usewikigraph"].indexOf(k) >= 0) throw new Error("Use configuration arguments, not params, for " + k)
   })
   ;["dryRun", "dryrun", "offline", "semantic", "withMeta", "force", "retryFailed", "reconcileRetryFailed", "preview", "confirmExpensive", "graphOnly", "detailed", "prune", "allowemptyprune", "independent", "nobundle"].forEach(function(k) {
     if (isDef(p[k])) {
@@ -207,7 +254,22 @@ MiniAWikiOps.prototype.config = function() {
 }
 MiniAWikiOps.prototype.targetConfig = function() {
   var cfg = this.config(), name = String(this.args.wikitarget || "").replace(/^@/, "")
-  if (!name) return cfg
+  if (!name) {
+    // Defer plugin discovery until the operator explicitly requests the catalog.
+    var options = this.args
+    cfg.discoveryOptions = this.discoveryOptions || (() => options)
+    cfg.discoveryAuthorization = this.discoveryAuthorization
+    cfg.discoveryReview = this.discoveryReview
+    cfg.saveDiscoveryDefaults = this.saveDiscoveryDefaults
+    cfg.discoveryMcp = this.discoveryMcp || function() {
+      var explicit = MiniAIngestAdapter.mcpLaunchEntries(options).length
+      return MiniAIngestAdapter.mcpEntries(options).map(function(entry, index) {
+        return { config: MiniAIngestAdapter.mcpConfig(entry, options, __miniAPackageRoot),
+          original: index < explicit ? entry : __ }
+      })
+    }
+    return cfg
+  }
   var mount = cfg.__primaryMounts.filter(function(m) { return m.name === name })[0]
   if (!mount) throw new Error("Unknown mounted wiki: " + name)
   var selected = merge({}, mount)
@@ -226,6 +288,7 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
   if ((MiniAWikiOps.mutates(spec) || id === "wiki.compact") && id !== "graph.html" && !(id === "absorb.plan" && this.args.absorboutput) && !writable) return "Requires a writable primary wiki; mounts, archives and HTTP wikis are read-only"
   var folderOp = /^wiki\.(folder(?!Create)|selection)/.test(id)
   if ((folderOp || id === "wiki.compact" || id === "wiki.indexstats" || id === "wiki.export" || id === "graph.filestats" || id === "graph.html" || id.indexOf("absorb.") === 0) && (backend !== "fs" || archive || cfg.__catalog)) return "Requires a local filesystem wiki"
+  if (id.indexOf("discovery.") === 0 && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Discovery requires a local primary wiki"
   if (folderOp && this.args.wikitarget) return "Folder operations require a local primary wiki; mounted wikis are read-only"
   if (id === "dream.auto" && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Auto requires a local primary filesystem wiki"
   if (id === "dream.rebuild" && (backend !== "fs" || archive || cfg.__catalog)) return "Full rebuild requires a local writable filesystem wiki"
@@ -237,7 +300,8 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
 MiniAWikiOps.prototype.command = function(spec, gates) {
   var values = merge(clone(this.args), { operation: spec.operation, params: spec.params }), required = [], self = this
   delete values.editor
-  if (spec.operation !== "ingest.run") delete values.mcp
+  var discovery = /^(discovery\.|ontology\.|wiki\.answer$)/.test(spec.operation)
+  if (spec.operation !== "ingest.run" && !discovery) delete values.mcp
   if (MiniAWikiOps.mutates(spec)) values.confirm = gates && toBoolean(gates.confirm) === true
   if (spec.operation === "dream.reorg") {
     values.backupconfirmed = gates && toBoolean(gates.backupconfirmed) === true
@@ -247,7 +311,7 @@ MiniAWikiOps.prototype.command = function(spec, gates) {
     var v = values[k]
     if (isUnDef(v)) return
     var raw = isObject(v) ? JSON.stringify(v) : String(v)
-    if (MiniAWikiOps.sensitive(k, v) || spec.operation === "ingest.run" && (k === "params" && isDef(v.args) || k === "ingestargs" || k === "mcp")) {
+    if (MiniAWikiOps.sensitive(k, v) || discovery && k === "mcp" || spec.operation === "ingest.run" && (k === "params" && isDef(v.args) || k === "ingestargs" || k === "mcp")) {
       var env = "MINIA_WIKIOPS_" + k.toUpperCase()
       required.push(env + " must contain the original " + k + " value (JSON for objects)")
       parts.push(k + '=\"${' + env + ':?Set ' + env + '}\"')
@@ -280,6 +344,25 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (id === "dream.reorg" && this.args.dreamwikipolicy !== "preserve" && (!(gates && toBoolean(gates.backupconfirmed) === true) || toBoolean(this.args.dreamwikireorg) !== true || this.args.dreamwikiapproval !== "auto")) throw new Error("Reorg requires backupconfirmed=true, dreamwikireorg=true and dreamwikiapproval=auto")
     if (id === "wiki.compact" && MiniAWikiOps.mutates(spec) && toBoolean(p.offline) !== true) throw new Error("Compaction requires params.offline=true after stopping other readers and writers")
     var a = merge({}, this.args), cfg = this.targetConfig(), group = id.split(".")[0], action = id.split(".")[1]
+    if (group === "ontology" || id === "wiki.answer") {
+      if (this.args.wikitarget || cfg.__catalog || cfg.backend !== "fs") throw new Error("Requires local primary wiki")
+      var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+      if (!integration[group === "ontology" ? "wikiontology" : "wikiunifiedretrieval"]) return { ok: false, error: "disabled" }
+      cfg.skipBootstrap = true
+      if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id) || id === "ontology.curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) {
+        if (toBoolean(a.wikiontologyadvisor) !== true) return { ok: false, error: "advisor_disabled" }
+        cfg.wikiontologyadvisor = true
+        // The host owns the draft. Request parameters never supply the original proposal.
+        if (this.advisorSession) cfg.advisorSession = () => self.advisorSession
+      }
+    }
+
+    if (group === "discovery") {
+      loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+      // Owner access is a host capability, never an operation parameter.
+      cfg.discoveryOwner = !!(gates && gates.localOwner === true)
+      return MiniADiscovery.execute(cfg, action, p)
+    }
 
     if (group === "graph" || id === "dream.rebuild" || id === "wiki.compact" && a.dreamwikipolicy === "preserve") cfg.skipBootstrap = true
     if (id.indexOf("wiki.folder") === 0) cfg.skipBootstrap = true
@@ -315,7 +398,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     }
     if (group === "dream") {
       global.__mini_a_dreams_lib_mode = true
-      loadLib(__miniAPath("mini-a-dreams.js"))
+      loadLib(__miniAPath("js/memory/mini-a-dreams.js"), true)
       // Only mounted plan is read-only; carry its exact configuration into Dream.
       var dream = new MiniADreams(a, this.log)
       var originalConfig = dream._buildWikiConfig
@@ -361,6 +444,8 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (!MiniAWikiOps.mutates(spec) && id !== "wiki.compact" && id !== "graph.stats") cfg.access = "ro"
     wm = __miniAWikiCreatePrimary(cfg, function(level, msg) { self.log(msg) })
     if (MiniAWikiOps.mutates(spec) && wm._access !== "rw") throw new Error("Selected backend is read-only")
+    if (group === "ontology") return wm.ontology(action, p)
+    if (id === "wiki.answer") return wm.answer(p.question, p)
     if (group === "graph") {
       if (action === "settings" || action === "defaults") return wm.graphBuildSettings(p, action === "defaults")
       if (action === "build") {
@@ -369,7 +454,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
         this.log(af.toSLON(settings))
         if (p.extraction === "semantic" && p.modelHelp === "auto") {
           global.__mini_a_dreams_lib_mode = true
-          loadLib(__miniAPath("mini-a-dreams.js"))
+          loadLib(__miniAPath("js/memory/mini-a-dreams.js"), true)
           var graphDream = new MiniADreams(a, this.log)
           wm._graph._cfg.modelExtractors = graphDream._graphExtractors()
           wm._graph._cfg.decisionExtractor = graphDream._graphDecisionExtractor()
@@ -400,7 +485,32 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
       if (hits.outcome === "partial" || hits.truncated === true) search.warning = "Search coverage is incomplete; absence is not established."
       return search
     }
-    if (action === "backlinks") return wm.backlinks(p.path)
+    if (action === "backlinks") {
+      var incoming = wm.backlinks(p.path)
+      // V2 excludes navigation pages from search. Include the local section's
+      // index for management reads without scanning or indexing the wiki.
+      if (incoming.error || !incoming.generation || wm._backendType !== "fs" ||
+          wm._archiveRoot || !/^[\w-]+(?:\/[\w-]+)*\/[\w-]+\.md$/.test(p.path)) return incoming
+      var indexPath = p.path.slice(0, p.path.lastIndexOf("/") + 1) + "index.md"
+      if (!wm._isControlPage(indexPath) || wm._isHiddenPath(p.path) ||
+          indexPath === p.path || incoming.backlinks.some(b => b.path === indexPath)) return incoming
+      var primaryRoot = new java.io.File(wm._backend.root).getCanonicalFile()
+      var navigation = new java.io.File(primaryRoot, indexPath)
+      if (!navigation.isFile() || !navigation.equals(navigation.getCanonicalFile())) return incoming
+      var indexPage = wm.read(indexPath)
+      if (!indexPage || !isString(indexPage.body)) return incoming
+      var matches = []
+      wm._extractLinkEntries(indexPage.body).forEach(function(entry) {
+        var resolved = entry.type === "wiki" ? entry.raw : wm.resolveLink(indexPath, entry.raw)
+        if (resolved === p.path) matches.push({ target: entry.raw, resolved: resolved })
+      })
+      if (matches.length) {
+        var title = isString(indexPage.meta.title) ? indexPage.meta.title : indexPath
+        incoming.backlinks.push({ path: indexPath, title: title, links: matches })
+        incoming.count = incoming.backlinks.length
+      }
+      return incoming
+    }
     if (action === "lint") {
       var lint = wm.lint(__, p), offset = p.offset || 0, limit = p.limit || 50
       lint.total_issues = lint.issues.length
@@ -443,7 +553,10 @@ MiniAWikiOps.prototype.utility = function(name, args) {
   command.add(MiniAWikiOps.basePath() + "/utils/" + name + ".yaml")
   Object.keys(args).forEach(function(k) { if (isDef(args[k])) command.add(k + "=" + String(args[k])) })
   try {
-    child = new java.lang.ProcessBuilder(command).redirectErrorStream(true).start()
+    var builder = new java.lang.ProcessBuilder(command).redirectErrorStream(true)
+    // A profile given as wikidiscoveryprofile= exists only in this process; pass it on.
+    if (typeof MiniADiscoveryProfile !== "undefined") MiniADiscoveryProfile.exportTo(builder)
+    child = builder.start()
     var reader = new java.io.BufferedReader(new java.io.InputStreamReader(child.getInputStream(), "UTF-8")), line, output = "", truncated = false
     try {
       while ((line = reader.readLine()) !== null) {

@@ -14,7 +14,7 @@ MiniAGraphReconciler.closeCache = function(cache, lock, channel) {
 
 // Derived cache names never follow a wiki-supplied link outside their directory.
 MiniAGraphReconciler.dataPath = function(graph, name) {
-  var dir = String(new java.io.File(graph._cfg.embeddingCacheDir || graph._graphDir).getCanonicalPath())
+  var dir = String(new java.io.File(graph._cfg?.embeddingCacheDir || graph._graphDir).getCanonicalPath())
   var path = dir + "/" + name
   var file = new java.io.File(path)
   if (String(file.getCanonicalPath()) !== String(file.getAbsolutePath())) throw new Error("unsafe-reconciliation-cache-path")

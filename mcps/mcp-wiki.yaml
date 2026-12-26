@@ -64,6 +64,10 @@ help:
     desc     : Local cache directory used for downloaded S3 search and graph artifacts
     example  : "/var/cache/mini-a/wiki"
     mandatory: false
+  - name     : wikiunifiedretrieval
+    desc     : Offer the read-only answer tool on the local primary Wiki (default false)
+  - name     : wikiontology
+    desc     : Consult current local typed evidence when answering (default false)
   - name     : wikiretrievalv2
     desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
     example  : "true"
@@ -584,6 +588,24 @@ jobs:
 - name: Set Wiki MCP Skills
   exec: | #js
     args.skills = global.__miniAMcpWiki.skills
+    // The safe reader has its own fixed tool surface.
+    if (global.__wikiManager.wikiIntegration().wikiunifiedretrieval) {
+      args.fns.answer = "Wiki cited answer"
+      args.fnsMeta.answer = {
+        name: "answer", description: "Ask a question of the primary wiki. Cite returned passages and preserve disputes and unknowns. Optional reasoning follows documented aliases or retrieves unverified curated leads. Never treat guidance as proof.",
+        inputSchema: { type: "object", properties: { question: { type: "string", maxLength: 1000 },
+          reasoning: { type: "string", enum: ["off", "documented", "curated", "both"] } },
+          required: ["question"], additionalProperties: false },
+        annotations: { title: "answer", readOnlyHint: true, idempotentHint: true }
+      }
+    }
+
+- name: Wiki cited answer
+  check:
+    in:
+      question: isString
+  exec: | #js
+    return global.__wikiManager.answer(args.question, { reasoning: args.reasoning })
 
 - name : Init
   check:

@@ -982,6 +982,36 @@ help:
   - name     : wikiartifactrefreshsecs
     desc     : Seconds between HTTP or bundled-S3 artifact metadata checks (0 disables)
     mandatory: false
+  - name     : wikiontology
+    desc     : "Enable revision-bound Wiki ontology (default false)"
+    mandatory: false
+  - name     : wikiontologyadvisor
+    desc     : "Allow explicit advisor model requests (default false)"
+    mandatory: false
+  - name     : wikiontologyadvisordream
+    desc     : "Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled"
+    mandatory: false
+  - name     : wikiontologyadvisorbudget
+    desc     : "Dream advisor total token budget per run (default 32768)"
+    mandatory: false
+  - name     : wikiontologyadvisorcalls
+    desc     : "Dream advisor maximum model calls per run (default 4)"
+    mandatory: false
+  - name     : wikiontologyadvisorseconds
+    desc     : "Dream advisor model time budget in seconds (default 120)"
+    mandatory: false
+  - name     : wikiontologyingest
+    desc     : "Refresh the enabled ontology after successful ingestion"
+    mandatory: false
+  - name     : wikiontologydream
+    desc     : "Refresh the enabled ontology after Wiki Dream"
+    mandatory: false
+  - name     : wikiunifiedretrieval
+    desc     : "Use model-free cited answers for questions in Wiki sessions"
+    mandatory: false
+  - name     : wikidiscoverygaps
+    desc     : "Investigation queue mode (off, review or auto). Online work requires separate authority."
+    mandatory: false
   - name     : wikiretrievalv2
     desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
     mandatory: false
@@ -2409,6 +2439,16 @@ jobs:
       wikihttpindexurl: isString().default(__)
       wikihttptimeout: toNumber().isNumber().default(__)
       wikiartifactrefreshsecs: toNumber().isNumber().default(__)
+      wikiontology: toBoolean().isBoolean().default(__)
+      wikiontologyadvisor: toBoolean().isBoolean().default(__)
+      wikiontologyadvisordream: toBoolean().isBoolean().default(__)
+      wikiontologyadvisorbudget: toNumber().isNumber().default(__)
+      wikiontologyadvisorcalls: toNumber().isNumber().default(__)
+      wikiontologyadvisorseconds: toNumber().isNumber().default(__)
+      wikiontologyingest: toBoolean().isBoolean().default(__)
+      wikiontologydream: toBoolean().isBoolean().default(__)
+      wikiunifiedretrieval: toBoolean().isBoolean().default(__)
+      wikidiscoverygaps: isString().default(__)
       wikiretrievalv2: toBoolean().isBoolean().default(__)
       wikiretrievalconfig: isString().default(__)
       wikitelemetry  : toBoolean().isBoolean().default(__)

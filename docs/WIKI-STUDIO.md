@@ -1,5 +1,8 @@
 # Mini-A Wiki Studio
 
+See [optional Wiki integration](WIKI-INTEGRATION.md) for the administrator's
+Ask mode, Wiki-wide Ontology and Discovery investigation queue.
+
 Wiki Studio is a separate, local, single-operator application. It does not change
 the chat UI or the oPack's main command. Markdown and Mini-A's engine artifacts
 remain authoritative; Studio keeps its registry, jobs and snapshots outside wikis.
@@ -384,8 +387,22 @@ preferred, then automatic; no speech-to-text) from fixed YouTube hosts, mirrorin
 the `ytTranscript.yaml` recipe. Both are staged as a normal source revision
 (`type: web|youtube`, with `origin`), and ingested only after Preview/Apply.
 API: `POST /sources {id,name,type:"web",url}` or `{type:"youtube",video,lang}`.
-**Remote Git clones remain disabled**: a `git` subprocess cannot use the pinned
-transport. Upload a reviewed checkout or ZIP, or use `studiosourcedirs`.
+### Git repository revisions
+
+Set `STUDIO_GIT_REPOSITORIES` to a JSON array of exact, trusted HTTPS URLs
+before starting Studio, for example `["https://git.example.org/team/docs.git"]`.
+Administrators can then select **Git repository** and specify a branch,
+tag or commit. The API accepts `type: "repository"`, `repository` and `ref`.
+Git must be installed. The server fetches one shallow revision into a temporary
+bare repository with redirects, prompts, global credentials and submodule
+checkout disabled. This uses Git's HTTPS transport and DNS settings separately
+from Studio's pinned webpage transport. Only configure destinations trusted
+for direct server access. The feature is off when the list is empty.
+
+Studio copies up to 2,000 supported regular files, applies exclusions and
+records the commit SHA. A transfer has a two-minute deadline and the Studio
+batch limit applies to staged files. Discovery citations include the commit
+and relative path. A later branch update requires another snapshot.
 
 Apply snapshots the destination first and uses a stable namespaced
 `ingestsourceid`. The engine retains conflicts, receipts, journals and incremental
@@ -393,6 +410,13 @@ ownership. A partially blocked import is reported partial. Prune is always opt-i
 empty-source destructive authorization is not exposed. No force-overwrite option
 is exposed. Ingestion recovery list/resume/discard is available through the
 ingestions endpoint with `action` and optional `recoveryId`; discard is not rollback.
+
+### Explore a staged revision
+
+Choose **Explore with Discovery** in the source library or immediately after
+staging. Select files and review the public evidence scope before preparing
+the snapshot. This works before the first import. See [staged Discovery,
+limits and revision history](WIKI-DISCOVERY.md#investigate-staged-files-before-import).
 
 ### Import an MCP tool result
 
@@ -632,6 +656,188 @@ Maintenance separates health findings, engine tasks, backups and recovery.
 Technical records remain available in expandable details. Local Chart.js renders
 category comparisons with equivalent data tables when charts are unavailable.
 
+### Discovery
+
+Administrators can configure each local wiki from Studio. Start with a private
+directory outside the allowroots.
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoverydir=/data/operator/discovery
+```
+
+Under **Discovery → Configure → Add source**, select an **MCP** connection
+from `mcp=` or a **Template catalog** ID from `MINIA_DISCOVERY_CONNECTIONS`.
+Launch connections without an explicit grant have editable **Discovery defaults**.
+[Automatic writes](WIKI-DISCOVERY.md#authorize-automatic-writes-in-studio)
+require separate permission for each tool. When a tool needs generated
+arguments and the server explicitly marks it read-only, Discovery may use
+different inputs on successive calls. Restrict permissions on the server.
+[Review tools and save per-wiki defaults](WIKI-DISCOVERY.md#configure-a-connection-in-studio).
+For model-guided discovery across the wiki and MCP connections, see
+[Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
+
+Behind an authenticated gateway, set `mcpheaders=X-Gateway-Credential` to
+require that header for Discovery. Configure the gateway to replace any
+client-supplied values for the configured headers and
+`X-Mini-A-Session-Id` with its own credential values and a stable lowercase
+session UUID. The MCP server must accept the configured gateway headers. Studio
+uses its own `Authorization` header for the administrator sign-in.
+
+Gateway mode forwards credentials to explicit HTTP connections from `mcp=`.
+It keeps managed profiles, tool grants, approvals and run evidence in the
+verified session's scope. Use the same session UUID and credentials to resume.
+A changed identity needs its own session and grants. Scoped evidence stays in
+Discovery and carries an opaque `authorizationScope`. Publication, ontology
+merging and remote Discovery workers do not receive that evidence or the
+session's credentials. The existing model recipient consent still applies.
+When the host requires per-action HITL review, that review is required in
+addition to any run approval.
+
+Register the wiki with write access. Open **Discovery → Configure**, keep
+**Current wiki**, select the scope and exclusions, and review execution limits.
+Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**
+opens the same editor. In **Sources**, preview the scope, enter an optional
+focus, then confirm **Start discovery**. Review disputed claims
+and open the cited lines in **Findings**. See the [interactive guide](WIKI-DISCOVERY.md#configure-discovery-interactively)
+for import, rollback, private audiences, reindexing and optional model consent.
+
+An explicit operator-managed profile takes precedence on its bound root.
+For example,
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoveryprofile=/data/operator/discovery-profile.yaml
+```
+
+(`MINIA_DISCOVERY_PROFILE` works too; both must agree.) The **Ontology** tab
+needs `wikiontology=true`. Add `wikidiscoverygaps=review` for investigations.
+`wikiontologyingest`, `wikiontologydream` and `wikiunifiedretrieval` are also
+accepted. Launch flags apply to every registered wiki. Use
+[`MINIA_WIKI_INTEGRATION`](WIKI-INTEGRATION.md#configuration) to bind them to
+one root. **Settings → Discovery & ontology** explains why either tab is off.
+When the profile for this root is rejected, it shows the error code, for example
+`directory_required` or `scope_denied`. Without either startup setting it offers a sample to
+preview, copy or download. See
+[Create a starter profile](WIKI-DISCOVERY.md#create-a-starter-profile).
+
+With a [matching public profile](WIKI-DISCOVERY.md#configure-an-isolated-pilot),
+administrators can open **Discovery → Sources**. Choose **New run**, select
+sources and preview the permitted reads. Confirm **Start discovery** to
+collect evidence. **Run overview** shows progress and unresolved questions.
+Use **Findings** to inspect citations, **History** to review corrections and
+**Actions** to manage runs or download results. See the
+[operator guide](WIKI-DISCOVERY.md#operator-interfaces) for limits and controls.
+
+For a draft goal, select sources, choose an available `OAF_LC_MODEL` or
+`OAF_MODEL` under **Goal model** and click **Suggest goal**. This sends source
+metadata to the displayed provider in a separate call. **Use goal** copies the
+suggestion into the editable goal field. Review it before previewing, especially
+when the selected sources allow automatic writes.
+
+The **Run** selector opens the newest saved run for this wiki and active profile.
+Links to a specific run and approved imports keep their target. When there are
+no runs, Studio prepares the first draft automatically. **New run** generates
+an ID locally. To name it yourself, use **Advanced options → Custom run ID**.
+Previewing does not save a run. Use **Refresh evidence** to add a snapshot to
+an existing run. To extract relationships from an existing snapshot, open
+**Run overview → Reprocess saved evidence**. Confirm a fresh model budget.
+Studio keeps existing findings and skips MCP inventory and tool calls.
+Review the batch progress and claim rejection reasons in **Run overview**.
+Graph → **Explore discovery evidence** uses the same selector.
+
+**Delete run** permanently removes the selected run's saved findings,
+corrections and snapshots after confirmation. The ID remains reserved.
+Published pages, import approvals and downloads remain. Finish or cancel active
+runs first. Studio protects unresolved reservations, pending publication and
+runs bound to automation or wiki integrations.
+
+### Ontology
+
+When Discovery is enabled, open **Ontology** beside **Discovery**. Choose a saved
+run in **Run**, or use **Open in ontology** on a relationship in
+**Discovery → Findings**. **Snapshot** switches between the current assessment
+and retained generations of the same run. Source, relationship and status filters
+apply to the tree and graph. A source filter includes links in either direction.
+
+#### Merge Discovery objects
+
+With both scopes enabled on a writable wiki, choose a completed public run and
+open **Merge into wiki-wide…**. Choose **All eligible objects**, **Current
+filtered results** or **Selected objects**. To build a selection as you browse,
+click a node or relationship in the tree or graph and use **Select for merge**
+in Evidence. Changing the run or snapshot clears that selection.
+
+* Relationships include both endpoints and required proof dependencies.
+  Selecting a node alone creates a manual declaration. Enable connected
+  relationships to include its immediate links. An explicit mapping adds a
+  manual relationship and keeps the original identities distinct.
+* **Preview merge** lists required assertions, duplicates, exclusions and
+  conflicts. Skip competing relationships or explicitly keep both as disputed.
+  Cycles and missing dependencies block the batch. Tentative claims require
+  opt-in and stay tentative. Historical snapshots must still have matching
+  current evidence.
+* **Apply merge** saves the reviewed batch independently of live links in
+  **Ontology sources**. No model or source tool is called. The **Origin**
+  filter and Evidence panel show the contributions in **Wiki-wide**.
+* **Merge history** shows the objects in each batch. **Undo merge** removes
+  that contribution from the active view. Other batches, linked sources and
+  edit history remain. Edits whose anchors disappear become inactive.
+
+Merged assertions and their provenance remain in the wiki after a run is
+deleted, including the audit history of undone batches. Raw source responses
+stay in Discovery. If evidence becomes unavailable, a merged assertion can
+still be inspected as stale but cannot support a cited answer.
+
+#### Maintain the page projection
+
+With **Wiki-wide** scope and write access, **Update from pages** refreshes
+changed pages while keeping investigation decisions. Two additional actions
+are available when a local ontology exists.
+
+- **Restart ontology** discards the saved projection and investigation decisions,
+  then extracts relationships from current indexed pages. Each pass handles up
+  to 100 pages. Choose **Update from pages** while pages remain pending.
+- **Delete ontology** removes the saved projection and decisions. A later update
+  or configured automatic maintenance can recreate it.
+
+**Warning** — Both actions are irreversible and require confirmation. Previously
+reviewed questions may return. Studio refuses changes during a reserved
+investigation or if the saved revision has changed. Wiki pages, the search
+index, graph data, merged objects and Discovery runs remain intact. Linked runs can still
+supply relationships. A single-run ontology comes from that run's evidence
+and has no separate saved projection to delete.
+
+- **Explorer** groups concepts by domain and source. Expand a class or search for
+  an instance or alias. Only documented parent relationships form branches.
+  A class with two parents appears under both with the same identity. The arrow
+  keys navigate the tree and Enter selects a concept. Expand an owner to see
+  its members. For example, expanding `orders` reveals `customer_id` alongside
+  its other columns.
+- **Semantic graph** centres on the selection. Choose another node to explore its
+  neighbours, or select an arrow label to inspect the claim. Drag nodes or the
+  background, zoom, fit or expand. **Graph key** explains the shapes, source
+  colours and line styles. Nodes grow or wrap to show their full names and
+  sources. Equal names from different sources remain separate.
+- **Evidence** lists the selected concept’s claims. Open a claim for its status,
+  citations, counterevidence, constraints, dependencies and recorded changes.
+  Following a related claim outside the current filters clears the filters.
+  For a current claim, **Review in Discovery** opens the existing History
+  workflow where you can propose or review a correction.
+
+Studio groups members when a documented `partOf`, `memberOf`, `fieldOf`,
+`attributeOf`, `propertyOf`, `componentOf` or `columnOf` relationship identifies
+one owner in the same source and domain. Ambiguous or cyclic relationships
+stay available for inspection without creating branches. When the member's
+identifier starts with the owner's name and a hyphen, the graph and evidence
+use a dotted label such as `orders.customer_id`. Search accepts both this label
+and the original `orders-customer_id`. **Technical details** retains the original
+values and IDs. A hyphen alone never establishes ownership.
+
+On narrow screens use **Explorer**, **Graph** and **Evidence** to switch panels.
+Browsing is read-only and uses [retained evidence](WIKI-DISCOVERY.md#query-the-typed-ontology).
+It does not run source tools or change the Pages tree, graph or Markdown.
+
 ### Import workflow
 
 ```mermaid
@@ -662,6 +868,12 @@ options invalidates the preview. Application checks that the source revision is
 still current. Advanced options retain modes, layout, filters, pruning and
 semantic extraction. Import from another wiki retains saved Absorb plans and
 all their lifecycle controls.
+
+With a [Discovery grant for a retained source](WIKI-DISCOVERY.md#review-a-studio-import),
+choose **Review for Discovery** in the source library or completed import.
+Select statements on an unchanged page or propose a tentative relationship
+from a numbered line. Approve the selection, then preview and start the run
+in Discovery. This uses the imported copy without fetching the source again.
 
 Submissions show background progress without replacing the current form. Open
 activity details to inspect results, changed pages and processing logs. Import

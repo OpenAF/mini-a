@@ -1,0 +1,46 @@
+{
+  "rfc": [
+    ["rfc9110","proxy","type","message-forwarding agent"],
+    ["rfc9110","HTTP","type","client/server protocol"],
+    ["rfc9111","shared cache","type","cache"],
+    ["rfc9111","cache","stores","cacheable responses"],
+    ["rfc9112","request-target","identifies","target resource"],
+    ["rfc9112","chunk-size field","type","string of hex digits"],
+    ["rfc9113","field section","type","collection of field lines"],
+    ["rfc9113","PRIORITY frame","identifies","stream"],
+    ["rfc9114","clients","uses","MAX_PUSH_ID frame"],
+    ["rfc9114","CANCEL_PUSH frame","identifies","server push"]
+  ],
+  "kube": [
+    ["daemonset","DaemonSet controller","creates","Pod"],
+    ["cron-jobs","CronJob","creates","Job object"],
+    ["job","Job","creates","Pods"],
+    ["replicaset","ReplicaSet","identifies","new Pods"],
+    ["replicaset","Deployment","manages","ReplicaSets"],
+    ["replicationcontroller","ReplicationController","ensures","a specified number of pod replicas are running at any one time"]
+  ],
+  "python": [
+    ["collections","Counter","subClassOf","dict"],
+    ["collections","defaultdict","subClassOf","dict"],
+    ["functools","key function","type","callable"],
+    ["functools","partial","usedFor","partial function application"],
+    ["functools","singledispatch.register attribute","returns","undecorated function"],
+    ["pathlib","Windows","supports","junctions"]
+  ],
+  "pet": [
+    ["petstore","addPet","implementsOperation","POST /pet"],
+    ["petstore","getPetById","implementsOperation","GET /pet/{petId}"],
+    ["petstore","POST /pet","requestSchema","Pet"],
+    ["petstore","Pet","referencesSchema","Category"],
+    ["petstore","Pet","referencesSchema","Tag"],
+    ["petstore","GET /pet/{petId} 200","responseSchema","Pet"]
+  ],
+  "air": [
+    ["countries","id=302672","hasName","Andorra"],
+    ["countries","id=302618","hasCode","AE"],
+    ["countries","id=302619","hasName","Afghanistan"],
+    ["regions","id=302811","hasIsoCountry","AD"],
+    ["regions","id=302812","hasCode","AD-03"],
+    ["regions","id=302813","hasName","La Massana Parish"]
+  ]
+}

@@ -1,0 +1,199 @@
+help:
+  text: |
+    Acquire a bounded source and run local ontology Discovery in a dedicated private workspace.
+    Use a private JSON policy with schedule= for repeated passes. See docs/WIKI-DISCOVERY.md.
+  expects:
+  - name: wikiroot
+    desc: Existing local wiki
+  - name: source
+    desc: File, directory, configured HTTPS Git URL, webpage or caption URL
+  - name: type
+    desc: local, repository, web, youtube, s3 or s3browse
+  - name: state
+    desc: Dedicated private workspace outside the source and wiki
+  - name: schedule
+    desc: Owner-only JSON acquisition and refresh policy
+  - name: selection
+    desc: JSON or SLON file filters, Office options and limits
+  - name: continuecoverage
+    desc: Continue one bounded window per truncated file in the same private state
+  - name: coveragewindows
+    desc: Number of windows per file on explicit continuation (1 to 12, default 1)
+  - name: maxfiles
+    desc: File limit up to 50
+  - name: goal
+    desc: Discovery goal
+ojob:
+  logToConsole: false
+  catch: |
+    printErr("Discovery acquisition failed " + (exception.discoveryCode || exception.code || String(exception)))
+    exit(1)
+todo:
+- Discover source
+jobs:
+- name: Discover source
+  exec: |
+    var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
+    loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    loadLib(__miniAPath("js/studio/wiki-studio-api.js"))
+    loadLib(__miniAPath("js/studio/wiki-studio-sources.js"))
+
+    // The operator owns the whole schedule. Command line overrides never widen it.
+    var spec = args
+    if (isDef(args.schedule)) {
+      var policyFile = WikiStudio.canonical(args.schedule)
+      MiniADiscovery.checkPrivate(policyFile, false)
+      spec = WikiStudio.json(policyFile)
+      WikiStudio.fields(spec, ["wikiroot", "state", "source", "type", "ref", "selection", "goal", "maxfiles",
+        "intervalSeconds", "maxGrowthBytes", "lang", "remote"])
+      if (!isString(spec.state) || !Number.isInteger(spec.intervalSeconds) || spec.intervalSeconds < 60 ||
+          !Number.isInteger(spec.maxGrowthBytes) || spec.maxGrowthBytes < 0 ||
+          !isArray(spec.selection?.include) || !spec.selection.include.length ||
+          !isArray(spec.selection.formats) || !spec.selection.formats.length) throw "Invalid schedule"
+    }
+    if (!isString(spec.wikiroot) || !isString(spec.source) || !spec.source.length) throw "Specify wikiroot and source"
+    var windows = isDef(spec.coveragewindows) ? Number(spec.coveragewindows) : 1
+    if (!Number.isInteger(windows) || windows < 1 || windows > 12) throw "Invalid coverage window count"
+    var root = WikiStudio.canonical(spec.wikiroot)
+    var type = spec.type || "local"
+    if (!["local", "repository", "web", "youtube", "s3", "s3browse"].includes(type)) throw "Invalid source type"
+    var local = type === "local" || (type === "repository" && !/^https:\/\//.test(spec.source))
+    var source = local ? WikiStudio.canonical(spec.source) : spec.source
+    var selection = isString(spec.selection) ? af.fromJSSLON(spec.selection) : spec.selection || {}
+    WikiStudio.fields(selection, ["include", "exclude", "formats", "maxFiles", "maxFileBytes", "maxTotalBytes",
+      "maxExtractedBytes", "structuredOffice", "officeParts"])
+    if (isDef(spec.maxfiles)) selection.maxFiles = Number(spec.maxfiles)
+    var remote = isString(spec.remote) ? af.fromJSSLON(spec.remote) : spec.remote || {}
+    WikiStudio.fields(remote, ["endpoint", "region", "browser", "mount", "prefix"])
+    var contract = sha256(JSON.stringify([root, type, source, remote, spec.ref, spec.lang, selection, spec.goal,
+      spec.intervalSeconds, spec.maxGrowthBytes]))
+    var state = isDef(spec.state) ? WikiStudio.canonical(spec.state) :
+      String(java.lang.System.getProperty("user.home")) + "/.openaf-mini-a/investigations/" + contract
+    var overlaps = (a, b) => WikiStudio.inside(a, b) || WikiStudio.inside(b, a)
+    if (!new java.io.File(root).isDirectory() || overlaps(root, state) ||
+        local && (overlaps(root, source) || overlaps(state, source) || !io.fileExists(source))) throw "Invalid or overlapping paths"
+    if (io.fileExists(state)) {
+      MiniADiscovery.checkPrivate(state, true)
+      if (!io.fileExists(state + "/contract.json") && io.listFiles(state).files.length) throw "Use a dedicated empty state directory"
+    } else WikiStudio.privateDir(state)
+    var home = state + "/studio"
+    MiniADiscoveryProfile.registerDir(state + "/profiles", [root])
+    if (!MiniADiscoveryProfile.managed(root)) throw "Use an isolated Discovery directory"
+    var cfg = { root: root, access: "rw", discoveryOwner: true }
+    var wiki = { id: "local", root: root, enabled: true, backend: "fs", access: "rw", identity: WikiStudio.identity(root) }
+    var config = { home: home, reuseSnapshot: true }
+    config.acceptDirectory = function(path) {
+      return MiniADiscoveryStaged.matchesSelection(path, selection)
+    }
+    config.acceptFile = function(path) {
+      return WikiStudio.isSourceFile(path) && MiniADiscoveryStaged.matchesSelection(path, selection)
+    }
+    var server = new WikiStudioServer(config)
+
+    // Each invocation is one scheduler tick. Serialize acquisition and optimistic profile activation.
+    function tick() {
+      var path = state + "/contract.json"
+      var last = WikiStudio.json(path, { contract: contract, identity: wiki.identity })
+      if (last.contract !== contract || last.identity !== wiki.identity) throw "Source or policy changed. Choose a new state directory"
+      if (last.at && now() - last.at < spec.intervalSeconds * 1000) return { ok: true, reason: "not_due" }
+      last.at = now()
+      WikiStudio.atomic(path, last)
+      if (!io.fileExists(home + "/registry.json")) WikiStudio.atomic(home + "/registry.json", { version: 1, wikis: [wiki] })
+      var active = MiniADiscoveryProfile.manage(cfg, { action: "get" })
+      var profile = active.profile
+      var previous = active.active && profile.sources[0].stagedSource
+      if (active.active && (!previous || profile.sources.length !== 1 || profile.audience !== "shared" ||
+          profile.exploration || profile.publish || profile.maintenance || profile.assist)) throw "Unexpected profile"
+      var body = { id: "input", name: "Discovery input", type: type }
+      if (type === "local") {
+        var input = new java.io.File(source)
+        if (input.isDirectory()) {
+          config.directories = [{ id: "input", path: source, identity: WikiStudio.identity(source) }]
+          body.type = "directory"
+          body.directoryId = "input"
+        } else {
+          var name = WikiStudio.pagePath(String(input.getName()), false)
+          if (!input.isFile() || !config.acceptFile(name) || input.length() > WikiStudio.sourceByteLimit(config, name)) throw "Unsupported file or size"
+          body.type = "upload"
+          body.uploadId = WikiStudio.id()
+          var folder = home + "/sources/uploads/" + body.uploadId + "/files"
+          WikiStudio.privateDir(folder)
+          java.nio.file.Files.copy(input.toPath(), WikiStudio.path(folder + "/" + name))
+        }
+      } else if (type === "repository") {
+        if (local) config.localGit = source
+        body.repository = source
+        body.ref = spec.ref || "HEAD"
+      } else if (type === "web") body.url = source
+      else if (type === "s3" || type === "s3browse") {
+        var connection = __miniAIngestRemoteSpec(source, type, remote)
+        body.remote = Object.assign({}, remote, { endpoint: connection.endpoint, prefix: connection.prefix })
+        if (type === "s3") {
+          body.remote.bucket = connection.bucket
+          body.remote.accesskey = getEnv("MINIA_INGEST_ACCESS_KEY")
+          body.remote.secret = getEnv("MINIA_INGEST_SECRET")
+        } else body.remote.authorization = getEnv("MINIA_INGEST_AUTHORIZATION")
+      } else {
+        body.video = source
+        body.lang = spec.lang || "en"
+      }
+      // Reject growth or over-budget revisions before replacing the registered source.
+      if (typeof MiniAIngest === "undefined") {
+        global.__mini_a_ingest_lib_mode = true
+        loadLib(__miniAPath("js/wiki/mini-a-ingest.js"))
+      }
+      config.reviewInventory = function(candidate) {
+        var retained = 0
+        for (var item = previous; item; item = item.previous) retained++
+        if (retained >= 9) throw "History limit reached. Choose a new state directory"
+        var selected = MiniADiscoveryStaged.select(candidate, selection)
+        if (!selected.files.length || selected.deferred.length) throw "Review filters or limits. Selection is empty or incomplete"
+        if (isDef(last.bytes) && selected.bytes > last.bytes + spec.maxGrowthBytes) throw "Review source growth before continuing"
+      }
+      var record = server.sourceAdd(wiki, body)
+      var request = Object.assign({}, selection, { privateOnly: true, home: home, wikiId: "local", sourceId: "input",
+        revision: record.revision, inventory: record.inventoryChecksum })
+      var plan = MiniADiscoveryStaged.manage(cfg, { action: "stagePreview", selection: request })
+      if (previous && record.revision === previous.revision && last.completed === previous.digest) {
+        // Also verify snapshots that produced no claims.
+        MiniADiscovery.validateProfile(cfg, JSON.parse(JSON.stringify(profile)))
+        var status = MiniADiscovery.execute(cfg, "status", { runId: "local" })
+        if (!status.ok) return status
+        if (!isDef(args.schedule) && toBoolean(spec.continuecoverage) && status.coverage?.truncated?.length) {
+          var advance = true
+        } else return { ok: true, reason: "unchanged", files: plan.files.length, runId: "local", coverage: status.coverage }
+      }
+      if (!previous || record.revision !== previous.revision) {
+        if (previous) {
+          request.previous = previous
+          request.retainPrevious = true
+        }
+        var prepared = MiniADiscoveryStaged.manage(cfg, { action: "stagePrepare", selection: request, confirm: true })
+        profile.audience = "shared"
+        profile.publish = false
+        profile.sources = [{ id: "input", inventory: true, domain: "local", ownerRelease: true, stagedSource: prepared.stagedSource }]
+        MiniADiscoveryProfile.manage(cfg, { action: "save", profile: profile, revision: active.revision, confirm: true })
+      }
+      var params = { runId: "local", goal: spec.goal || "" }
+      if (advance) {
+        params.continueCoverage = true
+        params.coverageWindows = windows
+      }
+      if (last.completed) params.incremental = true
+      var result = MiniADiscovery.execute(cfg, last.completed ? "refresh" : "start", params)
+      if (result.ok && result.status === "completed" && !result.failures) {
+        result.findings = MiniADiscovery.execute(cfg, "query", { runId: "local", view: "ontology" })
+        if (!result.findings.ok) return result.findings
+        last.completed = profile.sources[0].stagedSource.digest
+        last.bytes = plan.bytes
+        WikiStudio.atomic(path, last)
+      } else if (result.ok) {
+        result.ok = false
+        result.error = "incomplete_investigation"
+      }
+      return result
+    }
+    var result = WikiStudio.lock(state, "acquire", tick)
+    print(JSON.stringify({ state: state, result: result }))
+    if (!result.ok) exit(1)

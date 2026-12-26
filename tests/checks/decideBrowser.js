@@ -31,6 +31,7 @@ function resultPanel(output) {
     severity: { type: 'score', level: 1, probabilities: [0.15, 0.65, 0.20], expectedScore: 1.05 }
   } }, stats: { tokens: { total: 156 } } }, { duration_ms: 30, levels: { severity: last.questions.severity.criteria } })
 }
+${source.slice(source.indexOf('  const tabIcons ='), source.indexOf('  function positionOptions('))}
 ${editor}
 ${results}
 function renderScreen() {

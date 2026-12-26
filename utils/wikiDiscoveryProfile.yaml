@@ -1,0 +1,68 @@
+help:
+  text: |
+    Create a starter Wiki Discovery profile with no sources (nothing external is contacted).
+    Print it:  ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main
+    Write it:  ojob utils/wikiDiscoveryProfile.yaml wikiroot=/data/wikis/main store=/data/operator/discovery out=/data/operator/discovery-profile.yaml
+    The format follows the out extension (.yaml, .yml or .json). Existing files are never overwritten.
+    Keep the profile and store outside the wiki and outside Studio allowroots, then start with
+    wikidiscoveryprofile=<out> (or MINIA_DISCOVERY_PROFILE=<out>). See docs/WIKI-DISCOVERY.md.
+  expects:
+  - name: wikiroot
+    desc: Existing local wiki directory the profile governs
+    mandatory: true
+  - name: staged
+    desc: Preview a Studio selection (JSON or SLON). Set confirm=true to prepare and print its pinned grant.
+  - name: confirm
+    desc: Prepare an explicitly selected staged revision
+  - name: store
+    desc: Discovery state directory outside the wiki (created rwx------ when its parent exists; default under ~/.openaf-mini-a/discovery)
+  - name: out
+    desc: Profile file to write (default prints to stdout)
+  - name: format
+    desc: yaml (default) or json when printing to stdout
+  - name: audience
+    desc: public (default), owner or shared
+ojob:
+  logToConsole: false
+  catch: |
+    printErr("Unable to create the discovery profile: " + (isMap(exception) && isString(exception.discoveryCode) ? exception.discoveryCode : String(exception)))
+    exit(1)
+todo:
+- Create discovery profile
+jobs:
+- name: Create discovery profile
+  exec: |
+    var miniALibraryRoot = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent())
+    if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
+    if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
+    loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
+    loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
+
+    // Print a sample when no output file is named; otherwise write it safely.
+    var root = String(new java.io.File(String(args.wikiroot)).getCanonicalPath())
+    // Resolve only files from the registered Studio wiki.
+    if (isDef(args.staged)) {
+      loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+      loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+      var selection = isMap(args.staged) ? args.staged : af.fromJSSLON(args.staged)
+      var confirm = toBoolean(args.confirm) === true
+      var result = MiniADiscoveryStaged.manage({ root: root, access: "rw", fileallow: args.fileallow },
+        { action: confirm ? "stagePrepare" : "stagePreview", selection: selection, confirm: confirm })
+      print(JSON.stringify(result, null, 2))
+      return
+    }
+    var suggested = MiniADiscoveryProfile.suggest(root)
+    if (isUnDef(args.out) || String(args.out) === "") {
+      var sample = MiniADiscoveryProfile.sample({ root: root, store: args.store, audience: args.audience, format: args.format })
+      print(sample.content)
+      if (sample.warnings.length > 0) printErr("Warnings: " + sample.warnings.join(", "))
+    } else {
+      // The default store lives in a private per-wiki folder that may need creating.
+      var defaulted = isUnDef(args.store) || String(args.store) === ""
+      var store = defaulted ? suggested.store : String(args.store)
+      var result = MiniADiscoveryProfile.write({ root: root, store: store, out: String(args.out), audience: args.audience, createParents: defaulted })
+      print("Wrote " + result.path)
+      if (result.warnings.length > 0) printErr("Warnings: " + result.warnings.join(", "))
+      MiniADiscoveryProfile.commands(result.path, root).forEach(c => print("  " + c))
+    }

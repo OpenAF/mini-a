@@ -1,0 +1,2207 @@
+[
+  {
+    "fact": [
+      "concepts/architecture/control-plane-node-communication.md",
+      "Kubernetes",
+      "supports",
+      "SSH tunnels"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/controller.md",
+      "Job",
+      "type",
+      "Kubernetes resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/cri.md",
+      "CRI",
+      "type",
+      "plugin interface"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/garbage-collection.md",
+      "Kubernetes",
+      "manages",
+      "lifecycle"
+    ],
+    "judgment": "unspecified lifecycle"
+  },
+  {
+    "fact": [
+      "concepts/architecture/garbage-collection.md",
+      "Kubernetes",
+      "uses",
+      "owner references"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/leases.md",
+      "Kubernetes",
+      "uses",
+      "Lease API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/leases.md",
+      "Kubernetes control plane",
+      "uses",
+      "time stamp"
+    ],
+    "judgment": "unresolved field"
+  },
+  {
+    "fact": [
+      "concepts/cluster-administration/flow-control.md",
+      "PriorityLevelConfiguration",
+      "represents",
+      "single priority level"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/cluster-administration/logging.md",
+      "logging agent",
+      "type",
+      "dedicated tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/cluster-administration/swap-memory-management.md",
+      "Node Feature Discovery",
+      "type",
+      "Kubernetes addon"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/cluster-administration/swap-memory-management.md",
+      "kubelet",
+      "uses",
+      "container runtime API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/cluster-administration/system-logs.md",
+      "kubelet",
+      "uses",
+      "heuristics"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/cluster-administration/system-metrics.md",
+      "scheduler",
+      "exposes",
+      "optional metrics"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/configuration/secret.md",
+      "Secret",
+      "type",
+      "object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/containers/images.md",
+      "container image",
+      "represents",
+      "binary data"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/containers/runtime-class.md",
+      "RuntimeClass",
+      "type",
+      "feature"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/api-extension/apiserver-aggregation.md",
+      "aggregation layer",
+      "runs",
+      "in-process"
+    ],
+    "judgment": "adverbial modifier"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/api-extension/custom-resources.md",
+      "custom resource",
+      "type",
+      "extension"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/api-extension/custom-resources.md",
+      "resource",
+      "type",
+      "endpoint"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/compute-storage-net/device-plugins.md",
+      "Kubernetes",
+      "provides",
+      "device plugin framework"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/compute-storage-net/device-plugins.md",
+      "Topology Manager",
+      "type",
+      "Kubelet component"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/compute-storage-net/device-plugins.md",
+      "kubelet",
+      "provides",
+      "gRPC service"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/compute-storage-net/network-plugins.md",
+      "CNI networking plugin",
+      "supports",
+      "hostPort"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/overview/working-with-objects/object-management.md",
+      "user",
+      "provides",
+      "operations"
+    ],
+    "judgment": "unspecified operation"
+  },
+  {
+    "fact": [
+      "concepts/overview/working-with-objects/owners-dependents.md",
+      "Kubernetes admission controller",
+      "controls",
+      "user access"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/policy/limit-range.md",
+      "LimitRange",
+      "provides",
+      "constraints"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/policy/limit-range.md",
+      "LimitRange",
+      "type",
+      "policy"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/policy/node-resource-managers.md",
+      "Topology Manager",
+      "type",
+      "kubelet component"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/dynamic-resource-allocation.md",
+      "ResourceClaim",
+      "defines",
+      "resources"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/dynamic-resource-allocation.md",
+      "ResourceClaimTemplate",
+      "defines",
+      "template"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/node-pressure-eviction.md",
+      "kubelet",
+      "uses",
+      "eviction signals"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/pod-priority-preemption.md",
+      "Kubernetes",
+      "supports",
+      "PDB"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/pod-priority-preemption.md",
+      "PriorityClass",
+      "type",
+      "non-namespaced object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/pod-priority-preemption.md",
+      "kubelet",
+      "uses",
+      "Priority"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/scheduling-framework.md",
+      "QueueingHint",
+      "type",
+      "callback function"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/scheduling-framework.md",
+      "scheduling framework",
+      "type",
+      "pluggable architecture"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/topology-spread-constraints.md",
+      "Pod API",
+      "includes",
+      "field"
+    ],
+    "judgment": "unspecified field"
+  },
+  {
+    "fact": [
+      "concepts/security/api-server-bypass-risks.md",
+      "kubelet",
+      "provides",
+      "HTTP API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/cloud-native-security.md",
+      "Kubernetes",
+      "uses",
+      "TLS"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/hardening-guide/authentication-mechanisms.md",
+      "Kubernetes",
+      "supports",
+      "integrating external authentication services"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/hardening-guide/authentication-mechanisms.md",
+      "TokenRequest API",
+      "type",
+      "useful tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/linux-kernel-security-constraints.md",
+      "AppArmor",
+      "type",
+      "Linux kernel security module"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/linux-kernel-security-constraints.md",
+      "SELinux",
+      "type",
+      "Linux kernel security module"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/multi-tenancy.md",
+      "PersistentVolumeClaim",
+      "type",
+      "namespaced resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/multi-tenancy.md",
+      "namespace isolation model",
+      "requires",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/security-checklist.md",
+      "AppArmor",
+      "type",
+      "Linux kernel security module"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/dns-pod-service.md",
+      "Kubernetes",
+      "creates",
+      "DNS records"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/endpoint-slices.md",
+      "EndpointSlice API",
+      "type",
+      "replacement"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/endpoint-slices.md",
+      "topology information",
+      "includes",
+      "location"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/gateway.md",
+      "HTTPRoute",
+      "represents",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/service.md",
+      "Service",
+      "type",
+      "top-level resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/topology-aware-routing.md",
+      "Topology Aware Routing",
+      "provides",
+      "mechanism"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/persistent-volumes.md",
+      "Kubernetes",
+      "supports",
+      "custom volume populators"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/persistent-volumes.md",
+      "PersistentVolume subsystem",
+      "provides",
+      "API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/volume-snapshots.md",
+      "VolumeSnapshot",
+      "type",
+      "request"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/volumes.md",
+      "FlexVolume",
+      "type",
+      "out-of-tree plugin interface"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/volumes.md",
+      "Portworx",
+      "runs",
+      "in-guest"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/volumes.md",
+      "portworxVolume",
+      "type",
+      "elastic block storage layer"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/windows/intro.md",
+      "Kubernetes",
+      "uses",
+      "pause containers"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/windows/user-guide.md",
+      "LogMonitor",
+      "supports",
+      "monitoring event logs"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/controllers/daemonset.md",
+      "DaemonSet controller",
+      "creates",
+      "Pod"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/controllers/deployment.md",
+      "Deployment",
+      "provides",
+      "declarative updates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/controllers/job.md",
+      "Replication Controller",
+      "manages",
+      "Pods"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/management.md",
+      "Helm",
+      "type",
+      "tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/pods/disruptions.md",
+      "deployment",
+      "creates",
+      "replacement"
+    ],
+    "judgment": "unresolved replacement"
+  },
+  {
+    "fact": [
+      "concepts/workloads/pods/init-containers.md",
+      "active deadline",
+      "includes",
+      "init containers"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/pods/pod-lifecycle.md",
+      "Kubernetes",
+      "uses",
+      "higher-level abstraction"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/pods/pod-qos.md",
+      "Memory QoS",
+      "uses",
+      "memory controller"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/localization.md",
+      "website content directory",
+      "includes",
+      "subdirectories"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/new-content/new-features.md",
+      "release notes draft",
+      "type",
+      "good place"
+    ],
+    "judgment": "evaluative fragment"
+  },
+  {
+    "fact": [
+      "contribute/new-content/new-features.md",
+      "release schedule",
+      "contains",
+      "links"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/review/for-approvers.md",
+      "Prow",
+      "enables",
+      "chatbot-style commands"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/style/content-guide.md",
+      "Kubernetes",
+      "requires",
+      "some third party content"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/style/diagram-guide.md",
+      "Mermaid",
+      "provides",
+      "simple"
+    ],
+    "judgment": "adjective without a noun"
+  },
+  {
+    "fact": [
+      "contribute/style/diagram-guide.md",
+      "Mermaid live editor",
+      "type",
+      "web-based tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/style/page-content-types.md",
+      "Annotations",
+      "type",
+      "published example"
+    ],
+    "judgment": "unresolved example"
+  },
+  {
+    "fact": [
+      "doc-contributor-tools/linkchecker/README.md",
+      "htmltest tool",
+      "requires",
+      "configuration file"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/admission-controllers.md",
+      "ImagePolicyWebhook",
+      "uses",
+      "configuration file"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/admission-controllers.md",
+      "PodNodeSelector",
+      "uses",
+      "configuration file"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/admission-controllers.md",
+      "admission controller",
+      "type",
+      "piece"
+    ],
+    "judgment": "incomplete object"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/authentication.md",
+      "JWT Authenticator",
+      "type",
+      "authenticator"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/authentication.md",
+      "Kubernetes",
+      "uses",
+      "client certificates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/authentication.md",
+      "OpenID Connect",
+      "type",
+      "flavor"
+    ],
+    "judgment": "incomplete object"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/authentication.md",
+      "service account",
+      "type",
+      "automatically enabled authenticator"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/authentication.md",
+      "token file",
+      "type",
+      "csv file"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/certificate-signing-requests.md",
+      "ClusterTrustBundles",
+      "type",
+      "cluster-scoped object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/certificate-signing-requests.md",
+      "Kubernetes",
+      "provides",
+      "built-in signers"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/certificate-signing-requests.md",
+      "custom signer",
+      "uses",
+      "Kubernetes API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/extensible-admission-controllers.md",
+      "API server",
+      "exposes",
+      "Prometheus metrics"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/service-accounts-admin.md",
+      "ServiceAccount",
+      "provides",
+      "identity"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/validating-admission-policy.md",
+      "variable",
+      "type",
+      "named expression"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/command-line-tools-reference/feature-gates/DisableAllocatorDualWrite.md",
+      "API server",
+      "supports",
+      "migration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/command-line-tools-reference/feature-gates/KubeletSeparateDiskGC.md",
+      "split image filesystem feature",
+      "enables",
+      "kubelet"
+    ],
+    "judgment": "unfinished verb complement"
+  },
+  {
+    "fact": [
+      "reference/glossary/cncf.md",
+      "CNCF",
+      "type",
+      "sub-foundation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/cncf.md",
+      "Kubernetes",
+      "type",
+      "CNCF project"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/cri-o.md",
+      "CRI-O",
+      "type",
+      "implementation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/docker.md",
+      "Docker",
+      "uses",
+      "resource isolation features"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/dockershim.md",
+      "dockershim",
+      "type",
+      "component"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/garbage-collection.md",
+      "Kubernetes",
+      "uses",
+      "garbage collection"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/priority-class.md",
+      "PriorityClass",
+      "type",
+      "named class"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+      "CertificateSigningRequestSpec",
+      "contains",
+      "certificate request"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/cluster-trust-bundle-v1beta1.md",
+      "ClusterTrustBundle",
+      "type",
+      "cluster-scoped container"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/self-subject-review-v1.md",
+      "SelfSubjectReview",
+      "contains",
+      "user information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/token-request-v1.md",
+      "TokenRequestSpec",
+      "contains",
+      "client provided parameters"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/token-review-v1.md",
+      "TokenReviewSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/cluster-role-v1.md",
+      "ClusterRole",
+      "type",
+      "cluster level"
+    ],
+    "judgment": "incomplete modifier"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+      "Self",
+      "type",
+      "special case"
+    ],
+    "judgment": "unresolved subject"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+      "SelfSubjectAccessReviewSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/self-subject-rules-review-v1.md",
+      "SelfSubjectRulesReviewSpec",
+      "defines",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/subject-access-review-v1.md",
+      "SubjectAccessReviewSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/api-service-v1.md",
+      "APIService",
+      "represents",
+      "server"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/api-service-v1.md",
+      "APIServiceSpec",
+      "contains",
+      "information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/event-v1.md",
+      "Event",
+      "type",
+      "report"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/ip-address-v1.md",
+      "IPAddress",
+      "represents",
+      "single IP"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+      "LeaseCandidate",
+      "defines",
+      "candidate"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+      "LeaseCandidateSpec",
+      "type",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/lease-v1.md",
+      "Lease",
+      "defines",
+      "lease concept"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/lease-v1.md",
+      "LeaseSpec",
+      "type",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/namespace-v1.md",
+      "Namespace",
+      "provides",
+      "scope"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/node-v1.md",
+      "Node",
+      "type",
+      "worker node"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/runtime-class-v1.md",
+      "RuntimeClass",
+      "defines",
+      "class"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/service-cidr-v1.md",
+      "ServiceCIDR",
+      "defines",
+      "range"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/local-object-reference.md",
+      "LocalObjectReference",
+      "contains",
+      "enough information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/node-selector-requirement.md",
+      "node selector requirement",
+      "type",
+      "selector"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/object-reference.md",
+      "ObjectReference",
+      "contains",
+      "enough information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/quantity.md",
+      "Quantity",
+      "type",
+      "fixed-point representation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/status.md",
+      "Status",
+      "type",
+      "return value"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/typed-local-object-reference.md",
+      "TypedLocalObjectReference",
+      "contains",
+      "enough information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/config-and-storage-resources/csi-storage-capacity-v1.md",
+      "CSIStorageCapacity",
+      "stores",
+      "result"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/config-and-storage-resources/storage-version-migration-v1alpha1.md",
+      "StorageVersionMigration",
+      "represents",
+      "migration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/config-and-storage-resources/volume-attributes-class-v1beta1.md",
+      "VolumeAttributesClass",
+      "represents",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/config-and-storage-resources/volume.md",
+      "DownwardAPIVolumeFile",
+      "represents",
+      "information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/config-and-storage-resources/volume.md",
+      "Volume",
+      "represents",
+      "named volume"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/extend-resources/custom-resource-definition-v1.md",
+      "CustomResourceDefinition",
+      "represents",
+      "resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/flow-schema-v1.md",
+      "FlowSchema",
+      "defines",
+      "schema"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/flow-schema-v1.md",
+      "FlowSchemaStatus",
+      "represents",
+      "current state"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/network-policy-v1.md",
+      "NetworkPolicySpec",
+      "provides",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/pod-disruption-budget-v1.md",
+      "PodDisruptionBudget",
+      "type",
+      "object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/pod-disruption-budget-v1.md",
+      "PodDisruptionBudgetSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/priority-level-configuration-v1.md",
+      "PriorityLevelConfiguration",
+      "represents",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/priority-level-configuration-v1.md",
+      "PriorityLevelConfigurationStatus",
+      "represents",
+      "current state"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/resource-quota-v1.md",
+      "ResourceQuotaSpec",
+      "defines",
+      "desired hard limits"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/service-resources/ingress-class-v1.md",
+      "IngressClass",
+      "represents",
+      "class"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/service-resources/service-v1.md",
+      "Service",
+      "type",
+      "named abstraction"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/service-resources/service-v1.md",
+      "ServiceStatus",
+      "represents",
+      "current status"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/controller-revision-v1.md",
+      "ControllerRevision",
+      "implements",
+      "immutable snapshot"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/cron-job-v1.md",
+      "CronJob",
+      "represents",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/cron-job-v1.md",
+      "CronJobStatus",
+      "represents",
+      "current state"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/daemon-set-v1.md",
+      "DaemonSet",
+      "represents",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/daemon-set-v1.md",
+      "DaemonSetStatus",
+      "represents",
+      "current status"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/deployment-v1.md",
+      "Deployment",
+      "enables",
+      "declarative updates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/job-v1.md",
+      "Job",
+      "represents",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/job-v1.md",
+      "JobStatus",
+      "represents",
+      "current state"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/pod-v1.md",
+      "EphemeralContainer",
+      "type",
+      "temporary container"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/pod-v1.md",
+      "LifecycleHandler",
+      "defines",
+      "specific action"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/pod-v1.md",
+      "PodSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/replica-set-v1.md",
+      "ReplicaSetStatus",
+      "represents",
+      "current status"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/replication-controller-v1.md",
+      "ReplicationController",
+      "represents",
+      "configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/replication-controller-v1.md",
+      "ReplicationControllerStatus",
+      "represents",
+      "current status"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/stateful-set-v1.md",
+      "StatefulSetStatus",
+      "represents",
+      "current state"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/node/kubelet-files.md",
+      "kubelet",
+      "stores",
+      "records"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/setup-tools/kubeadm/implementation-details.md",
+      "TLS bootstrap mechanism",
+      "uses",
+      "shared token"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/setup-tools/kubeadm/implementation-details.md",
+      "command",
+      "supports",
+      "configuration file"
+    ],
+    "judgment": "unresolved command"
+  },
+  {
+    "fact": [
+      "reference/setup-tools/kubeadm/implementation-details.md",
+      "command",
+      "supports",
+      "phases"
+    ],
+    "judgment": "unresolved command"
+  },
+  {
+    "fact": [
+      "reference/using-api/api-concepts.md",
+      "Kubernetes",
+      "uses",
+      "envelope wrapper"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/using-api/api-concepts.md",
+      "Kubernetes API server",
+      "supports",
+      "ability"
+    ],
+    "judgment": "unfinished ability"
+  },
+  {
+    "fact": [
+      "reference/using-api/cel.md",
+      "CEL",
+      "type",
+      "gradually typed language"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/using-api/cel.md",
+      "CIDR",
+      "provides",
+      "CEL function library extension"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/using-api/cel.md",
+      "runtime cost budget",
+      "type",
+      "estimate"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/using-api/server-side-apply.md",
+      "conflict",
+      "type",
+      "special status error"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "setup/best-practices/certificates.md",
+      "Kubernetes",
+      "requires",
+      "PKI"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "setup/best-practices/certificates.md",
+      "Kubernetes",
+      "requires",
+      "PKI certificates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "setup/production-environment/tools/kubeadm/ha-topology.md",
+      "stacked HA cluster",
+      "type",
+      "topology"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/access-application-cluster/connecting-frontend-backend.md",
+      "backend",
+      "type",
+      "simple hello greeter microservice"
+    ],
+    "judgment": "unresolved backend"
+  },
+  {
+    "fact": [
+      "tasks/access-application-cluster/ingress-minikube.md",
+      "Ingress",
+      "type",
+      "API object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/access-application-cluster/web-ui-dashboard.md",
+      "Dashboard",
+      "type",
+      "web-based Kubernetes user interface"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/access-application-cluster/web-ui-dashboard.md",
+      "Kubernetes",
+      "supports",
+      "declarative configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/configure-upgrade-etcd.md",
+      "Defragmentation",
+      "type",
+      "expensive operation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/controller-manager-leader-migration.md",
+      "Leader Migration",
+      "provides",
+      "mechanism"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/developing-cloud-controller-manager.md",
+      "Kubernetes project",
+      "provides",
+      "skeleton cloud-controller-manager code"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/dns-custom-nameservers.md",
+      "CoreDNS",
+      "type",
+      "DNS server"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/dns-custom-nameservers.md",
+      "CoreDNS",
+      "type",
+      "general-purpose authoritative DNS server"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/kms-provider.md",
+      "KMS encryption provider",
+      "uses",
+      "envelope encryption scheme"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/kms-provider.md",
+      "KMS provider",
+      "uses",
+      "gRPC"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/kubeadm/kubeadm-certs.md",
+      "CSR",
+      "represents",
+      "request"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/kubelet-config-file.md",
+      "imagefs",
+      "type",
+      "optional filesystem"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/memory-manager.md",
+      "Memory Manager",
+      "provides",
+      "specific topology hints"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/memory-manager.md",
+      "Memory Manager",
+      "type",
+      "Hint Provider"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/namespaces.md",
+      "Kubernetes namespace",
+      "provides",
+      "scope"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/reserve-compute-resources.md",
+      "kubelet",
+      "supports",
+      "manipulation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/securing-a-cluster.md",
+      "audit logger",
+      "type",
+      "beta feature"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/securing-a-cluster.md",
+      "pod definition",
+      "contains",
+      "security context"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/topology-manager.md",
+      "Topology Manager",
+      "provides",
+      "interface"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/topology-manager.md",
+      "Topology Manager",
+      "type",
+      "kubelet component"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/use-cascading-deletion.md",
+      "Kubernetes",
+      "uses",
+      "background cascading deletion"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "Kubernetes",
+      "provides",
+      "liveness probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "Kubernetes",
+      "provides",
+      "readiness probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "kubelet",
+      "uses",
+      "liveness probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "kubelet",
+      "uses",
+      "readiness probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "kubelet",
+      "uses",
+      "startup probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-persistent-volume-storage.md",
+      "Kubernetes",
+      "supports",
+      "hostPath"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-service-account.md",
+      "JWKS response",
+      "contains",
+      "public keys"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-service-account.md",
+      "service account",
+      "provides",
+      "identity"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/pull-image-private-registry.md",
+      "Kubernetes cluster",
+      "uses",
+      "Secret"
+    ],
+    "judgment": "context-specific instance"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/translate-compose-kubernetes.md",
+      "Kompose",
+      "supports",
+      "conversion"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/debug/debug-application/get-shell-running-container.md",
+      "container",
+      "runs",
+      "nginx image"
+    ],
+    "judgment": "unresolved container"
+  },
+  {
+    "fact": [
+      "tasks/debug/debug-cluster/audit.md",
+      "webhook config file",
+      "uses",
+      "kubeconfig format"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/debug/debug-cluster/monitor-node-health.md",
+      "Node Problem Detector",
+      "type",
+      "daemon"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/debug/debug-cluster/monitor-node-health.md",
+      "problem daemon",
+      "type",
+      "sub-daemon"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/debug/debug-cluster/resource-metrics-pipeline.md",
+      "metrics-server",
+      "implements",
+      "Metrics API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/debug/debug-cluster/resource-metrics-pipeline.md",
+      "metrics-server",
+      "uses",
+      "Kubernetes API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/extend-kubectl/kubectl-plugins.md",
+      "plugin",
+      "type",
+      "standalone executable file"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/extend-kubernetes/configure-multiple-schedulers.md",
+      "Deployment",
+      "manages",
+      "Replica Set"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning.md",
+      "CustomResourceDefinition API",
+      "provides",
+      "workflow"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/extend-kubernetes/setup-konnectivity.md",
+      "Konnectivity service",
+      "provides",
+      "TCP level proxy"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-gpus/scheduling-gpus.md",
+      "Kubernetes",
+      "implements",
+      "device plugins"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "Kustomize",
+      "supports",
+      "composition"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "Kustomize",
+      "type",
+      "standalone tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "Kustomize",
+      "type",
+      "tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "base",
+      "type",
+      "directory"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "overlay",
+      "type",
+      "directory"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/run-application/horizontal-pod-autoscale-walkthrough.md",
+      "CPU utilization metric",
+      "type",
+      "resource metric"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/run-application/horizontal-pod-autoscale.md",
+      "Horizontal Pod Autoscaler",
+      "type",
+      "API resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/run-application/horizontal-pod-autoscale.md",
+      "HorizontalPodAutoscaler",
+      "controls",
+      "scale"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/run-application/run-replicated-stateful-application.md",
+      "headless Service",
+      "provides",
+      "home"
+    ],
+    "judgment": "metaphorical object"
+  },
+  {
+    "fact": [
+      "tasks/tls/certificate-rotation.md",
+      "kubelet",
+      "uses",
+      "certificates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/tls/managing-tls-in-a-cluster.md",
+      "Kubernetes controller manager",
+      "provides",
+      "default implementation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/cluster-management/namespaces-walkthrough.md",
+      "Kubernetes namespace",
+      "provides",
+      "scope"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/kubernetes-basics/create-cluster/cluster-intro.md",
+      "Minikube CLI",
+      "provides",
+      "basic bootstrapping operations"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/kubernetes-basics/deploy-app/deploy-intro.md",
+      "proxy",
+      "enables",
+      "direct access"
+    ],
+    "judgment": "unresolved proxy"
+  },
+  {
+    "fact": [
+      "tutorials/kubernetes-basics/explore/explore-intro.md",
+      "Node",
+      "type",
+      "worker machine"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/security/apparmor.md",
+      "Event",
+      "provides",
+      "error message"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/security/cluster-level-pss.md",
+      "Pod Security",
+      "type",
+      "admission controller"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/security/ns-level-pss.md",
+      "Pod Security Admission",
+      "type",
+      "admission controller"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/security/seccomp.md",
+      "Kind",
+      "runs",
+      "Kubernetes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/services/connect-applications-service.md",
+      "Kubernetes Service",
+      "type",
+      "abstraction"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateful-application/basic-stateful-set.md",
+      "StatefulSet controller",
+      "supports",
+      "automated updates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateful-application/mysql-wordpress-persistent-volume.md",
+      "Secret",
+      "type",
+      "object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateful-application/zookeeper.md",
+      "ZooKeeper",
+      "uses",
+      "Log4j"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateful-application/zookeeper.md",
+      "ensemble",
+      "uses",
+      "Zab protocol"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateless-application/guestbook.md",
+      "ClusterIP",
+      "provides",
+      "single IP address"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateless-application/guestbook.md",
+      "Service",
+      "defines",
+      "policy"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateless-application/guestbook.md",
+      "frontend",
+      "exposes",
+      "JSON interface"
+    ],
+    "judgment": "unresolved frontend"
+  },
+  {
+    "fact": [
+      "tutorials/stateless-application/guestbook.md",
+      "guestbook app",
+      "uses",
+      "PHP frontend"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/stateless-application/guestbook.md",
+      "guestbook application",
+      "uses",
+      "Redis"
+    ],
+    "judgment": "supported"
+  }
+]

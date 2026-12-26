@@ -206,12 +206,19 @@ MiniAWikiRetrievalV2.contextLabel = function(line) {
 }
 MiniAWikiRetrievalV2.fenceMarker = function(line) { return /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(String(line).replace(/\r$/, "")) }
 MiniAWikiRetrievalV2.isIndentedCode = function(line) { return /^( {4}|\t)/.test(String(line)) }
+// A pinned answer reader resolves just the positions probed by the binary searches.
+MiniAWikiRetrievalV2.passageRecord = function(passages, id) {
+  if (isUnDef(id)) return
+  return isFunction(passages) ? passages(id) : passages[id]
+}
+
 // Page postings are validated in raw-position order. Locate the first possible
 // overlap without enumerating preceding passages or unrelated corpus records.
 MiniAWikiRetrievalV2.passageAt = function(page, passages, position, used) {
   var lo = 0, hi = page.passageIds.length
   while (lo < hi) {
-    var mid = Math.floor((lo + hi) / 2), passage = passages[page.passageIds[mid]]
+    var mid = Math.floor((lo + hi) / 2)
+    var passage = MiniAWikiRetrievalV2.passageRecord(passages, page.passageIds[mid])
     if (used) used.structuralContextLookupProbes = (Number(used.structuralContextLookupProbes) || 0) + 1
     if (passage.charEnd <= position) lo = mid + 1
     else hi = mid
@@ -241,8 +248,14 @@ MiniAWikiRetrievalV2.prerequisiteRange = function(page, passages, record, used) 
   if (!previous) return null
   var startFor = function(line) {
     var begin = 0, end = page.passageIds.length
-    while (begin < end) { charge(); var index = Math.floor((begin + end) / 2), passage = passages[page.passageIds[index]]; if (passage.startLine < line) begin = index + 1; else end = index }
-    var found = passages[page.passageIds[begin]]
+    while (begin < end) {
+      charge()
+      var index = Math.floor((begin + end) / 2)
+      var passage = MiniAWikiRetrievalV2.passageRecord(passages, page.passageIds[index])
+      if (passage.startLine < line) begin = index + 1
+      else end = index
+    }
+    var found = MiniAWikiRetrievalV2.passageRecord(passages, page.passageIds[begin])
     return found && found.startLine === line ? found.charStart : null
   }
   var start = startFor(previous.lineStart), end = startFor(current.lineStart)
@@ -673,7 +686,7 @@ MiniAWikiRetrievalV2.prototype._sameCatalogue = function(left, right) {
     return a.length === b.length && a.every(function(key, index) { return key === b[index] && stringify(left[name][key], __, "") === stringify(right[name][key], __, "") })
   })
 }
-MiniAWikiRetrievalV2.prototype._resolveCatalogue = function(dir, manifest, seen) {
+MiniAWikiRetrievalV2.prototype._resolveCatalogue = function(dir, manifest, seen, pagesOnly) {
   if (manifest.schema !== 3) throw new Error("reindex-required")
   var descriptor = this._catalogueDescriptor(manifest)
   seen = seen || {}
@@ -686,10 +699,12 @@ MiniAWikiRetrievalV2.prototype._resolveCatalogue = function(dir, manifest, seen)
     if (!io.fileExists(parentManifestPath) || java.nio.file.Files.isSymbolicLink(new java.io.File(parentDir).toPath()) || MiniAWikiRetrievalV2.digest(parentManifestPath) !== manifest.catalogue.parent.checksum) throw new Error("catalogue-parent-unavailable")
     var parentManifest = af.fromJson(io.readFileString(parentManifestPath))
     if (parentManifest.parser !== manifest.parser || parentManifest.fingerprint !== manifest.fingerprint || !MiniAWikiRetrievalV2.sameMetadata(parentManifest.indexContract, manifest.indexContract) || MiniAWikiRetrievalV2.manifestMerkle(parentManifest) !== parentManifest.merkle) throw new Error("invalid-catalogue-lineage")
-    catalog = this._resolveCatalogue(parentDir, parentManifest, seen)
+    catalog = this._resolveCatalogue(parentDir, parentManifest, seen, pagesOnly)
   }
   var self = this
-  ;["pages", "passages", "reverseLinks", "moveReverse", "blockRefs"].forEach(function(name) {
+  // Ontology inventory needs page revisions, without materializing unrelated posting lists.
+  var maps = pagesOnly ? ["pages"] : ["pages", "passages", "reverseLinks", "moveReverse", "blockRefs"]
+  maps.forEach(function(name) {
     Object.keys(descriptor.shards[name]).forEach(function(shard) {
       var operation = self._readCatalogueShard(dir, name, shard, descriptor.shards[name][shard])
       operation.tombstones.forEach(function(key) { if (!Object.prototype.hasOwnProperty.call(catalog[name], key)) throw new Error("invalid-catalogue-tombstone"); delete catalog[name][key] })
@@ -1911,6 +1926,135 @@ MiniAWikiRetrievalV2.terms = function(query) {
   while (matcher.find() && out.length < 32) { var term = String(matcher.group()); if (out.indexOf(term) < 0) out.push(term) }
   return out
 }
+// Preserve explicit Lucene syntax across search and question answering.
+MiniAWikiRetrievalV2.explicitQuery = function(query) {
+  return /(^|\s)(?:title|heading|prose|content|exact):/i.test(query) || /\s(?:AND|OR|NOT)\s/.test(query) || /^"[\s\S]*"$/.test(query)
+}
+
+// Repeated titles and headings should not drown out a match in the passage itself.
+MiniAWikiRetrievalV2.prototype._answerBoosts = function(boosts) {
+  boosts.put("title", java.lang.Float.valueOf(0.25))
+  boosts.put("heading", java.lang.Float.valueOf(0.5))
+}
+
+// Prefer prose on the named subject without allowing a title-only match.
+MiniAWikiRetrievalV2.prototype._answerSubject = function(branch, parsed, qb) {
+  var names = branch.text.match(/\b[A-Z][a-zA-Z0-9]{1,}\b/g)
+  if (!names || !parsed) return parsed
+  var title = qb.createBooleanQuery("title", names.slice(0, 3).join(" "))
+  if (!title) return parsed
+  branch.names = names.slice(0, 3).map(t => t.toLowerCase())
+  var search = Packages.org.apache.lucene.search
+  var ranked = new search.BooleanQuery.Builder()
+  ranked.add(parsed, search.BooleanClause.Occur.MUST)
+  ranked.add(new search.BoostQuery(title, java.lang.Float.valueOf(2)), search.BooleanClause.Occur.SHOULD)
+  return ranked.build()
+}
+
+// Bridge conversational wording to documentation terms in the secondary
+// English prose query only. These are recall hints, never identity aliases.
+MiniAWikiRetrievalV2.prototype._answerAlternatives = function(text) {
+  var hints = {
+    chat: "conversation", modify: "change", deleting: "delete", remove: "delete",
+    saved: "persist", locate: "find", fetch: "retrieve", display: "show",
+    folder: "directory", setup: "install", startup: "start", execute: "run",
+    cancelled: "cancel", continue: "resume", simultaneously: "concurrent",
+    mandatory: "required", maximum: "limit", example: "sample", secrets: "credentials",
+    check: "verify", permission: "access", cost: "price", spending: "cost"
+  }
+  var words = text.toLowerCase().match(/\b[a-z]+\b/g) || []
+  var extra = []
+  for (var i = 0; i < words.length && extra.length < 2; i++) {
+    var hint = hints[words[i]]
+    if (isString(hint) && !words.includes(hint) && !extra.includes(hint)) extra.push(hint)
+  }
+  return extra
+}
+
+// Prefer passages that actually connect the requested subjects. These are ranking
+// hints only. A matching sentence never establishes a formal ontology edge.
+MiniAWikiRetrievalV2.requirementQuestion = /\b(?:prerequisites?|required for|requirements? for|needs? to|depends? on|necessary for)\b/i
+
+// Score only simple questions. Compound prompts keep their existing clause coverage.
+MiniAWikiRetrievalV2.answerFocus = function(query) {
+  if (/\band\b[\s\S]*\band\b|[?;]\s+\S/i.test(query)) return
+  var pair = /\brelationship between (.+?) and (.+?)\s*[?.!]*$/i.exec(query)
+  var need = MiniAWikiRetrievalV2.requirementQuestion
+  if (!pair && !need.test(query)) return
+  var words = function(text) {
+    return text.toLowerCase().match(/[a-z0-9_-]+/g) || []
+  }
+  var subjects = pair ? pair.slice(1).map(part => words(part).filter(w => !/^(?:a|an|the)$/.test(w))) :
+    [words(query.replace(need, "")).filter(w => w.length > 2 && !/^(?:the|what|how|are|which|does|for|and|with)$/.test(w))]
+  if (subjects.some(group => !group.length)) return
+
+  // Keep the original ranking for ties and unrelated passages.
+  return function(text) {
+    var tokens = new Set(words(text))
+    if (pair) {
+      if (!subjects.every(group => group.every(w => tokens.has(w)))) return 0
+      return /\b(?:creates?|created|manages?|managed|uses?|depends? on|references?|contains?|owns?)\b/i.test(text) ? 2 : 1
+    }
+    if (!subjects[0].some(w => tokens.has(w))) return 0
+    if (/^#{1,6}\s+(?:prerequisites?|requirements?|dependencies)\b/im.test(text)) return 3
+    return /\b(?:must|requires?|needed|depends? on|necessary)\b/i.test(text) ? 1 : 0
+  }
+}
+
+// Connect recurring question constructions to language used in documentation.
+MiniAWikiRetrievalV2.answerPhrases = [
+  [MiniAWikiRetrievalV2.requirementQuestion, "prerequisites", "must be", "requires", "depends on"],
+  [/\b(?:at the same time|simultaneous\w*|in parallel|overlap\w*)\b/i, "one at a time", "concurrent execution", "wait for the end"],
+  [/\b(?:beats? me to|another (?:editor|writer)|simultaneous edits)\b/i, "revision conflict", "concurrent modification"],
+  [/\b(?:runs? out of|exceed\w*|go(?:es|ing)? over) (?:the |a |its )?(?:\w+ )?(?:budget|limit|quota)\b/i, "budget exhaustion", "limit exceeded", "over budget"],
+  [/\b(?:cancel\w*|discard\w*|back out)\b/i, "last committed", "unsaved changes"],
+  [/\b(?:without (?:a|an|the) (?:language )?model|no model)\b/i, "model free", "no model required"],
+  [/\b(?:omit\w*|leave (?:out|blank)|not (?:been |yet )?(?:set up|configured|specified)|hasn.t been set up|nothing is specified)\b/i, "falls back", "when omitted", "default to"],
+  [/\b(?:continue an interrupted|pick up where|carry on after|resume)\b/i, "resume from", "new budget", "last checkpoint"],
+  [/\b(?:on disk|across restarts|survive a restart)\b/i, "persistent storage", "persist to disk"],
+  [/\b(?:without (?:changing|writing|modifying)|preview)\b/i, "dry run", "read only"]
+]
+
+// Use a single phrase family to keep work bounded and avoid mixing intents.
+MiniAWikiRetrievalV2.prototype._answerPhrases = function(text) {
+  var match = MiniAWikiRetrievalV2.answerPhrases.find(row => row[0].test(text))
+  return match ? match.slice(1) : []
+}
+
+// Put the answer cue in the existing supplementary search, alongside the body match.
+MiniAWikiRetrievalV2.prototype._answerCueQuery = function(parsed, phrases, qb) {
+  if (!parsed || !phrases.length) return parsed
+  var search = Packages.org.apache.lucene.search
+  var builder = new search.BooleanQuery.Builder()
+  builder.add(parsed, search.BooleanClause.Occur.MUST)
+  phrases.forEach(function(text) {
+    var cue = qb.createPhraseQuery("prose", text, 2)
+    if (cue) builder.add(new search.BoostQuery(cue, java.lang.Float.valueOf(2.5)), search.BooleanClause.Occur.SHOULD)
+  })
+  return builder.build()
+}
+
+// Reserve part of the existing seed pool for coverage across independent clauses.
+MiniAWikiRetrievalV2.prototype._answerBranches = function(query) {
+  var clean = function(text) {
+    return text.replace(/\b(a|about|an|are|as|at|be|by|can|did|do|does|for|from|give|has|how|i|if|in|is|it|me|my|of|on|or|the|to|what|when|where|why|which|who|will|with|would)\b/ig, " ").trim()
+  }
+  var parts = String(query).split(/[?;]\s+/)
+  if (parts.length === 1) parts = String(query).split(/\s+and\s+/i)
+  if (parts.length === 2 && parts.every(p => /\S\s+\S/.test(clean(p)))) {
+    return parts.map(part => ({ kind: "clause", text: part }))
+  }
+
+  // Only a literal identifier in a Markdown key column can win the definition search.
+  var text = clean(String(query))
+  var identifiers = text.match(/\b[a-z][a-z0-9_]{8,}\b/ig) || []
+  if (identifiers.length && /\b(default|values?|option|setting|flag|parameter)\b/i.test(query)) {
+    var name = identifiers.sort((a, b) => b.length - a.length)[0]
+    return [{ kind: "definition", text: name, row: new RegExp("^\\s*\\|\\s*`?" + name + "\\b", "im") }]
+  }
+  return /\S\s+\S/.test(text) ? [{ kind: "body", text: text }] : []
+}
+
 MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansionBudget, request) {
   var L = Packages.org.apache.lucene, analyzer = this._analyzer(snapshot.analysis.lexical, snapshot.analysis.options)
   try {
@@ -1921,9 +2065,10 @@ MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansi
     snapshot.searcher.setSimilarity(new L.search.similarities.BM25Similarity(Number(options.bm25.k1), Number(options.bm25.b)))
     var fields = java.lang.reflect.Array.newInstance(java.lang.String, 3); fields[0] = "prose"; fields[1] = "title"; fields[2] = "heading"
     var boosts = new java.util.HashMap(); boosts.put("prose", java.lang.Float.valueOf(1)); boosts.put("title", java.lang.Float.valueOf(2)); boosts.put("heading", java.lang.Float.valueOf(2))
+    if (request && request.options && request.options.__answerPassages === true) this._answerBoosts(boosts)
     var escaped = String(L.queryparser.classic.QueryParser.escape(String(query)))
     var parser = new L.queryparser.classic.MultiFieldQueryParser(fields, analyzer, boosts), builder = new L.search.BooleanQuery.Builder()
-    var syntax = /(^|\s)(?:title|heading|prose|content|exact):/i.test(query) || /\s(?:AND|OR|NOT)\s/.test(query) || /^"[\s\S]*"$/.test(query)
+    var syntax = MiniAWikiRetrievalV2.explicitQuery(query)
     var effectiveQuery = syntax ? String(query).replace(/(^|\s)content:/gi, "$1prose:") : escaped
     if (syntax) routes = ["explicit-lexical"]
     var natural
@@ -1998,14 +2143,80 @@ MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansi
       }
     }
     checkDeadline()
-    hits = snapshot.searcher.search(typedQuery(combined), finalLimit)
-    var out = []
-    for (var i = 0; i < hits.scoreDocs.length; i++) {
-      var doc = this.manager._luceneStoredDoc(snapshot.searcher, hits.scoreDocs[i].doc), id = String(doc.get("id")), record = this.lookupPassage(snapshot,id)
-      if (!record) throw new Error("generation-record-missing")
-      if(record.path!==String(doc.get("page")) || String(doc.get("recordType"))!=="passage" || record.textHash!==sha1(String(doc.get("text")||"")))throw new Error("generation-index-text-mismatch")
-      out.push({ record: record, nativeScore: Number(hits.scoreDocs[i].score), text: String(doc.get("text") || ""), sourceRank: i + 1 })
+    // Reserve both halves together. A tight budget falls back to one search
+    // per clause, then just the original question.
+    var branches = [], supplemental = []
+    if (!syntax && request && request.options && request.options.__answerPassages === true &&
+        snapshot.analysis.lexical.language === "english" && finalLimit >= 8 && remainingAttempts > 0) {
+      branches = this._answerBranches(query)
     }
+    var balanced = branches.length === 2 && remainingAttempts >= 4 && finalLimit >= 10
+    if (branches.length && remainingAttempts >= branches.length) {
+      // Reuse the parsed clause and pinned reader. Keep term frequency for
+      // clauses but remove the length penalty on the second search only.
+      var searcher = snapshot.searcher
+      if (balanced || branches[0].kind !== "clause") {
+        searcher = new L.search.IndexSearcher(snapshot.reader)
+        searcher.setSimilarity(new L.search.similarities.BM25Similarity(balanced ? Number(options.bm25.k1) : 0, 0))
+      }
+      var qb = new L.util.QueryBuilder(analyzer)
+      var owner = this
+      if (branches[0].kind === "body" && !rules.length) {
+        branches[0].extra = this._answerAlternatives(branches[0].text)
+        if (!/\band\b[\s\S]*\band\b/i.test(query)) branches[0].phrases = this._answerPhrases(query)
+      }
+      var slots = balanced ? 2 : Math.floor(finalLimit / (2 * branches.length))
+      branches.forEach(function(branch, index) {
+        var parsed = branch.kind === "clause" ? parser.parse(String(L.queryparser.classic.QueryParser.escape(branch.text))) :
+          qb.createBooleanQuery(branch.kind === "body" ? "prose" : "exact",
+            branch.extra && branch.extra.length ? branch.text + " " + branch.extra.join(" ") : branch.text)
+        if (branch.kind === "body") {
+          if (branch.phrases && branch.phrases.length) parsed = owner._answerCueQuery(parsed, branch.phrases, qb)
+          parsed = owner._answerSubject(branch, parsed, qb)
+        }
+        if (!parsed) return
+        var constrained = typedQuery(parsed)
+        var collect = function(reader, count, offset) {
+          checkDeadline()
+          charge()
+          var matches = reader.search(constrained, count).scoreDocs
+          for (var j = 0; j < matches.length; j++) {
+            supplemental.push({ doc: matches[j].doc, branch: branch, index: index, rank: offset + j, balanced: balanced })
+          }
+        }
+        if (balanced) collect(snapshot.searcher, 1, 0)
+        collect(searcher, slots, balanced ? 1 : 0)
+        if (index === 0) routes.push("answer-" + branch.kind)
+      })
+      checkDeadline()
+    }
+    // Four whole-question hits plus at most six clause hits leave room for graph and context.
+    var primaryLimit = finalLimit - supplemental.length
+    hits = snapshot.searcher.search(typedQuery(combined), balanced ? Math.min(4, primaryLimit) : primaryLimit)
+    var out = [], seen = {}
+    var primaryCount = hits.scoreDocs.length
+    for (var i = 0; i < primaryCount + supplemental.length; i++) {
+      var extra = supplemental[i - primaryCount]
+      var key = extra ? extra.doc : hits.scoreDocs[i].doc
+      if (extra && seen[key]) {
+        seen[key].branches.push(extra)
+        continue
+      }
+      var doc = this.manager._luceneStoredDoc(snapshot.searcher, key), id = String(doc.get("id")), record = this.lookupPassage(snapshot,id)
+      if (!record) throw new Error("generation-record-missing")
+      var text = String(doc.get("text") || "")
+      if (record.path !== String(doc.get("page")) || String(doc.get("recordType")) !== "passage" || record.textHash !== sha1(text)) {
+        throw new Error("generation-index-text-mismatch")
+      }
+      var hit = { record: record, nativeScore: extra ? 0 : Number(hits.scoreDocs[i].score), text: text, sourceRank: i + 1 }
+      if (supplemental.length) {
+        hit.branches = extra ? [extra] : []
+        seen[key] = hit
+      }
+      out.push(hit)
+    }
+    // Charge duplicate slots as well, even though each stored passage is loaded only once.
+    if (supplemental.length) request.used.candidates += primaryCount + supplemental.length - out.length
     return { hits: out, expansions: expansions, routes: routes, omittedRoutes: omitted, extraAttempts: extraAttempts, seedCount: seedCount, totalHits: Number(isFunction(hits.totalHits.value) ? hits.totalHits.value() : hits.totalHits.value) }
   } finally { this._closeAnalyzer(analyzer) }
 }
@@ -2275,6 +2486,8 @@ MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, 
         if (pin.recoveredPointer) source.recoveredPointer = true
         if (target.manager._artifactStatus) source.artifact = clone(target.manager._artifactStatus)
         var allocation = Math.max(1, Math.floor(remaining / (selection.targets.length - i)))
+        // Leave capacity for graph visits and required table or warning context.
+        if (opts.__answerPassages === true) allocation = Math.min(allocation, 16)
         if (selection.targets.length > 1) allocation = Math.min(allocation, Math.max(2, Math.floor(budget.maxCandidates / (selection.targets.length * 2))))
         var pending = engine._pending(), permissions = {}
         used.queries++
@@ -2367,7 +2580,8 @@ MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, 
     var privateTimings = merge({}, timings)
     if (packingExecuted) privateTimings.envelopePacking = packingMillis
     if (presentationExecuted) privateTimings.contextPresentation = presentationMillis
-    this._recordTelemetry(result, candidates.length, elapsed(started), { budget: out.budget, stopReasons: out.stopReasons, sources: out.sources, stages: out.stages, envelopePackingExecuted: packingExecuted, contextPresentationExecuted: presentationExecuted, timings: { measured: privateTimings } })
+    // Integrated answers are read-only even for a writer with ordinary search telemetry enabled.
+    if (opts.__noTelemetry !== true) this._recordTelemetry(result, candidates.length, elapsed(started), { budget: out.budget, stopReasons: out.stopReasons, sources: out.sources, stages: out.stages, envelopePackingExecuted: packingExecuted, contextPresentationExecuted: presentationExecuted, timings: { measured: privateTimings } })
     return result
   } finally { pins.forEach(function(pin) { pin.engine.release(pin.snapshot) }) }
 }
@@ -2490,6 +2704,179 @@ MiniAWikiRetrievalV2.prototype._clipEvidence = function(record, window, query, c
   if(record[this.manager._sourceField])record.citation=record[this.manager._sourceField]
 }
 
+// Complete a two-passage note or a short introduction to an example.
+// Keep the evidence bound to separate records in the same pinned section.
+MiniAWikiRetrievalV2.prototype._answerExamples = function(ordered, query, budget, deadline) {
+  var used = budget.used, limits = budget.limits
+  var examples = [], probes = 0
+  if (ordered[4] && ordered[4].branches && ordered[4].branches.length) return
+  ordered.slice(0, 5).forEach(function(hit) {
+    if (probes >= 2 || !hit.branches || hit.record.structure || hit.text.length > 220 ||
+        hit.wiki !== "primary" || hit.graphSupports || !hit.engine._authorised(hit)) return
+    var ids = hit.page.passageIds
+    if (ids.length !== 2 && !/[:：]\s*$/.test(hit.text)) return
+    if (Date.now() >= deadline || used.queries >= limits.maxQueries || used.candidates >= limits.maxCandidates) return
+    var index = ids.indexOf(hit.record.passageId)
+    if (index < 0 || index + 1 >= ids.length) return
+    var id = ids[index + 1]
+    var existing = ordered.findIndex(other => other.record.passageId === id)
+    if (existing >= 0 && existing < 5) return
+    probes++
+    used.candidates++
+    var engine = hit.engine, pin = hit.snapshot
+    var r = existing >= 5 ? ordered[existing].record : engine.lookupPassage(pin, id)
+    if (!r || !r.structure || r.passageId !== id || r.pageId !== hit.record.pageId ||
+        r.path !== hit.record.path || r.revision !== hit.record.revision ||
+        r.headingId !== hit.record.headingId || r.charStart !== hit.record.charEnd) return
+    // On longer pages require agreement on the lead-in or the source.
+    if (ids.length !== 2) {
+      var code = /-code$/.test(r.structure.kind) && hit.branches.length > 0
+      var list = r.structure.kind === "list" && ordered.length >= 2 &&
+        ordered[0].path === hit.path && ordered[1].path === hit.path
+      if (!code && !list) return
+    }
+    if (existing >= 5) {
+      examples.push(ordered.splice(existing, 1)[0])
+      return
+    }
+    if (!engine._active(hit.page, engine._pending(), __, deadline, used, __, pin)) return
+    if (Date.now() >= deadline) return
+    used.queries++
+    var L = Packages.org.apache.lucene
+    var found = pin.searcher.search(new L.search.TermQuery(new L.index.Term("id", id)), 1)
+    if (!found.scoreDocs.length) return
+    used.materializedPassages++
+    var doc = engine.manager._luceneStoredDoc(pin.searcher, found.scoreDocs[0].doc)
+    var text = String(doc.get("text") || "")
+    if (String(doc.get("id")) !== id || String(doc.get("page")) !== r.path ||
+        String(doc.get("recordType")) !== "passage" || sha1(text) !== r.textHash) return
+    examples.push(engine._rank({ record: r, nativeScore: 0, text: text, page: hit.page, sourceRank: ordered.length + 1,
+      engine: engine, snapshot: pin, wiki: hit.wiki, path: hit.path }, query))
+  })
+  examples.forEach((example, i) => ordered.splice(3 + i, 0, example))
+}
+
+// Share the budget between the whole question and its named subject.
+MiniAWikiRetrievalV2.prototype._answerNamed = function(ordered, branch) {
+  if (!branch.names) return
+  var matches = ordered.filter(function(hit) {
+    if (!hit.branches || !hit.branches.length || hit.branches[0].rank >= 3) return false
+    // A word in a descriptive title can be incidental to the actual question.
+    var title = String(hit.page.title).trim()
+    // V2 uses the path for an untitled page. A folder README names its parent.
+    if (title === hit.page.path) {
+      title = title.replace(/\/readme\.md$/i, "").split("/").pop().replace(/\.md$/i, "")
+    }
+    return branch.names.includes(title.toLowerCase())
+  })
+  matches.sort((a, b) => a.branches[0].rank - b.branches[0].rank)
+  matches.forEach(function(hit, index) {
+    var pos = ordered.indexOf(hit)
+    if (pos > 2 + index) ordered.splice(2 + index, 0, ordered.splice(pos, 1)[0])
+  })
+}
+
+// Use the fifth slot for an answer cue backed by wording from the question.
+MiniAWikiRetrievalV2.prototype._answerCueSelection = function(ordered, branch) {
+  if (!branch.phrases || !branch.phrases.length || ordered.length <= 5 || !ordered[4].branches ||
+      ordered.slice(0, 4).filter(hit => hit.path === ordered[4].path).length === 1) return
+  var hasCue = function(hit) {
+    var text = hit.text.toLowerCase()
+    return branch.phrases.some(phrase => text.includes(phrase))
+  }
+  if (ordered.slice(0, 4).some(hasCue)) return
+  var best = ordered.findIndex(function(hit, index) {
+    return index >= 5 && hit.branches &&
+      hit.branches.some(m => m.branch === branch && m.rank < 2) && hasCue(hit)
+  })
+  if (best >= 5) ordered.splice(4, 0, ordered.splice(best, 1)[0])
+}
+
+// Require a clearer gain to drop a passage from the highest-ranked page.
+MiniAWikiRetrievalV2.prototype._answerMargin = function(leading) {
+  return leading[4].path === leading[0].path ? 1 : 0
+}
+
+// Use a second source when it covers more of the user's wording than a
+// weak fifth hit. Keep results supported by both lexical searches.
+MiniAWikiRetrievalV2.prototype._answerCoverage = function(ordered, branch) {
+  if (ordered.length <= 5 || !ordered[4].branches || ordered[4].branches.length) return
+  // Leave coherent single-page results and duplicate suppression alone.
+  var leading = ordered.slice(0, 5)
+  if (leading.every(h => h.path === leading[0].path) ||
+      leading.some((h, i) => leading.slice(0, i).some(a => a.path === h.path && a.text === h.text))) return
+  var terms = branch.text.toLowerCase().match(/\b[a-z0-9_]{4,}\b/g) || []
+  terms = terms.slice(0, 32).filter((t, i) => terms.indexOf(t) === i).slice(0, 16)
+  if (terms.length < 2) return
+
+  // Count each fragment once with an extra point for previously missing wording.
+  var covered = Object.create(null)
+  var best = -1, score = 2, margin = this._answerMargin(leading)
+  ordered.forEach(function(hit, index) {
+    if (index >= 5 && (!hit.branches || !hit.branches.length || leading.some(h => h.path === hit.path))) return
+    var text = hit.text.toLowerCase(), count = 0
+    terms.forEach(function(term) {
+      if (!text.includes(term)) return
+      count++
+      if (index < 5) covered[term] = true
+      else if (!covered[term]) count++
+    })
+    if (index === 4) score = Math.max(score, count + margin)
+    if (index >= 5 && count >= 2 && branch.extra && branch.extra.some(t => text.includes(t))) count++
+    if (index >= 5 && count > score) {
+      best = index
+      score = count
+    }
+  })
+  if (best >= 5) ordered.splice(4, 0, ordered.splice(best, 1)[0])
+}
+
+// These scores are comparable within a single primary Wiki. Preserve the existing
+// tie order and the small bounded graph contribution.
+MiniAWikiRetrievalV2.prototype._answerOrder = function(candidates) {
+  var ordered = candidates.slice().sort(function(a, b) {
+    return b.nativeScore + (b.scoreComponents.graph || 0) - (a.nativeScore + (a.scoreComponents.graph || 0))
+  })
+  if (ordered.length <= 5) return ordered
+
+  // Select within each branch after active-page and applicability checks.
+  var best, paired = [], balanced = false
+  var leading = ordered.slice(0, 5)
+  ordered.forEach(function(hit) {
+    if (!hit.branches) return
+    hit.branches.forEach(function(match) {
+      var branch = match.branch
+      if (branch.kind === "clause") {
+        balanced = match.balanced
+        if (balanced || match.rank < 2) paired[match.rank * 2 + match.index] = hit
+        return
+      }
+      if (branch.row && !branch.row.test(hit.text)) return
+      if (branch.kind === "body" && (!/(^\s*\||`\w+=)/m.test(hit.text) ||
+        !leading.some(other => other.path === hit.path))) return
+      if (!best || match.rank < best.rank) best = { hit: hit, rank: match.rank }
+    })
+  })
+
+  // Keep each clause's first choice and a joint match for shared context.
+  // Alternate the remaining matches, counting a shared passage only once.
+  if (paired.length) {
+    if (balanced) paired.splice(2, 0, ordered[0])
+    var distinct = paired.filter((hit, i) => paired.indexOf(hit) === i)
+    return distinct.concat(ordered.filter(hit => !distinct.includes(hit)))
+  }
+  // Protect the leading pair. Demote a repeated page without independent
+  // support before displacing a fifth distinct source.
+  if (!best || leading.includes(best.hit)) return ordered
+  var duplicate = leading.findIndex(function(hit, i) {
+    return i >= 2 && hit.branches && !hit.branches.length && leading.slice(0, i).some(other => other.path === hit.path)
+  })
+  ordered.splice(ordered.indexOf(best.hit), 1)
+  if (duplicate >= 2) ordered.splice(4, 0, ordered.splice(duplicate, 1)[0])
+  ordered.splice(2, 0, best.hit)
+  return ordered
+}
+
 MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
   var opts = isMap(options) ? options : {}, self = this, limit = Math.min(64, Math.max(1, Number(opts.chunks || opts.wikicontextchunks || opts.maxInspected) || 5)), tokenLimit = Number(opts.tokens || opts.wikicontexttokens) > 0 ? Number(opts.tokens || opts.wikicontexttokens) : 4000
   return this._collect(query, opts, function(candidates, out, deadline, measure) {
@@ -2502,6 +2889,26 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
     measure("evidenceSelection", function() {
       // Relevance plus marginal query contribution, rather than one result per page.
       var pending = candidates.slice(), ordered = [], covered = {}, queryTerms = MiniAWikiRetrievalV2.terms(query)
+      if (opts.__answerPassages === true) {
+        ordered = self._answerOrder(pending)
+        var body = ordered.find(hit => hit.branches && hit.branches.some(m => m.branch.kind === "body"))
+        // Questions with several conjunctions fall back to whole-query ranking.
+        // Their final source may be the only evidence for a separate subject.
+        if (body && !/\band\b[\s\S]*\band\b/i.test(query)) {
+          self._answerExamples(ordered, query, out.budget, deadline)
+          self._answerCoverage(ordered, body.branches[0].branch)
+          self._answerNamed(ordered, body.branches[0].branch)
+          self._answerCueSelection(ordered, body.branches[0].branch)
+        }
+        // Promote one strong match from the authorized pool without additional reads.
+        var focus = body && MiniAWikiRetrievalV2.answerFocus(query)
+        if (focus && ordered.length) {
+          var scores = ordered.map(hit => focus(hit.text))
+          var bestMatch = scores.indexOf(Math.max.apply(null, scores))
+          if (bestMatch > 0) ordered.unshift(ordered.splice(bestMatch, 1)[0])
+        }
+        pending = []
+      }
       while (pending.length && ordered.length < 64 && new Date().getTime() < deadline) {
         var best = -1, utility = -Infinity, details
         pending.forEach(function(hit,index) {
@@ -2546,7 +2953,17 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
         windows[r.wikiId + ":" + r.passageId] = window
         if (r.structure) record.structure = clone(r.structure)
         clip(record, window, query, text.length)
-        var pagePassages = {}; hit.page.passageIds.forEach(function(id){ pagePassages[id] = hit.engine.lookupPassage(hit.snapshot,id) })
+        var pagePassages
+        if (opts.__answerPassages === true) {
+          var positions = Object.create(null)
+          pagePassages = function(id) {
+            if (!positions[id]) positions[id] = hit.engine.lookupPassage(hit.snapshot, id)
+            return positions[id]
+          }
+        } else {
+          pagePassages = {}
+          hit.page.passageIds.forEach(function(id) { pagePassages[id] = hit.engine.lookupPassage(hit.snapshot, id) })
+        }
         var requiredContexts = MiniAWikiRetrievalV2.supportRanges(hit.page, pagePassages, r, record.charStart, out.budget.used)
         if (requiredContexts.length) record.supportingContext = []
         requiredContexts.forEach(function(contextRange) {
@@ -2561,7 +2978,7 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
           // page body or unrelated corpus passage enumeration is needed.
           var contextPosting = MiniAWikiRetrievalV2.passageAt(hit.page, pagePassages, contextPosition, out.budget.used)
           hit.page.passageIds.slice(contextPosting, contextPosting + 8).some(function(id) {
-            var context = pagePassages[id]
+            var context = MiniAWikiRetrievalV2.passageRecord(pagePassages, id)
             out.budget.used.structuralContextLookupProbes = (Number(out.budget.used.structuralContextLookupProbes) || 0) + 1
             if (!context || context.charEnd <= contextPosition || context.charStart >= contextRange.charEnd) return false
             if (context.charStart > contextPosition || Date.now() >= deadline || out.budget.used.queries >= out.budget.limits.maxQueries || out.budget.used.candidates >= out.budget.limits.maxCandidates || record.supportingContext.length >= 8) return true

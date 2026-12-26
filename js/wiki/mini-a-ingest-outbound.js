@@ -119,12 +119,25 @@ MiniAIngestOutbound.request = function(target, opts) {
   opts = opts || {}
   var deadline = new Date().getTime() + (opts.timeout || this.timeoutMs), method = opts.body !== undefined ? "POST" : "GET", url = target
   for (var hop = 0; hop <= this.maxRedirects; hop++) {
-    var res = this.once(this.parse(url), method, opts.body, opts.headers, deadline)
+    var current = this.parse(url)
+    var res = this.once(current, method, opts.body, opts.headers, deadline)
     if ([301, 302, 303, 307, 308].indexOf(res.status) >= 0 && res.headers.location) {
       var next
-      try { next = new java.net.URI(url).resolve(new java.net.URI(res.headers.location)).toString() } catch(e) { MiniAIngestOutbound.fail("bad_redirect", "Invalid redirect location") }
-      if (opts.sameHost) MiniAIngestAdapter.assert(new java.net.URI(next).getHost() === new java.net.URI(url).getHost(), 403, "outbound_blocked", "Cross-host redirect refused")
-      url = next
+      try {
+        next = current.uri.resolve(new java.net.URI(res.headers.location))
+      } catch (e) {
+        MiniAIngestOutbound.fail("bad_redirect", "Invalid redirect location")
+      }
+
+      // Compare hostname values, since OpenAF can wrap identical Java strings separately.
+      if (opts.sameHost) {
+        var fromHost = current.host.toLowerCase()
+        var toHost = String(next.getHost() || "").toLowerCase()
+        MiniAIngestAdapter.assert(fromHost === toHost, 403, "outbound_blocked",
+          "Cross-host redirect refused (" + fromHost + " -> " + (toHost || "invalid host") + ")")
+      }
+
+      url = String(next.toString())
       if (res.status === 303 || (res.status !== 307 && res.status !== 308)) method = "GET"
       if (method === "GET") opts = { timeout: opts.timeout, headers: opts.headers, sameHost: opts.sameHost }
       continue
@@ -174,7 +187,7 @@ MiniAIngestOutbound.htmlToMarkdown = function(html) {
     .replace(/<li[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div)[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim()
 }
 // Webpage → { name, markdown, origin }
-MiniAIngestOutbound.webpage = function(target, format, skip) {
+MiniAIngestOutbound.webpage = function(target, format, skip, includeRetrieved) {
   var res = this.ok(this.request(target, { headers: { Accept: "text/html,application/xhtml+xml,text/markdown,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9" } }), "Page")
   var type = String(res.headers["content-type"] || "text/html").toLowerCase()
   if (format === "asciidoc" || /\.(adoc|asciidoc|asc)(?:[?#]|$)/i.test(res.finalUrl) || /^(?:text|application)\/(?:x-)?asciidoc\b/.test(type)) {
@@ -199,7 +212,7 @@ MiniAIngestOutbound.webpage = function(target, format, skip) {
   var md = isHtml ? this.htmlToMarkdown(raw) : raw
   MiniAIngestAdapter.assert(md.trim().length > 0, 422, "empty_conversion", "The page produced no Markdown text")
   var p = this.parse(res.finalUrl), slug = (p.host + p.path.split("?")[0]).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").substring(0, 80) || "page"
-  var front = "# " + (title || p.host) + "\n\nSource: " + res.finalUrl.replace(/[()\s]/g, encodeURIComponent) + "\nRetrieved: " + new Date().toISOString() + "\n\n"
+  var front = "# " + (title || p.host) + "\n\nSource: " + res.finalUrl.replace(/[()\s]/g, encodeURIComponent) + (includeRetrieved === false ? "" : "\nRetrieved: " + new Date().toISOString()) + "\n\n"
   return { name: slug + ".md", markdown: front + md.trim() + "\n", origin: res.finalUrl }
 }
 // YouTube captions (existing tracks only) → { name, markdown, origin }. Mirrors personal/ytTranscript.yaml.
@@ -244,17 +257,21 @@ MiniAIngestOutbound.youtube = function(video, lang, includeRetrieved) {
   var ch = String(cu.getHost()).toLowerCase()
   MiniAIngestAdapter.assert(String(cu.getScheme()) === "https" && (ch === "youtube.com" || /\.youtube\.com$/.test(ch)) && cu.getUserInfo() === null && cu.getPort() === -1 && String(cu.getPath()) === "/api/timedtext", 502, "bad_response", "YouTube returned an unexpected caption URL")
   var capUrl = sel.url.replace(/([?&])fmt=[^&]*&?/g, "$1").replace(/[?&]$/, ""); capUrl += (capUrl.indexOf("?") >= 0 ? "&" : "?") + "fmt=json3"
-  var caps = json(this.ok(this.request(capUrl, { sameHost: true }), "Captions"), "Captions"), lines = []
+  var caps = json(this.ok(this.request(capUrl, { sameHost: true }), "Captions"), "Captions"), lines = [], timings = []
   MiniAIngestAdapter.assert(isMap(caps) && isArray(caps.events), 502, "bad_response", "Invalid caption response")
   caps.events.forEach(function(e) {
     if (!isArray(e.segs)) return
     var text = e.segs.map(function(s) { return isString(s.utf8) ? s.utf8 : "" }).join("").replace(/\s+/g, " ").trim()
-    if (text) lines.push(text)
+    if (text) {
+      lines.push(text)
+      timings.push(isNumber(e.tStartMs) && e.tStartMs >= 0 ? e.tStartMs : null)
+    }
   })
   MiniAIngestAdapter.assert(lines.length, 422, "empty_conversion", "The selected caption track contains no text")
   var title = String(details.title || id).replace(/\s+/g, " ").trim()
   var md = "# " + title + "\n\nChannel: " + String(details.author || "").replace(/\s+/g, " ") + "\nSource: " + url + "\nCaptions: " + sel.language + " (" + sel.source + ")" + (includeRetrieved === false ? "" : "\nRetrieved: " + new Date().toISOString()) + "\n\n## Transcript\n\n" + lines.join("\n") + "\n"
-  return { name: "youtube-" + id + ".md", markdown: md, origin: url }
+  return { name: "youtube-" + id + ".md", markdown: md, origin: url,
+    captions: { video: id, language: sel.language, firstLine: md.split("\n").length - lines.length, timings: timings } }
 }
 
 // Permit operator-configured internal source origins alongside public HTTPS.

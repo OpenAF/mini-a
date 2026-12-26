@@ -29,7 +29,8 @@ function __miniAWikiConfigFromArgs(args, overrides) {
     graphTagPolicy: toBoolean(args.dreamwikisurgical) === true && toBoolean(args.usewikigraph) === true,
     graphModelAvailability: { main: isDef(args.model), decision: isDef(args.modeldec) },
     wikigraphsemantic: isDef(args.wikigraphsemantic) ? toBoolean(args.wikigraphsemantic) === true : __ }
-  ;["wikihttpindexurl", "wikihttptimeout", "wikiartifactrefreshsecs", "wikilexical", "wikiretrievalv2", "wikitelemetry", "wikiretrievalconfig",
+  ;["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps",
+    "wikihttpindexurl", "wikihttptimeout", "wikiartifactrefreshsecs", "wikilexical", "wikiretrievalv2", "wikitelemetry", "wikiretrievalconfig",
     "wikisourceurl", "wikisourcefield", "wikisourceinline", "wikimetacache", "wikigraphcommunity", "wikigraphhintcap", "wikigraphsearchhints",
     "wikigraphmounts", "wikimountgraphttlms", "wikigraphcross", "wikigraphcrossjoin", "wikigraphcrosscap", "wikigraphcrossdepth",
     "wikigraphcrossmaxdf", "wikigraphcrossminkeylen", "wikigraphproximity", "wikigraphimplicitlinks", "wikigraphautoreconcile", "wikigraphautoreconcilemaxpages", "wikigraphautosave", "wikigraphsavedebouncems", "wikilintstreamthreshold", "wikilintmaxpairs"
@@ -1097,12 +1098,19 @@ MiniAWikiManager.prototype._graphResolveLinks = function(path, body, catalog) {
     var bits = raw.split("#")
     var target = bits.shift()
     var resolved = raw
-    if (target.length === 0 || target.charAt(0) === "@") resolved = raw
+    // A fragment alone refers to the current document, not another graph node.
+    if (target.length === 0) return
+    if (target.charAt(0) === "@") resolved = raw
     else if (entry.type === "md") {
       var md = self.resolveLink(path, target)
-      if (isString(md) && !catalog.paths[md]) {
-        if (catalog.paths[md + ".md"]) md = md + ".md"
-        else if (catalog.paths[md.replace(/\/$/, "") + "/index.md"]) md = md.replace(/\/$/, "") + "/index.md"
+      // resolveLink accepts Markdown paths only. Probe explicit file and directory forms.
+      if (!md && !/^[a-z][a-z0-9+.-]*:|^\/\/|\.md$/i.test(target)) {
+        var stem = target.replace(/\/$/, "")
+        var file = self.resolveLink(path, stem + ".md")
+        var index = self.resolveLink(path, stem + "/index.md")
+        if (!target.endsWith("/") && file && catalog.paths[file]) md = file
+        else if (index && catalog.paths[index]) md = index
+        else if (file && catalog.paths[file]) md = file
       }
       if (isString(md)) resolved = md
     } else if (!catalog.paths[target]) {
@@ -2222,7 +2230,7 @@ MiniAWikiManager.prototype.graph = function(op, params) {
     }
     return rres
   }
-  if (action === "query") return this._graph.query(isString(p.text) ? p.text : (isString(p.query) ? p.query : ""))
+  if (action === "query") return this._graph.query(isString(p.text) ? p.text : (isString(p.query) ? p.query : ""), p)
   if (action === "neighbors") return this._graph.neighbors(isString(p.node) ? p.node : (isString(p.path) ? ("doc:" + p.path) : ""), p)
   if (action === "path") return this._graph.path(p.from || p.a || "", p.to || p.b || "", p)
   if (action === "communities") return this._graph.detectCommunities()
@@ -4575,6 +4583,100 @@ MiniAWikiManager.prototype._rankRetrievalCandidates = function(results, query) {
     if (a.score !== b.score) return b.score - a.score
     return a.originalIndex - b.originalIndex
   })
+}
+
+// A host may bind a saved integration profile to one explicit primary root.
+MiniAWikiManager.prototype.wikiIntegration = function() {
+  var cfg = this._config
+  var settings = {}
+  if (this._backendType !== "fs" || this._archiveRoot || this._catalog || cfg.__catalog || !this._backend.root) return settings
+  var root = String(new java.io.File(this._backend.root).getCanonicalPath())
+  return MiniAWikiManager.integrationSettings(cfg, root)
+}
+
+// Capability flags shared by integration profiles, launch arguments and managers.
+MiniAWikiManager.INTEGRATION_KEYS = ["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps"]
+
+// Apply integration flags from a host's launch arguments to every wiki the process opens.
+// Hosts (Studio and its workers) call this once at startup; requests never reach it.
+MiniAWikiManager.setIntegrationDefaults = function(args) {
+  var defaults = {}
+  MiniAWikiManager.INTEGRATION_KEYS.forEach(function(k) {
+    if (isDef(args) && args !== null && isDef(args[k]) && args[k] !== null && String(args[k]) !== "") defaults[k] = String(args[k])
+  })
+  global.__miniAWikiIntegrationDefaults = defaults
+  return defaults
+}
+
+// True when any integration source could enable a capability without explicit arguments.
+MiniAWikiManager.integrationRequested = function() {
+  var defaults = global.__miniAWikiIntegrationDefaults
+  return !!getEnv("MINIA_WIKI_INTEGRATION") || (isMap(defaults) && Object.keys(defaults).length > 0)
+}
+
+// Resolve capability flags without opening a manager or creating a Wiki.
+MiniAWikiManager.integrationSettings = function(cfg, root) {
+  var settings = {}
+  var profile = getEnv("MINIA_WIKI_INTEGRATION")
+  var saved = {}
+  if (profile) {
+    try {
+      var value = JSON.parse(profile)
+      if (value.root === root) saved = value
+    } catch (ignore) {
+      return settings
+    }
+  }
+  // Explicit arguments win, then launch-wide defaults, then the root-bound profile.
+  var defaults = isMap(global.__miniAWikiIntegrationDefaults) ? global.__miniAWikiIntegrationDefaults : {}
+  MiniAWikiManager.INTEGRATION_KEYS.forEach(function(k) {
+    var v = isDef(cfg[k]) ? cfg[k] : (isDef(defaults[k]) ? defaults[k] : saved[k])
+    settings[k] = k === "wikidiscoverygaps" ? (["review", "auto"].includes(v) ? v : "off") : toBoolean(v) === true
+  })
+  settings.root = root
+  settings.runs = isArray(saved.runs) && saved.runs.length <= 8 ? saved.runs : []
+  return settings
+}
+
+// Keep legacy reads free of new module loads, stores, telemetry and maintenance.
+MiniAWikiManager.prototype.ontology = function(action, params) {
+  var settings = this.wikiIntegration()
+  if (!settings[action === "answer" ? "wikiunifiedretrieval" : "wikiontology"]) return { ok: false, error: "disabled" }
+  loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+  return MiniAWikiOntology.execute(this, settings, action, params || {})
+}
+
+// A failed optional pass never changes the result of the authoritative source commit.
+MiniAWikiManager.prototype.enrichOntology = function(trigger, result) {
+  var settings = this.wikiIntegration()
+  if (settings.wikiontology && settings["wikiontology" + trigger]) {
+    try {
+      result.ontology = this.ontology("reconcile")
+    } catch (e) {
+      result.ontology = { ok: false, error: "ontology_unavailable" }
+    }
+  }
+}
+
+// Only agent goals can request a comparison across explicitly named local sources.
+MiniAWikiManager.prototype.agentAnswer = function(goal) {
+  if (this.wikiIntegration().wikiunifiedretrieval) {
+    loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+    var comparison = MiniAWikiOntology.comparison(this, goal)
+    if (comparison) return comparison
+
+    // Keep trailing presentation instructions out of lexical scoring for a single question.
+    // The full goal still reaches the agent and multiple questions retain their original scope.
+    var question = isString(goal) && /^([^?\n]{4,500}\?)\s+(?:Cite|Keep|Respond|Answer|Use only|Verify)\b[^?\n]*$/i.exec(goal)
+    if (question && goal.length <= 1000) return this.answer(question[1])
+  }
+  return this.answer(goal)
+}
+
+// The agent and trusted MCP share one bounded, read-only answer path.
+MiniAWikiManager.prototype.answer = function(question, options) {
+  return this.ontology("answer", { question: question, applicability: options && options.applicability,
+    reasoning: options && options.reasoning })
 }
 
 MiniAWikiManager.prototype.retrieve = function(query, options) {

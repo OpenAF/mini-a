@@ -1,5 +1,6 @@
 // Resolve dependencies from this package before loading other modules.
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 // Author: Nuno Aguiar
 // License: Apache 2.0
@@ -55,10 +56,10 @@ function __miniAConsoleStreamFrame(view, content, width, height, notices) {
   return "\x1b[H" + rows.map(function(row) { return "\x1b[2K" + row }).join("\r\n") + "\x1b[J"
 }
 
-// Wiki lifecycle shortcuts: mini-a wikihydrate=true|wikidream=true|wikiquery=true (or --wiki-hydrate, ...).
+// Wiki lifecycle shortcuts: mini-a wikidiscover=true|wikihydrate=true|wikidream=true|wikiquery=true (or --wiki-hydrate, ...).
 // Returns { kind, job, args, error } with kind undefined when no shortcut was requested. The jobs under
 // utils/ own the behavior; this only picks one, normalizes the --alias form and rejects mixed modes.
-var MINIA_WIKI_SHORTCUTS = { hydrate: "utils/wikiHydrate.yaml", dream: "utils/wikiDream.yaml", query: "utils/wikiQuery.yaml" }
+var MINIA_WIKI_SHORTCUTS = { discover: "utils/wikiDiscover.yaml", hydrate: "utils/wikiHydrate.yaml", dream: "utils/wikiDream.yaml", query: "utils/wikiQuery.yaml" }
 function MiniAWikiShortcut(args) {
   var result = {}
   if (!isObject(args)) return result
@@ -69,14 +70,18 @@ function MiniAWikiShortcut(args) {
     var kind = Object.keys(MINIA_WIKI_SHORTCUTS).filter(function(k) { return lower === "wiki" + k || lower === "--wiki-" + k })[0]
     if (isDef(kind)) {
       var v = args[key]
+      if (kind === "discover" && !["", "true", "false"].includes(String(v).toLowerCase())) {
+        result.error = "wikidiscover requires a boolean"
+        return
+      }
       // "--wiki-query" with no value arrives as true/"" ; an explicit false disables it
       if (!(v === false || String(v).toLowerCase() === "false")) { if (requested.indexOf(kind) < 0) requested.push(kind) }
       return
     }
     out[key] = args[key]
   })
-  if (requested.length === 0) return result
-  if (requested.length > 1) return { error: "Only one of wikihydrate, wikidream and wikiquery can be used at a time (got " + requested.join(", ") + ")" }
+  if (result.error || requested.length === 0) return result
+  if (requested.length > 1) return { error: "Only one of wikidiscover, wikihydrate, wikidream and wikiquery can be used at a time (got " + requested.join(", ") + ")" }
   var kind = requested[0]
   var conflicts = ["wikiman", "modelman", "mcptest", "memoryman", "dream", "workermode"].filter(function(key) { return toBoolean(out[key]) === true })
   if (kind !== "query") ["web", "onport", "goal"].forEach(function(key) { if (isDef(out[key])) conflicts.push(key) })
@@ -211,6 +216,18 @@ function MiniAInteractiveSession(args, adapter) {
       virtualSkillTemplateRequested = isString(args[key]) && args[key].toLowerCase().trim() === "virtual"
       return true
     })
+  }
+
+  // The Discovery profile may be named on the operator's command line instead of MINIA_DISCOVERY_PROFILE.
+  // Only this startup path registers it; /set, modes and web requests cannot.
+  if (!adapter && isObject(args) && (isDef(args.wikidiscoveryprofile) || isDef(args.wikidiscoverydir))) {
+    try {
+      MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+      MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
+    } catch (e) {
+      logErr(String(e.message || e))
+      exit(1, true)
+    }
   }
 
   // Wiki lifecycle shortcuts run the utils/ jobs before any mode or launcher defaults are applied
@@ -916,6 +933,16 @@ function MiniAInteractiveSession(args, adapter) {
     wikitelemetry: { type: "boolean", description: "Record local aggregate wiki retrieval telemetry (off by default); writable managers persist it, read-only managers keep it in memory." },
     wikilexical    : { type: "string", dataEditor: "map", description: "SLON/JSON Lucene lexical configuration; defaults to {language:'english'} and supports optional synonymsFile." },
     usewikigraph   : { type: "boolean", default: false, description: "Enable the wiki knowledge graph for structural and semantic page relationships." },
+    wikiontology: { type: "boolean", description: "Enable local typed Wiki evidence (off by default)" },
+    wikiontologyadvisor: { type: "boolean", description: "Enable explicit ontology model proposals in WikiMan" },
+    wikiontologyadvisordream: { type: "boolean", description: "Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled" },
+    wikiontologyadvisorbudget: { type: "number", description: "Dream advisor total token budget per run (default 32768)" },
+    wikiontologyadvisorcalls: { type: "number", description: "Dream advisor maximum model calls per run (default 4)" },
+    wikiontologyadvisorseconds: { type: "number", description: "Dream advisor model time budget in seconds (default 120)" },
+    wikiontologyingest: { type: "boolean", description: "Refresh ontology after verified ingestion" },
+    wikiontologydream: { type: "boolean", description: "Refresh ontology after offline Wiki Dream" },
+    wikiunifiedretrieval: { type: "boolean", description: "Answer from current Wiki evidence and enabled knowledge layers" },
+    wikidiscoverygaps: { type: "string", description: "Investigation queue: off (default), review or auto" },
     wikigraphreconcile: { type: "string", description: "off|lexical|hybrid; relationship reconciliation, default lexical (deterministic, no provider calls)" },
     wikigraphreconcilellm: { type: "string", description: "off|auto; optional grounded pair validation, default off" },
     wikigraphreconcilemaxcandidates: { type: "number", description: "Maximum discovery candidates per page (default 16)" },
@@ -1154,6 +1181,16 @@ function MiniAInteractiveSession(args, adapter) {
     mcpheaders     : { type: "string", default: "", description: "Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session." },
     onport         : { type: "number", description: "Start the web UI on the provided port." },
     web            : { type: "boolean", default: false, description: "Start in web UI mode." },
+    wikidiscover   : { type: "boolean", default: false, description: "Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only." },
+    discoveryoperation: { type: "string", description: "Wiki Discovery operation. Confirm explicit mutations with confirm=true." },
+    discoveryparams: { type: "string", description: "Discovery parameters as JSON or SLON." },
+    discoverypolicy: { type: "boolean", description: "With wikidiscover, inspect policy without connecting to sources." },
+    wikidiscoverydir: { type: "string", description: "Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)." },
+    wikidiscoveryprofile: { type: "string", description: "Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml." },
+    discoverycalls : { type: "number", description: "Reduce the Wiki Discovery call ceiling." },
+    discoveryintro : { type: "string", description: "Local ranking context for Wiki Discovery." },
+    discoveryinteractive: { type: "boolean", description: "Prompt for queued discovery approvals and questions." },
+    discoverygoal  : { type: "string", description: "Optional Wiki Discovery focus." },
     wikiman        : { type: "boolean", default: false, description: "Start the guided wiki operations manager." },
     wikihydrate    : { type: "boolean", default: false, description: "Create/update a local wiki from source=<folder> (runs utils/wikiHydrate.yaml; alias --wiki-hydrate)." },
     wikidream      : { type: "boolean", default: false, description: "Reorganize a local wiki (runs utils/wikiDream.yaml; alias --wiki-dream). Not the memory dream=true." },
@@ -1274,6 +1311,9 @@ function MiniAInteractiveSession(args, adapter) {
 
   // Explicit help taxonomy; uncategorized future parameters remain visible below.
   var argumentHelpGroups = [
+    { category: "Delegation and servers", subcategory: "Web handoff", names: "webhandoffsecret webhandofforigins webhandoffttl".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Embeddings", names: "historyembeddings skillsembeddings embeddingmaxcalls".split(" ") },
+    { category: "Session", subcategory: "Plugin manager", names: "pluginquery pluginacquisition pluginop pluginman pluginsource pluginout plugintarget pluginformat pluginspec pluginexclude plugindryrun pluginid".split(" ") },
     { category: "Session", subcategory: "Goals and prompts", names: "agentcomms agent agentfile chatbotmode chatyouare goal goalprefix knowledge noagentsmd rules state youare".split(" ") },
     { category: "Session", subcategory: "History and attachments", names: "conversation historykeep historykeepcount historykeepperiod historypath historyretention historys3accesskey historys3bucket historys3ignorecertcheck historys3prefix historys3region historys3secret historys3url historys3useversion1 resume useattach usehistory".split(" ") },
     { category: "Session", subcategory: "Context management", names: "adaptivecontext contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },
@@ -1293,9 +1333,10 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Tools and permissions", subcategory: "Skills and extensions", names: "extracommands extrahooks extraskills mini-a-docs miniadocs plugins pluginsroot pluginsroots skillcontextchars skillmanifestchars skillmaxautoload skillsautolimit skillsautosearch skillsmaxchars skillsmaxloaded skillwikibackend skillwikimounts skillwikiroot useskills useskillswiki".split(" ") },
     { category: "Memory and knowledge", subcategory: "Memory stores and retention", names: "memoryartifactttldays memoryindexttldays memoryinject memoryrelevantcap usememorywrite memorywritemax memorymd memoryreflect memoryreflectmode acceptancereview acceptanceoptimization proxyargrepair memoryreflectmodel memoryreflectmin memorycandidatedays memorybudget memorysearchbudget memorysessionmaxdays memorypersistevery memorych memorycompactevery memorydedup memoryman memorymaxentries memorymaxpersection memorypromote memoryscope memorysessionch memorysessionheader memorysessionid memorystaledays memoryuser memoryusersession usememory".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki graph", names: "wikigraphreconcile wikigraphreconcilellm wikigraphreconcilemaxcandidates wikigraphreconcilemaxedges wikigraphreconcilemaxcalls wikigraphreconcilemaxtokens wikigraphreconcilemaxminutes wikigraphreconcilemaxpages wikigraphreconcilemaxdf wikigraphembeddingmaxcalls wikigraphembeddingmaxcomparisons wikigraphautosave wikigraphsavedebouncems usewikigraph wikigraphcommunity wikigraphcross wikigraphcrosscap wikigraphcrossdepth wikigraphcrossjoin wikigraphcrossmaxdf wikigraphcrossminkeylen wikigraphproximity wikigraphimplicitlinks wikigraphautoreconcile wikigraphautoreconcilemaxpages wikigraphfalkorgraph wikigraphfalkorhost wikigraphfalkorpass wikigraphfalkorport wikigraphfalkoruser wikigraphhintcap wikigraphmounts wikigraphsearchhints wikigraphsemantic wikimountgraphttlms".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "wikiontology wikiontologyadvisor wikiontologyadvisordream wikiontologyadvisorbudget wikiontologyadvisorcalls wikiontologyadvisorseconds wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover wikidiscoverydir wikidiscoveryprofile discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
     { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikipolicy dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
@@ -1980,6 +2021,7 @@ function MiniAInteractiveSession(args, adapter) {
 
   function getWikiSubcommandCompletions() {
     var completions = ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "mounts", "attach", "detach"]
+    if (!adapter && MiniADiscoveryProfile.configured()) completions.push("discovery")
     if (String(sessionOptions.wikiaccess || "").toLowerCase() === "rw") completions.push("write", "move", "delete", "init", "reindex", "compact")
     return completions
   }
@@ -7171,6 +7213,9 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
       { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
+    if (!adapter && MiniADiscoveryProfile.configured()) {
+      helpCommands.push({ command: "/wiki discovery <operation> [params]", description: "Use /wiki discovery configure to choose sources and tools. Operations accept JSON or SLON." })
+    }
     helpCommands.push(
       { command: "/delegate <goal>", description: "Delegate using forkpolicy; modifiers: fork, clean, auto; -- preserves literal goals (requires usedelegation=true)" },
       { command: "/subtasks", description: "List sub-agents, assigned tasks and acceptance status" },
@@ -7561,6 +7606,35 @@ function MiniAInteractiveSession(args, adapter) {
   }
 
   function printWiki(subcmdRaw) {
+    // Bind controls to the local operator. Never inherit remote session authority.
+    if (!adapter && /^discovery(\s|$)/i.test(String(subcmdRaw))) {
+      try {
+        loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+        var runner = new MiniAWikiOps(sessionOptions)
+        var match = /^discovery(?:\s+(\w+))?(?:\s+([\s\S]+))?$/i.exec(subcmdRaw)
+        if (match[1] === "configure") {
+          var previousMode = global.__mini_a_wikiman_lib_mode
+          try {
+            global.__mini_a_wikiman_lib_mode = true
+            loadLib(__miniAPath("js/session/mini-a-wikiman.js"), true)
+            loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+            var cfg = runner.targetConfig()
+            cfg.discoveryOwner = true
+            new MiniAWikiMan(sessionOptions).manageDiscovery(cfg, MiniADiscoveryProfile.manage(cfg, { action: "get" }))
+          } finally {
+            global.__mini_a_wikiman_lib_mode = previousMode
+          }
+          return
+        }
+        var spec = runner.spec("discovery." + (match[1] || "preview"), match[2])
+        var write = MiniAWikiOps.mutates(spec)
+        if (write && String(ask("Confirm " + spec.operation + " on " + runner.args.wikiroot + " [yes/no] ")).toLowerCase() !== "yes") return
+        print(printTree(runner.execute(spec, { confirm: write })))
+      } catch (e) {
+        printErr("Use /wiki discovery <operation> [JSON or SLON parameters]")
+      }
+      return
+    }
     var wm = getConsoleWikiManager()
     if (!isObject(wm)) {
       print(colorifyText("Wiki is not enabled. Start with usewiki=true and wikiroot=<path> (or wikibackend=s3).", hintColor))
@@ -7594,6 +7668,23 @@ function MiniAInteractiveSession(args, adapter) {
           print("  section: " + colorifyText(s.path, promptColor) + " pages=" + s.page_count + " index=" + (s.index.exists ? "yes" : "missing"))
         })
         tree.pages.forEach(function(p) { print("  page: " + colorifyText(p.path, promptColor) + (p.title ? " — " + p.title : "")) })
+      } else if (sub === "answer" || sub === "ontology") {
+        var result = sub === "answer" ? wm.answer(rest) : wm.ontology("query", rest ? { subject: rest, limit: 20 } : { limit: 20 })
+        if (adapter) browserResult(result, "wiki-" + sub)
+        else if (!result.ok) print(colorifyText(result.error, errorColor))
+        else if (sub === "answer") {
+          print(result.status + (result.partial ? " (partial)" : ""))
+          print(result.answer)
+          result.citations.forEach(function(c, i) {
+            print("  [" + (i + 1) + "] " + (c.runId ? c.runId + "/" + c.source + " " + c.id : c.page + ":" + c.line))
+          })
+        } else {
+          if (!result.edges.length) print("No matching assertions")
+          result.edges.forEach(function(edge) {
+            print(edge.subject.value + " " + edge.predicate + " " + edge.object.value + " (" + edge.state + ")")
+          })
+          if (result.more || result.partial) print("Partial results")
+        }
       } else if (sub === "browse") {
         var browse = wm.browse(consolePathValue(rest))
         if (adapter) { browserResult(browse, "wiki-browse"); return }
@@ -7798,7 +7889,7 @@ function MiniAInteractiveSession(args, adapter) {
           print(colorifyText("Detach failed: " + (isObject(detachResult) ? detachResult.error : "unknown error"), errorColor))
         }
       } else {
-        print(colorifyText("Usage: /wiki [context|list|tree|browse|read|search|backlinks|delete|lint|write|move|init|reindex|compact|mounts|attach|detach] [args]", errorColor))
+        print(colorifyText("Usage: /wiki [context|list|tree|browse|read|search|answer|ontology|backlinks|delete|lint|write|move|init|reindex|compact|mounts|attach|detach] [args]", errorColor))
         print(colorifyText("  list --meta   show pages with title+description", hintColor))
         print(colorifyText("  attach <name> [backend=fs] [root=directory|archive.zip|archive.okt]", hintColor))
         print(colorifyText("  detach <name>", hintColor))

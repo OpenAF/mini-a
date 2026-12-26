@@ -458,12 +458,13 @@ SubtaskManager.prototype._ensureForkPolicy = function(subtask) {
       } else if (prepared.legacy && prepared.knowledge) prepared.scope = "context"
       prepared.estimated_tokens = Math.ceil(((prepared.state || "").length + (prepared.knowledge || "").length) / 4)
       prepared.latency_ms += now() - finalizingAt
-      this._forkPrepared[subtask.id] = prepared
       subtask.forkPolicy = MiniAForkPolicy.diagnostics(prepared)
       if (!prepared.legacy) subtask.fork = prepared.scope !== "clean"
       subtask.forkState = __
       var metrics = this.forkMetrics
+      var policies = this._forkPrepared
       sync(function() {
+        policies[subtask.id] = prepared
         metrics.resolutions++
         metrics.scopes[prepared.scope] = (metrics.scopes[prepared.scope] || 0) + 1
         metrics.sources[prepared.source] = (metrics.sources[prepared.source] || 0) + 1
@@ -1045,11 +1046,30 @@ SubtaskManager.prototype._buildWorkerRequirements = function(subtask, mergedArgs
   }
 }
 
+// Run only pre-reserved, independent operations. No child argument
+// inheritance, watchdog retries, goal execution or worker substitution.
+SubtaskManager.prototype.runDiscoveryBatch = function(children, execute) {
+  if (!isArray(children) || !children.length || children.length > this.maxConcurrent ||
+      !isFunction(execute) || this.remoteDelegation || this.runningCount) throw new Error("invalid_discovery_batch")
+  // parallel4Array supplies partition-local indices and unordered results.
+  var indices = children.map((child, index) => index)
+  var results = parallel4Array(indices, function(index) {
+    return { index: index, result: execute(children[index]) }
+  }, children.length).sort((a, b) => a.index - b.index)
+  if (results.length !== children.length || results.some((item, i) => item.index !== i || isUnDef(item.result))) {
+    throw new Error("incomplete_discovery_batch")
+  }
+  return results.map(item => item.result)
+}
+
 SubtaskManager.prototype._isWorkerProfileCompatible = function(profile, requirements) {
   var req = isMap(requirements) ? requirements : {}
   var p = isMap(profile) ? profile : {}
   var caps = isArray(p.capabilities) ? p.capabilities : []
   var limits = isMap(p.limits) ? p.limits : {}
+  // Ordinary goal execution and optimistic legacy profiles grant no discovery access.
+  if (req.requiresDiscovery === true && (p.status !== "ok" || !caps.includes("wiki-discovery-v1") ||
+      !caps.includes("discovery-policy-v1") || !caps.includes("execution-budget-v1"))) return false
   if (req.requiresComms === true && caps.indexOf("agent-comms-v1") < 0) return false
   if (req.requiresBudget && caps.indexOf("execution-budget-v1") < 0) return false
   if (req.requiresComputeOnly && (caps.indexOf("compute-only-v1") < 0 || caps.indexOf("prepared-context-v1") < 0 || caps.indexOf("task-outcome-v1") < 0)) return false
@@ -2031,7 +2051,6 @@ SubtaskManager.prototype.submit = function(goal, childArgs, opts) {
     metrics: __,
     agentState: __,
     createdAt: now,
-    queueOrder: this.metrics.total,
     startedAt: __,
     completedAt: __,
     deadlineMs: _$(opts.deadlineMs, "opts.deadlineMs").isNumber().default(this.defaultDeadlineMs),
@@ -2083,15 +2102,19 @@ SubtaskManager.prototype.submit = function(goal, childArgs, opts) {
     subtask.taskId = spec.id
   }
   if (isMap(subtask.forkState)) subtask.forkState = MiniAForkPolicy.copy(subtask.forkState)
-  this._forkInputs[subtaskId] = input
-  this._startWatchdog()
-  this.subtasks[subtaskId] = subtask
-  this.pendingQueue.push(subtaskId)
-  this.metrics.total++
-  
-  if (depth > this.metrics.maxDepthUsed) {
-    this.metrics.maxDepthUsed = depth
-  }
+
+  // Publish the captured input and queue entry together. Concurrent writes can lose Rhino object properties.
+  var manager = this
+  sync(function() {
+    if (manager._running !== true) throw new Error("Subtask manager stopped")
+    manager._startWatchdog()
+    subtask.queueOrder = manager.metrics.total
+    manager._forkInputs[subtaskId] = input
+    manager.subtasks[subtaskId] = subtask
+    manager.pendingQueue.push(subtaskId)
+    manager.metrics.total++
+    manager.metrics.maxDepthUsed = Math.max(depth, manager.metrics.maxDepthUsed)
+  }, this._transitionLock)
   
   return subtaskId
 }

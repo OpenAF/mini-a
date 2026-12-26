@@ -1,6 +1,9 @@
 // Pure MCP helpers shared by the agent (mini-a-mcp-features.js) and the MCP tester.
 // Nothing here depends on the MiniA class.
 
+// Never pass credential or approval headers through per-call metadata.
+var __miniAMcpSensitiveHeader = /^(hitl-approval-id|authorization|proxy-authorization|cookie|mcp-session-id)$|auth|token|api[-_]?key|secret|password|credential|session/i
+
 // Keep protocol control responses out of tool output, caches and traces.
 function __miniAMcpPending(result) {
   return isMap(result) && ["task", "input_required"].indexOf(result.resultType) >= 0
@@ -13,7 +16,8 @@ function __miniAMcpFailure(message) {
 
 // Display server-supplied text as plain text without terminal control sequences.
 function __miniAMcpLabel(value) {
-  return String(value || "").replace(/[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]/g, " ").substring(0, 1200)
+  // Rhino strips literal bidi controls while parsing, leaving stray hyphens in the character class.
+  return String(value || "").replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ").substring(0, 1200)
 }
 
 // Match OpenAF's transport default for descriptors containing only a URL.

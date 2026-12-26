@@ -85,6 +85,10 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wikiFederationParity.js").testFederatedSynonyms
 
+- name: MiniA Wiki Federation Parity::AgentComparison
+  to: oJob Test
+  exec: args.func = require("tests/wikiFederationParity.js").testAgentComparison
+
 - name: MiniA Wiki Federation Parity::LateMount
   to: oJob Test
   exec: args.func = require("tests/wikiFederationParity.js").testLateMount
@@ -819,6 +823,7 @@ todo:
 - MiniA Wiki Tests::LuceneIncrementalCompatibilityFailureTriggersResetRebuild
 - MiniA Wiki Tests::LuceneIncrementalGenericFailureDoesNotReset
 - MiniA Wiki Federation Parity::FederatedSynonyms
+- MiniA Wiki Federation Parity::AgentComparison
 - MiniA Wiki Federation Parity::LateMount
 - MiniA Wiki Federation Parity::SearchOptions
 - MiniA Wiki Federation Parity::DerivedConnections

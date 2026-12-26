@@ -1,0 +1,54 @@
+{
+  "dev": {
+    "lines": [
+      "# Observatory 🔭",
+      "Survey requires Lens",
+      "Survey requires Film",
+      "Scan maps to Atlas",
+      "To perform Calibration you need Prism.",
+      "Sirius belongs to the Star category.",
+      "Relay goes by the alternative name Link.",
+      "Mirror and Lens are independent. Mirror needs no Lens."
+    ],
+    "facts": ["Survey requires Lens", "Scan mapsTo Atlas", "Calibration requires Prism", "Sirius type Star", "Link aliasOf Relay"],
+    "retired": "Survey requires Film",
+    "foil": "Mirror requires Lens",
+    "review": ["Calibration requires Prism", "Sirius type Star", "Link aliasOf Relay"],
+    "questions": [
+      ["What does Survey require?", [2]],
+      ["What requires Film?", []],
+      ["What does Scan map to?", [4]],
+      ["What requires Lens?", [2]],
+      ["What does Calibration require?", []],
+      ["What type is Sirius?", []],
+      ["What does Mirror require?", []]
+    ]
+  },
+  "holdout": {
+    "lines": [
+      "# Orchard 🍎",
+      "Harvest requires Basket",
+      "Harvest requires Ledger",
+      "Packing maps to Shed",
+      "Without Wax you cannot complete Sealing.",
+      "Botanists classify Gala under Apple.",
+      "Cider has a second name, Must.",
+      "Sorting works with or without Gloves. Gloves are optional for Sorting."
+    ],
+    "facts": ["Harvest requires Basket", "Packing mapsTo Shed", "Sealing requires Wax", "Gala type Apple", "Must aliasOf Cider"],
+    "retired": "Harvest requires Ledger",
+    "foil": "Sorting requires Gloves",
+    "review": ["Sealing requires Wax", "Gala type Apple", "Must aliasOf Cider"],
+    "questions": [
+      ["What does Harvest require?", [2]],
+      ["What requires Ledger?", []],
+      ["What does Packing map to?", [4]],
+      ["What requires Basket?", [2]],
+      ["What does Sealing require?", []],
+      ["What type is Gala?", []],
+      ["What does Sorting require?", []],
+      ["What requires Wax?", []],
+      ["What requires Gloves?", []]
+    ]
+  }
+}

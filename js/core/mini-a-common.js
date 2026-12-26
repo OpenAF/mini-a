@@ -12,6 +12,25 @@ function __miniAIsOfficeDocument(path) {
   return /\.(docx?|xlsx?|pptx?)$/i.test(path)
 }
 
+// Passive structured inputs shared by Studio and the installed oafp reader.
+function __miniASourceFormat(path) {
+  var match = /\.([a-z0-9]+)$/i.exec(String(path))
+  if (!match) return
+  var ext = match[1].toLowerCase()
+  if (ext === "yml") ext = "yaml"
+  if (ext === "prom") ext = "openmetrics"
+  if (["csv", "dsv", "ini", "json", "jsonschema", "jwt", "ndjson", "ndslon", "openmetrics", "slon", "toml", "toon", "xml", "yaml"].includes(ext)) return ext
+}
+
+// Studio also accepts plain source snippets. Token files require explicit local ingestion.
+function __miniASourceFile(path, studio) {
+  var format = __miniASourceFormat(path)
+  if (format) return !studio || format !== "jwt"
+  return __miniAIsTikaDocument(path) || /\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc|html?|png|jpe?g)$/i.test(path) ||
+    studio && (/\.(inc|sh|bash|zsh|ps1|py|js|ts|java|go|rs|rb|sql|conf|properties|css|diff|patch)$/i.test(path) ||
+      /(?:^|\/)(?:Dockerfile|Makefile|LICENSE)$/i.test(path))
+}
+
 // Per-instance policy: never install a process-global IO hook (web sessions share a JVM).
 function MiniAFileAccess(allowed) {
   this.enabled = isDef(allowed)
@@ -843,6 +862,40 @@ function __miniAParseModelConfig(value, bucket) {
     } catch (ignoreModelLookup) {}
   }
   return __
+}
+
+// Keep absent counters distinct from reported zero and honor provider cache semantics.
+function __miniAReportedUsage(stats, requireCompleteTotal) {
+  if (!isMap(stats)) return {}
+  var valid = function(value) { return isNumber(value) && isFinite(value) && value >= 0 }
+  var tokens = isMap(stats.tokens) ? stats.tokens : {}
+  var input = valid(tokens.prompt) ? tokens.prompt : valid(stats.prompt_tokens) ? stats.prompt_tokens : __
+  var output = valid(tokens.completion) ? tokens.completion : valid(stats.completion_tokens) ? stats.completion_tokens : __
+  var total = valid(tokens.total) ? tokens.total : valid(stats.total_tokens) ? stats.total_tokens : __
+  var additional = stats.cacheTokensAdditional === true || isUnDef(stats.cacheTokensAdditional) && stats.vendor === "anthropic"
+  if (additional && isDef(input)) {
+    input += (valid(tokens.cacheRead) ? tokens.cacheRead : 0) + (valid(tokens.cacheCreation) ? tokens.cacheCreation : 0)
+  }
+  if (valid(tokens.thoughts) && stats.vendor === "gemini" && isDef(output) &&
+      (!isMap(stats.usage) || isDef(stats.usage.candidatesTokenCount))) output += tokens.thoughts
+  if (isUnDef(total) && (isDef(input) && isDef(output) || !requireCompleteTotal && (isDef(input) || isDef(output)))) {
+    total = (input || 0) + (output || 0)
+  }
+  if (additional && isDef(input) && isDef(output)) total = Math.max(total, input + output)
+  if (isArray(stats.rounds) && stats.rounds.length > 0) {
+    var counts = {}
+    // Strict accounting needs a consistent breakdown for every provider round.
+    for (var i = 0; i < stats.rounds.length; i++) {
+      var usage = __miniAReportedUsage(stats.rounds[i], requireCompleteTotal)
+      if (requireCompleteTotal && (!Number.isInteger(usage.input) || !Number.isInteger(usage.output) ||
+          usage.total !== usage.input + usage.output)) return {}
+      Object.keys(usage).forEach(function(key) {
+        if (isDef(usage[key])) counts[key] = (counts[key] || 0) + usage[key]
+      })
+    }
+    return counts
+  }
+  return { input: input, output: output, total: total }
 }
 
 // Reuse registered providers, otherwise load their installed oPack entry point.

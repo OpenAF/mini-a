@@ -1,0 +1,674 @@
+{
+  "revision": "4ea53299d4cce39ee72dee75d144714e19d7befe",
+  "pages": [
+    "docs/guides/advanced/cli.md",
+    "docs/guides/advanced/console.md",
+    "docs/guides/advanced/documentation-coverage.md",
+    "docs/guides/advanced/executing-code-asynchronously.md",
+    "docs/guides/advanced/generating-sql-with-openaf-templates.md",
+    "docs/guides/advanced/instrumentation.md",
+    "docs/guides/advanced/jdbc-url-policy.md",
+    "docs/guides/advanced/joni.md",
+    "docs/guides/advanced/jq.md",
+    "docs/guides/advanced/json-schema.md",
+    "docs/guides/advanced/llm-decisions-contracts.md",
+    "docs/guides/advanced/mcp-oauth.md",
+    "docs/guides/advanced/obook.md",
+    "docs/guides/advanced/october-2026.md",
+    "docs/guides/advanced/odoc.md",
+    "docs/guides/advanced/openaf-flags.md",
+    "docs/guides/advanced/openaf-reference.md",
+    "docs/guides/advanced/path-java.md",
+    "docs/guides/advanced/plugin-console.md",
+    "docs/guides/advanced/plugin-email.md",
+    "docs/guides/advanced/plugin-http.md",
+    "docs/guides/advanced/plugin-httpserver.md",
+    "docs/guides/advanced/plugin-ssh.md",
+    "docs/guides/advanced/plugin-threads.md",
+    "docs/guides/advanced/plugin-zip.md",
+    "docs/guides/advanced/python-integration.md",
+    "docs/guides/advanced/sigil.md",
+    "docs/guides/advanced/using-buffers-in-nattrmon.md",
+    "docs/guides/advanced/using-elasticsearch.md",
+    "docs/guides/beginner/getting-started.md",
+    "docs/guides/beginner/how-to-use-the-smb-plugin.md",
+    "docs/guides/beginner/ojob-check-stall.md",
+    "docs/guides/beginner/ojob-ssh-basics.md",
+    "docs/guides/cheat-sheet/oaf-flags.md",
+    "docs/guides/cheat-sheet/openaf-programming.md",
+    "docs/guides/cheat-sheet/templating.md",
+    "docs/guides/cheat-sheet/validation.md",
+    "docs/guides/medium/accessing-db-using-channel.md",
+    "docs/guides/medium/accessing-mongodb.md",
+    "docs/guides/medium/accessing-remote-jmx-data.md",
+    "docs/guides/medium/accessing-xml-using-e4x.md",
+    "docs/guides/medium/aws-sending-sqs.md",
+    "docs/guides/medium/elasticsearch-deleting-indexes.md",
+    "docs/guides/medium/elasticsearch-listing-indexes.md",
+    "docs/guides/medium/logging-to-log-files.md",
+    "docs/guides/medium/modifying-xml-using-e4x.md",
+    "docs/guides/medium/openaf-channel-implementations-through-opacks.md",
+    "docs/guides/medium/parameter-validation.md",
+    "docs/guides/medium/quick-xml-to-from-json.md",
+    "docs/guides/medium/reading-listing-writing-tar-files.md",
+    "docs/guides/medium/running-different-ojob-langs.md",
+    "docs/guides/medium/sending-emails-from-ojob.md",
+    "docs/guides/medium/simple-nattrmon-debugging.md",
+    "docs/guides/medium/using-console-inside-kubernetes.md",
+    "docs/guides/medium/using-elasticsearch-with-nattrmon.md",
+    "docs/guides/oafp/included-examples.md",
+    "docs/guides/oafp/json-schemas.md",
+    "docs/guides/oafp/oafp-reference.md",
+    "docs/guides/oafp/oafp-template.md",
+    "docs/guides/oafp/october-features.md",
+    "docs/guides/oafp/parsing-unix-files.md",
+    "docs/guides/oafp/unix-commands.md",
+    "docs/guides/oafp/with-docker.md",
+    "docs/guides/oafp/with-kubectl.md",
+    "docs/guides/oafp/with-windows.md",
+    "docs/guides/ojob/authoring-recipes.md",
+    "docs/guides/ojob/authoring-testing.md",
+    "docs/guides/ojob/build-mcp-server.md",
+    "docs/guides/ojob/common-browse.md",
+    "docs/guides/ojob/llm-frontend-guide.md",
+    "docs/guides/ojob/mcp-server-advanced.md",
+    "docs/guides/ojob/ojob-examples.md",
+    "docs/guides/ojob/ojob-recipes.md",
+    "docs/guides/ojob/ojob-security.md",
+    "docs/guides/ojob/script-to-ojob.md",
+    "docs/guides/ojobio/elasticsearch-import-export.md",
+    "docs/guides/ojobio/generating-ssh-jobs.md",
+    "docs/guides/ojobio/kube-node-img-management.md",
+    "docs/guides/ojobio/templates-apply.md",
+    "docs/guides/ojobio/use-ojob-io-mcps-with-vscode.md",
+    "docs/guides/oneliner/starting-a-http-file-browser.md",
+    "docs/guides/oneliner/test-latency.md",
+    "docs/guides/opacks/chmanager.md",
+    "docs/guides/opacks/d3svg.md",
+    "docs/guides/opacks/ghcopilot.md",
+    "docs/guides/opacks/kafka.md",
+    "docs/guides/opacks/maven.md",
+    "docs/guides/opacks/openaflambdalayers.md",
+    "docs/guides/opacks/openapi.md",
+    "docs/guides/opacks/opentelemetry.md",
+    "docs/guides/opacks/plugin-desktopjavafx.md",
+    "docs/guides/opacks/redis.md",
+    "docs/guides/opacks/s3.md",
+    "docs/guides/opacks/tika.md"
+  ],
+  "questions": [
+    {
+      "id": "g01",
+      "split": "tutorials",
+      "category": "named",
+      "query": "How do I enable Console timings for every expression?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/console.md",
+          "anchor": "Toggle timing of every command executed"
+        }
+      ]
+    },
+    {
+      "id": "g02",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "Will the interactive shell echo the result of an expression without print?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/console.md",
+          "anchor": "have their result printed automatically"
+        }
+      ]
+    },
+    {
+      "id": "g03",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Does startSpan also switch the active context?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/instrumentation.md",
+          "anchor": "returns a span without changing active context"
+        }
+      ]
+    },
+    {
+      "id": "g04",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "How many milliseconds does instrumentation allow for its lifecycle by default?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/instrumentation.md",
+          "anchor": "default lifecycle budget is 5000 ms"
+        }
+      ]
+    },
+    {
+      "id": "g05",
+      "split": "tutorials",
+      "category": "named",
+      "query": "How does jq distinguish an empty stream from a null result?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/jq.md",
+          "anchor": "A jq `null` result remains `null`"
+        }
+      ]
+    },
+    {
+      "id": "g06",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "If a JSON filter produces several results, what shape do I receive?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/jq.md",
+          "anchor": "returns an array for multiple outputs"
+        }
+      ]
+    },
+    {
+      "id": "g07",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Does schemaValidate signal a mismatch by returning false?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/json-schema.md",
+          "anchor": "throw a **string** for invalid data"
+        }
+      ]
+    },
+    {
+      "id": "g08",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "Which schema operation produces a reusable true-or-false checker?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/json-schema.md",
+          "anchor": "Returns a reusable boolean validator"
+        }
+      ]
+    },
+    {
+      "id": "g09",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Will oBook carry variables over to the next step?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/obook.md",
+          "anchor": "Variable context persistence between notebook steps"
+        }
+      ]
+    },
+    {
+      "id": "g10",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "What happens to code snippets during an interactive Markdown walkthrough?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/obook.md",
+          "anchor": "Automatic staging of single-line and multi-line code blocks"
+        }
+      ]
+    },
+    {
+      "id": "g11",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Which oJob flag warns me about replacing a job with the same name?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/openaf-flags.md",
+          "anchor": "Warn when job with same name is changed"
+        }
+      ]
+    },
+    {
+      "id": "g12",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "How do I turn on warnings about jobs disappearing?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/openaf-flags.md",
+          "anchor": "Warn when jobs removed"
+        }
+      ]
+    },
+    {
+      "id": "g13",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What does the Console plugin report when a nonblocking read finds no keystroke?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-console.md",
+          "anchor": "a non-blocking read with no input returns `-2`"
+        }
+      ]
+    },
+    {
+      "id": "g14",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "How can I mask a typed line without displaying a prompt?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-console.md",
+          "anchor": "Reads input line without prompt prefix"
+        }
+      ]
+    },
+    {
+      "id": "g15",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What sender will the Email plugin use if I leave it blank?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-email.md",
+          "anchor": "defaults to `\"openaf@openaf.io\"`"
+        }
+      ]
+    },
+    {
+      "id": "g16",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "What mode is necessary before setting a formatted HTML mail body?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-email.md",
+          "anchor": "requires `isHTML = true`"
+        }
+      ]
+    },
+    {
+      "id": "g17",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What identifier does addThread give me for a queued function?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-threads.md",
+          "anchor": "Registers thread function and returns UUID"
+        }
+      ]
+    },
+    {
+      "id": "g18",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "How do I find out how many processors the Java runtime makes available?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-threads.md",
+          "anchor": "Runtime.getRuntime().availableProcessors()"
+        }
+      ]
+    },
+    {
+      "id": "g19",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What does getFile return when the ZIP member is missing?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-zip.md",
+          "anchor": "Extracts file entry contents by name"
+        }
+      ]
+    },
+    {
+      "id": "g20",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "Can I see compression sizes and checksums when listing an archive?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-zip.md",
+          "anchor": "compressedSize, comment, crc"
+        }
+      ]
+    },
+    {
+      "id": "g21",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Which environment setting lets me choose a Python interpreter?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/python-integration.md",
+          "anchor": "point at a specific interpreter"
+        }
+      ]
+    },
+    {
+      "id": "g22",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "What do I receive for a missing script result with exception propagation disabled?",
+      "support": [
+        {
+          "path": "docs/guides/advanced/python-integration.md",
+          "anchor": "errors are printed and a missing result returns"
+        }
+      ]
+    },
+    {
+      "id": "g23",
+      "split": "tutorials",
+      "category": "named",
+      "query": "How frequently does oJob normally poll for a stall?",
+      "support": [
+        {
+          "path": "docs/guides/beginner/ojob-check-stall.md",
+          "anchor": "check for a stall every x seconds"
+        }
+      ]
+    },
+    {
+      "id": "g24",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "In the timeout example, how long can the test job run before termination?",
+      "support": [
+        {
+          "path": "docs/guides/beginner/ojob-check-stall.md",
+          "anchor": "killAfterSeconds: 4"
+        }
+      ]
+    },
+    {
+      "id": "g25",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Which logging setting changes the folder for compressed log backups?",
+      "support": [
+        {
+          "path": "docs/guides/medium/logging-to-log-files.md",
+          "anchor": "compressed log files using _backupFolder_"
+        }
+      ]
+    },
+    {
+      "id": "g26",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "How can I leave older logs uncompressed?",
+      "support": [
+        {
+          "path": "docs/guides/medium/logging-to-log-files.md",
+          "anchor": "should be compressed or not with _dontCompress_"
+        }
+      ]
+    },
+    {
+      "id": "g27",
+      "split": "tutorials",
+      "category": "named",
+      "query": "How is gzip enabled for writeFileTARStream?",
+      "support": [
+        {
+          "path": "docs/guides/medium/reading-listing-writing-tar-files.md",
+          "anchor": "a boolean to indicate if it's gzipped"
+        }
+      ]
+    },
+    {
+      "id": "g28",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "How often should the archive writer callback be used to add multiple files?",
+      "support": [
+        {
+          "path": "docs/guides/medium/reading-listing-writing-tar-files.md",
+          "anchor": "as many times as files you want to add"
+        }
+      ]
+    },
+    {
+      "id": "g29",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What should I do before launching the OpenAF console inside offline Kubernetes?",
+      "support": [
+        {
+          "path": "docs/guides/medium/using-console-inside-kubernetes.md",
+          "anchor": "need to push the openaf/oafc image"
+        }
+      ]
+    },
+    {
+      "id": "g30",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "Which service hostname does the in-cluster address lookup example resolve?",
+      "support": [
+        {
+          "path": "docs/guides/medium/using-console-inside-kubernetes.md",
+          "anchor": "getHost2IP(\"minio.default.svc.cluster.local\")"
+        }
+      ]
+    },
+    {
+      "id": "g31",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What does the stringifyInLine template helper do to JSON spacing?",
+      "support": [
+        {
+          "path": "docs/guides/oafp/oafp-template.md",
+          "anchor": "without spaces, of the provided parameter"
+        }
+      ]
+    },
+    {
+      "id": "g32",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "Which helper calculates elapsed time in seconds or larger units?",
+      "support": [
+        {
+          "path": "docs/guides/oafp/oafp-template.md",
+          "anchor": "shows a number of seconds for a provided date"
+        }
+      ]
+    },
+    {
+      "id": "g33",
+      "split": "tutorials",
+      "category": "named",
+      "query": "What kind of connection does testLatency time?",
+      "support": [
+        {
+          "path": "docs/guides/oneliner/test-latency.md",
+          "anchor": "open a TCP socket to the desired host"
+        }
+      ]
+    },
+    {
+      "id": "g34",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "What summary accompanies the individual network delay measurements?",
+      "support": [
+        {
+          "path": "docs/guides/oneliner/test-latency.md",
+          "anchor": "the average and a chart representation"
+        }
+      ]
+    },
+    {
+      "id": "g35",
+      "split": "tutorials",
+      "category": "named",
+      "query": "Where does Maven look for dependencies before I customize the resolver?",
+      "support": [
+        {
+          "path": "docs/guides/opacks/maven.md",
+          "anchor": "defaults to local ~/.m2/repository and Maven Central"
+        }
+      ]
+    },
+    {
+      "id": "g36",
+      "split": "tutorials",
+      "category": "unnamed",
+      "query": "What kind of paths come back when I resolve an artifact coordinate?",
+      "support": [
+        {
+          "path": "docs/guides/opacks/maven.md",
+          "anchor": "resolved artifacts with local absolute paths"
+        }
+      ]
+    },
+    {
+      "id": "duo1",
+      "query": "How do I enable Console timings for every expression? How many milliseconds does instrumentation allow for its lifecycle by default?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/advanced/console.md",
+          "anchor": "Toggle timing of every command executed"
+        },
+        {
+          "path": "docs/guides/advanced/instrumentation.md",
+          "anchor": "default lifecycle budget is 5000 ms"
+        }
+      ]
+    },
+    {
+      "id": "duo2",
+      "query": "How does jq distinguish an empty stream from a null result? Which schema operation produces a reusable true-or-false checker?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/advanced/jq.md",
+          "anchor": "A jq `null` result remains `null`"
+        },
+        {
+          "path": "docs/guides/advanced/json-schema.md",
+          "anchor": "Returns a reusable boolean validator"
+        }
+      ]
+    },
+    {
+      "id": "duo3",
+      "query": "Will oBook carry variables over to the next step? Can I see compression sizes and checksums when listing an archive?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/advanced/obook.md",
+          "anchor": "Variable context persistence between notebook steps"
+        },
+        {
+          "path": "docs/guides/advanced/plugin-zip.md",
+          "anchor": "compressedSize, comment, crc"
+        }
+      ]
+    },
+    {
+      "id": "duo4",
+      "query": "Which oJob flag warns me about replacing a job with the same name? What mode is necessary before setting a formatted HTML mail body?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/advanced/openaf-flags.md",
+          "anchor": "Warn when job with same name is changed"
+        },
+        {
+          "path": "docs/guides/advanced/plugin-email.md",
+          "anchor": "requires `isHTML = true`"
+        }
+      ]
+    },
+    {
+      "id": "duo5",
+      "query": "What sender will the Email plugin use if I leave it blank? How can I leave older logs uncompressed?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-email.md",
+          "anchor": "defaults to `\"openaf@openaf.io\"`"
+        },
+        {
+          "path": "docs/guides/medium/logging-to-log-files.md",
+          "anchor": "should be compressed or not with _dontCompress_"
+        }
+      ]
+    },
+    {
+      "id": "duo6",
+      "query": "What identifier does addThread give me for a queued function? How often should the archive writer callback be used to add multiple files?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/advanced/plugin-threads.md",
+          "anchor": "Registers thread function and returns UUID"
+        },
+        {
+          "path": "docs/guides/medium/reading-listing-writing-tar-files.md",
+          "anchor": "as many times as files you want to add"
+        }
+      ]
+    },
+    {
+      "id": "duo7",
+      "query": "What does the stringifyInLine template helper do to JSON spacing? What summary accompanies the individual network delay measurements?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/oafp/oafp-template.md",
+          "anchor": "without spaces, of the provided parameter"
+        },
+        {
+          "path": "docs/guides/oneliner/test-latency.md",
+          "anchor": "the average and a chart representation"
+        }
+      ]
+    },
+    {
+      "id": "duo8",
+      "query": "What should I do before launching the OpenAF console inside offline Kubernetes? What kind of paths come back when I resolve an artifact coordinate?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/guides/medium/using-console-inside-kubernetes.md",
+          "anchor": "need to push the openaf/oafc image"
+        },
+        {
+          "path": "docs/guides/opacks/maven.md",
+          "anchor": "resolved artifacts with local absolute paths"
+        }
+      ]
+    },
+    {
+      "id": "absent1",
+      "query": "Who is the payroll contact for the cache team?",
+      "absent": "payroll contact",
+      "split": "negative",
+      "support": []
+    },
+    {
+      "id": "absent2",
+      "query": "Which airline sponsors the console project?",
+      "absent": "airline",
+      "split": "negative",
+      "support": []
+    },
+    {
+      "id": "absent3",
+      "query": "How much is a lifetime membership for job authors?",
+      "absent": "lifetime membership",
+      "split": "negative",
+      "support": []
+    }
+  ]
+}

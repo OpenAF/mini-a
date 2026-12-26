@@ -1,0 +1,65 @@
+help:
+  text: |
+    Serve one administrator-bound read-only discovery source on loopback.
+    Set MINIA_DISCOVERY_PROFILE and the dedicated MINIA_DISCOVERY_TOKEN_<id>.
+    See docs/WIKI-DISCOVERY.md for the agent role and resource limits.
+  expects:
+  - name: wikidiscoverydir
+    desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
+  - name: wikidiscoveryprofile
+    desc: Absolute Discovery profile path (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE
+  - name: onport
+    desc: Dedicated loopback port
+    mandatory: true
+ojob:
+  daemon: true
+  logToConsole: false
+  catch: |
+    printErr("Discovery worker unavailable")
+    exit(1)
+todo:
+- Serve discovery
+jobs:
+- name: Serve discovery
+  exec: |
+    var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
+    loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
+    MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+    MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
+    var port = Number(args.onport)
+    if (!isNumber(port) || Math.floor(port) !== port || port < 1 || port > 65535) throw "Invalid port"
+
+    // A single-threaded, bounded listener. No general worker or control routes.
+    java.lang.System.setProperty("sun.net.httpserver.maxReqTime", "5")
+    java.lang.System.setProperty("sun.net.httpserver.maxRspTime", "5")
+    java.lang.System.setProperty("sun.net.httpserver.maxConnections", "8")
+    var address = new java.net.InetSocketAddress("127.0.0.1", port)
+    var server = com.sun.net.httpserver.HttpServer.create(address, 8)
+    server.createContext("/discovery", new com.sun.net.httpserver.HttpHandler({
+      handle: function(exchange) {
+        try {
+          var code = 403
+          var reply = "{}"
+          try {
+            if (String(exchange.getRequestURI()) !== "/discovery" || String(exchange.getRequestMethod()) !== "POST") throw "Invalid request"
+            var data = exchange.getRequestBody().readNBytes(8193)
+            if (data.length > 8192) throw "Invalid size"
+            reply = JSON.stringify(MiniADiscovery.worker(JSON.parse(String(new java.lang.String(data, "UTF-8")))))
+            code = 200
+          } catch (ignored) {
+            // No raw input, exceptions or endpoint details in responses or logs.
+          }
+          var bytes = af.fromString2Bytes(reply)
+          exchange.getResponseHeaders().set("Content-Type", "application/json")
+          exchange.sendResponseHeaders(code, bytes.length)
+          exchange.getResponseBody().write(bytes)
+        } finally {
+          exchange.close()
+        }
+      }
+    }))
+    global.__discoveryServer = server
+    server.start()
+    print("Discovery worker listening on loopback")

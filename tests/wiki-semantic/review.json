@@ -1,0 +1,12 @@
+[
+  ["confirmation", "rfc9110.md", "HTTP", "uses", "\"fields\"", 67784, 68273, "7bcac0701061403117ccf5b5735905afeb2627f1"],
+  ["new", "rfc9110.md", "TRACE method", "requests", "remote, application-level loop-back of the request message", 208726, 208816, "6d4a3475a8670b8b5a7f4f2818c2f8d7a241ecc5"],
+  ["new", "rfc9110.md", "first digit of the status code", "defines", "class of response", 318319, 318384, "dc0f87b13b471c32180255a44836ea259c3e7f45"],
+  ["qualification", "rfc9111.md", "delta-seconds rule", "specifies", "non-negative integer, representing time in seconds", 9056, 9145, "07aabbd5f6172f5df64665c7bf5a58931bf4b9fd"],
+  ["confirmation", "rfc9113.md", "HTTP/2", "type", "connection-oriented application-layer protocol", 7998, 8100, "8c54e8f70a89a517778bc28c7c149c1a7c6437df"],
+  ["new", "rfc9113.md", "HTTP/2", "type", "instantiation of the HTTP message abstraction", 106134, 106218, "d73b1e5fc0a1d7ef90aec539d29531f980d02a86"],
+  ["purpose", "rfc9113.md", "HTTP/2", "uses", "DATA frames to carry message content", 107739, 107788, "a6b2427a69c6673667c431b280f895730b88d36c"],
+  ["confirmation", "rfc9114.md", "HTTP/3", "reliesOn", "QUIC version 1 as the underlying transport", 16223, 17613, "902c00cf4d45066b4d6eaa375b5c042277070f85"],
+  ["new", "rfc9114.md", "server", "uses", "HTTP/3 settings values in determining whether to accept 0-RTT data", 79239, 79327, "959185b768d0fa3c28f97f1671a17d675eae45e1"],
+  ["confirmation", "rfc9114.md", "HTTP/3", "reliesOn", "HTTP definition of authority", 93675, 95048, "273acb33de5b919f1863f214aacc34b171adfc5c"]
+]

@@ -1025,6 +1025,25 @@ MiniAWikiGraph.prototype._currentEvidence = function(edge) {
   return !edge._deleted && supportsCurrent && p.evidenceLayer === "grounded" && isMap(p.evidence) && !!node && node.props.hash === p.sourceHash && (!p.revision || p.revision === node.props.revision)
 }
 
+// Read a bounded set of local relationships and endpoint names under one shared reader lock.
+MiniAWikiGraph.prototype.groundedRelations = function(path, revision, mentions) {
+  var edges = this._semanticByPage[path] || []
+  var nodes = this._state.nodes
+  var current = []
+
+  // Each category has its own limit and shares the current evidence checks.
+  for (var i = 0; i < edges.length && current.length < 128; i++) {
+    var edge = edges[i]
+    var props = edge.props
+    var eligible = mentions === true ? props.method === "deterministic" && edge.type === "MENTIONS" &&
+      edge.from === "doc:" + path : props.method === "model"
+    if (!eligible || props.revision !== revision || props.supports || !this._currentEvidence(edge)) continue
+    current.push({ from: edge.from, to: edge.to, type: edge.type, props: props,
+      left: nodes[edge.from]?.props.name, right: nodes[edge.to]?.props.name })
+  }
+  return current
+}
+
 // _semanticWork: per-build page facts computed once (hash, revision, sections with stable ids).
 // A section id hashes its heading name and text, so it survives edits elsewhere in the page.
 MiniAWikiGraph.prototype._semanticWork = function(page) {
@@ -2290,7 +2309,7 @@ MiniAWikiGraph.prototype._ensureTokenIndex = function() {
 
 // query: nodes matching the words of text, ranked by summed IDF of the matched words, so a
 // rare word outweighs a common one. A word matches every indexed token that contains it.
-MiniAWikiGraph.prototype.query = function(text) {
+MiniAWikiGraph.prototype.query = function(text, options) {
   var q = isString(text) ? text.toLowerCase().trim() : ""
   if (q.length === 0) return []
   var index = this._ensureTokenIndex()
@@ -2314,8 +2333,19 @@ MiniAWikiGraph.prototype.query = function(text) {
     var idf = Math.log(1 + total / df)
     Object.keys(matched).forEach(function(id) { scores[id] = (scores[id] || 0) + idf })
   })
-  return Object.keys(scores)
-               .map(function(id) { var n = self._state.nodes[id]; return { id: id, type: n.type, score: Number(scores[id].toFixed(4)), props: n.props } })
+  // Filter before truncation so link placeholders cannot crowd out indexed pages.
+  var ids = Object.keys(scores)
+  if (options && options.pagesOnly === true) {
+    ids = ids.filter(function(id) {
+      var node = self._state.nodes[id]
+      return node.type === "document" && isMap(node.props) && isString(node.props.hash) &&
+        isMap(self._state.summaries.pages[node.props.path])
+    })
+  }
+  return ids.map(function(id) {
+               var n = self._state.nodes[id]
+               return { id: id, type: n.type, score: Number(scores[id].toFixed(4)), props: n.props }
+             })
                .sort(function(a, b) { return b.score - a.score || a.id.localeCompare(b.id) })
                .slice(0, 20)
 }

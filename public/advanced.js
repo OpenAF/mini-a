@@ -1704,7 +1704,9 @@ window.MiniAAdvancedUI = function(bridge) {
     }
     try {
       if (typeof window.nJSMap !== 'function') throw new Error('nJSMap unavailable');
-      view.innerHTML = window.nJSMap(prepare(value), undefined, document.body.classList.contains('markdown-body-dark'));
+      // Array tables escape the ampersand again. Restore only our five safe entities.
+      view.innerHTML = window.nJSMap(prepare(value), undefined, document.body.classList.contains('markdown-body-dark'))
+        .replace(/&#38;(?=(?:amp|lt|gt|quot|#39);)/g, '&');
     } catch (_) { view.append(el('pre', JSON.stringify(value, null, 2))); }
     return view;
   }

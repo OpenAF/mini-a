@@ -4,6 +4,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-registry.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-usage.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 var WikiStudioServer = function(config) { this.config = config; this.registry = new WikiStudioRegistry(config) }
 WikiStudioServer.prototype.auth = function(headers, method) {
   var c = this.config, host = headers.host || "", origin = headers.origin
@@ -18,10 +19,66 @@ WikiStudioServer.prototype.auth = function(headers, method) {
   WikiStudio.assert(java.security.MessageDigest.isEqual(WikiStudio.bytes(headers.authorization || ""), WikiStudio.bytes("Bearer " + c.token)), 401, "unauthorized", "A valid bearer token is required")
   return "admin"
 }
+// Use the same host registry for the navigation check, profiles, runs and answers.
+WikiStudioServer.prototype.discoveryRunner = function(w, req) {
+  var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
+  if (this.config.ontologyAdvisor && w.access === "rw") {
+    runner.args.wikiontologyadvisor = true
+    if (!this.advisorSessions) this.advisorSessions = Object.create(null)
+    if (!this.advisorSessions[w.id]) this.advisorSessions[w.id] = {}
+    runner.advisorSession = this.advisorSessions[w.id]
+  }
+  var authorization
+  if (req && this.discoveryMcpHeaders) {
+    try {
+      authorization = this.discoveryMcpHeaders.bind(req.headers["x-mini-a-session-id"], req.headers)
+    } catch (e) {
+      WikiStudio.fail(403, "mcp_auth_required", "Discovery requires the configured MCP headers and the original session identity")
+    }
+    WikiStudio.assert(!authorization.containsCredentials(req.body), 400, "mcp_sensitive_input", "Discovery inputs must exclude MCP credentials")
+  }
+  runner.discoveryAuthorization = authorization
+  if (this.discoveryReview) {
+    runner.discoveryReview = pending => this.discoveryReview(pending, authorization && authorization.scope())
+  }
+  runner.discoveryOptions = () => this.config.mcpOptions
+  runner.discoveryMcp = () => this.discoveryConnections(w, __, authorization)
+  runner.saveDiscoveryDefaults = update => this.discoveryConnections(w, update, authorization)
+  return runner
+}
+
 WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
   if (role === "admin" && w.root) {
+    // Integration flags come from launch arguments or the root-bound MINIA_WIKI_INTEGRATION profile.
+    if (MiniAWikiManager.integrationRequested()) {
+      var integration = MiniAWikiManager.integrationSettings({}, w.root)
+      if (integration.wikiontology) result.ontology = true
+      if (integration.wikiontology && this.config.ontologyAdvisor && w.access === "rw") result.ontologyAdvisor = true
+      if (integration.wikiunifiedretrieval) result.answers = true
+      if (integration.wikiontology && ["review", "auto"].includes(integration.wikidiscoverygaps)) result.investigations = true
+    }
+    // Hide the workspace on unrelated roots and private owner profiles.
+    // A profile bound to this root that fails its check reports the code to the admin instead.
+    if (MiniADiscoveryProfile.configured()) {
+      var bound = WikiStudioServer.discoveryProfileRoot()
+      try {
+        if (MiniADiscoveryProfile.managed(w.root)) result.discoveryManaged = true
+        var runner = this.discoveryRunner(w)
+        var policy = runner.execute(runner.spec("discovery.policy", {}))
+        if (policy.ok) {
+          result.discovery = true
+          var imports = policy.sources.filter(s => s.importSource)
+          if (policy.control && imports.length) result.discoveryImports = imports.map(s => ({ id: s.id, sourceId: s.importSource }))
+        } else if (bound === WikiStudio.canonical(w.root)) {
+          result.discoveryError = String(policy.error || "discovery_failed")
+        }
+      } catch (e) {
+        delete result.discovery
+        if (bound === WikiStudio.canonical(w.root)) result.discoveryError = "discovery_failed"
+      }
+    }
     try {
       result.dreamwikipolicy = MiniAWikiManager.dreamPolicy({ wikiroot: w.root })
     } catch(e) {
@@ -30,6 +87,34 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
   }
   result.capabilities = WikiStudioRegistry.capabilities(w); return result
 }
+// Root named by the active Discovery profile, or undefined when it cannot be read.
+WikiStudioServer.discoveryProfileRoot = function() {
+  try {
+    var policy = MiniADiscoveryProfile.read(MiniADiscoveryProfile.path())
+    return isMap(policy) && isString(policy.root) ? WikiStudio.canonical(policy.root) : __
+  } catch (ignored) {
+    return __
+  }
+}
+
+// Process-level Discovery profile state for the admin session; codes only, never contents.
+WikiStudioServer.discoveryStatus = function() {
+  if (!MiniADiscoveryProfile.configured()) return { configured: false }
+  if (!MiniADiscoveryProfile.path()) return { configured: false, managed: true }
+  var status = { configured: true, source: MiniADiscoveryProfile.source() }
+  try {
+    var path = MiniADiscoveryProfile.path()
+    status.path = path
+    status.format = MiniADiscoveryProfile.formatOf(path)
+    var policy = MiniADiscoveryProfile.read(path)
+    if (!isMap(policy) || !isString(policy.root)) status.error = "scope_denied"
+    else status.root = policy.root
+  } catch (e) {
+    status.error = isMap(e) && isString(e.discoveryCode) ? e.discoveryCode : "profile_parse_error"
+  }
+  return status
+}
+
 WikiStudioServer.prototype.audit = function(id, role, action, wikiId) {
   var c = this.config, file = c.home + "/audit/" + WikiStudio.now().substring(0, 10) + ".ndjson"
   WikiStudio.lock(c.home, "audit", function() {
@@ -47,7 +132,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
   if (read && p.length === 3 && p[2] === "token-usage" && this.tokenUsage) return this.tokenUsage.snapshot()
   if (read && p.length === 3 && p[2] === "session") {
     var models = WikiStudio.modelAvailability()
-    return { role: role, version: 1, browseUri: c.browseUri || "/browse", models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted-local-checkout-only", url: true, youtube: true, s3: true, s3browse: true }, limits: { pageBytes: c.maxPageBytes } }
+    return { role: role, version: 1, browseUri: c.browseUri || "/browse", models: models, webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test, discoveryProfile: role === "admin" ? WikiStudioServer.discoveryStatus() : __, csrf: "bearer-header-and-same-origin", backends: { fs: "supported", mounts: "unavailable in Studio", s3: "unavailable in Studio", es: "unavailable in Studio", http: "unavailable in Studio", archive: "unavailable in Studio" }, adapters: { upload: true, directory: (c.directories||[]).map(function(d){return{id:d.id}}), git: "allowlisted", repositories: role === "admin" ? WikiStudio.gitRepositories() : [], url: true, youtube: true, s3: true, s3browse: true }, limits: { pageBytes: c.maxPageBytes } }
   }
   if (p[2] === "wikis" && p.length === 3) {
     // The list carries each root's health so the dashboard can offer Change root for moved wikis.
@@ -139,6 +224,155 @@ WikiStudioServer.prototype.dispatch = function(req) {
         return {items:items}
       })
     }
+    // The Studio never dispatches an investigation. Reviews authorize the separate maintenance job.
+    if (p.length === 6 && p[4] === "knowledge" && req.method === "POST") {
+      WikiStudio.authorize(role, "admin")
+      this.registry.verify(w)
+      var operation = p[5]
+      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile", "restart", "delete",
+        "mergeCandidates", "mergePreview", "mergeApply", "mergeHistory", "mergeUndo",
+        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending"].includes(operation), 400, "invalid_operation", "Unknown operation")
+      WikiStudio.fields(body, ["params", "confirm"])
+      var runner = this.discoveryRunner(w)
+      if (operation === "advise" || operation === "incremental") {
+        WikiStudio.authorize(role, "admin", w)
+        WikiStudio.assert(this.config.ontologyAdvisor && body.confirm === true, 403, "advisor_disabled", "Confirm model access")
+      }
+      var spec = runner.spec(operation === "answer" ? "wiki.answer" : "ontology." + operation, body.params || {})
+      var writes = MiniAWikiOps.mutates(spec)
+      if (writes) WikiStudio.authorize(role, "admin", w)
+      if (this.assertIdle) this.assertIdle(w.id, !writes)
+      return runner.execute(spec, { confirm: body.confirm === true })
+    }
+    // Only administrators can view a managed draft. Keep storage and import bindings server-side.
+    if (p.length === 6 && p[4] === "discovery" && p[5] === "profile" && req.method === "POST") {
+      WikiStudio.authorize(role, "admin")
+      this.registry.verify(w)
+      WikiStudio.fields(body, ["action", "profile", "revision", "confirm", "format", "content", "connection", "defaults", "review", "confirmWrites", "selection"])
+      WikiStudio.assert(MiniADiscoveryProfile.directory() && ["get", "validate", "save", "rollback", "catalog", "saveDefaults", "stagePreview", "stagePrepare"].includes(body.action),
+        403, "disabled", "Managed Discovery requires wikidiscoverydir")
+      if (["save", "rollback", "catalog", "saveDefaults", "stagePreview", "stagePrepare"].includes(body.action)) {
+        WikiStudio.authorize(role, "admin", w)
+        this.assertIdle(w.id, false)
+      }
+      var profileRunner = this.discoveryRunner(w, req)
+      try {
+        loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+        var cfg = profileRunner.targetConfig()
+        cfg.studioBinding = { wikiId: w.id, home: c.home }
+        return MiniADiscoveryProfile.manage(cfg, body)
+      } catch (e) {
+        // Keep transport failures actionable without exposing server responses or credentials.
+        if (body.action === "catalog" && isDef(body.connection)) {
+          var messages = {
+            mcp_auth_required: "This connection is outside the verified gateway session's MCP configuration.",
+            mcp_sensitive_result: "The MCP server returned credential material. Check the server response.",
+            mcp_unavailable: "Cannot list tools. Check that the MCP server is running and accessible from Studio, then retry.",
+            mcp_timeout: "Listing tools timed out. Check the MCP server and retry.",
+            mcp_busy: "Another MCP operation is running. Retry when it finishes.",
+            mcp_catalog: "The MCP server returned an invalid tool list.",
+            policy_denied: "The host policy blocks listing tools for this connection.",
+            invalid_catalog: "The MCP server returned missing or duplicate tool names.",
+            inventory_limit: "The MCP tool list is too large for Discovery."
+          }
+          var reason = e.discoveryCode || e.code
+          if (Object.prototype.hasOwnProperty.call(messages, reason)) {
+            WikiStudio.fail(e.status || 400, reason, messages[reason])
+          }
+          if (!e.discoveryCode) WikiStudio.fail(502, "mcp_unavailable", messages.mcp_unavailable)
+        }
+        var code = e.discoveryCode || "profile_unavailable"
+        var hints = {
+          staged_revision_unavailable: "Reload the source library and select a retained revision.",
+          staged_revision_changed: "The source changed. Preview the current revision again.",
+          staged_file_changed: "The staged bytes changed. Stage a new revision.",
+          staged_extraction_failed: "Check document format, installed extractors and selected includes. Try a smaller selection.",
+          extracted_limit: "Select fewer files or reduce the input size.",
+          vision_model_required: "Configure a vision model or set vision calls to zero.",
+          vision_consent_required: "Preview the vision recipient and approve it again.",
+          invalid_staged_source: "Select a retained source with a public profile and disable automatic publication.",
+          invalid_defaults: "Select up to 64 distinct tools. A read-only account cannot authorize writes.",
+          write_confirmation_required: "Confirm the selected automatic writes before saving.",
+          read_restriction_required: "Review the read-only Discovery settings for this MCP connection.",
+          revision_conflict: "Reload the profile before saving.",
+          run_active: "Finish or cancel the active run before saving.",
+          invalid_wiki_scope: "Select at least one relative page or folder path.",
+          wiki_model_consent_required: "Review the configured recipient and authorize sharing again. Legacy prose extraction requires the local gateway.",
+          model_pricing_required: "Configure model pricing on the host before setting a USD limit.",
+          connection_unavailable: "Remove the unavailable source and choose a connection under Add source. Template IDs require MINIA_DISCOVERY_CONNECTIONS.",
+          scope_denied: "Check directory permissions and use Wiki Manager for private profiles.",
+          store_denied: "Keep the original root and store paths for this wiki.",
+          source_required: "Add Current wiki or another approved source."
+        }
+        WikiStudio.fail(["revision_conflict", "run_active"].includes(code) ? 409 : 400, code,
+          "Discovery profile · " + code + " · " + (hints[code] || "Check the profile fields."))
+      }
+    }
+    // Sample profile text for this root, returned for browser download only; nothing is written server-side.
+    if (read && p.length === 6 && p[4] === "discovery" && p[5] === "sample") {
+      WikiStudio.authorize(role, "admin")
+      this.registry.verify(w)
+      try {
+        var sample = MiniADiscoveryProfile.sample({ root: w.root, store: q.store, audience: q.audience, format: q.format, probe: false })
+        return { format: sample.format, content: sample.content, warnings: sample.warnings, commands: MiniADiscoveryProfile.commands(__, w.root) }
+      } catch (e) {
+        WikiStudio.fail(400, isMap(e) && isString(e.discoveryCode) ? e.discoveryCode : "invalid_parameters", "Cannot build a sample profile for this wiki")
+      }
+    }
+    // Discovery coordinates its own writes. Do not hold Studio locks during MCP requests.
+    if (p.length === 6 && p[4] === "discovery" && req.method === "POST") {
+      WikiStudio.authorize(role, "admin")
+      WikiStudio.assert(MiniADiscoveryProfile.configured(), 403, "disabled", "Configure a discovery profile first")
+      this.registry.verify(w)
+      WikiStudio.fields(body, ["params", "confirm"])
+      WikiStudio.assert(isMap(body.params), 400, "invalid_parameters", "Provide a parameters object")
+      var runner = this.discoveryRunner(w, req)
+      if (p[5] === "import") {
+        WikiStudio.authorize(role, "admin", w)
+        this.assertIdle(w.id, false)
+        return this.discoveryImport(w, runner, body)
+      }
+      // Re-read the active policy and recipient on each explicit suggestion request.
+      if (p[5] === "suggestGoal") {
+        WikiStudio.authorize(role, "admin", w)
+        WikiStudio.fields(body.params, ["sources", "recipient"])
+        WikiStudio.assert(body.confirm === true, 403, "confirmation_required", "Confirm the model request.")
+        var policy = runner.execute(runner.spec("discovery.policy", {}))
+        WikiStudio.assert(policy.ok && policy.control && policy.audience === "public", 403, "control_denied",
+          "Goal suggestions require a public Discovery profile with controls enabled.")
+        try {
+          return MiniADiscoveryExploration.suggestGoal(runner.targetConfig(), policy, body.params)
+        } catch (error) {
+          var hints = {
+            invalid_sources: "Select available sources and retry.",
+            goal_input_limit: "Select fewer sources or tools for this suggestion.",
+            goal_output_limit: "The model reached its output limit. Check the configured token cap or choose another model.",
+            goal_too_long: "The suggested goal exceeded 512 characters. Retry or select fewer sources.",
+            invalid_goal: "The model returned an empty or malformed goal. Retry or choose another model.",
+            invalid_decision: "The model returned an unreadable response. Retry or choose another model.",
+            model_usage_exceeded: "The model exceeded the token allowance. Select fewer sources or another model.",
+            wiki_model_consent_required: "The model changed. Reopen Sources and select it again.",
+            model_usage_required: "Select a model that reports token usage.",
+            deadline: "The model timed out. Retry or select another model."
+          }
+          WikiStudio.fail(400, "goal_unavailable", hints[error.discoveryCode] ||
+            "Could not generate a goal. Retry, choose another model or enter a goal manually.")
+        }
+      }
+      var spec = runner.spec("discovery." + p[5], body.params)
+      if (MiniAWikiOps.mutates(spec)) WikiStudio.authorize(role, "admin", w)
+      if (this.assertIdle) this.assertIdle(w.id, !MiniAWikiOps.mutates(spec))
+      var result = runner.execute(spec, { confirm: body.confirm === true })
+      if (p[5] === "policy" && result.ok && result.control && result.audience === "public") {
+        // An unavailable model policy must leave manual goal entry usable.
+        try {
+          result.goalModels = MiniADiscoveryExploration.goalModels(runner.targetConfig())
+        } catch (error) {
+          result.goalModels = []
+        }
+      }
+      return result
+    }
     if (p.length === 6 && p[4] === "mcp") return this.mcpSourceRoute(req, w, p[5], role)
     if (this.wikiRoute) return this.wikiRoute(req, w, p.slice(4), role)
   }
@@ -203,6 +437,7 @@ WikiStudioServer.prototype.handle = function(ex) {
       WikiStudio.assert(method === "GET", 405, "method_not_allowed", "Method not allowed")
       var assets = c.assets || {
         "/": ["index.html", "text/html"],
+        "/studio-ontology.js": ["studio-ontology.js", "text/javascript"],
         "/studio.js": ["studio.js", "text/javascript"],
         "/studio-browse.js": ["studio-browse.js", "text/javascript"],
         "/mcp-arguments.js": ["../mcp-arguments.js", "text/javascript"],

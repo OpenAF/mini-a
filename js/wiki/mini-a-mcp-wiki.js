@@ -558,6 +558,8 @@ function __miniAMcpWikiBuildConfig(args, options) {
     indexdir            : isString(args.wikiindexdir) && args.wikiindexdir.trim().length > 0 ? args.wikiindexdir.trim() : __,
     wikilexical         : isDef(args.wikilexical) ? args.wikilexical : __,
     wikiretrievalv2      : args.wikiretrievalv2,
+    wikiontology         : args.wikiontology,
+    wikiunifiedretrieval : args.wikiunifiedretrieval,
     wikitelemetry: args.wikitelemetry,
     wikiretrievalconfig  : args.wikiretrievalconfig,
     s3artifactprefix    : isString(args.wikis3artifactprefix) && args.wikis3artifactprefix.trim().length > 0 ? args.wikis3artifactprefix.trim() : __,

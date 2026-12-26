@@ -1,0 +1,101 @@
+"""Offline Discovery merge, conflict and rollback regression using a disposable wiki."""
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+from wikiIntegrated import op
+from wikiDiscovery import Gateway, ThreadingHTTPServer, setup
+
+
+def exercise(folder, server):
+    profile = setup(folder, server)
+    server.names = ["lookup"]
+    policy = json.loads(profile.read_text())
+    policy.update(publish=False, calls=1, seconds=30)
+    profile.write_text(json.dumps(policy))
+    root = folder/"wiki"
+    (root/"Notes.md").write_text("# Orders\nInvoice requires Order\n")
+    os.environ.update(MINIA_WIKI_INTEGRATION=json.dumps(dict(root=str(root), wikiontology=True,
+        wikiunifiedretrieval=True, runs=[])), MINIA_DISCOVERY_PROFILE=str(profile))
+    query = ["ontology.query", dict(browse="index")]
+    history = ["ontology.mergeHistory"]
+    first = dict(runId="first")
+    _, _, started, candidates = op(root, ["wiki.reindex"], ["ontology.reconcile"],
+        ["discovery.start", first], ["ontology.mergeCandidates", first])
+    assert candidates["ok"] and candidates["edges"], (started, candidates)
+    edge = candidates["edges"][0]
+    params = dict(first, selected=[edge["claim"]], snapshot=candidates["snapshot"])
+    preview, = op(root, ["ontology.mergePreview", params])
+    assert preview.get("ready"), preview
+    apply = ["ontology.mergeApply", dict(params, token=preview["token"])]
+    saved, replay, view, duplicate = op(root, apply, apply, query, ["ontology.mergePreview", params])
+    assert saved["ok"] and not replay["ok"] and duplicate["count"] == 0, (saved, replay, duplicate)
+    assert any(e.get("merges") for e in view["edges"]), view
+    server.rows["lookup"] = [dict(subject="invoice", object="other")]
+    second = dict(runId="second")
+    plan = dict(second, all=True)
+    _, conflict = op(root, ["discovery.start", second], ["ontology.mergePreview", plan])
+    assert not conflict["ready"] and conflict["rows"][0]["rival"], conflict
+    plan["disputed"] = [conflict["rows"][0]["edge"]["claim"]]
+    accepted, = op(root, ["ontology.mergePreview", plan])
+    assert accepted["ready"], accepted
+    saved, view, versions = op(root, ["ontology.mergeApply", dict(plan, token=accepted["token"])], query, history)
+    assert saved["ok"] and len([e for e in view["edges"] if e["state"] == "disputed"]) == 2, (saved, view)
+    undo = ["ontology.mergeUndo", dict(id=saved["id"], revision=versions["revision"])]
+    done, again, view = op(root, undo, undo, query)
+    assert done["ok"] and not again["ok"] and any(e.get("merges") and e["state"] == "documented" for e in view["edges"])
+    catalog, = op(root, ["discovery.runs"])
+    item = next(row for row in catalog["runs"] if row["runId"] == "first")
+    deleted, = op(root, ["discovery.delete", dict(first, revision=item["revision"])])
+    assert deleted["ok"], deleted
+    view, = op(root, query)
+    assert any(e.get("merges") and e["state"] == "stale" for e in view["edges"]), view
+    print("Merge, replay, conflict, undo and loss of evidence passed")
+
+
+def dependencies(folder, server):
+    from wikiStudioOntology import seed
+    profile = setup(folder, server)
+    seed(profile, server)
+    root = folder/"wiki"
+    os.environ.update(MINIA_WIKI_INTEGRATION=json.dumps(dict(root=str(root), wikiontology=True, runs=[])),
+                      MINIA_DISCOVERY_PROFILE=str(profile))
+    params = dict(runId="orders")
+    _, _, candidates = op(root, ["wiki.reindex"], ["ontology.reconcile"], ["ontology.mergeCandidates", params])
+    edge = next(e for e in candidates["edges"] if e["predicate"] == "mapsTo" and e["subject"]["source"] == "orders")
+    tentative = next(e for e in candidates["edges"] if e["state"] == "candidate")
+    params.update(selected=[edge["claim"], tentative["claim"]])
+    plan, = op(root, ["ontology.mergePreview", params])
+    assert plan["ready"] and plan["count"] == 2 and any(r["required"] for r in plan["rows"]), plan
+    params.update(tentative=True)
+    plan, = op(root, ["ontology.mergePreview", params])
+    assert plan["ready"] and plan["count"] == 3, plan
+    saved, view = op(root, ["ontology.mergeApply", dict(params, token=plan["token"])], ["ontology.query"])
+    merged = [e for e in view["edges"] if e.get("merges")]
+    assert saved["ok"] and len(merged) == 3 and any(e["state"] == "candidate" for e in merged), (saved, merged)
+    run, = op(root, ["discovery.query", dict(runId="orders", view="ontology", browse="index")])
+    old = dict(runId="orders", asOf=run["generations"][0]["completed"])
+    historical, = op(root, ["ontology.mergeCandidates", old])
+    assert historical["generation"] == run["generations"][0]["started"], historical
+    node = next(e["subject"] for e in historical["edges"] if e["subject"]["value"] == "Customer"
+                and e["subject"]["source"] == "orders")
+    target = next(n for n in historical["targets"] if n["source"].startswith("page:"))
+    mapping = dict(old, entities=[node["id"]], mappings=[{"from": node["id"], "to": target["id"]}])
+    plan, = op(root, ["ontology.mergePreview", mapping])
+    assert plan["ready"] and plan["count"] == 2, plan
+    saved, view = op(root, ["ontology.mergeApply", dict(mapping, token=plan["token"])], ["ontology.query"])
+    manual = [e for e in view["edges"] if e.get("merges") and e["state"] == "manual"]
+    assert saved["ok"] and {e["predicate"] for e in manual} == {"declaredAs", "mapsTo"}, (saved, manual)
+    print("Dependencies, tentative opt-in, historical selection, declaration and manual mapping passed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            exercise(Path(work).resolve(), server)
+            with tempfile.TemporaryDirectory() as other:
+                dependencies(Path(other).resolve(), server)
+        finally:
+            server.shutdown()

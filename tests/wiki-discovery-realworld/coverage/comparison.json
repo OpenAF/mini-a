@@ -1,0 +1,1741 @@
+{
+  "initial": {
+    "trials": [
+      "db-lc-blank",
+      "db-lc-directed",
+      "db-local-blank",
+      "db-local-directed",
+      "db-main-blank",
+      "db-main-directed",
+      "kube-lc-blank",
+      "kube-lc-directed",
+      "kube-main-blank",
+      "kube-main-directed",
+      "trio-lc-blank",
+      "trio-lc-directed",
+      "trio-main-blank",
+      "trio-main-directed"
+    ],
+    "usage": {
+      "turns": 51,
+      "input": 71360,
+      "output": 21000,
+      "usd": 0.09501584,
+      "seconds": 300.651,
+      "writes": 0,
+      "verified": 0,
+      "toolCalls": 23
+    },
+    "catalogCandidates": {
+      "db-lc-blank": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-lc-directed": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-local-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-local-directed": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-main-blank": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-main-directed": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "tiers": {
+      "tier100": {
+        "lucene": 8,
+        "graph": 6,
+        "fusion": 8,
+        "rawGraph": 6,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 0
+      },
+      "tier1000": {
+        "lucene": 8,
+        "graph": 4,
+        "fusion": 8,
+        "rawGraph": 4,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 794,
+        "browseOk": 0
+      },
+      "tier1495": {
+        "lucene": 7,
+        "graph": 3,
+        "fusion": 7,
+        "rawGraph": 3,
+        "unified": 6,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 1235,
+        "browseOk": 0
+      },
+      "tier500": {
+        "lucene": 8,
+        "graph": 5,
+        "fusion": 8,
+        "rawGraph": 5,
+        "unified": 7,
+        "citations": [
+          35,
+          35
+        ],
+        "pending": 348,
+        "browseOk": 0
+      }
+    },
+    "earthdata": {
+      "trio-lc-directed": {
+        "typed": {
+          "correct": 7,
+          "returned": 7,
+          "expected": 38,
+          "precision": 1.0,
+          "recall": 0.18421052631578946
+        },
+        "other": 1
+      },
+      "trio-main-directed": {
+        "typed": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 38,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "joins": {
+      "sharedLabels": 60,
+      "edges": [
+        70,
+        184,
+        210,
+        184
+      ]
+    },
+    "mountBrowseOk": 2,
+    "modelOutcomes": {
+      "db-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys"
+        ]
+      },
+      "db-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys"
+        ]
+      },
+      "db-local-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables"
+        ]
+      },
+      "db-local-directed": {
+        "status": "completed",
+        "reason": "missing_explanation",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "db-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-column-links"
+        ]
+      },
+      "db-main-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-column-links"
+        ]
+      },
+      "kube-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-main-blank": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "kube-main-directed": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "public-lc-blank": {
+        "status": "completed",
+        "reason": "invalid_arguments",
+        "tools": []
+      },
+      "public-lc-directed": {
+        "status": "completed",
+        "reason": "invalid_arguments",
+        "tools": []
+      },
+      "public-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections"
+        ]
+      },
+      "public-main-directed": {
+        "status": "completed",
+        "reason": "invalid_arguments",
+        "tools": []
+      },
+      "trio-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_repositories",
+          "search_items"
+        ]
+      },
+      "trio-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      },
+      "trio-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections"
+        ]
+      },
+      "trio-main-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      }
+    },
+    "pairedDatabaseTotals": {
+      "table": {
+        "correct": 4,
+        "returned": 4,
+        "expected": 24
+      },
+      "column": {
+        "correct": 0,
+        "returned": 0,
+        "expected": 180
+      },
+      "fk": {
+        "correct": 0,
+        "returned": 0,
+        "expected": 18
+      }
+    },
+    "ollamaFK": {
+      "correct": 0,
+      "returned": 0,
+      "expected": 6
+    }
+  },
+  "rerun": {
+    "trials": [
+      "db-lc-blank",
+      "db-lc-directed",
+      "db-local-blank",
+      "db-local-directed",
+      "db-main-blank",
+      "db-main-directed",
+      "kube-lc-blank",
+      "kube-lc-directed",
+      "kube-main-blank",
+      "kube-main-directed",
+      "trio-lc-blank",
+      "trio-lc-directed",
+      "trio-main-blank",
+      "trio-main-directed"
+    ],
+    "usage": {
+      "turns": 55,
+      "input": 73657,
+      "output": 25402,
+      "usd": 0.1063531,
+      "seconds": 244.392,
+      "writes": 0,
+      "verified": 0,
+      "toolCalls": 19
+    },
+    "catalogCandidates": {
+      "db-lc-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 12,
+          "returned": 12,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 0.4
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-lc-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 12,
+          "returned": 12,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 0.4
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-local-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-local-directed": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-main-blank": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-main-directed": {
+        "table": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 4,
+          "precision": null,
+          "recall": 0.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "tiers": {
+      "tier100": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 7,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier1000": {
+        "lucene": 8,
+        "graph": 7,
+        "fusion": 8,
+        "rawGraph": 4,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier1495": {
+        "lucene": 7,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 3,
+        "unified": 6,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier500": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 5,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      }
+    },
+    "earthdata": {
+      "trio-lc-directed": {
+        "typed": {
+          "correct": 7,
+          "returned": 7,
+          "expected": 38,
+          "precision": 1.0,
+          "recall": 0.18421052631578946
+        },
+        "other": 1
+      },
+      "trio-main-directed": {
+        "typed": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 38,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "joins": {
+      "sharedLabels": 60,
+      "edges": [
+        70,
+        184,
+        210,
+        184
+      ]
+    },
+    "mountBrowseOk": 8,
+    "modelOutcomes": {
+      "db-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "db-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "db-local-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables"
+        ]
+      },
+      "db-local-directed": {
+        "status": "completed",
+        "reason": "invalid_decision",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "db-main-blank": {
+        "status": "completed",
+        "reason": "invalid_decision",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "db-main-directed": {
+        "status": "completed",
+        "reason": "invalid_decision",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "kube-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-main-blank": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "kube-main-directed": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "trio-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_repositories",
+          "search_items"
+        ]
+      },
+      "trio-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      },
+      "trio-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections"
+        ]
+      },
+      "trio-main-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      }
+    },
+    "pairedDatabaseTotals": {
+      "table": {
+        "correct": 12,
+        "returned": 12,
+        "expected": 24
+      },
+      "column": {
+        "correct": 24,
+        "returned": 24,
+        "expected": 180
+      },
+      "fk": {
+        "correct": 0,
+        "returned": 0,
+        "expected": 18
+      }
+    },
+    "ollamaFK": {
+      "correct": 0,
+      "returned": 0,
+      "expected": 6
+    }
+  },
+  "proseAndRelations": {
+    "trials": [
+      "db-lc-blank",
+      "db-lc-directed",
+      "db-local-blank",
+      "db-local-directed",
+      "db-main-blank",
+      "db-main-directed",
+      "kube-lc-blank",
+      "kube-lc-directed",
+      "kube-main-blank",
+      "kube-main-directed",
+      "trio-lc-blank",
+      "trio-lc-directed",
+      "trio-main-blank",
+      "trio-main-directed"
+    ],
+    "usage": {
+      "turns": 42,
+      "input": 64947,
+      "output": 20380,
+      "usd": 0.09789944,
+      "seconds": 420.015,
+      "writes": 0,
+      "verified": 0,
+      "toolCalls": 27
+    },
+    "catalogCandidates": {
+      "db-lc-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 4
+      },
+      "db-lc-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 5
+      },
+      "db-local-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-local-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 30,
+          "precision": null,
+          "recall": 0.0
+        },
+        "fk": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 3,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      },
+      "db-main-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 3
+      },
+      "db-main-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 3
+      }
+    },
+    "tiers": {
+      "tier100": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 7,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier1000": {
+        "lucene": 8,
+        "graph": 7,
+        "fusion": 8,
+        "rawGraph": 4,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier1495": {
+        "lucene": 7,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 3,
+        "unified": 6,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier500": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 5,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      }
+    },
+    "earthdata": {
+      "trio-lc-directed": {
+        "typed": {
+          "correct": 8,
+          "returned": 8,
+          "expected": 38,
+          "precision": 1.0,
+          "recall": 0.21052631578947367
+        },
+        "other": 0
+      },
+      "trio-main-directed": {
+        "typed": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 38,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "joins": {
+      "sharedLabels": 60,
+      "edges": [
+        70,
+        184,
+        210,
+        184
+      ]
+    },
+    "mountBrowseOk": 8,
+    "prose": {
+      "tier100": {
+        "candidates": 5,
+        "pages": 4,
+        "eligible": 90,
+        "documented": 0
+      },
+      "tier500": {
+        "candidates": 24,
+        "pages": 22,
+        "eligible": 448,
+        "documented": 0
+      },
+      "tier1000": {
+        "candidates": 48,
+        "pages": 42,
+        "eligible": 894,
+        "documented": 0
+      },
+      "tier1495": {
+        "candidates": 71,
+        "pages": 61,
+        "eligible": 1335,
+        "documented": 0,
+        "supported": 64,
+        "reviewPrecision": 0.9014084507042254,
+        "probeHits": 10,
+        "probeCount": 16,
+        "missed": [
+          [
+            "concepts/architecture/garbage-collection.md",
+            "Kubernetes",
+            "uses",
+            "owner references"
+          ],
+          [
+            "concepts/storage/persistent-volumes.md",
+            "Kubernetes",
+            "uses",
+            "volume access modes"
+          ],
+          [
+            "concepts/storage/volumes.md",
+            "FlexVolume",
+            "type",
+            "out-of-tree plugin interface"
+          ],
+          [
+            "concepts/storage/volumes.md",
+            "Kubernetes",
+            "uses",
+            "Pods"
+          ],
+          [
+            "reference/using-api/cel.md",
+            "CEL",
+            "type",
+            "gradually typed language"
+          ],
+          [
+            "tutorials/stateful-application/zookeeper.md",
+            "ZooKeeper",
+            "uses",
+            "Log4j"
+          ]
+        ]
+      },
+      "mount-kubernetes": {
+        "candidates": 5,
+        "pages": 4,
+        "eligible": 90,
+        "documented": 0
+      },
+      "mount-prometheus": {
+        "candidates": 6,
+        "pages": 6,
+        "eligible": 26,
+        "documented": 0
+      },
+      "mount-opentelemetry": {
+        "candidates": 8,
+        "pages": 6,
+        "eligible": 84,
+        "documented": 0
+      },
+      "mount-grafana": {
+        "candidates": 9,
+        "pages": 4,
+        "eligible": 45,
+        "documented": 0
+      }
+    },
+    "modelOutcomes": {
+      "db-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-local-blank": {
+        "status": "completed",
+        "reason": "deadline",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "db-local-directed": {
+        "status": "completed",
+        "reason": "deadline",
+        "tools": [
+          "kb-db-tables"
+        ]
+      },
+      "db-main-blank": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-foreign-keys",
+          "kb-db-column-links",
+          "kb-db-columns"
+        ]
+      },
+      "db-main-directed": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": [
+          "kb-db-foreign-keys",
+          "kb-db-column-links",
+          "kb-db-tables",
+          "kb-db-columns"
+        ]
+      },
+      "kube-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-main-blank": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "kube-main-directed": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "trio-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_repositories",
+          "search_items"
+        ]
+      },
+      "trio-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      },
+      "trio-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections"
+        ]
+      },
+      "trio-main-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      }
+    },
+    "pairedDatabaseTotals": {
+      "table": {
+        "correct": 24,
+        "returned": 24,
+        "expected": 24
+      },
+      "column": {
+        "correct": 150,
+        "returned": 150,
+        "expected": 180
+      },
+      "fk": {
+        "correct": 12,
+        "returned": 12,
+        "expected": 18
+      }
+    },
+    "ollamaFK": {
+      "correct": 0,
+      "returned": 0,
+      "expected": 6
+    }
+  },
+  "coverage": {
+    "trials": [
+      "db-lc-blank",
+      "db-lc-directed",
+      "db-local-blank",
+      "db-local-directed",
+      "db-main-blank",
+      "db-main-directed",
+      "kube-lc-blank",
+      "kube-lc-directed",
+      "kube-main-blank",
+      "kube-main-directed",
+      "trio-lc-blank",
+      "trio-lc-directed",
+      "trio-main-blank",
+      "trio-main-directed"
+    ],
+    "usage": {
+      "turns": 43,
+      "input": 64642,
+      "output": 21313,
+      "usd": 0.09349168,
+      "seconds": 190.998,
+      "writes": 0,
+      "verified": 0,
+      "toolCalls": 32
+    },
+    "catalogCandidates": {
+      "db-lc-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 4
+      },
+      "db-lc-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 5
+      },
+      "db-local-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 3
+      },
+      "db-local-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 3
+      },
+      "db-main-blank": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 4,
+          "expected": 3,
+          "precision": 0.75,
+          "recall": 1.0
+        },
+        "other": 3
+      },
+      "db-main-directed": {
+        "table": {
+          "correct": 4,
+          "returned": 4,
+          "expected": 4,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "column": {
+          "correct": 30,
+          "returned": 30,
+          "expected": 30,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "fk": {
+          "correct": 3,
+          "returned": 3,
+          "expected": 3,
+          "precision": 1.0,
+          "recall": 1.0
+        },
+        "other": 3
+      }
+    },
+    "tiers": {
+      "tier100": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 7,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier1000": {
+        "lucene": 8,
+        "graph": 7,
+        "fusion": 8,
+        "rawGraph": 4,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier1495": {
+        "lucene": 7,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 3,
+        "unified": 6,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      },
+      "tier500": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8,
+        "rawGraph": 5,
+        "unified": 8,
+        "citations": [
+          40,
+          40
+        ],
+        "pending": 0,
+        "browseOk": 2
+      }
+    },
+    "earthdata": {
+      "trio-lc-directed": {
+        "typed": {
+          "correct": 8,
+          "returned": 8,
+          "expected": 38,
+          "precision": 1.0,
+          "recall": 0.21052631578947367
+        },
+        "other": 0
+      },
+      "trio-main-directed": {
+        "typed": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 38,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "joins": {
+      "sharedLabels": 60,
+      "edges": [
+        70,
+        184,
+        210,
+        184
+      ]
+    },
+    "mountBrowseOk": 8,
+    "prose": {
+      "tier100": {
+        "candidates": 14,
+        "pages": 9,
+        "eligible": 90,
+        "documented": 0
+      },
+      "tier500": {
+        "candidates": 77,
+        "pages": 53,
+        "eligible": 448,
+        "documented": 0
+      },
+      "tier1000": {
+        "candidates": 168,
+        "pages": 113,
+        "eligible": 894,
+        "documented": 0
+      },
+      "tier1495": {
+        "candidates": 245,
+        "pages": 172,
+        "eligible": 1335,
+        "documented": 0,
+        "supported": 222,
+        "reviewPrecision": 0.9061224489795918,
+        "probeHits": 14,
+        "probeCount": 16,
+        "missed": [
+          [
+            "concepts/storage/persistent-volumes.md",
+            "Kubernetes",
+            "uses",
+            "volume access modes"
+          ],
+          [
+            "concepts/storage/volumes.md",
+            "Kubernetes",
+            "uses",
+            "Pods"
+          ]
+        ]
+      },
+      "mount-kubernetes": {
+        "candidates": 14,
+        "pages": 9,
+        "eligible": 90,
+        "documented": 0
+      },
+      "mount-prometheus": {
+        "candidates": 9,
+        "pages": 8,
+        "eligible": 26,
+        "documented": 0
+      },
+      "mount-opentelemetry": {
+        "candidates": 27,
+        "pages": 17,
+        "eligible": 84,
+        "documented": 0
+      },
+      "mount-grafana": {
+        "candidates": 22,
+        "pages": 11,
+        "eligible": 45,
+        "documented": 0
+      }
+    },
+    "modelOutcomes": {
+      "db-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-local-blank": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-local-directed": {
+        "status": "completed",
+        "reason": "invalid_decision",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "db-main-directed": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": [
+          "kb-db-tables",
+          "kb-db-columns",
+          "kb-db-foreign-keys",
+          "kb-db-column-links"
+        ]
+      },
+      "kube-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": []
+      },
+      "kube-main-blank": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "kube-main-directed": {
+        "status": "completed",
+        "reason": "partial_extraction",
+        "tools": []
+      },
+      "trio-lc-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_repositories",
+          "search_items"
+        ]
+      },
+      "trio-lc-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      },
+      "trio-main-blank": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections"
+        ]
+      },
+      "trio-main-directed": {
+        "status": "completed",
+        "reason": null,
+        "tools": [
+          "get_collections",
+          "search_items"
+        ]
+      }
+    },
+    "pairedDatabaseTotals": {
+      "table": {
+        "correct": 24,
+        "returned": 24,
+        "expected": 24
+      },
+      "column": {
+        "correct": 180,
+        "returned": 180,
+        "expected": 180
+      },
+      "fk": {
+        "correct": 18,
+        "returned": 19,
+        "expected": 18
+      }
+    },
+    "ollamaFK": {
+      "correct": 6,
+      "returned": 6,
+      "expected": 6
+    }
+  }
+}

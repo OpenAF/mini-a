@@ -2,6 +2,7 @@
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 var WikiStudioJobs = function(config) { this.config = config }
 WikiStudioJobs.terminal = ["completed", "failed", "partial", "recovery-required", "cancelled", "interrupted"]
 WikiStudioJobs.prototype.dir = function(id) { WikiStudio.assert(/^[a-f0-9-]{36}$/.test(id), 400, "invalid_job", "Invalid job ID"); return this.config.home + "/jobs/" + id }
@@ -105,6 +106,7 @@ WikiStudioServer.prototype.startJobs = function() {
               var args = new java.util.ArrayList(); args.add(String(getOpenAFPath()) + "/ojob"); args.add(c.base + "/mini-a-wiki-studio-worker.yaml"); args.add("studiohome=" + c.home); args.add("jobid=" + j.id)
               var builder = new java.lang.ProcessBuilder(args).directory(new java.io.File(c.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
               self.tokenUsage.attach(builder)
+              MiniADiscoveryProfile.exportTo(builder)
               child = builder.start()
               var code = Number(child.waitFor()), final = WikiStudio.json(self.jobs.dir(j.id) + "/job.json")
               if (!final) return // Terminal history may have been removed after worker finalization.

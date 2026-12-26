@@ -95,7 +95,7 @@ const StudioApi = {
     const result = await response.json();
     signal?.throwIfAborted();
     if (!response.ok) { const error = new Error(result.error?.message || "Request failed"); error.details = result.error?.details; error.status = response.status; throw error; }
-    if (method !== "GET") {
+    if (method !== "GET" && !/\/knowledge\/(answer|query|status|gaps)$/.test(path)) {
       const match = /^wikis\/([^/?]+)/.exec(path);
       if (match && !(method === "DELETE" && path === "wikis/" + match[1])) SummaryCache.invalidate(decodeURIComponent(match[1]));
       else if (match) SummaryCache.entries.delete(decodeURIComponent(match[1]));
@@ -281,7 +281,26 @@ function jsonView(value, parent) {
   } catch (_) { view.textContent = JSON.stringify(value, null, 2); view.classList.add("json-fallback"); }
   return view;
 }
-const VIEW_ICONS = { Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
+// Show structured results by default and keep the original JSON available.
+function structuredResult(value, parent) {
+  var format = field(row(parent), "View", ["Rendered", "JSON"], "Rendered")
+  var body = el("div", undefined, parent)
+
+  // Render only the selected format.
+  function display() {
+    body.replaceChildren()
+    if (format.value === "JSON") {
+      el("pre", JSON.stringify(value, null, 2), body).className = "json-view json-fallback"
+    } else {
+      jsonView(value, body)
+    }
+  }
+
+  format.addEventListener("change", display)
+  display()
+}
+
+const VIEW_ICONS = { Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
 // Inline status line; the header message chip keeps the latest non-empty message.
@@ -1271,6 +1290,12 @@ function outcome(parent, result) {
   if (result.dryrun && result.pending_image_extraction?.length) {
     el("p", result.pending_image_extraction.length + " image files will be described by the configured model during import.", parent)
   }
+  if (result.ontology) {
+    var report = result.ontology
+    var label = report.ok ? report.statements + " statements · " + report.changed + " pages updated · " +
+      report.pending + " pending · " + report.skipped + " skipped" : "Check the Wiki index and retry the ontology update."
+    withIcon(el("p", "Ontology · " + label, parent), "ontology")
+  }
   // Summary fields (ok, status, dryrun, discovered, ...) render as one nJSMap table instead of loose lines
   var scalar = Object.entries(result)
                      .filter(([k, v]) => ["string", "number", "boolean"].includes(typeof v) && !/^(?:id|version)$/.test(k))
@@ -1287,14 +1312,22 @@ function outcome(parent, result) {
   technical(result,parent);
 }
 
-async function studioDialog(title, initial, confirmation) {
+async function studioDialog(title, initial, confirmation, danger) {
   const previous = document.activeElement, dialog = el("dialog", undefined, document.body), form = el("form", undefined, dialog);
   form.method = "dialog"; const heading = el("h3", title, form); heading.id = "studio-dialog-title"; dialog.setAttribute("aria-labelledby", heading.id);
+  if (danger) {
+    var warning = el("p", danger.message, form)
+    warning.id = "studio-dialog-warning"
+    dialog.setAttribute("aria-describedby", warning.id)
+    dialog.classList.add("studio-danger")
+  }
   let input;
   if (!confirmation) { const label = el("label", title, form); input = el("input", undefined, label); input.value = initial || ""; input.required = true; }
   const row = el("div", undefined, form); row.className = "row";
   const cancel = withIcon(el("button", "Cancel", row), "cross"); cancel.value = "cancel"; cancel.type = "button"; cancel.onclick = () => dialog.close("cancel");
-  const accept = withIcon(el("button", confirmation ? "Confirm" : "Continue", row), "check"); accept.value = "accept";
+  var accept = withIcon(el("button", danger ? danger.label : confirmation ? "Confirm" : "Continue", row), "check")
+  accept.value = "accept"
+  if (danger) accept.classList.add("danger")
   const result = new Promise(resolve => dialog.addEventListener("close", () => { const value = dialog.returnValue === "accept" ? confirmation ? true : input.value : confirmation ? false : null; dialog.remove(); previous?.focus(); resolve(value); }, { once: true }));
   dialog.showModal(); (input || cancel).focus(); if (input) input.select(); return result;
 }
@@ -1320,6 +1353,14 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
   for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
+  if (wiki.discoveryManaged || wiki.discovery || wiki.investigations) {
+    navButton(nav, "Discovery", () => navigate("Discovery", true, undefined,
+      activeView === "Ontology" && currentOntologyRun() ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
+  }
+  if (wiki.discovery || wiki.ontology) {
+    navButton(nav, "Ontology", () => navigate("Ontology", true, undefined,
+      activeView === "Discovery" && currentOntologyRun() || (wiki.ontology ? "@wiki" : undefined))).dataset.view = "Ontology"
+  }
   StudioIndicators.crumb(wiki.name, wiki.id)
   StudioIndicators.alert(false)
   StudioIndicators.jobs(Array.from(liveJobs.values()))
@@ -1329,6 +1370,10 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
 async function navigate(name, record = true, path, pane) {
   if (navigating || !(await mayLeave())) return;
   navigating=true;
+  // Match the existing navigation lock so a click during the initial page load cannot be lost.
+  var waiting = currentWiki && (currentWiki.discovery || currentWiki.ontology || currentWiki.answers) ?
+    document.querySelectorAll("#wiki-nav button:enabled") : []
+  waiting.forEach(function(control) { control.disabled = true })
   try {
   dirty = false; editing = false; activePage = null; activeView = name;
   const version = ++navigationVersion, wikiId = currentWiki.id, content = document.getElementById("view");
@@ -1359,7 +1404,10 @@ async function navigate(name, record = true, path, pane) {
   if (alerts.summaryListener) entry.listeners.delete(alerts.summaryListener);
   alerts.summaryListener = { host: alerts, update: updateAlerts };
   entry.listeners.add(alerts.summaryListener); updateAlerts();
-  } finally { navigating=false; }
+  } finally {
+    navigating = false
+    waiting.forEach(function(control) { control.disabled = false })
+  }
 }
 window.addEventListener("popstate",safely(async event=>{
   if (!(await mayLeave())) { history.pushState({wikiId:currentWiki?.id,view:activeView,path:activePage?.path},"",location.href); return; }
@@ -1381,6 +1429,16 @@ async function showView(name, content, pane, path) {
     importPanes.set(currentWiki.id, form)
     return sourcesView(form)
   }
+  if (name === "Ontology" && (currentWiki.discovery || currentWiki.ontology)) return ontologyView(content, pane)
+  if (name === "Discovery" && currentWiki.discoveryManaged) {
+    discoveryEditor(currentWiki, content, pane?.startsWith("staged/") ? pane.slice(7) : undefined)
+    if (!currentWiki.discovery && !currentWiki.investigations) return
+  }
+  if (name === "Discovery" && currentWiki.investigations) {
+    investigationQueue(content)
+    if (!currentWiki.discovery) return
+  }
+  if (name === "Discovery" && currentWiki.discovery) return discoveryView(content, false, pane)
   if (name === "Activity") return jobsView(content);
   if (name === "Maintenance") return maintenanceView(content, pane)
   if (name === "Overview" || name === "Health") {
@@ -1452,6 +1510,7 @@ async function showView(name, content, pane, path) {
     var graphEnabled = wiki.graph?.enabled === true
     setting("Knowledge graph", graphEnabled ? "Enabled" : "Disabled", graphEnabled ? "Disable graph" : "Enable graph",
       () => updateRegistration({ graph: { enabled: !graphEnabled } }), "graph")
+    discoverySettings(wiki, content)
     button(content, "Build web command", () => webCommandWizard(wiki.id), "open")
     technical(wiki, content)
     var removal = el("section", undefined, content)
@@ -1462,6 +1521,865 @@ async function showView(name, content, pane, path) {
   }
   if (window.studioToolsView) return window.studioToolsView(name, content);
   el("p", "This feature is unavailable in this build.", content);
+}
+// Explain why Discovery/Ontology tabs are on or off and offer a sample profile download.
+// The profile is an operator file: Studio only produces text for the browser, never writes it.
+var DISCOVERY_ERRORS = {
+  profile_required: "The profile file does not exist or the path is not absolute; check the wikidiscoveryprofile= path for typos.",
+  profile_conflict: "wikidiscoveryprofile and MINIA_DISCOVERY_PROFILE name different files.",
+  profile_parse_error: "The profile is not valid JSON or YAML.",
+  yaml_alias_denied: "YAML anchors and aliases are not allowed in profiles.",
+  scope_denied: "The profile root does not match this wiki, or the file is inside the wiki or has loose permissions.",
+  store_denied: "The store must be an existing canonical directory outside the wiki.",
+  directory_required: "The store or wiki directory does not exist.",
+  unsupported_policy: "The profile has keys Discovery does not support."
+}
+// Keep one draft per mounted editor, including fields only exposed in Advanced.
+function stagedCitation(ref) {
+  var cite = ref.staged
+  if (!cite) return ref.page || ref.source + " / " + ref.tool
+  var range = cite.line === cite.lastLine ? cite.line : cite.line + "–" + cite.lastLine
+  return cite.sourceId + " / " + cite.path + " · " + cite.kind + " " + range + " · " + cite.revision.slice(0, 10) +
+    (cite.parts ? " · " + cite.parts.map(p => p.label).join(", ") : "") + (cite.origin?.git ? " · " + cite.origin.git.commit.slice(0, 12) : "")
+}
+
+// Link only known browser routes. Converted text offsets are not Git source lines.
+function stagedGitLink(parent, cite) {
+  var git = cite?.origin?.git
+  if (!git?.repository || !/^[a-f0-9]{40,64}$/.test(git.commit)) return
+  var host = new URL(git.repository).hostname
+  var route = host === "github.com" ? "/blob/" : host === "gitlab.com" ? "/-/blob/" : ""
+  if (!route) return
+  var anchor = el("a", "View committed file", parent)
+  anchor.href = git.repository.replace(/\.git\/?$/, "") + route + git.commit + "/" +
+    cite.path.split("/").map(encodeURIComponent).join("/") + (cite.kind === "lines" ? "#L" + cite.line : "")
+  anchor.target = "_blank"
+  anchor.rel = "noopener noreferrer"
+}
+
+// Edit the managed profile and optionally open a selection from Import.
+async function discoveryEditor(wiki, host, stagedId) {
+  var panel = el("section", undefined, host)
+  panel.className = "discovery-settings discovery-editor"
+  var title = el("p", "Loading Discovery profile…", panel)
+  var version = navigationVersion
+  var session = StudioApi.mcpSession
+  var active = () => panel.isConnected && wiki === currentWiki && version === navigationVersion && session === StudioApi.mcpSession
+  var request = body => StudioApi.request("wikis/" + encodeURIComponent(wiki.id) + "/discovery/profile", "POST", body)
+  var initial
+  try {
+    initial = await request({ action: "get" })
+  } catch (error) {
+    title.textContent = error.message
+    return
+  }
+  if (!active()) return
+  var draft = structuredClone(initial.profile)
+  title.textContent = (initial.active ? "Active" : "Setup required") + " · " + wiki.name +
+    (initial.last ? " · Last run " + initial.last.runId + " (" + initial.last.status + ")" : " · No runs yet")
+  title.className = "discovery-profile-status"
+  var toggle = el("disclosure", undefined, panel)
+  el("disclosure-toggle", "Configure", toggle)
+  toggle.open = !!stagedId || !initial.active || activeView === "Settings"
+  var form = el("fieldset", undefined, toggle)
+  var general = el("div", undefined, form)
+  el("h4", "General", general)
+  el("p", draft.root + " → " + draft.store + " · Public evidence", general)
+  var sources = el("div", undefined, form)
+  var limits = el("div", undefined, form)
+  var advanced = advancedOptions(form)
+  var publication = check(advanced, "Publish reviewed documented findings as Markdown")
+  publication.onchange = function() {
+    draft.publish = publication.checked
+    sync()
+  }
+  el("p", "Planner, maintenance and other profile settings · YAML or JSON", advanced)
+  var editor = el("textarea", undefined, advanced)
+  editor.setAttribute("aria-label", "Advanced YAML or JSON profile")
+  editor.rows = 14
+  var actions = row(form)
+  var comparison = el("div", undefined, toggle)
+  var status = el("pre", "", toggle)
+  status.setAttribute("role", "status")
+  var pending = false
+
+  // Form changes update the full document. Unapplied source text blocks saves.
+  function sync() {
+    comparison.replaceChildren()
+    editor.value = JSON.stringify(draft, null, 2)
+    status.textContent = ""
+    pending = false
+  }
+  editor.oninput = function() {
+    pending = true
+    status.textContent = "Apply YAML or JSON before saving."
+    publication.disabled = sources.inert = limits.inert = true
+  }
+
+  function bind(parent, label, obj, key, choices, fallback) {
+    var value = obj[key] ?? fallback
+    var input = typeof value === "boolean" ? check(parent, label) : field(parent, label, choices, Array.isArray(value) ? value.join(", ") : value)
+    if (typeof value === "boolean") input.checked = value
+    if (typeof value === "number") {
+      input.type = "number"
+      input.min = "1"
+      input.max = String({ calls: 64, seconds: 300, concurrency: 4, freshSeconds: 31536000 }[key])
+    }
+    input.oninput = function() {
+      if (Array.isArray(value)) {
+        var parts = input.value.split(",").map(s => s.trim()).filter(Boolean)
+        obj[key] = key === "lines" ? parts.map(Number) : parts
+      } else if (typeof value === "boolean") obj[key] = input.checked
+      else obj[key] = typeof value === "number" ? Number(input.value) : input.value
+      sync()
+    }
+    return input
+  }
+
+  var selectedMcp
+
+  // Keep the connection picker separate from the editable profile and the legacy gateway catalog.
+  async function explore(parent, type) {
+    var box = el("section", undefined, parent)
+    box.className = "discovery-settings"
+    el("h4", "Autonomous exploration", box)
+    var grants = el("div", undefined, box)
+    // Keep saved and newly toggled grants in sync without losing the open tool inspector.
+    function showGrants() {
+      grants.replaceChildren()
+      draft.sources.filter(s => s.mcp).forEach(function(source) {
+        var line = row(grants)
+        el("span", source.id + " · " + source.mcp.map(t => t.name + (t.write ? " (automatic write)" : "")).join(", "), line)
+        button(line, "Remove", function() {
+          draft.sources.splice(draft.sources.indexOf(source), 1)
+          render()
+        })
+      })
+    }
+    showGrants()
+    var message = el("p", "Loading available MCP connections…", box)
+    message.setAttribute("role", "status")
+    if (wiki.access !== "rw") {
+      message.textContent = "Open with write access to authorize tools."
+      return
+    }
+    try {
+      var catalog = await request({ action: "catalog" })
+      if (!active() || !box.isConnected) return
+      var items = catalog.items
+
+      // Pass only the catalog index back to the connection picker.
+      items.forEach(function(item, index) {
+        el("option", "MCP · " + item.label, type).value = "mcp-" + index
+      })
+      var consent
+
+      // Allow connection setup even before a compatible model is available.
+      function modelControls() {
+        if (!catalog.models.length) {
+          message.textContent = "Configure OAF_LC_MODEL or OAF_MODEL on the host. Discovery needs a provider with bounded output and usage reports."
+          if (catalog.unavailable.length) el("p", catalog.unavailable.map(m => m.role + " · " + human(m.reason)).join(", "), box)
+          return
+        }
+        var models = catalog.models
+        var saved = models.findIndex(m => m.recipient === draft.exploration?.recipient)
+        var selector = field(box, "Exploration model", models.map(m => m.label))
+        selector.selectedIndex = Math.max(0, saved)
+        consent = check(box, "Share selected wiki excerpts, staged file excerpts, the goal and authorized tool metadata and results with the selected model")
+        consent.checked = saved >= 0
+        var budget = el("div", undefined, box)
+        var prior = draft.exploration || {}
+
+        // Make missing prices and each model's data destination explicit before consent.
+        function showModel() {
+          var model = models[selector.selectedIndex]
+          var rates = model.pricing
+          message.textContent = "Public data only. " + model.label + ". " + (rates ?
+            "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output." :
+            "Cost unknown. Only call, time and token limits apply. Configure pricing to enforce a USD limit.")
+          budget.replaceChildren()
+          if (!consent.checked) return
+          var line = row(budget)
+
+          // Optional ceilings supplement the reserved input and output limits per call.
+          function ceiling(key, label, maximum, step) {
+            var input = field(line, label, null, draft.exploration[key] ?? "")
+            input.type = "number"
+            input.min = key === "tokens" ? "1" : "0"
+            input.max = String(maximum)
+            input.step = step
+            input.oninput = function() {
+              if (input.value === "") delete draft.exploration[key]
+              else draft.exploration[key] = Number(input.value)
+              sync()
+            }
+          }
+          ceiling("tokens", "Run token limit (optional)", 1048576, "1")
+          if (model.role !== "gateway" && (rates || draft.exploration.maxCostUsd !== undefined)) {
+            ceiling("maxCostUsd", "Run cost limit in USD (optional)", 1000000, "0.000001")
+          }
+        }
+        selector.onchange = function() {
+          consent.checked = false
+          delete draft.exploration
+          showModel()
+          sync()
+        }
+        consent.onchange = function() {
+          if (consent.checked) {
+            var model = models[selector.selectedIndex]
+            draft.exploration = { ...prior, recipient: model.recipient }
+            if (model.role === "gateway") {
+              delete draft.exploration.inputTokens
+              delete draft.exploration.outputTokens
+            }
+            draft.calls = Math.max(12, draft.calls)
+            draft.sources.filter(s => s.wiki).forEach(function(s) {
+              s.wiki.semantic = true
+              s.wiki.modelAssistance = "off"
+            })
+          } else delete draft.exploration
+          render()
+        }
+        showModel()
+        if (draft.exploration && saved < 0) el("p", "The saved model or its settings changed. Review the recipient and authorize sharing again.", box)
+      }
+      modelControls()
+      if (!items.length) {
+        el("p", "No MCP connections. Restart Studio with mcp= to add a source.", box)
+        return
+      }
+      var selection = el("p", undefined, box)
+      var controls = row(box)
+      var choice = field(controls, "Existing MCP connection", items.map(item => item.label))
+      var info = el("p", undefined, box)
+      var list = el("div", undefined, box)
+      var settings = el("div", undefined, box)
+      var inspect = button(controls, "Inspect tools", inspectTools, "search")
+      var preferred = items.findIndex(item => item.id === selectedMcp)
+      if (preferred >= 0) choice.selectedIndex = preferred
+      choice.onchange = showConnection
+      showConnection()
+
+      // Route Add source through the same review and approval path as the connection picker.
+      type.openMcp = function(index) {
+        if (choice.selectedIndex !== index) {
+          choice.selectedIndex = index
+          showConnection()
+        }
+        choice.focus()
+        controls.scrollIntoView({ block: "center" })
+        if (!inspect.disabled) inspect.click()
+      }
+
+      // Keep host policy separate from the tool selection saved in the profile.
+      function showConnection() {
+        var item = items[choice.selectedIndex]
+        selectedMcp = item.id
+        selection.textContent = ""
+        settings.replaceChildren()
+        list.replaceChildren()
+        inspect.onclick = safely(inspectTools)
+        inspect.disabled = !item.enabled
+        info.textContent = (item.generated ? "Automatic ID · " : "ID · ") + item.id + ". "
+        if (!item.settings) {
+          info.textContent += item.enabled ? "Using the discovery map from mcp=." :
+            "Unavailable. Check the discovery safeguards, roots and host policy in mcp=."
+          return
+        }
+        var values = item.settings.defaults
+        var savedWrites = values.writes || []
+        var ready = item.enabled && values.reads.length + savedWrites.length > 0
+        if (!ready) info.textContent += "Inspect tools, select permissions, confirm the safeguards and save defaults."
+        if (values.reads.length) info.textContent += " Allowed reads · " + values.reads.join(", ")
+        if (savedWrites.length) info.textContent += " Automatic writes · " + savedWrites.join(", ")
+        inspect.disabled = false
+        var panel = el("disclosure", undefined, settings)
+        el("disclosure-toggle", "Discovery defaults", panel)
+        panel.open = !ready
+        if (!ready) inspect.onclick = safely(reviewTools)
+        el("p", "Only for this wiki in Studio. Verify each condition independently before enabling reads.", panel)
+        var flags = {}
+        var labels = {
+          readOnly: "The account is read-only",
+          publicRelease: "Results may be shared publicly",
+          enforcedLimits: "The server enforces work limits",
+          zeroCost: "Reads incur no charges"
+        }
+        Object.keys(labels).forEach(function(key) {
+          flags[key] = check(panel, labels[key])
+          flags[key].checked = values[key]
+        })
+        var reads = new Set(values.reads)
+        var writes = new Set(savedWrites)
+        var warning = el("p", undefined, panel)
+
+        // Write access replaces the read-only account declaration only for this connection.
+        function showAccess() {
+          flags.readOnly.disabled = writes.size > 0
+          if (writes.size) flags.readOnly.checked = false
+          warning.hidden = !writes.size
+          warning.textContent = "Automatic writes · " + Array.from(writes).join(", ") +
+            ". The model can generate arguments and change external data without asking again. Tools declared read-only by the server can run repeatedly with distinct inputs. Restrict the account accordingly."
+        }
+        showAccess()
+        var actions = row(panel)
+        button(actions, "Review tools", reviewTools, "search")
+        var notice = el("p", undefined, panel)
+        notice.setAttribute("role", "status")
+        var tools = el("div", undefined, panel)
+
+        // Keep the result beside the trigger even when the catalog is longer than the viewport.
+        function report(text, failed) {
+          notice.textContent = text
+          notice.classList.toggle("error", failed === true)
+          notice.scrollIntoView({ block: "nearest" })
+        }
+
+        // Inspecting a connection before approval only lists schemas.
+        async function reviewTools() {
+          if (form.disabled || pending) return
+          panel.open = true
+          form.disabled = true
+          list.replaceChildren()
+          tools.replaceChildren()
+          report("Reading tool schemas from " + item.label + "…")
+          try {
+            var result = await request({ action: "catalog", connection: item.id, review: true })
+            if (!active() || !panel.isConnected) return
+            var eligible = result.items.filter(tool => tool.eligible)
+            var writable = result.items.filter(tool => tool.write)
+            if (!result.items.length) {
+              report(item.label + " advertised no tools.", true)
+            } else if (!eligible.length && !writable.length) {
+              report("No eligible tools on " + item.label + ". Check the host policy and tool schemas.", true)
+            } else {
+              report(eligible.length + " of " + result.items.length + " tools eligible for read-only use. " +
+                (writable.length ? "Automatic writes require separate authorization. " : "") + "Select permissions below, then save defaults.")
+            }
+            result.items.forEach(function(tool) {
+              var option = check(tools, tool.name + (tool.eligible ? "" : " · read unavailable"))
+              option.disabled = !tool.eligible
+              option.checked = tool.eligible && reads.has(tool.name)
+              var write
+              if (tool.write) {
+                write = check(tools, "Allow automatic writes · " + tool.name)
+                write.checked = writes.has(tool.name)
+                write.onchange = function() {
+                  if (write.checked) {
+                    writes.add(tool.name)
+                    reads.delete(tool.name)
+                    option.checked = false
+                  } else writes.delete(tool.name)
+                  showAccess()
+                }
+              }
+              option.onchange = function() {
+                if (option.checked) {
+                  reads.add(tool.name)
+                  writes.delete(tool.name)
+                  if (write) write.checked = false
+                } else reads.delete(tool.name)
+                showAccess()
+              }
+              el("p", tool.description || "No description", tools)
+              var schema = el("disclosure", undefined, tools)
+              el("disclosure-toggle", "Input schema", schema)
+              structuredResult(tool.schema, schema)
+            })
+            reads = new Set(Array.from(reads).filter(name => eligible.some(t => t.name === name)))
+            writes = new Set(Array.from(writes).filter(name => writable.some(t => t.name === name)))
+            showAccess()
+          } catch (error) {
+            if (active() && panel.isConnected) report(item.label + " · " + error.message, true)
+          } finally {
+            form.disabled = false
+          }
+        }
+
+        // Changed authorization invalidates fingerprints in the draft.
+        async function saveDefaults(reset) {
+          if (form.disabled || pending) return
+          var defaults = { reads: reset ? [] : Array.from(reads) }
+          if (!reset && writes.size) defaults.writes = Array.from(writes)
+          Object.keys(flags).forEach(key => defaults[key] = !reset && flags[key].checked)
+          form.disabled = true
+          try {
+            var question = (reset ? "Disable all tools" : "Save Discovery defaults") + " for " + item.label +
+              " on this wiki? Changes apply immediately. Select tools again and save the profile to use them."
+            if (defaults.writes) question += "\nAllow automatic writes without further confirmation using " +
+              defaults.writes.join(", ") + "? Model-generated arguments can permanently change or delete data."
+            if (!await askConfirmation(question) || !active()) return
+            report("Saving defaults…")
+            item.settings = await request({ action: "saveDefaults", connection: item.id, defaults,
+              revision: item.settings.revision, confirm: true, confirmWrites: !!defaults.writes })
+            if (!active() || !panel.isConnected) return
+            if (Object.keys(flags).some(key => values[key] !== defaults[key]) ||
+                JSON.stringify(values.reads) !== JSON.stringify(defaults.reads) ||
+                JSON.stringify(savedWrites) !== JSON.stringify(defaults.writes || [])) {
+              draft.sources = draft.sources.filter(s => !s.mcp || s.id !== item.id)
+              showGrants()
+              sync()
+            }
+            item.enabled = (defaults.readOnly || !!defaults.writes) && defaults.enforcedLimits && defaults.zeroCost && defaults.publicRelease
+            showConnection()
+            selection.textContent = !item.enabled || !defaults.reads.length && !defaults.writes ?
+              "Defaults saved. Tools are disabled." : "Defaults saved. Inspect tools to select tools for this profile."
+            selection.scrollIntoView({ block: "nearest" })
+          } catch (error) {
+            if (active() && panel.isConnected) report(error.message, true)
+          } finally {
+            form.disabled = false
+          }
+        }
+        button(actions, "Save defaults", () => saveDefaults(false))
+        button(actions, "Reset defaults", () => saveDefaults(true))
+      }
+
+      // Pin approved tools to this profile only after inspecting the current schema.
+      async function inspectTools() {
+        if (form.disabled || pending) return
+        var item = items[choice.selectedIndex]
+        form.disabled = true
+        if (settings.firstElementChild) settings.firstElementChild.open = false
+        list.textContent = "Reading tool schemas…"
+        try {
+          var tools = await request({ action: "catalog", connection: item.id })
+          if (!active() || !box.isConnected) return
+          list.replaceChildren()
+          if (!tools.items.length) list.textContent = "This server advertised no tools."
+          var selected = draft.sources.find(s => s.id === item.id && s.mcp)
+          tools.items.forEach(function(tool) {
+            var card = el("section", undefined, list)
+            var allow = check(card, tool.name + (tool.write ? " · automatic write" : tool.approved ? "" : " · unavailable"))
+            allow.disabled = !tool.approved
+            allow.checked = !!selected?.mcp.some(t => t.name === tool.name && t.digest === tool.digest)
+            el("p", tool.description || "No description", card)
+            if (tool.repeatableRead) el("p", "Server declares read-only access. Discovery can generate distinct inputs for repeated calls.", card)
+            var schema = el("disclosure", undefined, card)
+            el("disclosure-toggle", "Input schema", schema)
+            structuredResult(tool.schema, schema)
+            allow.onchange = function() {
+              if (!selected) {
+                selected = { id: item.id, domain: "external", inventory: true, mcp: [] }
+                draft.sources.push(selected)
+              }
+              selected.mcp = selected.mcp.filter(t => t.name !== tool.name)
+              if (allow.checked) {
+                var pin = { name: tool.name, digest: tool.digest }
+                if (tool.write) pin.write = true
+                selected.mcp.push(pin)
+              }
+              if (!selected.mcp.length) {
+                draft.sources.splice(draft.sources.indexOf(selected), 1)
+                selected = undefined
+              }
+              showGrants()
+              sync()
+              selection.textContent = (selected?.mcp.length || 0) + " tools selected on " + item.label +
+                (consent?.checked ? ". Save to activate." : ". Enable sharing before saving.")
+            }
+          })
+        } catch (error) {
+          if (active() && box.isConnected) list.textContent = item.label + " · " + error.message
+        } finally {
+          form.disabled = false
+        }
+      }
+    } catch (error) {
+      if (active()) message.textContent = error.message
+    }
+  }
+
+  // Resolve a retained revision before editing the profile. No origin is contacted.
+  async function stagedPicker(parent, preferred, replacing) {
+    var box = el("section", undefined, parent)
+    box.className = "discovery-settings"
+    var message = el("p", "Loading staged revisions…", box)
+    message.setAttribute("role", "status")
+    var ready = () => active() && box.isConnected
+    button(box, "Cancel", () => box.remove())
+    try {
+      var result = await request({ action: "stagePreview" })
+      if (!ready()) return
+      var items = result.sources.filter(s => !preferred || s.sourceId === preferred)
+      if (!items.length) {
+        message.textContent = preferred ? "This registration is unavailable. Check the source library." : "Stage a source in Import first."
+        return
+      }
+      message.textContent = "Select the files to release as public evidence. Empty filters include the whole eligible collection."
+      var controls = el("fieldset", undefined, box)
+      var choice = field(controls, "Staged revision", items.map(s => s.name + " · " + s.sourceId + " · " + s.revision.slice(0, 8)))
+      var include = field(controls, "Files or folders, comma separated")
+      var exclude = field(controls, "Excluded paths, comma separated")
+      var formats = field(controls, "Extensions, comma separated")
+      var limits = advancedOptions(controls)
+      var values = {}
+      function ceiling(key, label, maximum, initial) {
+        var input = field(limits, label, null, String(initial))
+        input.type = "number"
+        input.min = key === "visionCalls" ? "0" : "1"
+        input.max = String(maximum)
+        values[key] = input
+      }
+      ceiling("maxFiles", "Files", 50, 50)
+      ceiling("maxFileBytes", "Bytes per file (above 8 MiB for Office only)", 33554432, 8388608)
+      ceiling("maxTotalBytes", "Total input bytes", 33554432, 33554432)
+      ceiling("maxExtractedBytes", "Extracted bytes", 4194304, 4194304)
+      ceiling("visionCalls", "Vision calls during preparation", 8, 0)
+      var structured = check(limits, "Read Office documents by sheet, slide or section")
+      var preview = el("div", undefined, box)
+      var sequence = 0
+      controls.oninput = function() {
+        sequence++
+        preview.replaceChildren()
+      }
+      var parts = input => input.value.split(",").map(s => s.trim()).filter(Boolean)
+      button(controls, "Preview evidence", async function() {
+        if (!form.reportValidity()) return
+        var item = items[choice.selectedIndex]
+        var selection = { sourceId: item.sourceId, revision: item.revision, inventory: item.inventory,
+          include: parts(include), exclude: parts(exclude), formats: parts(formats).map(s => s.toLowerCase()) }
+        Object.keys(values).forEach(key => { selection[key] = Number(values[key].value) })
+        selection.structuredOffice = structured.checked
+        if (replacing) selection.previous = replacing.stagedSource
+        var current = ++sequence
+        preview.replaceChildren()
+        message.textContent = "Checking selection…"
+        try {
+          var plan = await request({ action: "stagePreview", selection })
+          if (!ready() || sequence !== current) return
+          message.textContent = plan.files.length + " eligible · " + plan.bytes + " bytes · " + plan.excluded + " excluded · " + plan.deferred.length + " deferred"
+          var selected = []
+          plan.files.forEach(function(file) {
+            var input = check(preview, file.path + " · " + file.size + " bytes")
+            input.checked = true
+            var entry = { input, path: file.path, count: file.partCount }
+            if (file.parts) {
+              technical(file.parts, preview, "Office parts · " + file.parts.length + " of " + file.partCount)
+              entry.ordinals = field(preview, "Part numbers for " + file.path + " (comma separated, blank for all)")
+              input.onchange = function() { entry.ordinals.disabled = !input.checked }
+            }
+            selected.push(entry)
+          })
+          if (plan.deferred.length) technical(plan.deferred, preview, "Deferred files")
+          if (!selected.length) return
+          var retain = replacing && check(preview, "Keep previous selections authorized for history and incremental refresh")
+          var keep = item.adhoc && check(preview, "Keep this ad-hoc source in the library for Discovery")
+          var vision = plan.vision && check(preview, "Send up to " + plan.visionCalls + " images to " + plan.vision.label + " during preparation. Provider charges may apply.")
+          var approve = check(preview, "Allow the selected files as public Discovery evidence" +
+            (draft.exploration ? " and share excerpts with the approved exploration model" : ""))
+          button(preview, "Prepare selected files", async function() {
+            if (form.disabled || !ready()) return
+            var paths = selected.filter(entry => entry.input.checked).map(entry => entry.path)
+            if (!paths.length || !approve.checked || keep && !keep.checked || vision && paths.some(path => /\.(png|jpe?g)$/i.test(path)) && !vision.checked) {
+              message.textContent = "Select files and confirm the applicable permissions."
+              return
+            }
+            form.disabled = true
+            message.textContent = "Preparing evidence…"
+            try {
+              selection.officeParts = {}
+              selected.forEach(function(entry) {
+                if (!entry.input.checked || !entry.ordinals?.value.trim()) return
+                var numbers = parts(entry.ordinals).map(Number)
+                if (!numbers.length || numbers.some(n => !Number.isInteger(n) || n < 1 || n > entry.count)) {
+                  throw new Error("Choose part numbers from 1 to " + entry.count + " for " + entry.path)
+                }
+                selection.officeParts[entry.path] = numbers
+              })
+              var prepared = await request({ action: "stagePrepare", confirm: true, selection: {
+                ...selection, include: paths, keep: !!keep, retainPrevious: !!retain?.checked, recipient: plan.vision?.recipient
+              } })
+              if (!ready() || sequence !== current) return
+              if (replacing) replacing.stagedSource = prepared.stagedSource
+              else {
+                var number = draft.sources.length + 1
+                while (draft.sources.some(s => s.id === "staged-" + number)) number++
+                draft.sources.push({ id: "staged-" + number, domain: "wiki", inventory: true,
+                  publicRelease: true, stagedSource: prepared.stagedSource })
+              }
+              render()
+              sync()
+              status.textContent = prepared.count + (prepared.count === 1 ? " file prepared." : " files prepared.") +
+                (prepared.stagedSource.previous ? " Save the profile, then refresh evidence." : " Validate and save the profile, then start a new run.")
+              technical(prepared.delta, comparison, "Selection changes")
+            } catch (error) {
+              if (ready()) message.textContent = error.message
+            } finally {
+              form.disabled = false
+            }
+          }, "graph")
+        } catch (error) {
+          if (ready() && current === sequence) message.textContent = error.message
+        }
+      }, "search")
+    } catch (error) {
+      if (ready()) message.textContent = error.message
+    }
+  }
+
+
+  // Show only controls relevant to each selected source.
+  function render() {
+    publication.checked = draft.publish === true
+    publication.disabled = sources.inert = limits.inert = false
+    sources.replaceChildren()
+    limits.replaceChildren()
+    el("h4", "Sources", sources)
+    draft.sources.forEach(function(s, i) {
+      if (s.mcp) return
+      var card = el("section", undefined, sources)
+      card.className = "discovery-settings"
+      var bar = row(card)
+      el("strong", s.wiki ? "Current wiki" : s.document ? "Reviewed document" : s.studioImport ? "Studio import" : s.stagedSource ? "Staged source" : "MCP template catalog", bar)
+      button(bar, "Remove", function() {
+        draft.sources.splice(draft.sources.indexOf(s), 1)
+        render()
+      })
+      var fields = row(card)
+      if (typeof s === "string") {
+        var ids = initial.catalogIds || []
+        if (!ids.includes(s)) el("p", "Unavailable catalog ID “" + s + "”. Remove this entry and choose a connection under Add source.", card)
+        if (ids.length) bind(fields, "Catalog ID", draft.sources, i, ids.includes(s) ? ids : [s].concat(ids))
+        return
+      }
+      bind(fields, "Source ID", s, "id")
+      bind(fields, "Domain", s, "domain")
+      if (s.wiki) {
+        var scope = bind(fields, "Scope", s.wiki, "scope", ["all", "folders", "pages"])
+        scope.onchange = render
+        if (s.wiki.scope !== "all") {
+          var included = bind(fields, "Included paths, comma separated", s.wiki, "include", null, [])
+          var browse = el("div", undefined, card)
+          // Navigate only the current folder. Keep manual entry for bulk selections.
+          async function list(path) {
+            var items = await allItems(wikiPath("children?path=" + encodeURIComponent(path)))
+            if (!active() || !browse.isConnected) return
+            browse.replaceChildren()
+            var nav = row(browse)
+            if (path) button(nav, "Up", () => list(path.split("/").slice(0, -1).join("/")))
+            el("strong", "/" + path, nav)
+            items.forEach(function(item) {
+              var folder = item.kind === "folder"
+              if (!folder && s.wiki.scope === "folders") return
+              var line = row(browse)
+              if (folder) button(line, item.name, () => list(item.path), "folder")
+              if (folder === (s.wiki.scope === "folders")) {
+                var select = check(line, item.path)
+                select.checked = (s.wiki.include || []).includes(item.path)
+                select.onchange = function() {
+                  s.wiki.include = (s.wiki.include || []).filter(p => p !== item.path)
+                  if (select.checked) s.wiki.include.push(item.path)
+                  included.value = s.wiki.include.join(", ")
+                  sync()
+                }
+              }
+            })
+          }
+          button(fields, "Browse paths", () => list(""))
+        }
+        bind(fields, "Excluded paths, comma separated", s.wiki, "exclude", null, [])
+        if (!draft.exploration) bind(fields, "Send prose to the operator-approved local model", s.wiki, "modelAssistance", ["off", "on"], "off")
+
+        // Keep evidence checkboxes together below the source fields.
+        var checks = row(card)
+        bind(checks, "Internal links", s.wiki, "links", null, true)
+        bind(checks, "Explicit statements", s.wiki, "statements", null, true)
+        if (!draft.exploration) bind(checks, "Discover topics and Graph V2 concepts", s.wiki, "semantic", null, false)
+      } else if (s.stagedSource) {
+        var grant = s.stagedSource
+        el("p", grant.sourceId + " · " + grant.revision, card)
+        button(card, "Review latest revision", () => stagedPicker(card, grant.sourceId, s))
+      } else if (s.document) {
+        bind(fields, "Absolute server page path", s.document, "path")
+        bind(fields, "SHA-256", s.document, "sha256")
+        bind(fields, "Lineage", s.document, "lineage")
+        bind(fields, "Reviewed lines", s.document, "lines")
+      } else if (s.studioImport) bind(fields, "Registered source ID", s.studioImport, "sourceId")
+    })
+    var add = row(sources)
+    var type = field(add, "Add source", ["Current wiki", "Reviewed document", "Studio import", "Staged source"])
+    ;(initial.catalogIds || []).forEach(function(id) {
+      if (!draft.sources.includes(id)) el("option", "Template catalog · " + id, type).value = "template-" + id
+    })
+    if (wiki.access === "rw") button(add, "Prepare new source", async function() {
+      var container = el("div", undefined, sources)
+      button(container, "Close preparation", () => container.remove())
+      await sourcesView(el("div", undefined, container), function(source) {
+        if (!active() || !container.isConnected) return
+        container.remove()
+        stagedPicker(sources, source.id)
+      })
+    })
+    explore(sources, type)
+    button(add, "Add", function() {
+      if (type.value === "Staged source") return stagedPicker(sources)
+      if (type.value.startsWith("mcp-")) return type.openMcp(Number(type.value.slice(4)))
+      var s = { id: "source-" + (draft.sources.length + 1), domain: "wiki", inventory: true }
+      if (type.selectedIndex === 0) s.wiki = { scope: "all", semantic: !!draft.exploration, modelAssistance: "off" }
+      else if (type.value.startsWith("template-")) s = type.value.slice(9)
+      else {
+        s.publicRelease = true
+        if (type.selectedIndex === 1) s.document = { path: draft.root + "/", sha256: "", lineage: "manual", lines: [] }
+        else s.studioImport = { ...initial.binding, sourceId: "" }
+      }
+      draft.sources.push(s)
+      render()
+    })
+    el("h4", "Execution", limits)
+    var execution = row(limits)
+    bind(execution, "Maximum calls", draft, "calls", null, 4)
+    bind(execution, "Time limit (seconds)", draft, "seconds", null, 30)
+    bind(execution, "Freshness (seconds)", draft, "freshSeconds", null, 86400)
+    bind(execution, "Concurrency", draft, "concurrency", null, 1)
+    bind(limits, "Require approval", draft, "requireApproval", null, false)
+    sync()
+  }
+
+  async function submit(action, format, content) {
+    if (!active() || form.disabled || pending && content === undefined) return
+    var invalid = form.querySelector("input:invalid")
+    if (invalid && content === undefined && action !== "rollback") {
+      invalid.reportValidity()
+      return
+    }
+    form.disabled = true
+    status.textContent = "Checking profile…"
+    try {
+      var saving = action === "save" || action === "rollback"
+      var result = await request({ action: "validate", profile: draft, content, format })
+      if (!active()) return
+      if (content !== undefined) {
+        draft = result.profile
+        render()
+      }
+      comparison.replaceChildren()
+      result.comparison.forEach(function(change) {
+        var line = el("div", undefined, comparison)
+        el("strong", change.field + " · ", line)
+        if ([change.before, change.after].some(value => value !== null && typeof value === "object")) {
+          structuredResult({ Before: change.before, After: change.after }, line)
+        } else {
+          el("span", (JSON.stringify(change.before) ?? "—") + " → " + (JSON.stringify(change.after) ?? "—"), line)
+        }
+      })
+      status.textContent = "Valid · " + (result.changes.length ? "Changed fields · " + result.changes.join(", ") : "No changes")
+      if (format && content === undefined) {
+        var link = document.createElement("a")
+        link.download = "discovery." + format
+        link.href = URL.createObjectURL(new Blob([result.content]))
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      }
+      if (!saving) return
+      var question = (action === "rollback" ? "Restore previous profile" : "Save and activate profile") +
+        "? Changed policies require a new run ID. Existing checkpoints require their original policy."
+      var automatic = result.profile.sources.flatMap(s => (s.mcp || []).filter(t => t.write).map(t => s.id + "/" + t.name))
+      if (automatic.length) question += "\nAutomatic writes without per-call confirmation · " + automatic.join(", ")
+      if (!await askConfirmation(question) || !active()) return
+      await request({ action, profile: draft, revision: initial.revision, confirm: true })
+      if (!active()) return
+      var refreshed = await StudioApi.request(wikiPath())
+      if (active()) await openWiki(refreshed, "Discovery", false)
+    } catch (error) {
+      status.textContent = error.message
+    } finally {
+      form.disabled = false
+    }
+  }
+  button(advanced, "Apply YAML or JSON", () => submit("validate", "yaml", editor.value))
+  var file = field(advanced, "Import YAML or JSON from browser")
+  file.type = "file"
+  file.accept = ".yaml,.yml,.json"
+  file.onchange = async function() {
+    if (file.files.length) await submit("validate", "yaml", await file.files[0].text())
+  }
+  button(actions, "Validate", () => submit("validate"))
+  button(actions, "Download YAML", () => submit("validate", "yaml"))
+  button(actions, "Download JSON", () => submit("validate", "json"))
+  if (wiki.access === "rw") {
+    button(actions, "Save and activate", () => submit("save"), "save")
+    if (initial.rollback) button(actions, "Rollback", () => submit("rollback"))
+  } else el("p", "Open with write access to activate a profile.", actions)
+  render()
+  if (stagedId) stagedPicker(sources, stagedId)
+}
+
+async function discoverySettings(wiki, content) {
+  if (wiki.discoveryManaged) {
+    el("h4", "Discovery & ontology", content)
+    return discoveryEditor(wiki, content)
+  }
+  var section = el("section", undefined, content)
+  section.className = "discovery-settings"
+  withIcon(el("h4", "Discovery & ontology", section), "graph")
+  var status = el("p", "Checking Discovery profile…", section)
+  status.setAttribute("aria-live", "polite")
+  var session
+  try {
+    session = await StudioApi.request("session", "GET", undefined, { silent: true })
+  } catch (error) {
+    status.textContent = "Could not read Discovery status: " + error.message
+    return
+  }
+  if (currentWiki !== wiki) return
+  var profile = session.discoveryProfile || { configured: false }
+
+  // One line per capability, worded for the operator who controls the launch.
+  var lines = []
+  if (wiki.discovery) lines.push("Discovery is active for this wiki.")
+  else if (wiki.discoveryError) lines.push("Discovery profile rejected (" + wiki.discoveryError + "): " + (DISCOVERY_ERRORS[wiki.discoveryError] || "Run discovery.policy from the command line for details."))
+  else if (profile.configured && profile.error) lines.push("Discovery profile unreadable (" + profile.error + "): " + (DISCOVERY_ERRORS[profile.error] || "Check the file.") + (profile.path ? "\nProfile: " + profile.path : ""))
+  else if (profile.configured) lines.push("Discovery is configured for another wiki" + (profile.root ? " (" + profile.root + ")" : "") + ".")
+  else lines.push("Discovery is off: Studio was started without wikidiscoveryprofile= or MINIA_DISCOVERY_PROFILE.")
+  lines.push(wiki.ontology ? "Ontology is on" + (wiki.investigations ? " with investigations." : ".") : "Ontology is off: start Studio with wikiontology=true (add wikidiscoverygaps=review for investigations).")
+  status.textContent = lines[0]
+  lines.slice(1).forEach(text => el("p", text, section))
+  if (wiki.discoveryError || (profile.configured && profile.error)) section.classList.add("discovery-settings-error")
+  if (wiki.discovery) return
+
+  // Sample profile: choose a format and optional store path, then download or copy.
+  var form = row(section)
+  var format = field(form, "Format", ["yaml", "json"], "yaml")
+  var store = field(form, "Store directory (server path, optional)")
+  store.placeholder = "/absolute/path/outside/the/wiki"
+  var output = el("pre", undefined, section)
+  output.className = "discovery-sample"
+  output.hidden = true
+  var note = el("p", undefined, section)
+  note.setAttribute("aria-live", "polite")
+  var last
+  async function load() {
+    var query = "format=" + encodeURIComponent(format.value) + (store.value.trim().length > 0 ? "&store=" + encodeURIComponent(store.value.trim()) : "")
+    last = await StudioApi.wiki("discovery/sample?" + query)
+    output.textContent = last.content
+    output.hidden = false
+    var warnings = (last.warnings || []).map(w => w === "store_placeholder" ? "replace the store placeholder" : w === "owner_root_private" ? "make the wiki root rwx------" : w)
+    note.textContent = "Save it outside the wiki and Studio allowroots" + (warnings.length ? ", " + warnings.join(", ") : "") + ", then restart Studio with:\n" + last.commands[0]
+    return last
+  }
+  var actions = row(section)
+  button(actions, "Preview sample profile", load, "search")
+  button(actions, "Download sample profile", async function() {
+    var sample = await load()
+    var url = URL.createObjectURL(new Blob([sample.content], { type: sample.format === "json" ? "application/json" : "application/yaml" }))
+    var link = el("a", undefined, actions)
+    link.href = url
+    link.download = "discovery-profile." + sample.format
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }, "download")
+  button(actions, "Copy sample profile", async function() {
+    var sample = last || await load()
+    try {
+      await navigator.clipboard.writeText(sample.content)
+      note.textContent = "Sample profile copied. " + note.textContent
+    } catch (_) {
+      note.textContent = "Select the text above and copy it with Command-C / Ctrl-C."
+    }
+  }, "save")
 }
 function renderMarkdown(raw, parent) {
   studioMarkdown(raw, parent, async function(target, wikiLink) {
@@ -1596,8 +2514,13 @@ async function pagesView(content, requestedPath, pane) {
   var search = field(toolbar, "Search pages", undefined, state.query || "")
   search.type = "search"
   var searchModes = ["Index", "Graph", "Combined"]
+  if (currentWiki.answers) searchModes.push("Ask")
   var mode = field(toolbar, "Search mode", searchModes, searchModes.includes(state.mode) ? state.mode : "Index")
   mode.parentElement.classList.add("page-search-mode")
+  var reasoningModes = ["off", "documented", "curated", "both"]
+  var reasoning = field(toolbar, "Ontology reasoning", ["Off", "Documented aliases", "Curated leads", "Both"])
+  reasoning.title = "Only documented steps can support an answer. Curated leads retrieve related passages."
+  reasoning.onchange = searchOptionsChanged
   button(toolbar, "Search", () => searchPages())
   var scope = field(searchTuning.box, "Search in", ["This wiki", "All registered wikis"], state.scope === "All registered wikis" ? state.scope : "This wiki")
   el("p", "All-wiki search examines at most 100 hits per wiki.", searchTuning.box).className = "muted"
@@ -1607,9 +2530,11 @@ async function pagesView(content, requestedPath, pane) {
   function syncModes() {
     var indexOnly = scope.value === "This wiki" && graphOff
     Array.from(mode.options).forEach(function(option) {
-      option.disabled = indexOnly && option.value !== "Index"
+      option.disabled = option.value === "Ask" ? scope.value !== "This wiki" : indexOnly && option.value !== "Index"
     })
-    if (indexOnly || !searchModes.includes(mode.value)) mode.value = "Index"
+    if (mode.selectedOptions[0]?.disabled || !searchModes.includes(mode.value)) mode.value = "Index"
+    reasoning.parentElement.hidden = mode.value !== "Ask" || !currentWiki.ontology
+    search.placeholder = mode.value === "Ask" ? "Ask a question about this wiki" : ""
     mode.title = indexOnly
       ? "Graph is disabled for this wiki in Settings. Index search is available."
       : "Index: full-text search index. Graph: pages linked to matching graph concepts and metadata. Combined: both, merged by rank."
@@ -2004,7 +2929,29 @@ async function pagesView(content, requestedPath, pane) {
   async function searchPages(offset=0){
     const version = ++searchVersion
     Object.assign(state, { query: search.value, scope: scope.value, mode: mode.value, offset })
-    const query=search.value.trim();results.replaceChildren();results.hidden=!query;if(!query)return;
+    const query = search.value.trim()
+    results.replaceChildren()
+    results.hidden = !query
+    if (!query) return
+    if (mode.value === "Ask") content.insertBefore(results, split)
+    else if (results.parentElement !== aside) aside.append(results)
+    if (mode.value === "Ask") {
+      var token = StudioApi.token
+      var wiki = currentWiki
+      el("p", "Checking evidence…", results)
+      try {
+        var params = { question: query }
+        if (wiki.ontology && reasoning.selectedIndex > 0) params.reasoning = reasoningModes[reasoning.selectedIndex]
+        var response = await knowledgeRead("answer", params)
+        if (version !== searchVersion || !results.isConnected || token !== StudioApi.token || currentWiki !== wiki) return
+        results.replaceChildren()
+        if (!response.ok) return el("p", "Unable to check evidence. Verify access and the Wiki index.", results)
+        showWikiAnswer(results, response)
+      } catch (error) {
+        if (version === searchVersion && results.isConnected) results.textContent = "Could not load the answer. Try searching again."
+      }
+      return
+    }
     el("h4","Search results",results);
     var params = new URLSearchParams({ q: query, limit: searchTuning.values().limit, offset: offset, mode: mode.value.toLowerCase() })
     var response = await StudioApi.request((scope.value === "All registered wikis" ? "search" : wikiPath("search")) + "?" + params)
@@ -2039,7 +2986,11 @@ async function pagesView(content, requestedPath, pane) {
   }
   const savedScroll = state.scroll
   await refresh()
-  if (state.query) await searchPages(state.offset)
+  // An Ask refresh guards its own session and may wait on the writer. Leave navigation usable.
+  if (state.query && !searchVersion) {
+    if (mode.value === "Ask") searchPages(state.offset)
+    else await searchPages(state.offset)
+  }
   aside.scrollTop = savedScroll
   aside.onscroll = () => { state.scroll = aside.scrollTop }
   const landing = treeItems().find(item => item.dataset.path === "index.md")
@@ -2189,6 +3140,13 @@ function themedGraphHtml(html) {
 async function graphView(content) {
   var wikiId = currentWiki.id
   button(content, "Back to pages", () => navigate("Pages"), "back")
+  if (currentWiki.discovery) {
+    var evidence = el("div", undefined, content)
+    button(evidence, "Explore discovery evidence", function() {
+      evidence.replaceChildren()
+      discoveryView(evidence, true)
+    }, "graph")
+  }
   var viewer = el("div", undefined, content)
   var status = el("p", "Opening graph…", viewer)
   status.setAttribute("role", "status")
@@ -2625,7 +3583,137 @@ async function jobDetail(id) {
   }
   await refresh();
 }
-async function sourcesView(content) {
+// Review the exact imported page, with no request to its original provider.
+async function reviewImportedEvidence(body, source, grant, back) {
+  var wiki = currentWiki
+  var session = StudioApi.mcpSession
+  var token = StudioApi.token
+  var version = navigationVersion
+  importPanes.delete(wiki.id)
+  body.replaceChildren()
+  var panel = el("section", undefined, body)
+  panel.className = "discovery-panel discovery-review"
+  var active = () => panel.isConnected && currentWiki === wiki && version === navigationVersion &&
+    session === StudioApi.mcpSession && token === StudioApi.token
+  var heading = row(panel)
+  withIcon(el("h4", "Review for Discovery · " + source.name, heading), "pages")
+  button(heading, "Back to sources", back, "back")
+  var status = el("p", "Loading imported pages…", panel)
+  status.setAttribute("role", "status")
+  var base = { sourceId: source.id, revision: source.revision, id: grant.id }
+
+  // The server resolves the page from the completed job on every submission.
+  async function request(params, confirm) {
+    var result = await StudioApi.wiki("discovery/import", "POST", { params: params, confirm: confirm })
+    if (!result.ok) {
+      if (result.error === "revision_conflict") throw new Error("Choose a new run ID for a different review.")
+      if (result.error === "document_changed") throw new Error("The page has changed since import. Review a fresh import.")
+      throw new Error("Check the selected lines, source grant and page size. " + result.error)
+    }
+    return result
+  }
+
+  var inventory
+  try {
+    inventory = await request(base, false)
+  } catch (error) {
+    if (active()) status.textContent = error.message
+    return
+  }
+  if (!active()) return
+  if (!inventory.pages.length) {
+    status.textContent = "No completed import has a retained page receipt for this revision. Import the source first."
+    return
+  }
+  var pages = field(panel, "Imported page", inventory.pages.map(item => item.page))
+  var review = el("div", undefined, panel)
+  var sequence = 0
+
+  // Keep the text as plain, numbered lines. No imported HTML or links are executed.
+  async function loadPage() {
+    var current = ++sequence
+    var item = inventory.pages[pages.selectedIndex]
+    var params = { ...base, ...item }
+    review.replaceChildren()
+    status.textContent = "Checking the imported revision…"
+    try {
+      var doc = await request(params, false)
+      if (!active() || current !== sequence) return
+      status.textContent = "Choose what to share with public Discovery. The imported page stays unchanged."
+      var lines = doc.text.split(/\r?\n/)
+      var columns = el("div", undefined, review)
+      columns.className = "discovery-columns"
+      var original = el("div", undefined, columns)
+      withIcon(el("h4", "Imported text", original), "logo")
+      var preview = el("pre", lines.map((line, i) => (i + doc.firstLine) + "  " + line).join("\n"), original)
+      preview.tabIndex = 0
+      preview.className = "discovery-result"
+      var meta = el("disclosure", undefined, original)
+      el("disclosure-toggle", "Source details", meta)
+      el("p", grant.id + " · Revision " + source.revision + " · SHA-256 " + doc.hash, meta)
+      var selectionPanel = el("div", undefined, columns)
+      withIcon(el("h4", "Documented statements", selectionPanel), "check")
+      el("p", doc.choices.length ? "Select up to " + doc.maxRows + " lines supported by the text." :
+        "No exact statements found. Propose a tentative relationship from a numbered line.", selectionPanel).className = "muted"
+      var choices = doc.choices.map(function(item) {
+        return { line: item.line, box: check(selectionPanel, "Line " + item.line + " · " + lines[item.line - doc.firstLine].trim()) }
+      })
+      var propose = check(selectionPanel, "Add a tentative relationship")
+      var note = row(selectionPanel)
+      note.classList.add("discovery-note")
+      var line = field(note, "Evidence line")
+      var subject = field(note, "Subject")
+      var predicate = field(note, "Relationship", ["mapsTo", "references", "nextStep", "requires", "type", "onFailure", "outcome"])
+      Array.from(predicate.options).forEach(item => item.textContent = item.value.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase())
+      var object = field(note, "Object")
+      note.hidden = true
+      propose.onchange = () => { note.hidden = !propose.checked }
+      var controls = row(review)
+      var reviewer = field(controls, "Reviewer ID")
+      var run = field(controls, "New run ID", null, "import-" + crypto.randomUUID().slice(0, 12))
+      reviewer.placeholder = "Your public reviewer ID"
+      el("p", "Reviewer IDs are self-reported. " + (doc.publish ? "Discovery can publish documented claims in Markdown." :
+        "Markdown publication is off."), review).className = "muted"
+      var save = button(row(review), "Approve for Discovery", async function() {
+        if (save.disabled || !active()) return
+        var selection = { reviewer: reviewer.value.trim(), runId: run.value.trim(), lines: choices.filter(c => c.box.checked).map(c => c.line) }
+        if (propose.checked) selection.note = { line: Number(line.value), subject: subject.value.trim(), predicate: predicate.value, object: object.value.trim() }
+        var ids = [selection.reviewer, selection.runId]
+        if (selection.note) {
+          ids.push(selection.note.subject, selection.note.object)
+          if (!Number.isInteger(selection.note.line) || !lines[selection.note.line - doc.firstLine]?.trim() ||
+              selection.lines.includes(selection.note.line)) throw new Error("Choose a nonempty evidence line outside the selected statements.")
+        }
+        if (ids.some(id => !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) || /^(constructor|prototype)$/i.test(id))) {
+          throw new Error("Use 1–64 letters, digits, underscores or hyphens for IDs, subjects and objects. Start with a letter or digit.")
+        }
+        var count = selection.lines.length + (selection.note ? 1 : 0)
+        if (!count || count > doc.maxRows) {
+          throw new Error("Choose between 1 and " + doc.maxRows + " lines, including any tentative relationship.")
+        }
+        save.disabled = true
+        pages.disabled = true
+        try {
+          if (!await askConfirmation("Approve the selected evidence from " + item.page + " for public Discovery run " + selection.runId + "?")) return
+          if (!active()) return
+          var receipt = await request({ ...params, selection: selection }, true)
+          if (!active()) return
+          await navigate("Discovery", true, undefined, "import/" + receipt.source + "/" + receipt.runId)
+        } finally {
+          save.disabled = false
+          pages.disabled = false
+        }
+      }, "check")
+      save.classList.add("primary")
+    } catch (error) {
+      if (active() && sequence === current) status.textContent = error.message
+    }
+  }
+  pages.onchange = loadPage
+  await loadPage()
+}
+
+async function sourcesView(content, onStaged) {
   const editable = currentWiki.access === "rw"
   content.replaceChildren()
   el("p", editable ? "Add content to " + currentWiki.name + ". Review changes before importing them into your wiki." : "Browse the sources registered for this read-only wiki.", content)
@@ -2661,6 +3749,7 @@ async function sourcesView(content) {
       var actions = el("td", undefined, item)
       if (editable) {
         button(actions, "Preview and import", () => review(source))
+        discoveryAction(actions, source)
         button(actions, "Update source", () => prepare(source))
       }
       button(actions, "Details", function() {
@@ -2674,7 +3763,10 @@ async function sourcesView(content) {
   async function prepare(existing){
     selectPane("Add source")
     body.replaceChildren();el("h4",existing?"Update source: "+existing.name:"1. Choose a source",body);
-    var method = field(body, "Source method", ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"])
+    var methods = ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"]
+    if (studioSession.adapters.repositories?.length) methods.push("Git repository")
+    var method = field(body, "Source method", methods)
+    if (existing?.git && methods.includes("Git repository")) method.value = "Git repository"
     if (existing?.type === "s3") method.value = "S3 bucket"
     if (existing?.type === "s3browse") method.value = "oJob Browse API"
     if (existing?.type === "mcp") method.value = "MCP tool call"
@@ -2773,7 +3865,12 @@ async function sourcesView(content) {
           if (slug.length > 0) payload.filename = slug + ".md"
           return stage(payload)
         }, "download")
-      }else if(method.value==="Local directory / checkout"){
+      } else if (method.value === "Git repository") {
+        var repository = field(inputRow, "Repository", studioSession.adapters.repositories)
+        if (existing?.git?.repository) repository.value = existing.git.repository
+        var ref = field(inputRow, "Branch, tag or commit", null, existing?.git?.ref || "HEAD")
+        submit = button(inputRow, "Prepare revision", () => stage({ type: "repository", repository: repository.value, ref: ref.value.trim() }))
+      } else if (method.value === "Local directory / checkout") {
         const dirs=studioSession.adapters.directory||[];
         if(!dirs.length){el("p","Configure studiosourcedirs to select a trusted local directory or Git checkout.",inputRow);return;}
         const dir=field(inputRow,"Configured directory",dirs.map(d=>d.id)),kind=field(inputRow,"Kind",["directory","git"]);submit=button(inputRow,"Prepare source",()=>stage({type:kind.value,directoryId:dir.value}));
@@ -2783,7 +3880,7 @@ async function sourcesView(content) {
         file.type = "file"
         file.multiple = true
         if (method.value === "Folder") file.setAttribute("webkitdirectory", "")
-        el("p", "Use Markdown, AsciiDoc, plain text, Word, Excel, PowerPoint, RTF, PDF, PNG or JPEG. Office, RTF and PDF text extraction uses the Tika oPack on the Studio server.", panel).className = "muted"
+        el("p", "Use Markdown, AsciiDoc, plain text, structured data (CSV, JSON, NDJSON, SLON, YAML, XML and more), Word, Excel, PowerPoint, RTF, PDF, PNG or JPEG. Office, RTF and PDF text extraction uses the Tika oPack on the Studio server.", panel).className = "muted"
         var inventory = el("p", "No files selected.", panel)
         file.onchange = function() {
           inventory.textContent = file.files.length + " files · " + bytes([...file.files].reduce((n, f) => n + f.size, 0))
@@ -2810,6 +3907,20 @@ async function sourcesView(content) {
     }
     method.onchange=draw;draw();
   }
+  // An import never grants permission to use a source for Discovery.
+  function discoveryAction(actions, source) {
+    if (currentWiki.discoveryManaged && editable) {
+      button(actions, "Explore with Discovery", () => onStaged ? onStaged(source) :
+        navigate("Discovery", true, undefined, "staged/" + source.id), "graph")
+    }
+    if (source.adhoc) return
+    var grants = (currentWiki.discoveryImports || []).filter(g => g.sourceId === source.id)
+    grants.forEach(function(grant) {
+      var title = "Review for Discovery" + (grants.length > 1 ? " · " + grant.id : "")
+      button(actions, title, () => reviewImportedEvidence(body, source, grant, library), "graph")
+    })
+  }
+
   // Removes a source from the library; pages already imported stay in the wiki
   async function removeSource(source){
     const confirmed=await askConfirmation("Delete source "+source.name+" ("+source.id+") from the library? Its staged files and revisions are removed permanently. Pages already imported into the wiki stay unchanged.");
@@ -2819,11 +3930,13 @@ async function sourcesView(content) {
     await library();
   }
   async function review(source){
+    if (onStaged) return onStaged(source)
     const wikiId = currentWiki.id
     body.replaceChildren();el("h4","3. Preview changes · "+source.name,body);
     el("p","Review this source revision before importing. Preview reports engine estimates; application revalidates the current source.",body);
     if (source.adhoc) el("p", "Ad-hoc import: this source is discarded after a successful import and will not appear in the library.", body).className = "muted"
 
+    discoveryAction(row(body), source)
     if (source.remote?.example?.primary) {
       var citation = el("p", "Citation preview ", body)
       var originalLink = el("a", "Open original", citation)
@@ -3139,6 +4252,7 @@ async function sourcesView(content) {
           button(result, "Open " + path, () => navigate("Pages", true, path), "pages")
         }
         button(result, "Inspect activity", () => jobDetail(job.id))
+        if (finished.status === "completed") discoveryAction(result, source)
         if (source.adhoc && finished.status === "completed" && !finished.result?.skipped_model?.length && !finished.result?.skipped_oversized?.length) {
           el("p", "Ad-hoc source discarded after import.", result).className = "muted"
         }
@@ -3167,7 +4281,8 @@ async function sourcesView(content) {
     indexPolicy.addEventListener("change", changed)
     technical(source,body,"Source revision details");
   }
-  await library();
+  if (onStaged) await prepare()
+  else await library()
 }
 async function absorbView(content) {
   el("p", "Absorption uses Mini-A saved plans and recovery journals. Source wikis remain unchanged. A plan may require a model; apply reuses the saved plan.", content);
@@ -4141,4 +5256,1018 @@ async function graphBuildControls(content, dream) {
   resumeOverrides.onchange = refreshSubmitControls
   refreshSubmitControls()
   refresh()
+}
+
+// A draft ID is local until the user confirms a start.
+function newDiscoveryId() {
+  var stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")
+  var suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), n => n.toString(16).padStart(2, "0")).join("")
+  return "run-" + stamp + "-" + suffix
+}
+
+// Use the same scoped list for Discovery, Graph and the single-run Ontology view.
+async function loadDiscoveryRuns(select, preferred, allowDraft, imported) {
+  var token = StudioApi.token
+  var session = StudioApi.mcpSession
+  var result = await knowledgeRead("runs", {}, true)
+  if (!result.ok) throw new Error(result.error)
+  if (!select.isConnected || token !== StudioApi.token || session !== StudioApi.mcpSession) return
+  select.replaceChildren()
+  result.runs.forEach(function(item) {
+    var label = item.runId + " · " + (item.incompleteReason ? "Incomplete" : human(item.status)) + " · " + new Date(item.started).toLocaleString()
+    el("option", label, select).value = item.runId
+  })
+  if (preferred && !result.runs.some(item => item.runId === preferred)) {
+    if (imported && allowDraft) {
+      result.draft = preferred
+    } else {
+      el("option", preferred + " · Unavailable", select).value = preferred
+    }
+  } else if (!result.runs.length && allowDraft && result.control) {
+    result.draft = result.fixedId || newDiscoveryId()
+  }
+  if (result.draft) el("option", "New · " + result.draft, select).value = result.draft
+  if (preferred) select.value = preferred
+  if (!select.options.length) el("option", "No saved runs", select).value = ""
+  select.disabled = !select.value
+  select.dataset.discoveryRun = result.draft ? "draft" : "true"
+  return result
+}
+
+// Keep the selected run independent of the action and its form.
+function discoveryView(content, graphOnly, pane) {
+  var wiki = currentWiki
+  var session = StudioApi.mcpSession
+  var approved = !graphOnly && /^import\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/.exec(pane || "")
+  var panel = el("div", undefined, content)
+  panel.className = "discovery-panel"
+  var toolbar = row(panel)
+  toolbar.classList.add("discovery-toolbar")
+  var sections = row(toolbar)
+  var previous = /^run\/([A-Za-z0-9_-]+)$/.exec(pane || "")
+  var run = field(toolbar, "Run", ["Loading runs…"])
+  run.parentElement.className = "discovery-picker"
+  run.disabled = true
+  var saved
+  var draft
+  var generated
+  var token = StudioApi.token
+  var version = navigationVersion
+  var attached = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
+    version === navigationVersion && token === StudioApi.token
+  var create = button(toolbar, "New run", newRun, "play")
+  var remove = button(toolbar, "Delete run", deleteRun)
+  create.hidden = remove.hidden = true
+  var operations = {
+    preview: ["Preview sources", "search"], start: ["Start discovery", "play"], status: ["Check status", "refresh"],
+    query: ["Search findings", "search"], history: ["Load history", "clock"], policy: ["Check permissions", "lock"],
+    refresh: ["Refresh evidence", "sync"], pause: ["Pause run", "clock"], resume: ["Resume run", "play"],
+    cancel: ["Cancel run", "stop"], redirect: ["Change goal", "edit"], clarify: ["Respond to question", "edit"],
+    correct: ["Save correction", "save"], review: ["Review correction", "check"], export: ["Download results", "download"]
+  }
+  var action = graphOnly ? "query" : "preview"
+  var operation = field(toolbar, "Actions", [""])
+  operation.parentElement.hidden = graphOnly
+  operation.options[0].textContent = "More actions"
+  var groups = {
+    "Run controls": ["start", "pause", "resume", "cancel", "redirect", "refresh"],
+    "Review": ["clarify", "correct", "review"],
+    "Tools": ["policy", "export"]
+  }
+  Object.keys(groups).forEach(function(title) {
+    var group = el("optgroup", undefined, operation)
+    group.label = title
+    groups[title].forEach(name => el("option", operations[name][0], group).value = name)
+  })
+  var form = el("section", undefined, panel)
+  var inputs = el("div", undefined, form)
+  var options = advancedOptions(form)
+  var tuning = row(options)
+  var advanced = field(options, "Additional parameters (JSON)", null, "{}")
+  var actions = row(form)
+  var submit = button(actions, "", () => dispatch(), "search")
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  var live = row(panel)
+  var output = el("div", undefined, panel)
+  var revision
+  var fields = {}
+  var pending = false
+  var picked = approved ? [approved[1]] : null
+  var preview
+  var tabs = {}
+  var sourceList
+  var info = el("p", "", toolbar)
+  info.className = "muted discovery-run-info"
+  info.setAttribute("role", "status")
+  var receipt = el("p", "", toolbar)
+  receipt.className = "discovery-run-info"
+  receipt.setAttribute("role", "status")
+
+  // The host checks eligibility again at dispatch, including expiry of a budget extension.
+  function resumable(item) {
+    return item?.resumable === true && (!item.extend || Date.now() < item.extend.deadline)
+  }
+
+  // Keep the destructive action unavailable for protected or unfinished runs.
+  function runControls() {
+    if (!saved) return
+    var selected = saved.runs.find(item => item.runId === run.value)
+    var reasons = {
+      run_active: "Cancel or finish this run before deleting it.",
+      run_linked: "This run is used by a configured integration or automation.",
+      run_unsettled: "This run has an unsettled reservation.",
+      publication_pending: "Finish publication before deleting this run."
+    }
+    create.hidden = graphOnly || !saved.control || !!saved.fixedId
+    remove.hidden = graphOnly || !saved.control || !selected
+    remove.disabled = !!selected?.blocked
+    info.textContent = !remove.hidden && selected.blocked ? reasons[selected.blocked] : ""
+    if (!run.value) info.textContent = "No saved runs. Start a run in Discovery to explore its findings."
+    run.dataset.discoveryRun = draft ? "draft" : "true"
+    Array.from(operation.options).forEach(function(option) {
+      var name = option.value
+      if (name === "resume") option.disabled = !saved.control || !resumable(selected)
+      else if (name && name !== "policy") option.disabled = name === "start" ? !draft || !saved.control :
+        !selected || name !== "export" && !saved.control
+    })
+    Object.keys(tabs).forEach(function(key) {
+      if (key !== "preview") tabs[key].disabled = !selected
+    })
+    if (graphOnly) submit.disabled = !selected
+    var profile = content.querySelector(".discovery-profile-status")
+    var last = saved.runs[0]
+    if (profile) profile.textContent = "Active · " + wiki.name +
+      (last ? " · Last run " + last.runId + " (" + last.status + ")" : " · No runs yet")
+  }
+
+  // Discard all run-specific form state when changing the selection.
+  function selectRun() {
+    receipt.textContent = ""
+    revision = undefined
+    picked = approved && run.value === approved[2] ? [approved[1]] : null
+    draft = saved.draft && run.value === saved.draft
+    runControls()
+    if (graphOnly || draft || !run.value) {
+      choose(graphOnly ? "query" : "preview")
+      runControls()
+    } else {
+      openView("status")
+    }
+  }
+
+  // Regenerating a draft never dispatches a read or a write.
+  function newRun() {
+    if (pending || !saved?.control) return
+    if (saved.draft) Array.from(run.options).find(item => item.value === saved.draft)?.remove()
+    generated = saved.draft = newDiscoveryId()
+    el("option", "New · " + generated, run).value = generated
+    run.value = generated
+    selectRun()
+  }
+
+  // Confirm the exact checkpoint and reselect from a fresh inventory after deletion.
+  async function deleteRun() {
+    var item = saved?.runs.find(entry => entry.runId === run.value)
+    if (pending || !item || item.blocked) return
+    pending = true
+    var controls = panel.querySelectorAll("button:enabled, select:enabled, input:enabled")
+    controls.forEach(control => control.disabled = true)
+    try {
+      var accepted = await studioDialog("Delete run " + item.runId + " from " + wiki.name + "?", "", true, {
+        label: "Delete run",
+        message: "This permanently deletes findings, corrections and all snapshots for this run. Its ID stays reserved. Merged ontology objects, published pages, import approvals and downloads remain. This cannot be undone."
+      })
+      if (!accepted || !attached()) return
+      receipt.textContent = "Deleting run…"
+      var result = await request("delete", { runId: item.runId, revision: item.revision }, true, true)
+      if (!attached()) return
+      if (!result.ok) throw new Error("Run changed or is protected. Reopen Discovery and check its status.")
+      output.replaceChildren()
+      live.replaceChildren()
+      status.textContent = ""
+      var next = await loadDiscoveryRuns(run, undefined, true)
+      if (!attached()) return
+      saved = next
+      generated = saved.draft
+    } catch (error) {
+      if (attached()) receipt.textContent = result?.deleted ?
+        "Run deleted. Reopen Discovery to reload saved runs." : error.message
+      return
+    } finally {
+      controls.forEach(control => control.disabled = false)
+      pending = false
+    }
+    selectRun()
+    receipt.textContent = "Deleted " + item.runId + "."
+  }
+
+  // Keep the main action and selected tab aligned with the visible form.
+  function showAction(name) {
+    var entry = operations[name]
+    submit.replaceChildren(svgIcon(entry[1]), document.createTextNode(entry[0]))
+    submit.classList.toggle("primary", !["status", "history", "cancel"].includes(name))
+    submit.classList.toggle("danger", name === "cancel")
+    Object.keys(tabs).forEach(key => tabs[key].setAttribute("aria-pressed", String(key === (name === "start" ? "preview" : name))))
+    operation.value = graphOnly || tabs[action] ? "" : action
+  }
+
+  // Any scope change invalidates the displayed estimate and its start shortcut.
+  function clearPreview() {
+    preview = undefined
+    inputs.querySelectorAll(".discovery-estimate").forEach(node => node.remove())
+    output.replaceChildren()
+    status.textContent = ""
+    if (action === "preview") showAction("preview")
+  }
+
+  // Keep model advice separate from the editable goal until the operator chooses to use it.
+  function goalSuggestions(policy) {
+    var models = policy.goalModels
+    var goal = fields.goal
+    var host = el("div", undefined, inputs)
+    var controls = row(host)
+    var model = field(controls, "Goal model", models.map(item => item.label))
+    var suggest = button(controls, "Suggest goal", generate, "tokens")
+    var hint = el("p", "One separate model call shares selected source IDs, kinds, domains, scope, tool names and write permissions. No page content or tool results are sent.", host)
+    hint.className = "muted"
+    var response = el("div", undefined, host)
+    response.setAttribute("role", "status")
+    var generation = 0
+
+    // Invalidate responses even if a source is deselected and immediately reselected.
+    function invalidate() {
+      generation++
+      response.replaceChildren()
+      suggest.disabled = !picked?.length
+    }
+    model.onchange = invalidate
+
+    // A suggestion cannot submit a run, change the exploration model or silently replace a draft.
+    async function generate() {
+      if (pending || suggest.disabled || !picked?.length) return
+      var recipient = models[model.selectedIndex].recipient
+      var ticket = ++generation
+      var current = () => attached() && host.isConnected && generation === ticket && goal === fields.goal
+      suggest.disabled = true
+      response.textContent = "Generating a suggested goal…"
+      try {
+        var result = await request("suggestGoal", { sources: picked.slice(), recipient: recipient }, true)
+        if (!current()) return
+        response.replaceChildren()
+        el("p", result.goal, response)
+        if (policy.sources.some(source => picked.includes(source.id) && source.writes?.length)) {
+          el("p", "Review the goal before starting. A nonblank goal allows approved automatic writes during the run.", response)
+        }
+        var actions = row(response)
+        button(actions, "Use goal", function() {
+          if (!current() || pending) return
+          goal.value = result.goal
+          goal.dispatchEvent(new Event("input", { bubbles: true }))
+          invalidate()
+          goal.focus()
+        }, "check")
+        button(actions, "Dismiss", invalidate, "close")
+        el("span", result.inputTokens + " input · " + result.outputTokens + " output tokens", actions).className = "muted"
+      } catch (error) {
+        if (current()) response.textContent = error.message
+      } finally {
+        if (current()) suggest.disabled = false
+      }
+    }
+    return invalidate
+  }
+
+  // Load only local profile metadata. Contact sources only on explicit preview or start.
+  async function sourcePicker(host) {
+    var token = StudioApi.token
+    var version = navigationVersion
+    var active = () => host.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
+      version === navigationVersion && token === StudioApi.token
+    submit.disabled = true
+    host.textContent = "Checking configured sources…"
+    try {
+      // Share the Studio request queue with the adjacent investigation list for offline reads only.
+      var policy = await knowledgeRead("policy", {}, true)
+      if (!active()) return
+      if (!policy.ok) throw new Error(policy.error)
+      host.replaceChildren()
+      if (!policy.sources.length) {
+        host.textContent = "No sources configured. Add a source to the Discovery profile and reopen this wiki."
+        return
+      }
+      runControls()
+      if (action === "start" && !policy.control) {
+        host.textContent = "Discovery is read-only. Choose Sources to preview access."
+        return
+      }
+      var boxes = []
+      var invalidateGoal = policy.goalModels?.length ? goalSuggestions(policy) : null
+
+      // Keep the goal label consistent with the currently selected tool permissions.
+      function updateSelection() {
+        picked = boxes.filter(b => b.checked).map(b => b.value)
+        if (invalidateGoal) invalidateGoal()
+        var writes = policy.sources.some(source => picked.includes(source.id) && source.writes?.length)
+        fields.goal.parentElement.firstChild.nodeValue = writes ? "Goal (required for automatic writes)" : "Goal (optional)"
+        submit.disabled = !picked.length
+        if (!picked.length) status.textContent = "Choose a source to continue."
+      }
+
+      policy.sources.forEach(function(source) {
+        var entry = el("div", undefined, host)
+        var box = check(entry, source.id)
+        box.value = source.id
+        box.checked = picked === null || picked.includes(source.id)
+        boxes.push(box)
+        var kind = source.stagedSource ? "Staged source · " + source.stagedSource : source.wiki ? "Current wiki · " + source.wiki.scope : source.importSource ? "Studio import · " + source.importSource : source.document ? "Document" : "MCP"
+        el("span", kind + " · " + source.domain, entry).className = "muted"
+        if (source.writes?.length) el("p", "Automatic writes · " + source.writes.join(", ") + ". These tools are skipped when the goal is blank.", entry)
+        if (source.restriction) el("span", human(source.restriction), entry).className = "badge"
+        box.onchange = function() {
+          clearPreview()
+          updateSelection()
+        }
+      })
+      updateSelection()
+    } catch (error) {
+      if (active()) host.textContent = "Cannot read the Discovery profile. Reopen Sources to retry. " + error.message
+    }
+  }
+
+  // Group advanced selectors separately from the question and graph layer.
+  function configure() {
+    preview = undefined
+    inputs.replaceChildren()
+    tuning.replaceChildren()
+    options.open = false
+    advanced.value = "{}"
+    fields = {}
+    sourceList = undefined
+    form.hidden = false
+    submit.disabled = false
+    status.className = ""
+    status.textContent = ""
+    output.replaceChildren()
+    showAction(action)
+    if (["preview", "start"].includes(action)) {
+      el("h4", "Choose sources", inputs)
+      el("p", action === "preview" ? "Find relationships and check their evidence. Preview lists available reads without running tools or changing the wiki." :
+        "Start a new run with the selected sources.", inputs).className = "muted"
+      if (draft && !saved.fixedId && (!approved || approved[2] !== saved.draft)) {
+        var custom = field(tuning, "Custom run ID", null, saved.draft === generated ? "" : saved.draft)
+        custom.placeholder = generated
+        custom.maxLength = 64
+        custom.oninput = function() {
+          var id = custom.value.trim() || generated
+          var option = run.selectedOptions[0]
+          if (saved.runs.some(item => item.runId === id) || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id) || /^(constructor|prototype)$/i.test(id)) {
+            custom.setCustomValidity("Use a new ID of up to 64 letters, numbers, underscores or hyphens, starting with a letter or number.")
+            return
+          }
+          custom.setCustomValidity("")
+          saved.draft = option.value = id
+          option.textContent = "New · " + id
+        }
+      }
+      sourceList = el("div", undefined, inputs)
+      sourceList.className = "discovery-sources"
+      sourcePicker(sourceList)
+    }
+    if (run.value && !draft) {
+      var selectedId = field(tuning, "Selected run ID", null, run.value)
+      selectedId.readOnly = true
+      selectedId.onfocus = () => selectedId.select()
+    }
+    var main = row(inputs)
+    if (action === "refresh") fields.sources = field(main, "Source IDs (comma separated)")
+    if (["preview", "start", "refresh", "redirect", "clarify"].includes(action)) {
+      fields.goal = field(main, action === "clarify" ? "Additional context" : "Goal" + (action === "redirect" ? "" : " (optional)"))
+      fields.goal.placeholder = "For example, trace invoice failures"
+      if (action === "preview") fields.goal.oninput = clearPreview
+    }
+    if (["preview", "start", "refresh"].includes(action)) fields.introduction = field(tuning, "Introduction (local ranking only)")
+    if (action === "clarify") {
+      fields.defer = field(main, "Question", ["Answer", "Defer"])
+      fields.goal.placeholder = "Supply the missing context"
+      fields.defer.onchange = function() {
+        fields.goal.parentElement.hidden = fields.defer.value === "Defer"
+      }
+    }
+    if (["policy", "preview", "start", "redirect", "refresh"].includes(action) ||
+        action === "resume" && !saved.runs.find(item => item.runId === run.value)?.extend) {
+      fields.calls = field(action === "policy" ? main : tuning, "Maximum calls")
+      fields.calls.placeholder = "Profile limit"
+    }
+    if (action === "resume") {
+      var selected = saved.runs.find(item => item.runId === run.value)
+      if (selected?.extend) {
+        var extension = selected.extend
+        fields.calls = field(main, "New maximum calls", null, extension.minimum)
+        fields.calls.type = "number"
+        fields.calls.required = true
+        fields.calls.min = extension.minimum
+        fields.calls.max = extension.maximum
+        el("p", "Increase the call limit to continue before " + new Date(extension.deadline).toLocaleTimeString() +
+          ". Profile maximum · " + extension.maximum, inputs)
+      } else fields.approval = field(main, "Approval ID (when required)")
+    }
+    if (action === "refresh") fields.incremental = field(main, "Refresh mode", ["Full", "Reuse current revisions"])
+    if (action === "query") {
+      fields.question = field(main, "Question")
+      fields.question.placeholder = "What does invoice map to?"
+      fields.layer = field(main, "Graph layer", ["all", "conceptual", "technical", "functional", "cross-source", "evidence", "uncertainty"])
+      var labels = ["All findings", "Concepts", "Technical", "Workflows", "Across sources", "Evidence", "Uncertain claims"]
+      Array.from(fields.layer.options).forEach((option, i) => option.textContent = labels[i])
+      fields.evidence = field(tuning, "Observation ID")
+      fields.predicate = field(tuning, "Predicate")
+      if (!graphOnly) fields.workflow = field(tuning, "Workflow starting step")
+      fields.domain = field(tuning, "Domain")
+      fields.source = field(tuning, "Source")
+      fields.subject = field(tuning, "Subject")
+      fields.asOf = field(tuning, "As of (epoch ms)")
+    }
+    if (["correct", "review"].includes(action)) {
+      fields.claim = field(main, "Claim ID")
+      fields.reviewer = field(main, "Reviewer")
+      fields.revision = field(tuning, "Review revision from history", null, revision || "")
+      if (action === "correct") fields.value = field(main, "Corrected identifier")
+      else fields.decision = field(main, "Decision", ["sustained", "dismissed"])
+    }
+    if (action === "export") {
+      fields.format = field(main, "Format", ["json", "markdown", "graph", "jsonld", "rdf", "turtle"])
+      var formats = ["JSON", "Markdown", "Graph (JSON)", "JSON-LD", "RDF (N-Triples)", "Turtle"]
+      Array.from(fields.format.options).forEach((option, i) => option.textContent = formats[i])
+      el("p", "Download documented findings to this device. Saved files remain available after access changes.", inputs).className = "muted"
+    }
+    form.classList.toggle("discovery-compact", ["status", "history"].includes(action))
+  }
+
+  // Follow one directed edge at a time through the same scoped query endpoint.
+  function follow(claim, time) {
+    choose("query")
+    options.open = true
+    fields.domain.value = claim.targetDomain || claim.domain
+    fields.source.value = claim.targetSource || claim.source
+    fields.subject.value = claim.object
+    if (typeof time === "number") fields.asOf.value = String(time)
+    dispatch()
+  }
+
+  // Match Studio's collapsible technical rows without exposing raw IDs by default.
+  function disclosure(parent, label) {
+    var box = el("disclosure", undefined, parent)
+    el("disclosure-toggle", label, box)
+    return box
+  }
+
+  // Show eligibility next to the exact source the user selected.
+  function renderPreview(result) {
+    if (action === "policy") {
+      el("h4", "Up to " + result.maxCalls + " reads · " + result.seconds + " seconds · " + (result.control ? "Controls enabled" : "Read only"), output)
+      if (result.exploration) el("p", "Exploration model · " + result.exploration, output)
+      result.sources.forEach(function(source) {
+        var scope = source.tools ? source.tools.join(", ") : source.wiki ? "Wiki pages" : source.templates + " configured templates"
+        el("p", source.id + " · " + source.domain + " · " + (source.restriction || scope), output)
+      })
+      return
+    }
+    preview = result
+    Array.from(sourceList.children).forEach(function(entry) {
+      var id = entry.querySelector("input").value
+      var inventory = result.inventory.find(item => item.source === id)
+      if (!inventory) return
+      var skipped = result.skipped.find(item => item.source === id)
+      var label = skipped ? human(skipped.reason) : inventory.eligible + " eligible of " + inventory.inspected + " inspected"
+      var count = el("span", label, entry)
+      count.className = "badge discovery-estimate"
+      if (inventory.eligible) count.dataset.state = "completed"
+    })
+    var report = el("div", undefined, inputs)
+    report.className = "discovery-estimate"
+    result.inventory.filter(item => item.files).forEach(function(item) {
+      el("p", item.source + " · " + item.files.length + " files · revision " + item.revision.slice(0, 10), report)
+      if (item.currentRevision !== item.revision) el("p", "A newer revision is available. Review it in Configure.", report)
+      technical(item.files, report, "Selected files")
+    })
+    result.inventory.filter(item => item.methods).forEach(function(item) {
+      if (item.methods.includes("adaptive")) {
+        if (item.omitted.goal_required) {
+          el("p", item.source + " · Skipped without a goal · " + item.writes.join(", "), report)
+          if (!item.eligible) return
+        }
+        el("p", item.source + " · " + item.eligible + (item.eligible === 1 ? " authorized tool" : " authorized tools"), report)
+        if (item.omitted.read_only_goal) el("p", "Skipped for read-only goal · " + item.omitted.read_only_goal, report)
+        var granted = (item.writes || []).filter(name => result.eligible.includes(item.source + "/" + name))
+        if (granted.length) el("p", "Automatic writes · " + granted.join(", "), report)
+        return
+      }
+      el("p", item.pages + " eligible pages · " + item.excluded + " excluded · " + item.batches + " batches · " + item.methods.join(", "), report)
+    })
+    if (result.goalRequired) {
+      el("p", "Enter a goal and preview again. All available tools have automatic write access. For blank-goal discovery, select a read-only tool or add eligible wiki pages.", report).className = "error"
+    } else if (!result.eligible.length) {
+      el("p", "No approved reads. Check source permissions or review the imported page for this run.", report)
+    } else {
+      var total = result.maxCalls + (result.maxCalls === 1 ? " call" : " calls")
+      var publication = result.publish ? "Documented findings may be published to the wiki." : "Markdown publication is off."
+      el("p", "Up to " + total + " · " + result.seconds + " seconds. " + (result.control ? publication : "Read only."), report)
+      if (result.control && draft) {
+        showAction("start")
+        if (result.requireApproval) el("p", "This run pauses for approval before reading.", report)
+      } else if (result.control) {
+        el("p", "Choose New run to start separately, or Refresh evidence to update the selected run.", report)
+      }
+    }
+    if (result.modelRole) {
+      el("p", result.exploration + " · Up to " + result.maxModelCalls + " model calls · " + result.maxTokens +
+        " reserved tokens · " + (result.maxCostUsd === null ? "Cost unknown" : "Up to USD " + result.maxCostUsd), report)
+    }
+    var tools = disclosure(report, "Available reads and exclusions")
+    result.eligible.forEach(name => el("div", name, tools))
+    result.inventory.forEach(function(item) {
+      Object.keys(item.omitted).forEach(reason => el("div", item.source + " · " + human(reason) + " · " + item.omitted[reason], tools))
+    })
+    result.skipped.forEach(item => el("div", item.source + " · " + human(item.reason), tools))
+  }
+
+  // Keep the outcome and the next step visible before operational details.
+  function renderRun(result) {
+    var counts = result.counts || {}
+    var header = row(output)
+    var issue = result.incompleteReason
+    var badge = withIcon(el("span", issue ? "Incomplete" : human(result.status), header), issue ? STATE_ICONS.failed : STATE_ICONS[result.status] || "clock")
+    badge.className = "badge"
+    badge.dataset.state = issue ? "failed" : result.status
+    if (issue) {
+      var tips = {
+        unapproved: "The model chose a tool outside the current list. Review the selected tools or try another model.",
+        invalid_arguments: "The model supplied arguments the tool cannot accept. Review the tool schema or narrow the goal.",
+        duplicate_call: "The model repeated a previous request. Try a more specific goal.",
+        invalid_decision: "The model returned an invalid decision. Try another model.",
+        response_limit: "A reply exceeded the size limit and was discarded. Narrow the goal to fewer items or fields, or request smaller pages.",
+        claims_rejected: "No proposed relationships passed validation. Review the rejection reasons before reprocessing.",
+        missing_explanation: "The model returned no findings and gave no explanation. Try reprocessing the saved evidence.",
+        mcp_read_only: "The server rejected a write. Use a read-only goal and review the selected tools.",
+        mcp_tool_error: "The tool reported an error. Check its inputs and server permissions."
+      }
+      el("p", tips[issue] || "Exploration stopped · " + human(issue) + ". Review the failed rounds below.", output).className = "error"
+    }
+    if (result.reason === "no_safe_tools" && result.exploration) {
+      el("p", "No eligible pages or tools were scheduled. Choose New run and preview the sources. Tools with automatic write access require a goal.", output)
+    }
+    if (result.reason === "unchanged") {
+      el("span", "Sources unchanged · No new investigative calls", header)
+      button(output, "Open ontology", () => navigate("Ontology", true, undefined, result.runId), "ontology")
+      return
+    }
+    var scope = result.sources ? result.sources.join(", ") : "All configured sources"
+    el("span", scope + " · " + result.explored + " explored · " + result.reused + " reused · " + result.eligible + " eligible", header)
+    var metrics = el("div", undefined, output)
+    metrics.className = "metrics discovery-metrics"
+    ;[[counts.documented || 0, "Documented"], [counts.candidate || 0, "Tentative"],
+      [counts.disputed || 0, "Disputed"], [result.calls + " / " + result.limit, "Calls used"]].forEach(function(item) {
+      var card = el("section", undefined, metrics)
+      el("strong", item[0], card)
+      el("span", item[1], card)
+    })
+    if (result.conflict) el("p", "Publication conflict. Review history and preserve local edits.", output).className = "error"
+    if (result.uncertain) el("p", "Unsettled reservation. Check status before resuming.", output)
+    if (result.passageCoverage) {
+      var scan = result.passageCoverage
+      el("p", "RFC scan · " + scan.examined + " of " + scan.total + " passages examined · " +
+        scan.windows + " windows · " + scan.excluded + " excluded · " + scan.modelExamined +
+        " examined by the model" + (scan.complete ? "" : " · Incomplete scan"), output)
+    }
+    if (result.exploration) {
+      var details = result.exploration
+      if (details.consolidation) {
+        var phase = details.consolidation
+        el("p", (phase.reprocess ? "Reprocessing" : "Consolidation") + " · " + phase.cursor + " of " +
+          phase.total + " excerpts reviewed · " + phase.batches + (phase.batches === 1 ? " batch" : " batches") + " this generation", output)
+      }
+      if (details.claims) {
+        var claims = details.claims
+        el("p", "Claims · " + claims.proposed + " proposed · " + claims.accepted + " accepted · " + claims.rejected + " rejected", output)
+        Object.keys(claims.reasons).forEach(function(reason) {
+          el("p", human(reason) + " · " + claims.reasons[reason], output).className = "muted"
+        })
+      }
+      ;(details.calls || []).filter(call => call.error === "response_limit" && call.maxResponseBytes).forEach(function(call) {
+        el("p", call.source + "/" + call.name + " · Discarded " + call.receivedBytes.toLocaleString() +
+          " bytes · Per-call limit " + call.maxResponseBytes.toLocaleString() + " bytes", output)
+      })
+      el("p", details.inspected + " of " + details.samples + " excerpts examined · " + result.modelCalls +
+        " model calls" + (details.truncated ? " · Source sampling was truncated" : ""), output)
+      var coverage = details.sampleCoverage
+      if (coverage && details.samples) {
+        var progress = coverage.complete ? "All saved excerpts examined" : coverage.remaining + " saved excerpts left"
+        if (coverage.pendingReview && coverage.complete) progress += " · More extraction pending"
+        if (coverage.pendingReview) progress += " · " + coverage.refreshesLeft + " refreshes available"
+        el("p", progress, output)
+      }
+      if (details.gap) el("p", "Open question · " + details.gap, output)
+    }
+    if (result.gap) {
+      var gap = el("div", undefined, output)
+      gap.className = "discovery-gap"
+      var label = result.exploration ? "Evidence gaps" : "Question " + result.gap.status
+      var reasons = result.gap.reasons.filter(reason => reason !== "unresolved").map(reason => human(reason))
+      if (reasons.length) label += " · " + reasons.join(", ")
+      withIcon(el("strong", label, gap), "info")
+      if (result.questions) result.questions.forEach(q => el("span", q, gap))
+      if (!result.exploration && result.gap.status === "pending") button(gap, "Answer or defer", () => choose("clarify"), "edit")
+    } else if (result.questions) {
+      result.questions.forEach(q => el("p", q, output))
+    }
+    var next = row(output)
+    if (result.exploration?.canReprocess && saved.control && !graphOnly) {
+      button(next, "Reprocess saved evidence", () => dispatch(result.revision), "refresh")
+    }
+    if (result.approval) {
+      el("span", "Awaiting approval for " + result.requested.join(", "), next)
+      button(next, "Review and resume", function() {
+        choose("resume")
+        fields.approval.value = result.approval
+        dispatch()
+      }, "check").classList.add("primary")
+    } else if (result.status === "paused" || result.status === "completed" &&
+        resumable(saved.runs.find(item => item.runId === result.runId))) {
+      button(next, "Resume run", () => choose("resume"), "play")
+    } else if (result.status === "completed" && saved.control && !graphOnly) {
+      el("p", issue ? "Review any external changes before starting a new run." :
+        "This run is complete. Choose Refresh evidence to check for changes or New run to investigate another goal.", next)
+    }
+    if (result.observations) {
+      button(next, "Open ontology", () => navigate("Ontology", true, undefined, result.runId), "ontology")
+      button(next, "View evidence", () => openView("query", "evidence"), "graph").classList.add("primary")
+      if (counts.candidate || counts.disputed || counts.stale) button(next, "Review uncertainty", () => openView("query", "uncertainty"), "search")
+    }
+    var usage = disclosure(output, "Run details and usage")
+    el("p", human(result.reason || result.status) + " · " + result.failures + " failures · " + result.observations + " observations", usage)
+    if (typeof result.verified === "number") el("p", result.verified + " documented at completion · " + result.remaining + " remaining", usage)
+    el("p", (counts.stale || 0) + " stale · freshness window " + result.freshnessSeconds + " s", usage)
+    if (result.budget) el("p", result.budget.received + " bytes received · " + result.budget.workload +
+      " workload units · " + (result.callsPerFact === null ? "No current verified facts" : result.callsPerFact.toFixed(2) + " calls per current fact"), usage)
+    if (result.budget?.role) {
+      var used = result.budget
+      el("p", "Model · " + used.role + " · " + used.childTokens + " tokens reserved · " +
+        (used.inputTokens === undefined ? "Usage unavailable" : used.inputTokens + " input · " + used.outputTokens + " output") +
+        (used.childCost === null ? " · Cost unknown" : " · USD " + used.childCost + " reserved") +
+        (used.estimatedCostUsd === undefined ? "" : " · Estimated USD " + used.estimatedCostUsd), usage)
+    }
+    if (result.planning) el("p", "Planning · " + result.planning.status + " · " + result.planning.reserved + " tokens reserved", usage)
+    if (result.skipped) result.skipped.forEach(item => el("p", item.source + " · " + human(item.reason), usage))
+    // Reused files have no new investigation round.
+    if (result.reusedPartial?.length) {
+      result.reusedPartial.forEach(function(item) {
+        el("p", item.source + "/" + item.file + " · partial coverage from a previous run", output)
+      })
+    }
+    if (result.rounds?.length) {
+      var rounds = disclosure(output, "Investigations and provisional gains")
+      result.rounds.forEach(function(r) {
+        el("p", r.source + "/" + (r.file || r.tool) + (r.truncated ? " · partial coverage" : "") + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed · " + human(r.error || "unavailable")), rounds)
+      })
+    }
+  }
+
+  // Keep the machine-readable receipt alongside the evidence trail.
+  function render(result, params) {
+    if (result.revision) revision = result.revision
+    if (result.sources && typeof result.maxCalls === "number") renderPreview(result)
+    if (typeof result.calls === "number") renderRun(result)
+    if (result.steps) result.steps.forEach(function(step) {
+      el("h3", step.subject, output)
+      step.relations.forEach(r => el("p", r.predicate + " → " + r.value + " [" + r.evidence.join(", ") + "]", output))
+    })
+    if (result.intervals) {
+      el("p", "Review revision " + result.revision, disclosure(output, "Revision details"))
+      result.intervals.forEach(function(v) {
+        var stats = v.claimDiagnostics
+        el("p", new Date(v.generation).toISOString() + " → " + (v.until ? new Date(v.until).toISOString() : "current") +
+          (stats ? " · " + stats.accepted + " accepted · " + stats.rejected + " rejected" : ""), output)
+      })
+      result.corrections.forEach(function(c) {
+        var author = c.author + (c.authorBound ? " (bound)" : " (self-reported)")
+        var reviewer = c.reviewer ? " by " + c.reviewer + (c.reviewerBound ? " (bound)" : " (self-reported)") : ""
+        el("p", author + " · " + c.claim + " → " + c.value + " · " + c.status + reviewer, output)
+      })
+    }
+    if (result.claims && result.claims.length === 0) el("p", "No matching claims.", output)
+    if (result.claims) result.claims.forEach(function(c) {
+      var edge = disclosure(output, "")
+      edge.classList.add("discovery-edge")
+      edge.open = params.layer === "evidence" || !!(fromOntology && fromOntology[2] === c.id)
+      var title = edge.firstElementChild
+      var label = el("span", c.subjectLabel || c.subject, title)
+      var relation = c.predicate.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
+      el("strong", " " + relation + " ", label)
+      label.append(document.createTextNode(c.objectLabel || c.object))
+      var state = el("span", c.state === "candidate" ? "Tentative" : human(c.state), title)
+      state.className = "badge"
+      state.dataset.state = c.state === "documented" ? "completed" : "running"
+      var target = c.targetSource ? " → " + c.targetDomain + " / " + c.targetSource : ""
+      var body = el("div", undefined, edge)
+      el("p", c.domain + " / " + c.source + target + " · " + new Date(c.observed).toLocaleString(), body).className = "muted"
+      if (c.reason) el("p", human(c.reason), body)
+      if (c.kind) el("p", human(c.kind) + " · Confidence " + Math.round(c.confidence * 100) + "%", body)
+      var ids = disclosure(body, "Evidence details")
+      el("p", "Claim " + c.id, ids)
+      el("p", "Predicate " + c.predicate, ids)
+      el("p", "Evidence " + c.evidence.join(", "), ids)
+      if (c.counterevidence?.length) el("p", "Counterevidence " + c.counterevidence.join(", "), ids)
+      var links = row(body)
+      ;(result.evidence || []).filter(o => c.evidence.includes(o.id))
+        .forEach(function(o) {
+          var citation = o.source + " / " + o.tool + (o.lineage ? " · " + o.lineage : "")
+          if (o.excerpt) el("pre", o.excerpt, body)
+          if (o.witness) {
+            el("strong", stagedCitation(o.witness), body)
+            stagedGitLink(links, o.witness.staged)
+            el("pre", o.witness.excerpt, body)
+          }
+          if (o.passage) {
+            citation = o.page + " · Line " + o.line + " · " + o.revision.slice(0, 10)
+            button(links, "Open " + o.page, () => navigate("Pages", true, o.page), "pages")
+            el("p", "Passage " + o.passage.passageId, ids)
+            var excerpt = el("pre", "", body)
+            excerpt.className = "discovery-citation"
+            button(links, "Show line " + o.line, async function() {
+              var page = await StudioApi.wiki("page?path=" + encodeURIComponent(o.page))
+              if (!excerpt.isConnected || currentWiki !== wiki) return
+              var text = page.content.slice(o.passage.charStart, o.passage.charEnd)
+              var bytes = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text))
+              var hash = Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("")
+              excerpt.textContent = hash === o.passage.textHash ? text : "The cited line changed. Refresh this investigation."
+            }, "pages")
+          }
+          if (o.staged) {
+            citation = stagedCitation(o)
+            stagedGitLink(links, o.staged)
+            technical(o.staged, ids, "Staged passage")
+          }
+          if (o.imported) {
+            el("p", "Imported revision " + o.imported.revision + " · reviewed by " + o.imported.reviewer + " (self-reported)", ids)
+            citation = o.lineage + " · Line " + o.line + " · Reviewed by " + o.imported.reviewer + " (self-reported)"
+            button(ids, "Inspect import job", () => jobDetail(o.imported.job), "jobs")
+          }
+          body.insertBefore(withIcon(el("div", citation), o.imported ? "pages" : "tokens"), ids)
+        })
+      ;(result.links || []).filter(link => link.claim === c.id || c.evidence.includes(link.evidence))
+        .forEach(function(link) {
+          var path = link.document.slice(4)
+          var label = link.claim ? "Open summary" : "Open source"
+          button(links, label, () => navigate("Pages", true, path), "pages").title = path
+          el("p", label + " · " + path, ids)
+        })
+      if (!graphOnly && result.intervals) {
+        button(links, "Correct claim", () => choose("correct", c.id))
+        if (result.corrections.some(r => r.claim === c.id && r.status === "pending")) button(links, "Review correction", () => choose("review", c.id))
+      }
+      button(links, "Open in ontology", () => navigate("Ontology", true, undefined, params.runId + "/" + c.id + "/" + (params.asOf || "")), "ontology")
+      button(links, "Explore " + c.object, () => follow(c, params.asOf), "graph")
+    })
+    if (result.more) button(output, "Next edges", function() {
+      var page = JSON.parse(advanced.value)
+      page.offset = (params.offset || 0) + result.claims.length
+      advanced.value = JSON.stringify(page)
+      dispatch()
+    })
+    var receipt = disclosure(output, "Operation receipt")
+    structuredResult(result, receipt)
+  }
+
+  // Keep the run ID across views. Never carry advanced parameters between actions.
+  function choose(name, claim, layer) {
+    if (pending) return
+    action = name
+    configure()
+    if (claim) fields.claim.value = claim
+    if (layer) fields.layer.value = layer
+  }
+
+  // Discovery has its own durable reservation. Keep navigation and interrupts
+  // independent of the ordinary serialized Studio request queue.
+  function request(action, params, confirm, silent) {
+    var path = "wikis/" + encodeURIComponent(wiki.id) + "/discovery/" + action
+    return StudioApi.perform(path, "POST", { silent: silent }, signal =>
+      StudioApi.send(path, "POST", { params: params, confirm: confirm }, signal))
+  }
+
+  // A single outstanding poll per view. Stop on navigation or session change.
+  function watch(runId, active) {
+    var message = el("span", "Waiting for checkpoint…", live)
+    var buttons = []
+    var busy = false
+    var generation
+    ;["pause", "cancel"].forEach(function(action) {
+      var control = button(live, human(action) + " run", async function() {
+        if (busy || !active()) return
+        busy = true
+        buttons.forEach(b => b.disabled = true)
+        try {
+          if (!await askConfirmation("Confirm " + action + " for " + runId + "?") || !active()) return
+          var result = await request(action, { runId: runId, generation: generation }, true, true)
+          if (active()) message.textContent = result.status || result.error
+        } finally {
+          busy = false
+        }
+      })
+      control.disabled = true
+      buttons.push(control)
+    })
+
+    // Suppress old generations while refresh is inventorying.
+    async function poll() {
+      if (!active()) return
+      try {
+        var state = await request("status", { runId: runId }, false, true)
+        if (!active()) return
+        if (state.ok && !busy) {
+          generation = state.generation
+          message.textContent = state.status + " · " + state.calls + "/" + state.limit + " calls · " + state.remaining + " remaining"
+          buttons.forEach(b => b.disabled = state.status !== "running")
+        }
+      } catch (error) {
+        if (active()) message.textContent = "Status unavailable. Reopen this run to check progress."
+        return
+      }
+      if (active()) setTimeout(poll, 750)
+    }
+    setTimeout(poll, 300)
+  }
+
+  // Download only the fresh, permission-filtered export returned to this view.
+  function download(result, id) {
+    var extensions = { markdown: "md", json: "json", graph: "graph.json", jsonld: "jsonld", rdf: "nt", turtle: "ttl" }
+    var data = typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2)
+    var url = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }))
+    var link = el("a", undefined, output)
+    link.download = "discovery-" + id + "." + extensions[result.format]
+    link.href = url
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+    status.textContent = "Download requested for " + link.download
+  }
+
+  // Suppress stale completions and duplicate submissions, including during approval.
+  async function dispatch(reprocessRevision) {
+    if (pending || submit.disabled || !saved) return
+    var reprocess = typeof reprocessRevision === "string"
+    var invalid = form.querySelector("input:invalid")
+    if (invalid) return invalid.reportValidity()
+    pending = true
+    var task = reprocess ? "refresh" : draft && action === "preview" && preview?.control && preview.eligible.length ? "start" : action
+    var write = !["preview", "policy", "status", "history", "query", "export"].includes(task)
+    var token = StudioApi.token
+    var version = navigationVersion
+    var watching = true
+    var active = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
+      version === navigationVersion && token === StudioApi.token
+    var elements = panel.querySelectorAll("input:enabled, select:enabled, button:enabled")
+    elements.forEach(item => item.disabled = true)
+    status.className = ""
+    if (task === "preview") clearPreview()
+    if (!reprocess) output.replaceChildren()
+    try {
+      var params = reprocess ? { reprocess: true, revision: reprocessRevision } : JSON.parse(advanced.value)
+      if (!params || Array.isArray(params) || typeof params !== "object") throw new Error("Provide a JSON object.")
+      params.runId = run.value.trim()
+      if (task === "start") params.createOnly = true
+      if (!params.runId && !["policy", "preview"].includes(task)) throw new Error("Select a saved run.")
+      if (sourceList && !reprocess) {
+        if (!picked?.length) throw new Error("Choose at least one source.")
+        if ("sources" in params) throw new Error("Choose sources with the checkboxes and remove sources from the additional parameters.")
+        params.sources = picked.slice()
+      }
+      Object.keys(reprocess ? {} : fields).forEach(function(key) {
+        var value = fields[key].value
+        if (key === "introduction" && task === "preview") return
+        if (key === "goal" && fields.defer?.value === "Defer") return
+        if (key === "layer") {
+          if (value !== "all") params.layer = value
+        } else if (key === "sources") {
+          if (value.trim()) params.sources = value.split(",").map(id => id.trim())
+        } else if (key === "defer") {
+          if (value === "Defer") params.defer = true
+        } else if (key === "incremental") params[key] = value !== "Full"
+        else if (value.length) params[key] = ["calls", "asOf"].includes(key) ? Number(value) : value
+      })
+      if (graphOnly && (params.workflow || params.instanceOf)) throw new Error("Use Discovery for workflow and membership queries.")
+      if (task === "query" && !params.workflow && !params.instanceOf) params.view = "ontology"
+      if (["correct", "review"].includes(task) && !params.revision) throw new Error("Open history to select a current claim.")
+      if (write && writeReason()) throw new Error(writeReason())
+      if (task === "resume" && !resumable(saved.runs.find(item => item.runId === run.value))) throw new Error("terminal_run")
+      var scope = Array.isArray(params.sources) ? " using " + params.sources.join(", ") : ""
+      var confirmation = reprocess ? "Reprocess saved evidence for " + params.runId + " in " + wiki.name +
+        "? This starts a new generation with the approved model and a fresh budget. Model charges may apply. Existing findings are kept and no MCP tools are contacted." :
+        operations[task][0] + " for " + params.runId + " in " + wiki.name + scope + "?"
+      if (write && !await askConfirmation(confirmation)) {
+        status.textContent = "Cancelled."
+        return
+      }
+      if (!active()) return
+      status.textContent = reprocess ? "Reprocessing saved evidence…" : task === "preview" ? "Checking available reads…" : write ? "Updating run…" : "Loading…"
+      if (["start", "refresh", "resume"].includes(task)) watch(params.runId, () => watching && active())
+      var result = ["status", "history", "policy"].includes(task) ? await knowledgeRead(task, params, true) :
+        await request(task, params, write, false)
+      if (!active()) return
+      if (!result.ok) throw new Error(result.error)
+      var selected = saved.runs.find(item => item.runId === params.runId)
+      if (write || task === "status" && selected && (selected.status !== result.status || selected.started !== result.generation)) {
+        watching = false
+        var updated = await loadDiscoveryRuns(run, params.runId, false)
+        if (!active()) return
+        saved = updated
+        draft = false
+      }
+      if (write && typeof result.calls === "number") {
+        action = "status"
+        configure()
+      }
+      status.textContent = ""
+      if (task === "query" && (params.question || params.workflow || params.instanceOf)) {
+        status.textContent = result.answer === "unknown" ? "No supported answer for this query." : (result.answer || "").replace(/ \[[a-f0-9, ]+\]$/, "")
+      }
+      if (task === "export") download(result, params.runId)
+      render(result, params)
+      if (result.intervals && fromOntology) output.querySelector(".discovery-edge[data-open=true]")?.scrollIntoView({ block: "center" })
+    } catch (error) {
+      if (!active()) return
+      status.className = "error"
+      var guidance = {
+        terminal_run: "This run cannot resume. Check its status, refresh completed evidence or choose New run.",
+        lease_active: "The run is still processing a call. Check its status before resuming.",
+        reprocess_unavailable: "No settled evidence is available. Check the run status and any pending calls.",
+        revision_conflict: "The saved run changed. Check its status and try again.",
+        goal_required: "Enter a goal before starting. All available tools have automatic write access.",
+        run_missing: "Run unavailable. Select another saved run or choose New run.",
+        run_deleted: "This run was deleted. Choose New run to start again.",
+        already_started: "That ID is already in use or reserved. Choose New run or enter a different ID.",
+        wiki_reindex_required: "Reindex this wiki in Maintenance, then preview again.",
+        wiki_refresh_required: "Wiki evidence changed. Reindex and refresh the run.",
+        scope_changed: "The profile changed. Choose a new run ID or restore the previous profile."
+      }
+      status.textContent = write && result?.ok ? "Run updated. Reopen Discovery to reload saved runs." :
+        guidance[error.message] || error.message
+    } finally {
+      watching = false
+      live.replaceChildren()
+      pending = false
+      elements.forEach(item => item.disabled = false)
+      if (active()) runControls()
+    }
+  }
+
+  // Open a read view directly while keeping writes behind explicit confirmation.
+  function openView(name, layer) {
+    if (pending) return
+    choose(name, null, layer)
+    dispatch()
+  }
+
+  if (!graphOnly) {
+    ;[["preview", "Sources", "tokens"], ["status", "Run overview", "stats"],
+      ["query", "Findings", "graph"], ["history", "History", "clock"]].forEach(function(item) {
+      tabs[item[0]] = button(sections, item[1], function() {
+        if (item[0] === "preview") choose("preview")
+        else openView(item[0])
+      }, item[2])
+    })
+  }
+  var fromOntology = /^history\/([A-Za-z0-9_-]+)\/([a-f0-9]{64})$/.exec(pane || "")
+  operation.onchange = () => choose(operation.value || "preview")
+  form.oninput = function() {
+    if (action === "preview" && preview) clearPreview()
+  }
+  run.onchange = selectRun
+
+  // Explicit links take precedence over the most recent saved run.
+  async function initializeRuns() {
+    form.hidden = true
+    operation.disabled = true
+    sections.querySelectorAll("button").forEach(control => control.disabled = true)
+    status.textContent = "Loading runs…"
+    try {
+      var preferred = approved ? approved[2] : previous ? previous[1] : fromOntology ? fromOntology[1] : undefined
+      saved = await loadDiscoveryRuns(run, preferred, !graphOnly, !!approved)
+      if (!attached()) return
+      generated = saved.draft
+      operation.disabled = false
+      sections.querySelectorAll("button").forEach(control => control.disabled = false)
+      if (fromOntology && !graphOnly) {
+        runControls()
+        openView("history")
+      } else {
+        selectRun()
+      }
+    } catch (error) {
+      if (!attached()) return
+      status.textContent = "Cannot load saved runs. " + error.message
+      button(status, "Retry", initializeRuns, "refresh")
+    }
+  }
+  return initializeRuns()
 }

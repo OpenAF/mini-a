@@ -3,6 +3,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 
 loadLib(__miniAPath("js/wiki/mini-a-ingest-adapter.js"))
 loadLib(__miniAPath("js/core/mini-a-launcher.js"))
+loadLib(__miniAPath("js/core/mini-a-mcp-helpers.js"))
 loadLib(__miniAPath("js/skills/mini-a-plugins.js"))
 
 // Share the embedded job lock across source importers.
@@ -203,8 +204,10 @@ MiniAIngestAdapter.mcpDocument = function(capture, selection) {
 }
 
 // Open an isolated client for this discovery or import request.
-MiniAIngestAdapter.openMcp = function(options) {
-  return $mcp(merge(options, { shared: false, debug: false }))
+MiniAIngestAdapter.openMcp = function(options, bind) {
+  var transport = merge(options, { shared: false, debug: false })
+  if (bind) bind(transport)
+  return $mcp(transport)
 }
 
 // Validate against the current catalog on the same client that will perform the call.
@@ -218,11 +221,32 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
   try {
     var options = clone(entry.config)
     if (!embedded && isUnDef(options.protocolVersion)) options.protocolVersion = "auto"
-    client = MiniAIngestAdapter.openMcp(options)
+    var authorization = entry.authorization
+    var bind
+    if (authorization) {
+      // Check the trusted original before applying any Discovery-only settings.
+      var original = entry.original
+      var effective = clone(entry.config)
+      delete effective.discovery
+      delete effective.timeout
+      var expected = clone(original)
+      delete expected.discovery
+      delete expected.timeout
+      if (entry.generated) expected.id = effective.id
+      MiniAIngestAdapter.assert(authorization.scope() && authorization.accepts(original) &&
+        __miniAMcpStable(expected) === __miniAMcpStable(effective), 403, "mcp_auth_required", "MCP authorization is unavailable")
+      bind = function(transport) {
+        MiniAIngestAdapter.assert(authorization(original, transport, true), 403, "mcp_auth_required", "MCP authorization is unavailable")
+      }
+    }
+    client = MiniAIngestAdapter.openMcp(options, bind)
     client.initialize()
     var capabilities = isFunction(client.getCapabilities) ? client.getCapabilities() : __
     var catalog = isMap(capabilities) && isUnDef(capabilities.tools) ? { tools: [] } : client.listTools()
     MiniAIngestAdapter.assert(catalog && isArray(catalog.tools), 502, "mcp_catalog", "The connection could not list its tools")
+    if (authorization) MiniAIngestAdapter.assert(!authorization.containsCredentials(catalog), 502, "mcp_sensitive_result", "MCP returned credential material")
+    // Discovery reviews the original annotations and schema on this same connection.
+    if (entry.reviewCatalog) entry.reviewCatalog(catalog.tools, body)
     var tools = catalog.tools.map(function(tool) {
       return { name: tool.name, description: tool.description || "", inputSchema: tool.inputSchema || { type: "object" } }
     })
@@ -242,6 +266,7 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
     } catch (invalid) { valid = false }
     MiniAIngestAdapter.assert(isMap(body.arguments) && valid, 400, "invalid_arguments", "Arguments do not match this tool's input schema")
     if (validateOnly) return
+    var meta = entry.beforeCall && entry.beforeCall(catalog.tools.find(item => item.name === body.tool), body.arguments)
     var result
     if (embedded) {
       // Embedded jobs run in-process, so their transport has no socket deadline.
@@ -255,14 +280,19 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
         result = { structuredContent: result }
       }
     } else {
-      result = client.callTool(tool.name, body.arguments)
+      result = client.callTool(tool.name, body.arguments, meta)
     }
+    // A server can echo an approval in its reply. Keep it out of persisted evidence.
+    var approval = meta?.requestHeaders?.["hitl-approval-id"]
+    if (isString(approval)) MiniAIngestAdapter.assert(!(JSON.stringify(result) || "").includes(approval),
+      502, "mcp_sensitive_result", "MCP returned credential material")
+    if (authorization) MiniAIngestAdapter.assert(!authorization.containsCredentials(result), 502, "mcp_sensitive_result", "MCP returned credential material")
     if (entry.hideToolError && isMap(result) && result.isError === true) {
       MiniAIngestAdapter.fail(502, "mcp_tool_error", "The MCP tool reported an error. Review its arguments before calling again.")
     }
     return fn(result)
   } catch (e) {
-    if (e.status) throw e
+    if (e.status || e.discoveryCode) throw e
     if (/time.?out|timed out/i.test(String(e))) MiniAIngestAdapter.fail(504, "mcp_timeout", "MCP request timed out. A started call may have taken effect. Call again explicitly if needed.")
     MiniAIngestAdapter.fail(502, "mcp_unavailable", body ? "MCP request failed. Check the connection before calling again." : "Could not read tools from this connection. Check the server and try again.")
   } finally {
@@ -273,3 +303,18 @@ MiniAIngestAdapter.withMcpTool = function(entry, body, fn, validateOnly) {
   }
 }
 
+
+// Keep launch descriptors distinguishable from plugin-discovered descriptors.
+MiniAIngestAdapter.mcpLaunchEntries = function(options) {
+  var raw = options.mcp
+  if (isString(raw) && raw.trim()) {
+    try { raw = JSON.parse(raw) } catch (e) { raw = af.fromJSSLON(raw) }
+  }
+  MiniAIngestAdapter.assert(isUnDef(raw) || raw === "" || isMap(raw) || isArray(raw), 400, "invalid_mcp", "Expected an MCP connection or array in JSON or SLON")
+  return isArray(raw) ? raw : isMap(raw) ? [raw] : []
+}
+
+// Resolve the same launch and plugin definitions for Studio, ingestion and Discovery.
+MiniAIngestAdapter.mcpEntries = function(options) {
+  return MiniAIngestAdapter.mcpLaunchEntries(options).concat(__miniAPluginDiscover(options).mcpConfigs)
+}

@@ -8,9 +8,14 @@ help:
     Configure OAF_MODEL for model-backed operations and wiki test servers;
     OAF_LC_MODEL optionally configures the low-cost model.
     OAF_MINI_A_LIBS loads comma-separated libraries in Studio and its workers.
+    Discovery tab: wikidiscoveryprofile=/abs/profile.yaml (or MINIA_DISCOVERY_PROFILE).
+    Ontology tab: wikiontology=true (add wikidiscoverygaps=review for investigations).
   expects:
   - name     : mcp
-    desc     : "Mini-A MCP connection or array in JSON or SLON, available in Sources → Add source"
+    desc     : "Mini-A MCP connection or array in JSON or SLON, available in Sources → Add source and Discovery → Configure (reads disabled until authorized)"
+    mandatory: false
+  - name     : mcpheaders
+    desc     : "Optional comma-separated gateway headers for Discovery's explicit launch MCPs. Requires x-mini-a-session-id from the gateway on Discovery requests."
     mandatory: false
   - name     : studiohome
     desc     : "Directory for Studio state, registry, jobs, backups and audit logs (default: ~/.openaf-mini-a/wiki-studio)"
@@ -60,6 +65,41 @@ help:
     desc     : "Same-origin URI for the read-only Wiki Studio browser (default: /browse)"
     example  : "/wiki/read"
     mandatory: false
+  - name     : wikidiscoverydir
+    desc     : "Private managed Discovery directory outside Studio allowroots (MINIA_DISCOVERY_DIR)."
+  - name     : wikidiscoveryprofile
+    desc     : "Absolute path to a Discovery profile (.json, .yaml or .yml) outside the wiki and allowroots; alternative to MINIA_DISCOVERY_PROFILE (both must match when set). Create one with ojob utils/wikiDiscoveryProfile.yaml."
+    example  : "/data/operator/discovery-profile.yaml"
+    mandatory: false
+  - name     : wikiontology
+    desc     : "Enable the ontology workspace for every wiki in this Studio (default: false; MINIA_WIKI_INTEGRATION binds it to one root instead)"
+    example  : "true"
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : wikiontologyadvisor
+    desc     : "Allow administrators to send selected wiki passages to OAF_MODEL for ontology suggestions (default false)"
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : wikiontologyingest
+    desc     : "Run the ontology pass after ingestion (requires wikiontology=true)"
+    example  : "true"
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : wikiontologydream
+    desc     : "Run the ontology pass after a writing Dream (requires wikiontology=true)"
+    example  : "true"
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : wikiunifiedretrieval
+    desc     : "Enable grounded answers for every wiki in this Studio (default: false)"
+    example  : "true"
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : wikidiscoverygaps
+    desc     : "Investigation queue with wikiontology=true: off (default), review or auto. review/auto shows the Discovery tab for investigations."
+    example  : "review"
+    mandatory: false
+    options  : ["off", "review", "auto"]
   - name     : openbrowser
     desc     : "Open the Studio browser automatically with the access token in the URL fragment (default: true)"
     example  : "false"

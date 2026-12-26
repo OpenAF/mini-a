@@ -66,6 +66,12 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/mcp", data=payload,
                     headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+                # Modern HTTP routing headers must mirror the JSON-RPC envelope.
+                if modern:
+                    req.add_header("MCP-Protocol-Version", MODERN["io.modelcontextprotocol/protocolVersion"])
+                    req.add_header("Mcp-Method", method)
+                    if method in ("tools/call", "resources/read"):
+                        req.add_header("Mcp-Name", params["name" if method == "tools/call" else "uri"])
                 while True:
                     try:
                         with urllib.request.urlopen(req, timeout=8) as response:
@@ -95,6 +101,8 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
             assert ("error" in result) is failure, result
             return result["error" if failure else "result"]
 
+        if transport == "http":
+            rpc.port = port
         try:
             yield rpc
         except Exception:

@@ -3,6 +3,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 
 // Guided wiki operations UI. No model is initialized to open these menus.
 loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 var MiniAWikiMan = function(args, ui) {
   this.args = MiniAWikiOps.settings(args || {})
@@ -20,14 +21,17 @@ var MiniAWikiMan = function(args, ui) {
 // Decorate labels only: operation IDs, category matching and menu indices stay stable.
 MiniAWikiMan.menuLabel = function(label) {
   var names = {
-    "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
+    "Ontology": "🔗",
+    "Discovery": "🧭", "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
     "Dream": "💤", "Ingestion & absorption": "📥", "Session": "⚙️", "Exit": "👋", "Back": "🔙",
     "Advanced options: off": "⚙️", "Advanced options: on": "⚙️", "Show last result details": "📋", "Show last command line": "💻", "No": "❌", "Yes": "✅", "fs": "📁", "s3": "☁️", "s3fs": "☁️", "es": "🔎", "http": "🌐",
     "Configured primary / federation overview": "📚", "Set up another primary": "✨",
     "Import content file": "📥", "Open configured external editor": "✏️",
     "Existing file or JSON/SLON": "📄", "Build a source selection": "🛠️",
     "Switch wiki": "📚", "Adjust session settings": "⚙️", "Attach read-only mount": "🔗",
-    "Detach mount": "🔓", "Run history / export": "🕒"
+    "Detach mount": "🔓", "Run history / export": "🕒",
+    "Discovery setup": "🧭", "Create sample profile": "✨", "Show launch commands": "💻",
+    "Public (shared snapshots)": "🌐", "Owner only (private, rw------- files)": "🔒"
   }
   var actions = {
     context: "ℹ️", indexstats: "📊", list: "📋", tree: "🌳", browse: "📂", read: "📖",
@@ -37,7 +41,7 @@ MiniAWikiMan.menuLabel = function(label) {
     path: "🧭", communities: "👥", surprise: "✨", cross: "🌐", export: "📤", build: "🛠️",
     report: "📋", falkor: "🗄️", html: "🌐", plan: "📝", apply: "✅", repair: "🔧",
     graph: "🕸️", reorg: "🧩", run: "📥", recovery: "🛟", resume: "▶️", discard: "🗑️",
-    status: "📊", show: "📖", cancel: "❌"
+    advise: "✨", incremental: "🔄", pending: "📋", status: "📊", show: "📖", cancel: "❌"
   }
   var title = String(label).replace(/ \[(unavailable|last used)\]$/, "").split(" [unavailable:")[0], icon = names[title]
   if (!icon) {
@@ -186,10 +190,259 @@ MiniAWikiMan.summary = function(value, depth) {
   }
   return value
 }
+// Manage a private root-bound draft without changing wiki access or launch arguments.
+MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
+  var self = this
+  var draft = clone(initial.profile)
+  var service = MiniADiscoveryProfile
+
+  function pick(title, labels) {
+    var choice = self.choose(title, labels.concat(["Back"]))
+    if (choice < 0 || choice >= labels.length) throw new Error("cancelled")
+    return choice
+  }
+
+  function paths(title, values) {
+    var value = self.input(title + " (comma separated, - clears)", (values || []).join(","))
+    return value === "-" ? [] : MiniAWikiOps.items(value)
+  }
+
+  // Share one host-bound consent decision across the selected public sources.
+  function autonomous(catalog, change) {
+    var models = catalog.models
+    if (!models.length) throw new Error("Configure OAF_LC_MODEL or OAF_MODEL with bounded output and usage reporting.")
+    var current = models.find(m => m.recipient === draft.exploration?.recipient)
+    if (current && !change) return
+    var model = models.length === 1 ? models[0] : models[pick("Exploration model", models.map(m => m.label))]
+    if (current === model) return
+    var rates = model.pricing
+    self.show(rates ? "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output" :
+      "Cost unknown. Call, time and token limits apply. Configure pricing to enforce a USD limit.")
+    if (!self.yes("Share the goal, selected public wiki and staged file excerpts, tool schemas and results with " + model.label + "?")) throw new Error("cancelled")
+    draft.exploration = Object.assign({}, draft.exploration, { recipient: model.recipient })
+    if (model.role === "gateway") {
+      delete draft.exploration.inputTokens
+      delete draft.exploration.outputTokens
+    }
+    draft.calls = Math.max(12, draft.calls)
+    draft.sources.filter(s => s.wiki).forEach(function(s) {
+      s.wiki.semantic = true
+      s.wiki.modelAssistance = "off"
+    })
+  }
+
+  // Inspect host-approved capabilities before selecting a tool. Back discards the entire edit.
+  function selectConnection(index, existing) {
+    var catalog = service.manage(cfg, { action: "catalog" })
+    var choices = catalog.items.filter(item => item.enabled)
+    if (!choices.length) throw new Error("Start with named MCP connections and a read-only Discovery grant.")
+    var entry = choices[pick("Existing MCP connection", choices.map(item => item.label))]
+    var items = service.manage(cfg, { action: "catalog", connection: entry.id }).items
+    if (!items.length) throw new Error("This server advertised no tools.")
+    var approved = existing.id === entry.id ? clone(existing.mcp) : []
+    while (true) {
+      var labels = items.map(t => (t.approved ? approved.some(a => a.digest === t.digest) ? "✓ " : "○ " : "🔒 ") + t.name)
+      var choice = pick("Inspect a tool or finish selection", labels.concat(["Use selected reads"]))
+      if (choice === items.length) {
+        if (!approved.length) throw new Error("Select at least one approved read.")
+        autonomous(catalog)
+        draft.sources[index] = { id: entry.id, inventory: true, domain: existing.domain || "external", mcp: approved }
+        return
+      }
+      var tool = items[choice]
+      self.show({ name: tool.name, description: tool.description, schema: JSON.stringify(tool.schema), available: tool.approved })
+      if (!tool.approved) continue
+      var selected = approved.some(a => a.digest === tool.digest)
+      if (!self.yes((selected ? "Remove " : "Authorize ") + tool.name + " on " + entry.id + "?")) continue
+      approved = approved.filter(a => a.name !== tool.name)
+      if (!selected) approved.push({ name: tool.name, digest: tool.digest })
+    }
+  }
+
+  // Prepare a bounded selection before changing the draft.
+  function stagedSource(previous) {
+    var selection = { home: self.input("Studio home", previous?.home), wikiId: self.input("Studio wiki ID", previous?.wikiId) }
+    var entries = service.manage(cfg, { action: "stagePreview", selection: selection }).sources
+    if (!entries.length) throw new Error("Stage a source in Studio first.")
+    var entry = entries[pick("Staged revision", entries.map(item => item.name + " · " + item.sourceId + " · " + item.revision))]
+    Object.assign(selection, { sourceId: entry.sourceId, revision: entry.revision, inventory: entry.inventory })
+    if (previous && previous.sourceId === entry.sourceId && previous.home === selection.home &&
+        previous.wikiId === selection.wikiId) selection.previous = previous
+    if (draft.audience !== "public") selection.privateOnly = true
+    selection.include = paths("Files or folders", [])
+    selection.exclude = paths("Exclude", [])
+    selection.formats = paths("File extensions", [])
+    selection.maxFiles = Number(self.input("Maximum files", "50"))
+    selection.visionCalls = Number(self.input("Vision calls during preparation", "0"))
+    var plan = service.manage(cfg, { action: "stagePreview", selection: selection })
+    // Ask for native locators only when the selection contains Office files.
+    var office = file => /\.(docx?|xlsx?|pptx?)$/i.test(file.path)
+    if (plan.files.concat(plan.deferred).some(office) && self.yes("Select Office sheets, slides or sections by part number?")) {
+      selection.structuredOffice = true
+      selection.maxFileBytes = Number(self.input("Office file byte limit (up to 33554432)", "8388608"))
+      plan = service.manage(cfg, { action: "stagePreview", selection: selection })
+      selection.officeParts = {}
+      plan.files.filter(office).forEach(function(file) {
+        self.show({ file: file.path, parts: file.parts, total: file.partCount })
+        var numbers = paths("Part numbers for " + file.path + " (- for all)", []).map(Number)
+        if (numbers.length) selection.officeParts[file.path] = numbers
+      })
+    }
+    self.show(plan)
+    if (!plan.files.length) throw new Error("No eligible files. Adjust the selection.")
+    if (entry.adhoc) {
+      selection.keep = self.yes("Keep this ad-hoc source in the library for Discovery?")
+      if (!selection.keep) throw new Error("cancelled")
+    }
+    if (plan.vision) {
+      if (!self.yes("Send up to " + plan.visionCalls + " images to " + plan.vision.label + " now? Provider charges may apply.")) throw new Error("cancelled")
+      selection.recipient = plan.vision.recipient
+    }
+    if (selection.previous) selection.retainPrevious = self.yes("Keep previous selections authorized for history and incremental refresh?")
+    if (!self.yes(draft.audience === "public" ? "Prepare these files for public Discovery and any approved exploration model?" : "Prepare these files for private owner access?")) throw new Error("cancelled")
+    var prepared = service.manage(cfg, { action: "stagePrepare", selection: selection, confirm: true })
+    self.show(prepared.delta)
+    return prepared.stagedSource
+  }
+
+  // Commit a source to the draft only after every prompt succeeds.
+  function source() {
+    var labels = ["Current wiki", "Approved MCP connection", "Reviewed document", "Studio import", "Existing MCP connection", "Staged source"]
+    var index = pick("Sources", draft.sources.map(s => "Edit " + (s.id || s)).concat(["Add source"]))
+    var s = clone(draft.sources[index] || {})
+    if (index < draft.sources.length && pick("Source", ["Edit", "Remove"]) === 1) {
+      draft.sources.splice(index, 1)
+      return
+    }
+    var kind = index === draft.sources.length ? pick("Add source", labels) :
+      isString(s) ? 1 : s.wiki ? 0 : s.document ? 2 : s.mcp ? 4 : s.stagedSource ? 5 : 3
+    if (kind === 4) return selectConnection(index, s)
+    if (kind === 1) {
+      draft.sources[index] = self.input("Approved connection ID", isString(s) ? s : "")
+      return
+    }
+    s.id = self.input("Source ID", s.id || (kind === 0 ? "current-wiki" : "source-" + (index + 1)))
+    s.domain = self.input("Domain", s.domain || "wiki")
+    s.inventory = true
+    if (kind === 0) {
+      var w = s.wiki || {}
+      w.scope = ["all", "folders", "pages"][pick("Scope", ["Entire wiki", "Sub-wikis", "Selected pages"])]
+      if (w.scope !== "all") w.include = paths("Included paths", w.include)
+      w.exclude = paths("Excluded paths", w.exclude)
+      w.links = pick("Internal links", ["On", "Off"]) === 0
+      w.statements = pick("Explicit statements", ["On", "Off"]) === 0
+      w.semantic = !!draft.exploration || self.yes("Discover topics and Graph V2 concepts?")
+      w.modelAssistance = !draft.exploration && self.yes("Send prose to the operator-approved local model?") ? "on" : "off"
+      s.wiki = w
+    } else {
+      s.publicRelease = draft.audience === "public"
+      if (!s.publicRelease) s.ownerRelease = true
+      if (kind === 5) {
+        if (draft.publish) throw new Error("Disable automatic publication before adding staged evidence.")
+        if (!s.publicRelease) delete s.publicRelease
+        else delete s.ownerRelease
+        s.stagedSource = stagedSource(s.stagedSource)
+      } else if (kind === 2) {
+        var doc = s.document || {}
+        doc.path = self.input("Absolute wiki page path", doc.path || draft.root + "/")
+        doc.sha256 = self.input("Reviewed SHA-256", doc.sha256)
+        doc.lineage = self.input("Lineage", doc.lineage || "manual")
+        doc.lines = paths("Reviewed lines", doc.lines).map(Number)
+        s.document = doc
+      } else {
+        var grant = s.studioImport || {}
+        grant.home = self.input("Studio home", grant.home)
+        grant.wikiId = self.input("Studio wiki ID", grant.wikiId)
+        grant.sourceId = self.input("Registered source ID", grant.sourceId)
+        s.studioImport = grant
+      }
+    }
+    draft.sources[index] = s
+  }
+
+  while (true) {
+    self.separator()
+    self.show({ wiki: draft.root, store: draft.store, active: initial.active, audience: draft.audience,
+      sources: draft.sources.map(s => s.id || s), calls: draft.calls, seconds: draft.seconds, last: initial.last })
+    self.separator()
+    var choice = self.choose("Manage profile", ["Validate and save", "General", "Sources", "Execution",
+      "Advanced JSON", "Import YAML or JSON", "Export YAML or JSON", "Rollback", "Back"])
+    if (choice < 0 || choice === 8) return
+    try {
+      if (choice === 1) {
+        var audiences = ["public", "owner", "shared"]
+        draft.audience = audiences[pick("Audience (private evidence requires local ownership)", audiences)]
+        if (draft.audience === "public" && self.yes("Use autonomous exploration?")) {
+          autonomous(service.manage(cfg, { action: "catalog" }), true)
+        } else delete draft.exploration
+      } else if (choice === 2) source()
+      else if (choice === 3) {
+        var edited = clone(draft)
+        ;["calls", "seconds", "freshSeconds", "concurrency"].forEach(function(key) {
+          edited[key] = Number(self.input(key, draft[key] || 1))
+        })
+        if (edited.exploration) {
+          var options = edited.exploration
+          var tokens = self.input("Run token limit (- for call-based limit)", isDef(options.tokens) ? options.tokens : "-")
+          if (tokens === "-") delete options.tokens
+          else options.tokens = Number(tokens)
+          var cost = self.input("Run cost limit in USD (requires pricing, - clears)", isDef(options.maxCostUsd) ? options.maxCostUsd : "-")
+          if (cost === "-") delete options.maxCostUsd
+          else options.maxCostUsd = Number(cost)
+        }
+        edited.requireApproval = pick("Require approval", ["No", "Yes"]) === 1
+        draft = edited
+      } else if (choice === 4 || choice === 5) {
+        var content
+        var format = "json"
+        if (choice === 4) content = self.input("Advanced profile JSON", JSON.stringify(draft))
+        else {
+          var file = self.input("Local profile path")
+          self._fileAccess.assert(file)
+          if (new java.io.File(file).length() > 1048576) throw new Error("Profile exceeds 1 MiB")
+          content = io.readFileString(file)
+          format = service.formatOf(file)
+        }
+        draft = service.manage(cfg, { action: "validate", content: content, format: format }).profile
+      } else if (choice === 6) {
+        var out = self.input("New local .yaml or .json file")
+        self._fileAccess.assert(out)
+        var exported = service.manage(cfg, { action: "validate", profile: draft, format: service.formatOf(out) })
+        var target = new java.io.File(out)
+        if (String(target.getCanonicalPath()).startsWith(draft.root + "/") || !/\.(json|ya?ml)$/i.test(out)) throw new Error("Choose a profile path outside the wiki")
+        java.nio.file.Files.createFile(target.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")))
+        io.writeFileString(out, exported.content)
+        self.show("Exported " + out)
+      } else {
+        var rollback = choice === 7
+        if (rollback && !initial.rollback) throw new Error("No previous profile")
+        if (!rollback) {
+          var checked = service.manage(cfg, { action: "validate", profile: draft })
+          self.show({ valid: true, changes: checked.comparison })
+        }
+        if (cfg.access !== "rw") throw new Error("Open this wiki with wikiaccess=rw to activate")
+        if (!self.yes((rollback ? "Restore previous profile" : "Save and activate") + "? Changed policies require a new run ID.")) continue
+        service.manage(cfg, { action: rollback ? "rollback" : "save", profile: draft, confirm: true, revision: initial.revision })
+        self.show("Profile activated for subsequent runs on this wiki.")
+        return
+      }
+    } catch (e) {
+      if (String(e.message) !== "cancelled") self.show(e.discoveryCode || String(e.message || e))
+    }
+  }
+}
+
 MiniAWikiMan.prototype.category = function(group) {
   var self = this, last, advanced = false
   while (true) {
     var ops = MiniAWikiOps.catalog.filter(function(op) { return op.group === group }), runner = this.runner()
+    // Hide model actions unless the operator opted in at launch.
+    if (group === "Ontology" && toBoolean(this.args.wikiontologyadvisor) !== true) {
+      ops = ops.filter(op => !["ontology.advise", "ontology.incremental", "ontology.pending"].includes(op.id))
+    }
+    if (group === "Inspect" && !MiniAWikiManager.integrationSettings(this.args, runner.args.wikiroot).wikiunifiedretrieval) {
+      ops = ops.filter(op => op.id !== "wiki.answer")
+    }
     // OpenAF's chooser starts at zero; keep the last operation there for quick repeats.
     if (last) ops.sort(function(a, b) { return a.id === last ? -1 : b.id === last ? 1 : 0 })
     var labels = ops.map(function(op) {
@@ -201,7 +454,26 @@ MiniAWikiMan.prototype.category = function(group) {
       var policy = MiniAWikiManager.dreamPolicy(runner.args)
       labels.unshift("Preserve existing pages · " + (policy === "preserve" ? "on" : "off"))
     }
+    var managed = false
+    if (group === "Discovery" && MiniADiscoveryProfile.directory() && !this.args.wikitarget) {
+      var cfg = runner.targetConfig()
+      if (cfg.backend === "fs" && MiniADiscoveryProfile.managed(cfg.root)) {
+        loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+        cfg.discoveryOwner = true
+        var info = MiniADiscoveryProfile.manage(cfg, { action: "get" })
+        this.separator()
+        this.show({ profile: info.active ? "Active" : "Setup required", sources: info.profile.sources.map(s => s.id || s), last: info.last })
+        this.separator()
+        labels.unshift("Manage profile")
+        managed = true
+      }
+    }
     var selected = this.choose(group, labels.concat(extras))
+    if (managed && selected === 0) {
+      this.manageDiscovery(cfg, info)
+      continue
+    }
+    if (managed) selected--
     if (group === "Dream" && selected === 0) {
       var pick = this.choose("Preserve existing pages (skip edits and structural repairs)", ["On", "Off", "Use wiki default", "Back"])
       if (pick === 2) delete this.args.dreamwikipolicy
@@ -248,6 +520,7 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
   var replay = runner.command(spec, gates)
   this.separator()
   this.ui.print(ansiColor("FG(41),BOLD", "▶ Running: " + spec.operation))
+  if (spec.operation.startsWith("discovery.") && MiniADiscoveryProfile.managed(runner.targetConfig().root)) gates = Object.assign({}, gates, { localOwner: true })
   var started = Date.now(), result = runner.execute(spec, gates)
   var record = { time: new Date(started).toISOString(), elapsed_ms: Date.now() - started, operation: spec.operation,
     target: runner.args.wikitarget || runner.args.wikiroot || runner.args.wikiurl || runner.args.wikibucket,
@@ -261,10 +534,328 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
     (result && result.ok === false ? "❌ Failed: " : "✅ Completed: ") + spec.operation))
   this.ui.print(ansiColor("FG(249),ITALIC", "⏱ " + record.elapsed_ms + " ms"))
   this.show((spec.operation === "wiki.compact" || spec.operation === "dream.auto") ? record.result : MiniAWikiMan.summary(record.result))
+  if (spec.operation === "wiki.answer" && result.ok && result.guidance) {
+    this.show({ unverifiedLead: result.guidance.steps.map(e => e.state + " · " + e.subject.value + " " + e.predicate + " " + e.object.value),
+      relatedPassage: result.citations[result.guidance.relatedPassage - 1] })
+  }
+  if (spec.operation === "discovery.query" && result.ok && isArray(result.evidence)) {
+    result.evidence.filter(o => o.passage).forEach(function(o) {
+      this.show({ page: o.page, line: o.line, passage: o.passage.passageId, revision: o.revision })
+    }, this)
+  }
+  if (result.error === "wiki_reindex_required") this.show("Run Reindex in Indexes & storage, then preview again.")
+  if (result.error === "wiki_refresh_required") this.show("Reindex and refresh the run to update its citations.")
+  if (result.error === "scope_changed") this.show("Use a new run ID or restore the original profile.")
   this.ui.print(ansiColor("FG(249)", "Full output: Show last result details, or Session → Run history / export."))
   return result
 }
+// Browse the same proposed edits as Studio before entering the normal confirmation flow.
+MiniAWikiMan.prototype.reviewSuggestions = function(runner) {
+  var view = "suggestions"
+  var offset = 0
+  var snapshot
+  while (true) {
+    var page = runner.execute(runner.spec("ontology.query", { browse: view, limit: 10, offset: offset }))
+    if (!page.ok) throw new Error(page.error)
+    if (snapshot && snapshot !== page.snapshot) throw new Error("Ontology changed. Reopen this menu.")
+    snapshot = page.snapshot
+    var dismissed = view === "dismissed"
+    var labels = page.items.map(item => item.action + " · " + item.value.subject + " " + item.value.predicate +
+      " " + item.value.object + " · " + (item.page || item.source))
+    var navigation = [dismissed ? "Pending suggestions" : "Dismissed suggestions"]
+    if (offset) navigation.push("Previous page")
+    if (page.more) navigation.push("Next page")
+    if (page.partial) this.show("Only visible sources are included. Some sources are unavailable.")
+    var pick = this.choose((dismissed ? "Dismissed" : "Pending") + " suggestions (" + page.total + ")", labels.concat(navigation, "Back"))
+    if (pick < 0 || pick >= labels.length + navigation.length) throw new Error("cancelled")
+    if (pick >= labels.length) {
+      var direction = navigation[pick - labels.length]
+      if (direction === "Next page") offset += 10
+      else if (direction === "Previous page") offset -= 10
+      else {
+        view = dismissed ? "suggestions" : "dismissed"
+        offset = 0
+      }
+      continue
+    }
+
+    var item = page.items[pick]
+    this.show(item)
+    var effect = { reject: "Suppress this relationship", adopt: "Adopt as a manual assertion", add: "Add this manual relationship" }
+    var choice = this.choose("Review the proposed change", dismissed ? ["Reopen suggestion", "Back"] :
+      [effect[item.action], "Dismiss suggestion only", "Back"])
+    if (choice < 0 || choice >= (dismissed ? 1 : 2)) continue
+    return { snapshot: snapshot, id: item.id, decision: dismissed ? "reopen" : choice === 0 ? "approve" : "dismiss",
+      author: this.input("Reviewer (self-reported)"), note: this.input("Reason") }
+  }
+}
+
+// Preview a version before returning to the common confirmed mutation path.
+MiniAWikiMan.prototype.versionHistory = function(runner) {
+  var offset = 0
+  var snapshot
+  while (true) {
+    var page = runner.execute(runner.spec("ontology.query", { browse: "versions", offset: offset, limit: 10 }))
+    if (!page.ok) throw new Error(page.error)
+    if (snapshot && snapshot !== page.snapshot) throw new Error("Ontology changed. Reopen version history.")
+    snapshot = page.snapshot
+    var rows = page.items.filter(item => item.version !== page.current)
+    var labels = rows.map(item => "v" + item.version + " · " + item.decision + (item.author ? " · " + item.author + " · " + item.note : ""))
+    var nav = []
+    if (offset) nav.push("Newer")
+    if (page.more) nav.push("Older")
+    var pick = this.choose("Compare edits with v" + page.current, labels.concat(nav, ["Back"]))
+    if (pick < 0 || pick >= rows.length + nav.length) throw new Error("cancelled")
+    if (pick >= rows.length) {
+      offset += nav[pick - rows.length] === "Older" ? 10 : -10
+      continue
+    }
+    var version = rows[pick].version
+    var diff = runner.execute(runner.spec("ontology.query", { browse: "diff", version: version }))
+    if (!diff.ok || diff.snapshot !== snapshot) throw new Error(diff.error || "Ontology changed. Reopen version history.")
+    this.show(diff.changes)
+    if (!diff.changes.length || !this.yes("Restore edits to v" + version + " as a new version? Pages and dismissals stay unchanged.")) continue
+    return { decision: "rollback", snapshot: snapshot, version: version, diffToken: diff.diffToken,
+      author: this.input("Author (self-reported)"), note: this.input("Reason") }
+  }
+}
+
+// Pick a visible relationship without copying opaque identifiers from the console.
+MiniAWikiMan.prototype.curate = function(runner) {
+  var decisions = ["add", "correct", "reject", "restore", "taxonomy", "suggestions", "versions", "identities"]
+  var decision = decisions[this.choose("Manual ontology edit", ["Add", "Correct", "Reject", "Restore", "Create taxonomy entry", "Review suggestions", "Version history", "Resolve entities", "Back"])]
+  if (!decision) throw new Error("cancelled")
+  if (decision === "versions") return this.versionHistory(runner)
+  if (decision === "suggestions") return this.reviewSuggestions(runner)
+  var query = { browse: "index", limit: 30, offset: 0 }
+  if (decision === "identities") query.browse = "identities"
+  var params = { decision: decision }
+  var edge
+  var predicates
+  var constraints
+  var kind
+
+  // Keep the selection tied to one snapshot across pages.
+  while (true) {
+    var page = runner.execute(runner.spec("ontology.query", query))
+    if (!page.ok) throw new Error(page.error)
+    if (query.offset && params.snapshot !== page.snapshot) throw new Error("Ontology changed. Reopen this menu.")
+    if (!query.offset) {
+      predicates = page.predicates
+      constraints = page.constraints
+    }
+    // Review the full source group before recording an identity override.
+    if (decision === "identities") {
+      if (page.partial) throw new Error("Refresh the ontology and check source access first.")
+      params.snapshot = page.snapshot
+      var names = page.items.map(item => item.name + " · " + (item.merged ? "merged" : "separate") + " · " + item.decision)
+      if (page.more) names.push("Next page")
+      var position = this.choose("Same-name entities (" + page.total + ")", names.concat("Back"))
+      if (position < 0 || position >= names.length) throw new Error("cancelled")
+      if (position === page.items.length) {
+        query.offset += page.items.length
+        continue
+      }
+      var group = page.items[position]
+      this.show(group)
+      var choices = ["merge", "separate", "auto"].filter(choice => choice !== group.decision)
+      params.decision = choices[this.choose("Apply to all listed pages", choices.concat("Back"))]
+      if (!params.decision) throw new Error("cancelled")
+      params.id = group.id
+      break
+    }
+    if (decision === "taxonomy") {
+      var kinds = ["entity", "class", "subClassOf", "type", "predicate", "constraint"]
+      kind = kinds[this.choose("Create in the manual wiki source", ["Entity", "Class", "Subclass", "Instance", "Predicate", "Constraint", "Back"])]
+      if (!kind) throw new Error("cancelled")
+      params.snapshot = page.snapshot
+      params.decision = "add"
+      break
+    }
+    params.snapshot = page.snapshot
+    var labels = page.edges.map(e => e.subject.value + " " + e.predicate + " " + e.object.value +
+      " · " + (e.subject.sourceLabel || e.subject.source) + " · " + e.state)
+    if (decision === "add") labels.push("Independent manual relationship")
+    if (page.more) labels.push("Next page")
+    var pick = this.choose(decision === "add" ? "Choose a source relationship or independent entry" : "Choose relationship", labels.concat("Back"))
+    if (pick < 0 || pick >= labels.length) throw new Error("cancelled")
+    if (page.more && pick === labels.length - 1) {
+      query.offset += page.edges.length
+      continue
+    }
+    edge = page.edges[pick]
+    break
+  }
+  if (edge) {
+    if (decision === "add") {
+      if (!edge.added) params.anchor = edge.claim
+      else if (edge.anchor) params.anchor = edge.anchor
+    } else params.id = edge.claim
+  }
+  // Declarations, constraints and ordinary assertions share confirmation and history.
+  if (params.decision === "add" || decision === "correct") {
+    var correcting = decision === "correct"
+    if (correcting && edge.predicate === "declaredAs") kind = edge.object.value
+    if (["class", "entity", "predicate"].includes(kind)) {
+      params.subject = this.input("Name for " + kind, correcting ? edge.subject.value : "")
+      params.predicate = "declaredAs"
+      params.object = kind
+    } else {
+      var options = predicates.concat(constraints)
+      if (kind === "constraint") {
+        params.predicate = constraints[this.choose("Constraint", constraints.concat("Back"))]
+      } else if (kind) {
+        params.predicate = kind
+      } else {
+        params.predicate = options[this.choose("Relationship or constraint", options.concat("Back"))]
+      }
+      if (!params.predicate) throw new Error("cancelled")
+      if (constraints.includes(params.predicate)) {
+        params.subject = predicates[this.choose("Constrained predicate", predicates.concat("Back"))]
+        if (!params.subject) throw new Error("cancelled")
+        this.show("Constraint violations are flagged for review in this source.")
+      } else {
+        params.subject = this.input(kind === "subClassOf" ? "Subclass" : kind === "type" ? "Instance" : "Subject", edge ? edge.subject.value : "")
+      }
+      var label = params.predicate === "maxCardinality" ? "Maximum targets" : constraints.includes(params.predicate) ?
+        "Required class" : params.predicate === "subClassOf" ? "Parent class" : params.predicate === "type" ? "Class" : "Object"
+      params.object = this.input(label, correcting ? String(edge.object.value) : "")
+    }
+  }
+  params.author = this.input("Author (self-reported)")
+  params.note = this.input("Reason")
+  this.show(params)
+  return params
+}
+
+// Keep the draft in this menu visit. Only explicit decisions reach the writer.
+MiniAWikiMan.prototype.reviewAdvisor = function(runner, operation) {
+  if (toBoolean(runner.args.wikiontologyadvisor) !== true) throw new Error("Enable wikiontologyadvisor=true")
+  var params = {}
+  if (operation === "ontology.incremental") {
+    params.maxCalls = Number(this.input("Model calls including consolidation (1–32)", 4))
+    params.maxTokens = Number(this.input("Total token budget (1–655360)", 32768))
+    params.maxSeconds = Number(this.input("Model time budget in seconds (1–1800)", 120))
+    this.show({ wiki: runner.args.wikiroot, limits: params })
+    if (!this.yes("Send uncached passages and consolidation evidence to the main model and save proposals? Charges may apply.")) return
+  } else if (operation !== "ontology.pending") {
+    var paths = MiniAWikiOps.items(this.input("Indexed page paths, comma separated (blank samples up to 12 pages, * for whole wiki)", ""))
+    if (paths.length === 1 && paths[0] === "*") {
+      params.scope = "wiki"
+      params.maxCalls = Number(this.input("Maximum model calls including consolidation (1–32)", 8))
+      if (!Number.isInteger(params.maxCalls) || params.maxCalls < 1 || params.maxCalls > 32) throw new Error("Choose 1–32 calls.")
+    } else if (paths.length) params.pages = paths
+    params.guidance = this.input("Optional guidance", "")
+    params.limit = Number(this.input("Maximum proposals (1–24)", 12))
+    if (!Number.isInteger(params.limit) || params.limit < 1 || params.limit > 24) throw new Error("Choose 1–24 proposals.")
+    this.show({ wiki: runner.args.wikiroot, scope: params.scope === "wiki" ? "Whole wiki" : paths.length ? paths : "First 12 eligible pages",
+      maxCalls: params.maxCalls || 1, guidance: params.guidance })
+    var scope = params.scope === "wiki" ? "all eligible indexed passages" : "sampled passages"
+    if (!this.yes("Send " + scope + " and guidance to the main model? Charges may apply.")) return
+  }
+  runner.advisorSession = {}
+  this.show(operation === "ontology.pending" ? "Checking cached proposals…" : "Generating proposals…")
+  var draft = runner.execute(runner.spec(operation, params), { confirm: operation === "ontology.incremental" })
+  if (!draft.ok) throw new Error(draft.error + " · Check the main model, page paths and V2 index.")
+  this.show({ model: draft.model, pages: draft.pages, calls: draft.modelCalls, merged: draft.merged, omitted: draft.omitted,
+    inputTokens: draft.inputTokens, outputTokens: draft.outputTokens,
+    costMicros: draft.costMicros, passages: draft.passages, partial: draft.partial, rejected: draft.rejected })
+  if (draft.budget) {
+    this.show({ cacheHits: draft.cacheHits, remaining: draft.remaining, stopReason: draft.stopReason })
+    if (draft.remaining) this.show("Use Update advisor cache to continue. Increase the token budget if no requests fit.")
+  }
+  if (!draft.proposals.length) return this.show("No new proposals.")
+  var writable = runner.args.wikiaccess === "rw"
+  this.show(writable ? "Approvals add manual entries, excluded from cited proofs. Back leaves pending items unsaved." :
+    "Read-only preview. Reopen with wikiaccess=rw to save decisions.")
+  // Review the same directed graph and prerequisite IDs as Studio.
+  function preview(ui) {
+    draft.proposals.forEach(function(entry, i) {
+      var edge = entry.edge
+      var dependency = entry.requires.map(id => draft.proposals.findIndex(other => other.id === id) + 1)
+      ui.show((i + 1) + ". " + edge.subject.value + " ──" + edge.predicate + "──▶ " + edge.object.value +
+        (dependency.length ? "  (requires " + dependency.map(n => n || "removed entry").join(", ") + ")" : ""))
+    })
+  }
+
+  // Show every automatically included declaration before asking for one attributed confirmation.
+  function batch(ui) {
+    preview(ui)
+    var numbers = MiniAWikiOps.items(ui.input("Entry numbers, comma separated (blank returns)", ""))
+    if (!numbers.length) return
+    var ids = new Set()
+    numbers.forEach(function(number) {
+      var entry = draft.proposals[Number(number) - 1]
+      if (!/^[1-9][0-9]*$/.test(number) || !entry) throw new Error("Choose listed entry numbers.")
+      ids.add(entry.id)
+      entry.requires.forEach(id => ids.add(id))
+    })
+    var selected = draft.proposals.filter(entry => ids.has(entry.id))
+    if (selected.length !== ids.size) return ui.show("Required declaration unavailable. Regenerate the draft.")
+    selected.forEach(function(entry) {
+      ui.show({ value: entry.value, rationale: entry.rationale })
+      entry.evidence.forEach(e => ui.show({ page: e.passage.page, line: e.passage.startLine,
+        quote: e.quote.replace(/[\x00-\x1f\x7f-\x9f]/g, " ") }))
+    })
+    var decision = { snapshot: draft.snapshot, ids: selected.map(i => i.id), decision: "acceptBatch",
+      author: ui.input("Batch author"), note: ui.input("Batch reason") }
+    if (!ui.yes("Save all " + selected.length + " manual entries together, including required declarations?")) return
+    var result = runner.execute(runner.spec("ontology.curate", decision), { confirm: true })
+    if (!result.ok) throw new Error(result.error)
+    draft.snapshot = result.snapshot
+    draft.proposals = draft.proposals.filter(i => !ids.has(i.id))
+    draft.proposals.forEach(i => i.requires = i.requires.filter(id => !ids.has(id)))
+    ui.show(selected.length + " manual entries saved.")
+  }
+
+  var retries = Object.create(null)
+  while (draft.proposals.length) {
+    var labels = draft.proposals.map(i => [i.value.subject, i.value.predicate, i.value.object].join(" · "))
+    var actions = writable ? ["Preview graph", "Approve multiple entries", "Back"] : ["Preview graph", "Back"]
+    var selected = this.choose("Review ontology proposals", labels.concat(actions))
+    if (selected === labels.length) {
+      preview(this)
+      continue
+    }
+    if (writable && selected === labels.length + 1) {
+      batch(this)
+      continue
+    }
+    var item = draft.proposals[selected]
+    if (!item) return
+    this.show({ proposal: item.value, rationale: item.rationale })
+    item.evidence.forEach(e => this.show({ page: e.passage.page, line: e.passage.startLine, endLine: e.passage.endLine,
+      quote: e.quote.replace(/[\x00-\x1f\x7f-\x9f]/g, " ") }))
+    if (!writable) continue
+    var choice = this.choose("Review proposal", ["Approve", "Edit before approval", "Dismiss proposal", "Back"])
+    if (choice < 0 || choice >= 3) continue
+    var decision = { snapshot: draft.snapshot, id: item.id, decision: choice === 2 ? "dismissAdvice" : "acceptAdvice" }
+    var previous = retries[item.id] || {}
+    if (choice === 1) {
+      decision.subject = this.input("Subject", previous.subject || item.value.subject)
+      decision.predicate = this.input("Predicate", previous.predicate || item.value.predicate)
+      decision.object = this.input("Object", previous.object || item.value.object)
+    }
+    decision.author = this.input("Reviewer (self-reported)", previous.author)
+    decision.note = this.input("Reason", previous.note)
+    this.show({ proposal: item.value, review: decision })
+    if (!this.yes(choice === 2 ? "Dismiss this proposal without changing any relationship?" : "Save this manual entry?")) continue
+    var result = runner.execute(runner.spec("ontology.curate", decision), { confirm: true })
+    if (!result.ok) {
+      retries[item.id] = decision
+      this.show(result.error)
+      if (["advisor_stale", "advisor_scope_unavailable", "suggestion_unavailable"].includes(result.error)) return
+      continue
+    }
+    draft.snapshot = result.snapshot
+    draft.proposals.splice(selected, 1)
+    if (choice === 0) draft.proposals.forEach(i => i.requires = i.requires.filter(id => id !== item.id))
+    this.show(choice === 2 ? "Proposal dismissed." : "Manual entry saved.")
+  }
+}
+
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
+  if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
   var op = MiniAWikiOps.operation(id), runner = this.runner(), params = merge({}, op.defaults), self = this
   op.fields.forEach(function(field) {
     if (id === "wiki.write" && field[0] === "contentfile") return
@@ -272,6 +863,45 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
     params[field[0]] = field[3] === "boolean" ? self.yes(field[1] + "?") : self.input(field[1], field[2])
   })
   if (id === "graph.build" || id === "graph.defaults" || id === "dream.graph") params = this.graphBuildControls(runner, id === "graph.defaults")
+  // Offer short local controls without requiring advanced JSON.
+  if (!advanced && id.indexOf("discovery.") === 0) {
+    var action = id.slice("discovery.".length)
+    if (["preview", "start", "refresh"].includes(action)) {
+      var sources = this.input("Approved source IDs, comma separated (blank keeps selection)", "")
+      if (sources.trim()) params.sources = MiniAWikiOps.items(sources)
+    }
+    if (["preview", "start", "refresh"].includes(action)) {
+      var goal = this.input("Optional discovery focus", "")
+      if (goal.trim()) params.goal = goal
+      var intro = action === "preview" ? "" : this.input("Optional local ranking context", "")
+      if (intro.trim()) params.introduction = intro
+    }
+    if (["start", "refresh", "resume", "redirect", "preview"].includes(action)) {
+      var calls = this.input("Maximum calls (blank keeps current ceiling)", "")
+      if (calls.trim()) params.calls = Number(calls)
+    }
+    if (action === "refresh" && this.yes("Reuse unchanged evidence?")) params.incremental = true
+    if (action === "resume") {
+      var approval = this.input("Approval ID from status if required", "")
+      if (approval.trim()) params.approval = approval
+    }
+    if (action === "query") {
+      var question = this.input("Question (blank lists claims)", "")
+      if (question.trim()) params.question = question
+    }
+    if (action === "clarify") {
+      var response = this.input("Ranking focus (blank defers the question)", "")
+      if (response.trim()) params.goal = response
+      else params.defer = true
+    }
+    if (["correct", "review"].includes(action)) params.revision = this.input("Review revision from history")
+  }
+  if (id === "wiki.answer" && !advanced && MiniAWikiManager.integrationSettings(this.args, runner.args.wikiroot).wikiontology) {
+    var reasoning = this.choose("Ontology reasoning (manual leads are unverified)", ["Off", "Documented aliases", "Curated leads", "Both", "Back"])
+    if (reasoning < 0 || reasoning >= 4) throw new Error("cancelled")
+    if (reasoning) params.reasoning = ["off", "documented", "curated", "both"][reasoning]
+  }
+  if (id === "ontology.curate") params = this.curate(runner)
   if (id === "wiki.write") this.editPage(params)
   if (id === "dream.auto") params.dryrun = !this.yes("Run automatic repairs instead of previewing?")
   if (id === "ingest.run") params.dryrun = !this.yes("Apply ingestion instead of previewing?")
@@ -500,6 +1130,9 @@ MiniAWikiMan.prototype.organize = function() {
 MiniAWikiMan.prototype.run = function() {
   this.ui.print(ansiColor("BOLD", " ._ _ " + ansiColor("FG(41)", "o") + "._ " + ansiColor("FG(41)", "o") + "   _\n | | ||| ||~~(_|") + ansiColor("FG(218)", " Wiki operations manager"))
   var self = this, groups = ["Inspect", "Browse & organize", "Pages & structure", "Indexes & storage", "Graph", "Dream", "Ingestion & absorption", "Session", "Exit"]
+  if (MiniADiscoveryProfile.configured()) groups.splice(groups.indexOf("Session"), 0, "Discovery")
+  else groups.splice(groups.indexOf("Session"), 0, "Discovery setup")
+  if (MiniAWikiManager.integrationSettings(this.args, this.args.wikiroot).wikiontology) groups.splice(groups.indexOf("Session"), 0, "Ontology")
   try {
     try { this.runner().targetConfig(); if (!this.args.wikitarget && this.mounts().length > 0) this.selectTarget() } catch(e) { this.show(String(e.message || e)); this.setup() }
     while (true) {
@@ -508,6 +1141,7 @@ MiniAWikiMan.prototype.run = function() {
       if (selected < 0 || groups[selected] === "Exit") break
       try {
         if (groups[selected] === "Session") { this.session(); continue }
+        if (groups[selected] === "Discovery setup") { this.discoverySetup(); continue }
         if (groups[selected] === "Browse & organize") { this.organize(); continue }
         if (groups[selected] === "Dream") {
           var previous = this.args.dreamwikipolicy
@@ -521,6 +1155,47 @@ MiniAWikiMan.prototype.run = function() {
     }
   } finally {
     this.tempFiles.forEach(function(file) { try { io.rm(file) } catch(ignore) {} })
+  }
+}
+
+// Without a profile, explain how Discovery is enabled and offer to write a starter profile.
+MiniAWikiMan.prototype.discoverySetup = function() {
+  var root = this.args.wikiroot
+  this.separator()
+  this.ui.print(ansiColor("BOLD", "🧭 Discovery is off") + ansiColor("FG(249)", " · no profile was given (wikidiscoveryprofile= or MINIA_DISCOVERY_PROFILE)"))
+  var backend = "fs"
+  try {
+    backend = String(this.runner().targetConfig().backend || "fs")
+  } catch (ignored) {
+  }
+  if (isUnDef(root) || backend !== "fs") {
+    this.ui.print(ansiColor("FG(214)", "⚠️ Discovery needs a local primary wiki (wikiroot=/path)."))
+    return
+  }
+  root = String(new java.io.File(String(root)).getCanonicalPath())
+  var pick = this.choose("Discovery setup", ["Create sample profile", "Show launch commands", "Back"])
+  if (pick === 1) {
+    this.show({ commands: MiniADiscoveryProfile.commands(__, root) })
+    return
+  }
+  if (pick !== 0) return
+
+  // Collect the few choices that matter; the profile starts with no sources.
+  var suggested = MiniADiscoveryProfile.suggest(root)
+  var out = this.input("Profile file (.yaml, .yml or .json; outside the wiki)", suggested.out)
+  var store = this.input("Discovery store directory (outside the wiki)", suggested.store)
+  var audience = ["public", "owner"][this.choose("Audience", ["Public (shared snapshots)", "Owner only (private, rw------- files)"])]
+  this.show({ profile: out, store: store, audience: audience, wiki: root, sources: "none (nothing external is contacted)" })
+  if (!this.yes("Write this profile? Missing private directories are created; existing files are never overwritten.")) return
+  try {
+    var result = MiniADiscoveryProfile.write({ root: root, store: store, out: out, audience: audience, createParents: true })
+    this.ui.print(ansiColor("FG(41)", "✅ Wrote " + result.path))
+    if (result.warnings.indexOf("owner_root_private") >= 0) this.ui.print(ansiColor("FG(214)", "⚠️ Owner profiles also need the wiki root to be rwx------ and owned by you, or the policy check fails with scope_denied."))
+    this.ui.print(ansiColor("FG(249)", "Restart with the profile to see the 🧭 Discovery menu:"))
+    this.show({ commands: MiniADiscoveryProfile.commands(result.path, root) })
+  } catch (e) {
+    var code = isMap(e) && isString(e.discoveryCode) ? e.discoveryCode : String(e.message || e)
+    this.ui.print(ansiColor("FG(196)", "❌ Profile not written: " + code))
   }
 }
 

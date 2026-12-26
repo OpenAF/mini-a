@@ -2,6 +2,11 @@
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
+
+// Integration flags accepted on the Studio command line (mirrors MiniAWikiManager.INTEGRATION_KEYS).
+var WIKI_STUDIO_INTEGRATION_KEYS = ["wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps"]
+
 var wikiStudioConfig = function(args, base) {
   var home = WikiStudio.canonical(String(args.studiohome || (java.lang.System.getProperty("user.home") + "/.openaf-mini-a/wiki-studio")))
   WikiStudio.noLinks(home)
@@ -35,6 +40,19 @@ var wikiStudioConfig = function(args, base) {
   var browseUri = isDef(args.studiobrowseuri) ? String(args.studiobrowseuri).replace(/\/$/, "") : "/browse"
   WikiStudio.assert(browseUri.length <= 160 && /^(?:\/[A-Za-z0-9][A-Za-z0-9_-]*)+$/.test(browseUri) &&
     !/^\/api(?:\/|$)/.test(browseUri), 400, "invalid_config", "studiobrowseuri must be a local path outside /api, such as /browse or /wiki/read")
+  // Reject invalid operator storage before generating or printing a listener token.
+  try {
+    MiniADiscoveryProfile.registerDir(args.wikidiscoverydir, roots)
+    MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+  } catch (e) {
+    var hints = {
+      store_denied: "wikidiscoverydir must be separate from every studioallowroots directory. Choose a private path such as $HOME/.openaf-mini-a/discovery outside the wiki tree.",
+      directory_required: "wikidiscoverydir must be a canonical absolute directory path without symbolic links.",
+      profile_conflict: "wikidiscoverydir and MINIA_DISCOVERY_DIR must name the same directory."
+    }
+    if (!e.discoveryCode) throw e
+    WikiStudio.fail(400, "invalid_config", e.message || hints[e.discoveryCode] || e.discoveryCode)
+  }
   var listener = wikiStudioListener(args, "Wiki Studio", "STUDIO_TOKEN")
   // Accept parsed arrays and prefer JSON before falling back to SLON.
   var directories = args.studiosourcedirs
@@ -97,10 +115,25 @@ var wikiStudioConfig = function(args, base) {
   WikiStudio.assert(Number.isSafeInteger(c.maxBackupInternalBytes) && c.maxBackupInternalBytes > 0,
     400, "invalid_config", "studiomaxbackupinternalbytes must be a positive safe integer")
   // Only the listener owns MCP transports. Worker configuration is persisted separately.
-  c.mcpOptions = { mode: args.mode, mcp: args.mcp, plugins: args.plugins, pluginsroot: args.pluginsroot, pluginsroots: args.pluginsroots, homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir }
+  c.mcpheaders = isString(args.mcpheaders) ? args.mcpheaders.trim() : ""
+  c.mcpOptions = {
+    mode: args.mode, mcp: args.mcp, plugins: args.plugins, pluginsroot: args.pluginsroot, pluginsroots: args.pluginsroots,
+    homedir: args.homedir, fileallow: args.fileallow, agentDir: args._agentBaseDir,
+    pricing: args.pricing, secpass: args.secpass, policy: args.policy, policyfile: args.policyfile, _inheritedPolicies: args._inheritedPolicies,
+    hitl: args.hitl, hitlcheckpoints: args.hitlcheckpoints, hitltimeout: args.hitltimeout,
+    hitlsign: args.hitlsign, hitlsignkeyenv: args.hitlsignkeyenv, hitlsignttl: args.hitlsignttl, shellbatch: true
+  }
+  // Model access belongs to the interactive listener only.
+  c.ontologyAdvisor = toBoolean(args.wikiontologyadvisor) === true
   c.directories = directories
+  // Launch-wide integration flags reach the listener and every worker through config.json.
+  c.integration = {}
+  WIKI_STUDIO_INTEGRATION_KEYS.forEach(function(k) {
+    if (isDef(args[k]) && args[k] !== null && String(args[k]) !== "") c.integration[k] = String(args[k])
+  })
+  if (typeof MiniAWikiManager !== "undefined") MiniAWikiManager.setIntegrationDefaults(c.integration)
   ;["sources", "jobs", "backups", "graph-cache", "locks", "audit"].forEach(function(d) { WikiStudio.privateDir(home + "/" + d) })
-  WikiStudio.atomic(home + "/config.json", { version: 1, host: c.host, port: c.port, roots: roots, maxPageBytes: c.maxPageBytes, maxSourceBytes: c.maxSourceBytes, maxOfficeSourceBytes: c.maxOfficeSourceBytes, maxBatchBytes: c.maxBatchBytes, maxStageBytes: c.maxStageBytes, maxBackupInternalBytes: c.maxBackupInternalBytes, workers: c.workers })
+  WikiStudio.atomic(home + "/config.json", { version: 1, host: c.host, port: c.port, roots: roots, maxPageBytes: c.maxPageBytes, maxSourceBytes: c.maxSourceBytes, maxOfficeSourceBytes: c.maxOfficeSourceBytes, maxBatchBytes: c.maxBatchBytes, maxStageBytes: c.maxStageBytes, maxBackupInternalBytes: c.maxBackupInternalBytes, workers: c.workers, integration: c.integration })
   return c
 }
 

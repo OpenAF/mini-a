@@ -1,0 +1,3140 @@
+{
+  "acceptance": "incomplete",
+  "database": {
+    "adventure": {
+      "metadata": {
+        "metrics": {
+          "table": {
+            "correct": 68,
+            "returned": 68,
+            "expected": 68,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 456,
+            "returned": 456,
+            "expected": 456,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 23,
+            "returned": 23,
+            "expected": 86,
+            "precision": 1.0,
+            "recall": 0.26744186046511625
+          },
+          "constraint": null,
+          "visibleFk": {
+            "correct": 23,
+            "returned": 23,
+            "expected": 23,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 60,
+        "unexpected": []
+      },
+      "sql": {
+        "metrics": {
+          "table": {
+            "correct": 68,
+            "returned": 68,
+            "expected": 68,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 456,
+            "returned": 456,
+            "expected": 456,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 86,
+            "returned": 86,
+            "expected": 86,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "constraint": {
+            "correct": 247,
+            "returned": 247,
+            "expected": 247,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 1,
+        "unexpected": []
+      }
+    },
+    "pagila": {
+      "metadata": {
+        "metrics": {
+          "table": {
+            "correct": 21,
+            "returned": 21,
+            "expected": 21,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 123,
+            "returned": 123,
+            "expected": 123,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 7,
+            "returned": 7,
+            "expected": 35,
+            "precision": 1.0,
+            "recall": 0.2
+          },
+          "constraint": null,
+          "visibleFk": {
+            "correct": 7,
+            "returned": 7,
+            "expected": 7,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 18,
+        "unexpected": []
+      },
+      "sql": {
+        "metrics": {
+          "table": {
+            "correct": 21,
+            "returned": 21,
+            "expected": 21,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 123,
+            "returned": 123,
+            "expected": 123,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 35,
+            "returned": 35,
+            "expected": 35,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "constraint": {
+            "correct": 50,
+            "returned": 50,
+            "expected": 50,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 1,
+        "unexpected": []
+      }
+    },
+    "chinook": {
+      "metadata": {
+        "metrics": {
+          "table": {
+            "correct": 11,
+            "returned": 11,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 64,
+            "returned": 64,
+            "expected": 64,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 6,
+            "returned": 6,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 0.5454545454545454
+          },
+          "constraint": null,
+          "visibleFk": {
+            "correct": 6,
+            "returned": 6,
+            "expected": 6,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 9,
+        "unexpected": []
+      },
+      "sql": {
+        "metrics": {
+          "table": {
+            "correct": 11,
+            "returned": 11,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 64,
+            "returned": 64,
+            "expected": 64,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 11,
+            "returned": 11,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "constraint": {
+            "correct": 22,
+            "returned": 22,
+            "expected": 22,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 1,
+        "unexpected": []
+      }
+    }
+  },
+  "trials": {
+    "db-lc-blank": {
+      "structuredPairs": 40,
+      "sampleCount": 6,
+      "seconds": 9.67,
+      "reason": "exhausted",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-foreign-keys",
+        "catalog/kb-db-column-links"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 41,
+      "evidence": 41,
+      "turns": 2,
+      "input": 1742,
+      "output": 253,
+      "usd": 0.00034508000000000005
+    },
+    "db-lc-directed": {
+      "structuredPairs": 40,
+      "sampleCount": 6,
+      "seconds": 10.642,
+      "reason": "exhausted",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-foreign-keys",
+        "catalog/kb-db-column-links"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 42,
+      "evidence": 42,
+      "turns": 2,
+      "input": 1766,
+      "output": 266,
+      "usd": 0.00035364000000000006
+    },
+    "db-local-blank": {
+      "incompleteReason": "deadline",
+      "structuredPairs": 34,
+      "sampleCount": 4,
+      "seconds": 94.639,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 34,
+      "evidence": 34,
+      "turns": 2,
+      "input": 1429,
+      "output": 404,
+      "usd": 0
+    },
+    "db-local-directed": {
+      "incompleteReason": "deadline",
+      "structuredPairs": 4,
+      "sampleCount": 1,
+      "seconds": 105.257,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 4,
+      "evidence": 4,
+      "turns": 1,
+      "input": 712,
+      "output": 194,
+      "usd": 0
+    },
+    "db-main-blank": {
+      "incompleteReason": "partial_extraction",
+      "structuredPairs": 40,
+      "sampleCount": 6,
+      "seconds": 15.809,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-foreign-keys",
+        "catalog/kb-db-column-links",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 40,
+      "evidence": 40,
+      "turns": 2,
+      "input": 1691,
+      "output": 1630,
+      "usd": 0.0072391
+    },
+    "db-main-directed": {
+      "incompleteReason": "partial_extraction",
+      "structuredPairs": 40,
+      "sampleCount": 6,
+      "seconds": 13.892,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-foreign-keys",
+        "catalog/kb-db-column-links",
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 40,
+      "evidence": 40,
+      "turns": 2,
+      "input": 1713,
+      "output": 1631,
+      "usd": 0.0072666
+    },
+    "kube-lc-blank": {
+      "seconds": 9.722,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 44,
+      "evidence": 44,
+      "turns": 4,
+      "input": 7357,
+      "output": 1192,
+      "usd": 0.0015067799999999999
+    },
+    "kube-lc-directed": {
+      "seconds": 8.017,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 41,
+      "evidence": 41,
+      "turns": 4,
+      "input": 7393,
+      "output": 292,
+      "usd": 0.0011518200000000002
+    },
+    "kube-main-blank": {
+      "seconds": 22.467,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 38,
+      "evidence": 38,
+      "turns": 4,
+      "input": 7955,
+      "output": 4096,
+      "usd": 0.0222673
+    },
+    "kube-main-directed": {
+      "seconds": 22.265,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 38,
+      "evidence": 38,
+      "turns": 4,
+      "input": 7612,
+      "output": 4096,
+      "usd": 0.02189
+    },
+    "trio-lc-blank": {
+      "structuredPairs": 0,
+      "sampleCount": 22,
+      "seconds": 24.711,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "github/search_repositories",
+        "wiki/search_items"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5484,
+      "output": 177,
+      "usd": 0.00083856
+    },
+    "trio-lc-directed": {
+      "structuredPairs": 0,
+      "sampleCount": 26,
+      "seconds": 22.704,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "wiki/search_items"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 8,
+      "evidence": 8,
+      "turns": 4,
+      "input": 6234,
+      "output": 472,
+      "usd": 0.0010615600000000002
+    },
+    "trio-main-blank": {
+      "structuredPairs": 0,
+      "sampleCount": 15,
+      "seconds": 30.514,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 4,
+      "input": 7722,
+      "output": 3537,
+      "usd": 0.020166299999999998
+    },
+    "trio-main-directed": {
+      "structuredPairs": 0,
+      "sampleCount": 26,
+      "seconds": 29.706,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "wiki/search_items"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 4,
+      "input": 6137,
+      "output": 2140,
+      "usd": 0.0138127
+    }
+  },
+  "tiers": {
+    "tier100": {
+      "indexMs": 8556,
+      "graphMs": 8185,
+      "graph": {
+        "nodes": 1250,
+        "edges": 1737
+      },
+      "pages": 100,
+      "depth": 5,
+      "sections": [
+        "concepts",
+        "contribute",
+        "reference",
+        "setup",
+        "tasks",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8
+      },
+      "reconciled": 90,
+      "medianMs": {
+        "lucene": 146.0,
+        "graph": 12.0,
+        "rawGraph": 22.0
+      },
+      "rawGraphHits5": 7,
+      "browsePartial": [
+        true,
+        true
+      ],
+      "ontologyMs": [
+        1962,
+        311,
+        264
+      ],
+      "batches": 1,
+      "changedTotal": 90,
+      "proseHits5": {
+        "lucene": 8,
+        "graph": 8,
+        "candidate": 1,
+        "lucene+graph": 8,
+        "lucene+candidate": 8,
+        "graph+candidate": 8,
+        "lucene+graph+candidate": 8
+      },
+      "unifiedHits": 8,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 90,
+          "pending": 0,
+          "skipped": 65,
+          "statements": 0,
+          "proseCandidates": 5
+        },
+        {
+          "ok": true
+        },
+        {
+          "ok": true
+        }
+      ]
+    },
+    "tier1000": {
+      "indexMs": 42341,
+      "graphMs": 126685,
+      "graph": {
+        "nodes": 9135,
+        "edges": 15886
+      },
+      "pages": 1000,
+      "depth": 5,
+      "sections": [
+        "_index.md",
+        "concepts",
+        "contribute",
+        "home",
+        "reference",
+        "setup",
+        "tasks",
+        "test.md",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 8,
+        "graph": 7,
+        "fusion": 8
+      },
+      "firstBuild": {
+        "pending": 188,
+        "hits5": {
+          "lucene": 8,
+          "graph": 7,
+          "fusion": 8
+        },
+        "graph": {
+          "nodes": 9025,
+          "edges": 14057
+        },
+        "graphMs": 81061,
+        "reason": "time-budget"
+      },
+      "reconciled": 894,
+      "medianMs": {
+        "lucene": 285.0,
+        "graph": 60.5,
+        "rawGraph": 102.5
+      },
+      "rawGraphHits5": 4,
+      "browsePartial": [
+        true,
+        true
+      ],
+      "ontologyMs": [
+        11469,
+        1200,
+        1192
+      ],
+      "batches": 9,
+      "changedTotal": 894,
+      "proseHits5": {
+        "lucene": 8,
+        "graph": 7,
+        "candidate": 1,
+        "lucene+graph": 8,
+        "lucene+candidate": 8,
+        "graph+candidate": 7,
+        "lucene+graph+candidate": 8
+      },
+      "unifiedHits": 8,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 94,
+          "pending": 0,
+          "skipped": 586,
+          "statements": 0,
+          "proseCandidates": 48
+        },
+        {
+          "ok": true
+        },
+        {
+          "ok": true
+        }
+      ]
+    },
+    "tier1495": {
+      "indexMs": 68709,
+      "graphMs": 176017,
+      "graph": {
+        "nodes": 13138,
+        "edges": 24775
+      },
+      "pages": 1495,
+      "depth": 5,
+      "sections": [
+        "_index.md",
+        "concepts",
+        "contribute",
+        "doc-contributor-tools",
+        "home",
+        "reference",
+        "setup",
+        "tasks",
+        "test.md",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 7,
+        "graph": 8,
+        "fusion": 8
+      },
+      "firstBuild": {
+        "pending": 235,
+        "hits5": {
+          "lucene": 7,
+          "graph": 8,
+          "fusion": 8
+        },
+        "graph": {
+          "nodes": 12023,
+          "edges": 14618
+        },
+        "graphMs": 82646,
+        "reason": "partial"
+      },
+      "reconciled": 1335,
+      "medianMs": {
+        "lucene": 530.5,
+        "graph": 114.0,
+        "rawGraph": 187.0
+      },
+      "rawGraphHits5": 3,
+      "browsePartial": [
+        true,
+        true
+      ],
+      "ontologyMs": [
+        22107,
+        1508,
+        1372
+      ],
+      "batches": 14,
+      "changedTotal": 1335,
+      "proseHits5": {
+        "lucene": 7,
+        "graph": 8,
+        "candidate": 1,
+        "lucene+graph": 8,
+        "lucene+candidate": 8,
+        "graph+candidate": 8,
+        "lucene+graph+candidate": 8
+      },
+      "unifiedHits": 6,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 35,
+          "pending": 0,
+          "skipped": 878,
+          "statements": 0,
+          "proseCandidates": 71
+        },
+        {
+          "ok": true
+        },
+        {
+          "ok": true
+        }
+      ]
+    },
+    "tier500": {
+      "indexMs": 23826,
+      "graphMs": 41103,
+      "graph": {
+        "nodes": 4816,
+        "edges": 8155
+      },
+      "pages": 500,
+      "depth": 5,
+      "sections": [
+        "_index.md",
+        "concepts",
+        "contribute",
+        "home",
+        "reference",
+        "setup",
+        "tasks",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 8,
+        "graph": 8,
+        "fusion": 8
+      },
+      "reconciled": 448,
+      "medianMs": {
+        "lucene": 226.5,
+        "graph": 42.0,
+        "rawGraph": 68.0
+      },
+      "rawGraphHits5": 5,
+      "browsePartial": [
+        true,
+        true
+      ],
+      "ontologyMs": [
+        5601,
+        618,
+        607
+      ],
+      "batches": 5,
+      "changedTotal": 448,
+      "proseHits5": {
+        "lucene": 8,
+        "graph": 8,
+        "candidate": 1,
+        "lucene+graph": 8,
+        "lucene+candidate": 8,
+        "graph+candidate": 8,
+        "lucene+graph+candidate": 8
+      },
+      "unifiedHits": 8,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 48,
+          "pending": 0,
+          "skipped": 289,
+          "statements": 0,
+          "proseCandidates": 24
+        },
+        {
+          "ok": true
+        },
+        {
+          "ok": true
+        }
+      ]
+    }
+  },
+  "regressions": {
+    "before": {
+      "passed": 270,
+      "failures": [],
+      "exitCodes": {
+        "mcpDbDiscovery": "0",
+        "wikiDiscoveryAutonomous": "0",
+        "wikiDiscoveryMcpHeaders": "0",
+        "wikiDiscoveryApproval": "0",
+        "wikiDiscoveryWorkerFaults": "1",
+        "wikiDiscoveryRecovery": "0",
+        "wikiDiscoveryRefresh": "0",
+        "wiki": "0"
+      }
+    },
+    "after": {
+      "passed": 270,
+      "failures": [],
+      "exitCodes": {
+        "mcpDbDiscovery": "0",
+        "wikiDiscoveryAutonomous": "0",
+        "wikiDiscoveryMcpHeaders": "0",
+        "wikiDiscoveryApproval": "0",
+        "wikiDiscoveryWorkerFaults": "1",
+        "wikiDiscoveryRecovery": "1",
+        "wikiDiscoveryRefresh": "1",
+        "wiki": "0"
+      }
+    }
+  },
+  "declarations": {
+    "tier100": {
+      "eligible": 90,
+      "skipped": 65,
+      "choices": 0,
+      "skippedChoices": 0,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+          "line": 46,
+          "quote": "LeaseCandidateSpec is a specification",
+          "revision": "f7368896e87cc2bb796560435531b4298f28cc9e",
+          "subject": "LeaseCandidateSpec",
+          "predicate": "type",
+          "object": "specification"
+        },
+        {
+          "page": "concepts/storage/persistent-volumes.md",
+          "line": 1108,
+          "quote": "Kubernetes supports custom volume populators",
+          "revision": "52baad49ca600dd0b56d7b3fbc63615e2dc149ff",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "custom volume populators"
+        },
+        {
+          "page": "concepts/architecture/leases.md",
+          "line": 16,
+          "quote": "Kubernetes uses the Lease API",
+          "revision": "b318b9734f4397a444f09edfe48005308c5038c0",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "Lease API"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 6,
+          "quote": "Dashboard is a web-based Kubernetes user interface",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Dashboard",
+          "predicate": "type",
+          "object": "web-based Kubernetes user interface"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 188,
+          "quote": "Kubernetes supports declarative configuration",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "declarative configuration"
+        }
+      ]
+    },
+    "tier500": {
+      "eligible": 448,
+      "skipped": 289,
+      "choices": 0,
+      "skippedChoices": 0,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "reference/kubernetes-api/authorization-resources/subject-access-review-v1.md",
+          "line": 50,
+          "quote": "SubjectAccessReviewSpec is a description",
+          "revision": "1917b45427f17dd8f4e3505ac9c2cbe1c7d08c7e",
+          "subject": "SubjectAccessReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+          "line": 46,
+          "quote": "LeaseCandidateSpec is a specification",
+          "revision": "f7368896e87cc2bb796560435531b4298f28cc9e",
+          "subject": "LeaseCandidateSpec",
+          "predicate": "type",
+          "object": "specification"
+        },
+        {
+          "page": "contribute/style/diagram-guide.md",
+          "line": 116,
+          "quote": "Mermaid provides a simple",
+          "revision": "fa569cfc0b8bcc642e8c9ef513aaec8186d6a67f",
+          "subject": "Mermaid",
+          "predicate": "provides",
+          "object": "simple"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/token-review-v1.md",
+          "line": 50,
+          "quote": "TokenReviewSpec is a description",
+          "revision": "9c2950bb213bd3788d18c919867b1d56ba1b3c0e",
+          "subject": "TokenReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/self-subject-review-v1.md",
+          "line": 22,
+          "quote": "SelfSubjectReview contains the user information",
+          "revision": "f75f667e5db70b624a3fa41737bc715dd492983c",
+          "subject": "SelfSubjectReview",
+          "predicate": "contains",
+          "object": "user information"
+        },
+        {
+          "page": "reference/kubernetes-api/service-resources/service-v1.md",
+          "line": 22,
+          "quote": "Service is a named abstraction",
+          "revision": "2ef65849de6301d1fe3734210b694e1f394dd5d6",
+          "subject": "Service",
+          "predicate": "type",
+          "object": "named abstraction"
+        },
+        {
+          "page": "reference/glossary/cri-o.md",
+          "line": 8,
+          "quote": "CRI-O is an implementation",
+          "revision": "e8ab47d57e31c6c82aa3d75981afb13a3bd181ea",
+          "subject": "CRI-O",
+          "predicate": "type",
+          "object": "implementation"
+        },
+        {
+          "page": "concepts/architecture/cri.md",
+          "line": 6,
+          "quote": "The CRI is a plugin interface",
+          "revision": "34b90b1d42737c912c1926c2082b30932944bfeb",
+          "subject": "CRI",
+          "predicate": "type",
+          "object": "plugin interface"
+        },
+        {
+          "page": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+          "line": 56,
+          "quote": "Kubernetes provides\nliveness probes",
+          "revision": "886a2dfb48cb1b2fa2e38de6d9c260ec3de0d495",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "liveness probes"
+        },
+        {
+          "page": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+          "line": 352,
+          "quote": "Kubernetes provides\nreadiness probes",
+          "revision": "886a2dfb48cb1b2fa2e38de6d9c260ec3de0d495",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "readiness probes"
+        },
+        {
+          "page": "concepts/storage/persistent-volumes.md",
+          "line": 1108,
+          "quote": "Kubernetes supports custom volume populators",
+          "revision": "52baad49ca600dd0b56d7b3fbc63615e2dc149ff",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "custom volume populators"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/resource-slice-v1beta2.md",
+          "line": 58,
+          "quote": "ResourceSliceSpec contains the information published",
+          "revision": "ae38207441c25f0bb9c4cac62b85e528389e8403",
+          "subject": "ResourceSliceSpec",
+          "predicate": "contains",
+          "object": "information published"
+        },
+        {
+          "page": "contribute/style/content-guide.md",
+          "line": 43,
+          "quote": "Kubernetes requires some third party content",
+          "revision": "b4be02acb507fdce89ac62bb537a10a05100032c",
+          "subject": "Kubernetes",
+          "predicate": "requires",
+          "object": "some third party content"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/namespace-v1.md",
+          "line": 22,
+          "quote": "Namespace provides a scope",
+          "revision": "5c8664a70f1dde6e67cf7fd30e85e58759bd9ab7",
+          "subject": "Namespace",
+          "predicate": "provides",
+          "object": "scope"
+        },
+        {
+          "page": "tasks/administer-cluster/configure-upgrade-etcd.md",
+          "line": 485,
+          "quote": "Defragmentation is an expensive operation",
+          "revision": "d5bbe6599adf4dd79b15ce0f76136d9bee8cb8cc",
+          "subject": "Defragmentation",
+          "predicate": "type",
+          "object": "expensive operation"
+        },
+        {
+          "page": "concepts/architecture/leases.md",
+          "line": 16,
+          "quote": "Kubernetes uses the Lease API",
+          "revision": "b318b9734f4397a444f09edfe48005308c5038c0",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "Lease API"
+        },
+        {
+          "page": "tasks/administer-cluster/use-cascading-deletion.md",
+          "line": 107,
+          "quote": "Kubernetes uses background cascading deletion",
+          "revision": "93deae23afa8d8b4fec4bbdb927e880db7fac375",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "background cascading deletion"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 6,
+          "quote": "Dashboard is a web-based Kubernetes user interface",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Dashboard",
+          "predicate": "type",
+          "object": "web-based Kubernetes user interface"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 188,
+          "quote": "Kubernetes supports declarative configuration",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "declarative configuration"
+        },
+        {
+          "page": "concepts/windows/intro.md",
+          "line": 277,
+          "quote": "Kubernetes uses pause containers",
+          "revision": "c405dc7ac619e817724cf2af4dc5713a71e9afdc",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "pause containers"
+        },
+        {
+          "page": "reference/glossary/priority-class.md",
+          "line": 4,
+          "quote": "A PriorityClass is a named class",
+          "revision": "c163871794d56b29f439ba747cbdfdfeddf1471a",
+          "subject": "PriorityClass",
+          "predicate": "type",
+          "object": "named class"
+        },
+        {
+          "page": "concepts/services-networking/service.md",
+          "line": 1048,
+          "quote": "Service is a top-level resource",
+          "revision": "f26277f48255b7fd574ad6702c64986c0f41be6a",
+          "subject": "Service",
+          "predicate": "type",
+          "object": "top-level resource"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/node-v1.md",
+          "line": 22,
+          "quote": "Node is a worker node",
+          "revision": "c4c8e409e9577221d59d5ff317200dd8b536696a",
+          "subject": "Node",
+          "predicate": "type",
+          "object": "worker node"
+        },
+        {
+          "page": "reference/glossary/garbage-collection.md",
+          "line": 9,
+          "quote": "Kubernetes uses garbage collection",
+          "revision": "7c180045b5c07d107e851d62e6d7ae7fd3bb15b4",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "garbage collection"
+        }
+      ]
+    },
+    "tier1000": {
+      "eligible": 894,
+      "skipped": 586,
+      "choices": 1,
+      "skippedChoices": 1,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "reference/kubernetes-api/authentication-resources/cluster-trust-bundle-v1beta1.md",
+          "line": 22,
+          "quote": "ClusterTrustBundle is a cluster-scoped container",
+          "revision": "545e5bca4521cd2a2f5bb6215da8574a0f880529",
+          "subject": "ClusterTrustBundle",
+          "predicate": "type",
+          "object": "cluster-scoped container"
+        },
+        {
+          "page": "concepts/security/cloud-native-security.md",
+          "line": 96,
+          "quote": "Kubernetes uses TLS",
+          "revision": "7ddd411953ea2c634d0c56b8e0cbb0daf3a6cf6c",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "TLS"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+          "line": 22,
+          "quote": "Self is a special case",
+          "revision": "04d03d45598a0d44a4db0b1d32e9c7777cd0f0ab",
+          "subject": "Self",
+          "predicate": "type",
+          "object": "special case"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+          "line": 50,
+          "quote": "SelfSubjectAccessReviewSpec is a description",
+          "revision": "04d03d45598a0d44a4db0b1d32e9c7777cd0f0ab",
+          "subject": "SelfSubjectAccessReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/subject-access-review-v1.md",
+          "line": 50,
+          "quote": "SubjectAccessReviewSpec is a description",
+          "revision": "1917b45427f17dd8f4e3505ac9c2cbe1c7d08c7e",
+          "subject": "SubjectAccessReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+          "line": 46,
+          "quote": "LeaseCandidateSpec is a specification",
+          "revision": "f7368896e87cc2bb796560435531b4298f28cc9e",
+          "subject": "LeaseCandidateSpec",
+          "predicate": "type",
+          "object": "specification"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/pod-v1.md",
+          "line": 50,
+          "quote": "PodSpec is a description",
+          "revision": "ca708406bd82bc188b91dc6b5c650ec3a65e045c",
+          "subject": "PodSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/pod-v1.md",
+          "line": 1186,
+          "quote": "An EphemeralContainer is a temporary container",
+          "revision": "ca708406bd82bc188b91dc6b5c650ec3a65e045c",
+          "subject": "EphemeralContainer",
+          "predicate": "type",
+          "object": "temporary container"
+        },
+        {
+          "page": "contribute/style/diagram-guide.md",
+          "line": 116,
+          "quote": "Mermaid provides a simple",
+          "revision": "fa569cfc0b8bcc642e8c9ef513aaec8186d6a67f",
+          "subject": "Mermaid",
+          "predicate": "provides",
+          "object": "simple"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/token-review-v1.md",
+          "line": 50,
+          "quote": "TokenReviewSpec is a description",
+          "revision": "9c2950bb213bd3788d18c919867b1d56ba1b3c0e",
+          "subject": "TokenReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/access-authn-authz/certificate-signing-requests.md",
+          "line": 377,
+          "quote": "A ClusterTrustBundles is a cluster-scoped object",
+          "revision": "44d1dc3f54db808f2f103759300863985e3f3322",
+          "subject": "ClusterTrustBundles",
+          "predicate": "type",
+          "object": "cluster-scoped object"
+        },
+        {
+          "page": "reference/access-authn-authz/authentication.md",
+          "line": 45,
+          "quote": "Kubernetes uses client certificates",
+          "revision": "dd29d2c68d994cb1633cc6726bd801b03a145cee",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "client certificates"
+        },
+        {
+          "page": "concepts/policy/limit-range.md",
+          "line": 16,
+          "quote": "A LimitRange is a policy",
+          "revision": "a275db7634f59ff146f2cc361780e863d0a7d87e",
+          "subject": "LimitRange",
+          "predicate": "type",
+          "object": "policy"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/self-subject-review-v1.md",
+          "line": 22,
+          "quote": "SelfSubjectReview contains the user information",
+          "revision": "f75f667e5db70b624a3fa41737bc715dd492983c",
+          "subject": "SelfSubjectReview",
+          "predicate": "contains",
+          "object": "user information"
+        },
+        {
+          "page": "reference/kubernetes-api/service-resources/service-v1.md",
+          "line": 22,
+          "quote": "Service is a named abstraction",
+          "revision": "2ef65849de6301d1fe3734210b694e1f394dd5d6",
+          "subject": "Service",
+          "predicate": "type",
+          "object": "named abstraction"
+        },
+        {
+          "page": "reference/glossary/cri-o.md",
+          "line": 8,
+          "quote": "CRI-O is an implementation",
+          "revision": "e8ab47d57e31c6c82aa3d75981afb13a3bd181ea",
+          "subject": "CRI-O",
+          "predicate": "type",
+          "object": "implementation"
+        },
+        {
+          "page": "concepts/containers/runtime-class.md",
+          "line": 10,
+          "quote": "RuntimeClass is a feature",
+          "revision": "c2ffab063e8375620d2df4f04fdf3d193526b7cb",
+          "subject": "RuntimeClass",
+          "predicate": "type",
+          "object": "feature"
+        },
+        {
+          "page": "concepts/scheduling-eviction/pod-priority-preemption.md",
+          "line": 50,
+          "quote": "A PriorityClass is a non-namespaced object",
+          "revision": "4d78d4cfa7ff926e067c5a7f6b774d9ea08a901e",
+          "subject": "PriorityClass",
+          "predicate": "type",
+          "object": "non-namespaced object"
+        },
+        {
+          "page": "concepts/architecture/cri.md",
+          "line": 6,
+          "quote": "The CRI is a plugin interface",
+          "revision": "34b90b1d42737c912c1926c2082b30932944bfeb",
+          "subject": "CRI",
+          "predicate": "type",
+          "object": "plugin interface"
+        },
+        {
+          "page": "concepts/scheduling-eviction/scheduling-framework.md",
+          "line": 74,
+          "quote": "QueueingHint is a callback function",
+          "revision": "0c494b501ae6ce52bd3d987996ebad8c0bcfda78",
+          "subject": "QueueingHint",
+          "predicate": "type",
+          "object": "callback function"
+        },
+        {
+          "page": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+          "line": 56,
+          "quote": "Kubernetes provides\nliveness probes",
+          "revision": "886a2dfb48cb1b2fa2e38de6d9c260ec3de0d495",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "liveness probes"
+        },
+        {
+          "page": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+          "line": 352,
+          "quote": "Kubernetes provides\nreadiness probes",
+          "revision": "886a2dfb48cb1b2fa2e38de6d9c260ec3de0d495",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "readiness probes"
+        },
+        {
+          "page": "concepts/storage/persistent-volumes.md",
+          "line": 1108,
+          "quote": "Kubernetes supports custom volume populators",
+          "revision": "52baad49ca600dd0b56d7b3fbc63615e2dc149ff",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "custom volume populators"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/resource-slice-v1beta2.md",
+          "line": 58,
+          "quote": "ResourceSliceSpec contains the information published",
+          "revision": "ae38207441c25f0bb9c4cac62b85e528389e8403",
+          "subject": "ResourceSliceSpec",
+          "predicate": "contains",
+          "object": "information published"
+        },
+        {
+          "page": "concepts/architecture/garbage-collection.md",
+          "line": 128,
+          "quote": "Kubernetes manages the lifecycle",
+          "revision": "f71cab66cb74c516111117e7fb1bbf6982a21ec2",
+          "subject": "Kubernetes",
+          "predicate": "manages",
+          "object": "lifecycle"
+        },
+        {
+          "page": "tasks/manage-kubernetes-objects/kustomization.md",
+          "line": 34,
+          "quote": "Kustomize is a tool",
+          "revision": "550b619900de90602fcdd07739e155222e1e8180",
+          "subject": "Kustomize",
+          "predicate": "type",
+          "object": "tool"
+        },
+        {
+          "page": "tasks/manage-kubernetes-objects/kustomization.md",
+          "line": 476,
+          "quote": "Kustomize supports composition",
+          "revision": "550b619900de90602fcdd07739e155222e1e8180",
+          "subject": "Kustomize",
+          "predicate": "supports",
+          "object": "composition"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/token-request-v1.md",
+          "line": 50,
+          "quote": "TokenRequestSpec contains client provided parameters",
+          "revision": "f86528bf6cb9d4780026e983321773a84251e24a",
+          "subject": "TokenRequestSpec",
+          "predicate": "contains",
+          "object": "client provided parameters"
+        },
+        {
+          "page": "contribute/style/content-guide.md",
+          "line": 43,
+          "quote": "Kubernetes requires some third party content",
+          "revision": "b4be02acb507fdce89ac62bb537a10a05100032c",
+          "subject": "Kubernetes",
+          "predicate": "requires",
+          "object": "some third party content"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/namespace-v1.md",
+          "line": 22,
+          "quote": "Namespace provides a scope",
+          "revision": "5c8664a70f1dde6e67cf7fd30e85e58759bd9ab7",
+          "subject": "Namespace",
+          "predicate": "provides",
+          "object": "scope"
+        },
+        {
+          "page": "tasks/administer-cluster/configure-upgrade-etcd.md",
+          "line": 485,
+          "quote": "Defragmentation is an expensive operation",
+          "revision": "d5bbe6599adf4dd79b15ce0f76136d9bee8cb8cc",
+          "subject": "Defragmentation",
+          "predicate": "type",
+          "object": "expensive operation"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/cluster-role-v1.md",
+          "line": 22,
+          "quote": "ClusterRole is a cluster level",
+          "revision": "c2348c3292ec749a8da9b1b0ba54e1fb4b45d49a",
+          "subject": "ClusterRole",
+          "predicate": "type",
+          "object": "cluster level"
+        },
+        {
+          "page": "concepts/architecture/leases.md",
+          "line": 16,
+          "quote": "Kubernetes uses the Lease API",
+          "revision": "b318b9734f4397a444f09edfe48005308c5038c0",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "Lease API"
+        },
+        {
+          "page": "tasks/administer-cluster/use-cascading-deletion.md",
+          "line": 107,
+          "quote": "Kubernetes uses background cascading deletion",
+          "revision": "93deae23afa8d8b4fec4bbdb927e880db7fac375",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "background cascading deletion"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 6,
+          "quote": "Dashboard is a web-based Kubernetes user interface",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Dashboard",
+          "predicate": "type",
+          "object": "web-based Kubernetes user interface"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 188,
+          "quote": "Kubernetes supports declarative configuration",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "declarative configuration"
+        },
+        {
+          "page": "reference/kubernetes-api/common-definitions/object-reference.md",
+          "line": 20,
+          "quote": "ObjectReference contains enough information",
+          "revision": "c536aec4e73f85263b938b6e59dd147a540cebf0",
+          "subject": "ObjectReference",
+          "predicate": "contains",
+          "object": "enough information"
+        },
+        {
+          "page": "concepts/windows/intro.md",
+          "line": 277,
+          "quote": "Kubernetes uses pause containers",
+          "revision": "c405dc7ac619e817724cf2af4dc5713a71e9afdc",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "pause containers"
+        },
+        {
+          "page": "reference/glossary/priority-class.md",
+          "line": 4,
+          "quote": "A PriorityClass is a named class",
+          "revision": "c163871794d56b29f439ba747cbdfdfeddf1471a",
+          "subject": "PriorityClass",
+          "predicate": "type",
+          "object": "named class"
+        },
+        {
+          "page": "concepts/services-networking/service.md",
+          "line": 1048,
+          "quote": "Service is a top-level resource",
+          "revision": "f26277f48255b7fd574ad6702c64986c0f41be6a",
+          "subject": "Service",
+          "predicate": "type",
+          "object": "top-level resource"
+        },
+        {
+          "page": "concepts/workloads/pods/pod-lifecycle.md",
+          "line": 63,
+          "quote": "Kubernetes uses a higher-level abstraction",
+          "revision": "11b3a5fd72069e80f98a4d4ab09f18cd46f64c69",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "higher-level abstraction"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/node-v1.md",
+          "line": 22,
+          "quote": "Node is a worker node",
+          "revision": "c4c8e409e9577221d59d5ff317200dd8b536696a",
+          "subject": "Node",
+          "predicate": "type",
+          "object": "worker node"
+        },
+        {
+          "page": "tasks/configure-pod-container/translate-compose-kubernetes.md",
+          "line": 200,
+          "quote": "Kompose supports conversion",
+          "revision": "f2eb18d733d6c1c28b248e8c5615193b9215dab2",
+          "subject": "Kompose",
+          "predicate": "supports",
+          "object": "conversion"
+        },
+        {
+          "page": "reference/glossary/garbage-collection.md",
+          "line": 9,
+          "quote": "Kubernetes uses garbage collection",
+          "revision": "7c180045b5c07d107e851d62e6d7ae7fd3bb15b4",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "garbage collection"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+          "line": 55,
+          "quote": "CertificateSigningRequestSpec contains the certificate request",
+          "revision": "b1378637eda9950e8a5ca9be5dc870050c81892f",
+          "subject": "CertificateSigningRequestSpec",
+          "predicate": "contains",
+          "object": "certificate request"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+          "line": 147,
+          "quote": "CertificateSigningRequestStatus contains conditions used",
+          "revision": "b1378637eda9950e8a5ca9be5dc870050c81892f",
+          "subject": "CertificateSigningRequestStatus",
+          "predicate": "contains",
+          "object": "conditions used"
+        },
+        {
+          "page": "reference/kubernetes-api/policy-resources/network-policy-v1.md",
+          "line": 46,
+          "quote": "NetworkPolicySpec provides the specification",
+          "revision": "205df55e84eca4dfe02c3d946062ae192543fa8d",
+          "subject": "NetworkPolicySpec",
+          "predicate": "provides",
+          "object": "specification"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/role-v1.md",
+          "line": 22,
+          "quote": "Role is a namespaced",
+          "revision": "684e1a2feec7080a987fd0075a0e3b62c1170e09",
+          "subject": "Role",
+          "predicate": "type",
+          "object": "namespaced"
+        }
+      ]
+    },
+    "tier1495": {
+      "eligible": 1335,
+      "skipped": 878,
+      "choices": 1,
+      "skippedChoices": 1,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "reference/kubernetes-api/authentication-resources/cluster-trust-bundle-v1beta1.md",
+          "line": 22,
+          "quote": "ClusterTrustBundle is a cluster-scoped container",
+          "revision": "545e5bca4521cd2a2f5bb6215da8574a0f880529",
+          "subject": "ClusterTrustBundle",
+          "predicate": "type",
+          "object": "cluster-scoped container"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/event-v1.md",
+          "line": 22,
+          "quote": "Event is a report",
+          "revision": "9816d337d7265d989a7a5d098a7c2b0b0ddc31b5",
+          "subject": "Event",
+          "predicate": "type",
+          "object": "report"
+        },
+        {
+          "page": "reference/kubernetes-api/policy-resources/pod-disruption-budget-v1.md",
+          "line": 22,
+          "quote": "PodDisruptionBudget is an object",
+          "revision": "2465b871eaad7f69e4648911ac8c238129900e9b",
+          "subject": "PodDisruptionBudget",
+          "predicate": "type",
+          "object": "object"
+        },
+        {
+          "page": "reference/kubernetes-api/policy-resources/pod-disruption-budget-v1.md",
+          "line": 50,
+          "quote": "PodDisruptionBudgetSpec is a description",
+          "revision": "2465b871eaad7f69e4648911ac8c238129900e9b",
+          "subject": "PodDisruptionBudgetSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "concepts/security/cloud-native-security.md",
+          "line": 96,
+          "quote": "Kubernetes uses TLS",
+          "revision": "7ddd411953ea2c634d0c56b8e0cbb0daf3a6cf6c",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "TLS"
+        },
+        {
+          "page": "concepts/extend-kubernetes/compute-storage-net/device-plugins.md",
+          "line": 7,
+          "quote": "Kubernetes provides a device plugin framework",
+          "revision": "c905b1afe6afd087ae9609883d790b39c8161490",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "device plugin framework"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+          "line": 22,
+          "quote": "Self is a special case",
+          "revision": "04d03d45598a0d44a4db0b1d32e9c7777cd0f0ab",
+          "subject": "Self",
+          "predicate": "type",
+          "object": "special case"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+          "line": 50,
+          "quote": "SelfSubjectAccessReviewSpec is a description",
+          "revision": "04d03d45598a0d44a4db0b1d32e9c7777cd0f0ab",
+          "subject": "SelfSubjectAccessReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/subject-access-review-v1.md",
+          "line": 50,
+          "quote": "SubjectAccessReviewSpec is a description",
+          "revision": "1917b45427f17dd8f4e3505ac9c2cbe1c7d08c7e",
+          "subject": "SubjectAccessReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+          "line": 46,
+          "quote": "LeaseCandidateSpec is a specification",
+          "revision": "f7368896e87cc2bb796560435531b4298f28cc9e",
+          "subject": "LeaseCandidateSpec",
+          "predicate": "type",
+          "object": "specification"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/pod-v1.md",
+          "line": 50,
+          "quote": "PodSpec is a description",
+          "revision": "ca708406bd82bc188b91dc6b5c650ec3a65e045c",
+          "subject": "PodSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/pod-v1.md",
+          "line": 1186,
+          "quote": "An EphemeralContainer is a temporary container",
+          "revision": "ca708406bd82bc188b91dc6b5c650ec3a65e045c",
+          "subject": "EphemeralContainer",
+          "predicate": "type",
+          "object": "temporary container"
+        },
+        {
+          "page": "contribute/style/diagram-guide.md",
+          "line": 116,
+          "quote": "Mermaid provides a simple",
+          "revision": "fa569cfc0b8bcc642e8c9ef513aaec8186d6a67f",
+          "subject": "Mermaid",
+          "predicate": "provides",
+          "object": "simple"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/token-review-v1.md",
+          "line": 50,
+          "quote": "TokenReviewSpec is a description",
+          "revision": "9c2950bb213bd3788d18c919867b1d56ba1b3c0e",
+          "subject": "TokenReviewSpec",
+          "predicate": "type",
+          "object": "description"
+        },
+        {
+          "page": "reference/access-authn-authz/certificate-signing-requests.md",
+          "line": 377,
+          "quote": "A ClusterTrustBundles is a cluster-scoped object",
+          "revision": "44d1dc3f54db808f2f103759300863985e3f3322",
+          "subject": "ClusterTrustBundles",
+          "predicate": "type",
+          "object": "cluster-scoped object"
+        },
+        {
+          "page": "reference/access-authn-authz/authentication.md",
+          "line": 45,
+          "quote": "Kubernetes uses client certificates",
+          "revision": "dd29d2c68d994cb1633cc6726bd801b03a145cee",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "client certificates"
+        },
+        {
+          "page": "concepts/policy/limit-range.md",
+          "line": 16,
+          "quote": "A LimitRange is a policy",
+          "revision": "a275db7634f59ff146f2cc361780e863d0a7d87e",
+          "subject": "LimitRange",
+          "predicate": "type",
+          "object": "policy"
+        },
+        {
+          "page": "setup/best-practices/certificates.md",
+          "line": 6,
+          "quote": "Kubernetes requires PKI certificates",
+          "revision": "6823108d3a925fa9e0f0d7f4feee74611fcebccf",
+          "subject": "Kubernetes",
+          "predicate": "requires",
+          "object": "PKI certificates"
+        },
+        {
+          "page": "setup/best-practices/certificates.md",
+          "line": 17,
+          "quote": "Kubernetes requires PKI",
+          "revision": "6823108d3a925fa9e0f0d7f4feee74611fcebccf",
+          "subject": "Kubernetes",
+          "predicate": "requires",
+          "object": "PKI"
+        },
+        {
+          "page": "reference/glossary/docker.md",
+          "line": 8,
+          "quote": "Docker uses the resource isolation features",
+          "revision": "b6a1881390fa2ca38eb52e7a08c4e46072f0179b",
+          "subject": "Docker",
+          "predicate": "uses",
+          "object": "resource isolation features"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/api-service-v1.md",
+          "line": 50,
+          "quote": "APIServiceSpec contains information",
+          "revision": "fe73933f726ef9bbaac6fdb44139348b73a1938e",
+          "subject": "APIServiceSpec",
+          "predicate": "contains",
+          "object": "information"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/self-subject-review-v1.md",
+          "line": 22,
+          "quote": "SelfSubjectReview contains the user information",
+          "revision": "f75f667e5db70b624a3fa41737bc715dd492983c",
+          "subject": "SelfSubjectReview",
+          "predicate": "contains",
+          "object": "user information"
+        },
+        {
+          "page": "reference/kubernetes-api/service-resources/service-v1.md",
+          "line": 22,
+          "quote": "Service is a named abstraction",
+          "revision": "2ef65849de6301d1fe3734210b694e1f394dd5d6",
+          "subject": "Service",
+          "predicate": "type",
+          "object": "named abstraction"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/lease-v1.md",
+          "line": 46,
+          "quote": "LeaseSpec is a specification",
+          "revision": "c54e1235bc56c52cf316df0ed7e451d851bd3191",
+          "subject": "LeaseSpec",
+          "predicate": "type",
+          "object": "specification"
+        },
+        {
+          "page": "reference/kubernetes-api/common-definitions/typed-local-object-reference.md",
+          "line": 20,
+          "quote": "TypedLocalObjectReference contains enough information",
+          "revision": "496d568cd981f472dcdc01f5afbf79f9eb0160e9",
+          "subject": "TypedLocalObjectReference",
+          "predicate": "contains",
+          "object": "enough information"
+        },
+        {
+          "page": "concepts/security/hardening-guide/authentication-mechanisms.md",
+          "line": 97,
+          "quote": "Kubernetes supports integrating external authentication services",
+          "revision": "8c6e205813c48c52e2ff3262dbdd1d45ad269365",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "integrating external authentication services"
+        },
+        {
+          "page": "reference/glossary/cri-o.md",
+          "line": 8,
+          "quote": "CRI-O is an implementation",
+          "revision": "e8ab47d57e31c6c82aa3d75981afb13a3bd181ea",
+          "subject": "CRI-O",
+          "predicate": "type",
+          "object": "implementation"
+        },
+        {
+          "page": "tasks/administer-cluster/dns-custom-nameservers.md",
+          "line": 56,
+          "quote": "CoreDNS is a general-purpose authoritative DNS server",
+          "revision": "418fd0bde39cfe6ad9118ca0c232dcbffa6cbb1b",
+          "subject": "CoreDNS",
+          "predicate": "type",
+          "object": "general-purpose authoritative DNS server"
+        },
+        {
+          "page": "tasks/administer-cluster/dns-custom-nameservers.md",
+          "line": 61,
+          "quote": "CoreDNS is a DNS server",
+          "revision": "418fd0bde39cfe6ad9118ca0c232dcbffa6cbb1b",
+          "subject": "CoreDNS",
+          "predicate": "type",
+          "object": "DNS server"
+        },
+        {
+          "page": "reference/using-api/api-concepts.md",
+          "line": 224,
+          "quote": "Kubernetes uses an envelope wrapper",
+          "revision": "795e88cdfe56f63737b9e87cbef986f37f7efdc0",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "envelope wrapper"
+        },
+        {
+          "page": "concepts/architecture/controller.md",
+          "line": 48,
+          "quote": "Job is a Kubernetes resource",
+          "revision": "4326e3fab5620526ead69139e2e7a459f753bbdf",
+          "subject": "Job",
+          "predicate": "type",
+          "object": "Kubernetes resource"
+        },
+        {
+          "page": "concepts/containers/runtime-class.md",
+          "line": 10,
+          "quote": "RuntimeClass is a feature",
+          "revision": "c2ffab063e8375620d2df4f04fdf3d193526b7cb",
+          "subject": "RuntimeClass",
+          "predicate": "type",
+          "object": "feature"
+        },
+        {
+          "page": "concepts/scheduling-eviction/pod-priority-preemption.md",
+          "line": 50,
+          "quote": "A PriorityClass is a non-namespaced object",
+          "revision": "4d78d4cfa7ff926e067c5a7f6b774d9ea08a901e",
+          "subject": "PriorityClass",
+          "predicate": "type",
+          "object": "non-namespaced object"
+        },
+        {
+          "page": "concepts/configuration/secret.md",
+          "line": 6,
+          "quote": "A Secret is an object",
+          "revision": "b4f6fbad627074533d82c0ff72ae69e255b2827b",
+          "subject": "Secret",
+          "predicate": "type",
+          "object": "object"
+        },
+        {
+          "page": "reference/access-authn-authz/admission-controllers.md",
+          "line": 322,
+          "quote": "ImagePolicyWebhook uses a configuration file",
+          "revision": "c84b01a085d81ff47eac46db4d6d1ca275302fe5",
+          "subject": "ImagePolicyWebhook",
+          "predicate": "uses",
+          "object": "configuration file"
+        },
+        {
+          "page": "reference/kubernetes-api/common-definitions/status.md",
+          "line": 20,
+          "quote": "Status is a return value",
+          "revision": "5fef28d56299ae55a7e46bf9b444973c18077ab7",
+          "subject": "Status",
+          "predicate": "type",
+          "object": "return value"
+        },
+        {
+          "page": "concepts/architecture/cri.md",
+          "line": 6,
+          "quote": "The CRI is a plugin interface",
+          "revision": "34b90b1d42737c912c1926c2082b30932944bfeb",
+          "subject": "CRI",
+          "predicate": "type",
+          "object": "plugin interface"
+        },
+        {
+          "page": "reference/kubernetes-api/common-definitions/quantity.md",
+          "line": 20,
+          "quote": "Quantity is a fixed-point representation",
+          "revision": "fa292ca491f432f2e4df7dc1d344ecbe659f97cb",
+          "subject": "Quantity",
+          "predicate": "type",
+          "object": "fixed-point representation"
+        },
+        {
+          "page": "concepts/scheduling-eviction/scheduling-framework.md",
+          "line": 74,
+          "quote": "QueueingHint is a callback function",
+          "revision": "0c494b501ae6ce52bd3d987996ebad8c0bcfda78",
+          "subject": "QueueingHint",
+          "predicate": "type",
+          "object": "callback function"
+        },
+        {
+          "page": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+          "line": 56,
+          "quote": "Kubernetes provides\nliveness probes",
+          "revision": "886a2dfb48cb1b2fa2e38de6d9c260ec3de0d495",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "liveness probes"
+        },
+        {
+          "page": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+          "line": 352,
+          "quote": "Kubernetes provides\nreadiness probes",
+          "revision": "886a2dfb48cb1b2fa2e38de6d9c260ec3de0d495",
+          "subject": "Kubernetes",
+          "predicate": "provides",
+          "object": "readiness probes"
+        },
+        {
+          "page": "reference/kubernetes-api/common-definitions/local-object-reference.md",
+          "line": 20,
+          "quote": "LocalObjectReference contains enough information",
+          "revision": "30e9d2ee1b256abf94a2a9d81ff425808fab3bbc",
+          "subject": "LocalObjectReference",
+          "predicate": "contains",
+          "object": "enough information"
+        },
+        {
+          "page": "concepts/storage/persistent-volumes.md",
+          "line": 1108,
+          "quote": "Kubernetes supports custom volume populators",
+          "revision": "52baad49ca600dd0b56d7b3fbc63615e2dc149ff",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "custom volume populators"
+        },
+        {
+          "page": "reference/kubernetes-api/workload-resources/resource-slice-v1beta2.md",
+          "line": 58,
+          "quote": "ResourceSliceSpec contains the information published",
+          "revision": "ae38207441c25f0bb9c4cac62b85e528389e8403",
+          "subject": "ResourceSliceSpec",
+          "predicate": "contains",
+          "object": "information published"
+        },
+        {
+          "page": "concepts/architecture/garbage-collection.md",
+          "line": 128,
+          "quote": "Kubernetes manages the lifecycle",
+          "revision": "f71cab66cb74c516111117e7fb1bbf6982a21ec2",
+          "subject": "Kubernetes",
+          "predicate": "manages",
+          "object": "lifecycle"
+        },
+        {
+          "page": "tasks/manage-kubernetes-objects/kustomization.md",
+          "line": 34,
+          "quote": "Kustomize is a tool",
+          "revision": "550b619900de90602fcdd07739e155222e1e8180",
+          "subject": "Kustomize",
+          "predicate": "type",
+          "object": "tool"
+        },
+        {
+          "page": "tasks/manage-kubernetes-objects/kustomization.md",
+          "line": 476,
+          "quote": "Kustomize supports composition",
+          "revision": "550b619900de90602fcdd07739e155222e1e8180",
+          "subject": "Kustomize",
+          "predicate": "supports",
+          "object": "composition"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/token-request-v1.md",
+          "line": 50,
+          "quote": "TokenRequestSpec contains client provided parameters",
+          "revision": "f86528bf6cb9d4780026e983321773a84251e24a",
+          "subject": "TokenRequestSpec",
+          "predicate": "contains",
+          "object": "client provided parameters"
+        },
+        {
+          "page": "contribute/style/content-guide.md",
+          "line": 43,
+          "quote": "Kubernetes requires some third party content",
+          "revision": "b4be02acb507fdce89ac62bb537a10a05100032c",
+          "subject": "Kubernetes",
+          "predicate": "requires",
+          "object": "some third party content"
+        },
+        {
+          "page": "tutorials/security/apparmor.md",
+          "line": 223,
+          "quote": "An Event provides the error message",
+          "revision": "de308e303d47afb5bf6945f5ecdf44d15abcad6f",
+          "subject": "Event",
+          "predicate": "provides",
+          "object": "error message"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/namespace-v1.md",
+          "line": 22,
+          "quote": "Namespace provides a scope",
+          "revision": "5c8664a70f1dde6e67cf7fd30e85e58759bd9ab7",
+          "subject": "Namespace",
+          "predicate": "provides",
+          "object": "scope"
+        },
+        {
+          "page": "tasks/administer-cluster/configure-upgrade-etcd.md",
+          "line": 485,
+          "quote": "Defragmentation is an expensive operation",
+          "revision": "d5bbe6599adf4dd79b15ce0f76136d9bee8cb8cc",
+          "subject": "Defragmentation",
+          "predicate": "type",
+          "object": "expensive operation"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/cluster-role-v1.md",
+          "line": 22,
+          "quote": "ClusterRole is a cluster level",
+          "revision": "c2348c3292ec749a8da9b1b0ba54e1fb4b45d49a",
+          "subject": "ClusterRole",
+          "predicate": "type",
+          "object": "cluster level"
+        },
+        {
+          "page": "concepts/architecture/leases.md",
+          "line": 16,
+          "quote": "Kubernetes uses the Lease API",
+          "revision": "b318b9734f4397a444f09edfe48005308c5038c0",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "Lease API"
+        },
+        {
+          "page": "tasks/administer-cluster/use-cascading-deletion.md",
+          "line": 107,
+          "quote": "Kubernetes uses background cascading deletion",
+          "revision": "93deae23afa8d8b4fec4bbdb927e880db7fac375",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "background cascading deletion"
+        },
+        {
+          "page": "reference/glossary/cncf.md",
+          "line": 8,
+          "quote": "Kubernetes is a CNCF project",
+          "revision": "6b57b2946bbc085dfde66828eb76ee7f1a1030ff",
+          "subject": "Kubernetes",
+          "predicate": "type",
+          "object": "CNCF project"
+        },
+        {
+          "page": "reference/glossary/cncf.md",
+          "line": 12,
+          "quote": "The CNCF is a sub-foundation",
+          "revision": "6b57b2946bbc085dfde66828eb76ee7f1a1030ff",
+          "subject": "CNCF",
+          "predicate": "type",
+          "object": "sub-foundation"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 6,
+          "quote": "Dashboard is a web-based Kubernetes user interface",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Dashboard",
+          "predicate": "type",
+          "object": "web-based Kubernetes user interface"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 188,
+          "quote": "Kubernetes supports declarative configuration",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "declarative configuration"
+        },
+        {
+          "page": "reference/kubernetes-api/common-definitions/object-reference.md",
+          "line": 20,
+          "quote": "ObjectReference contains enough information",
+          "revision": "c536aec4e73f85263b938b6e59dd147a540cebf0",
+          "subject": "ObjectReference",
+          "predicate": "contains",
+          "object": "enough information"
+        },
+        {
+          "page": "concepts/windows/intro.md",
+          "line": 277,
+          "quote": "Kubernetes uses pause containers",
+          "revision": "c405dc7ac619e817724cf2af4dc5713a71e9afdc",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "pause containers"
+        },
+        {
+          "page": "reference/glossary/priority-class.md",
+          "line": 4,
+          "quote": "A PriorityClass is a named class",
+          "revision": "c163871794d56b29f439ba747cbdfdfeddf1471a",
+          "subject": "PriorityClass",
+          "predicate": "type",
+          "object": "named class"
+        },
+        {
+          "page": "concepts/services-networking/service.md",
+          "line": 1048,
+          "quote": "Service is a top-level resource",
+          "revision": "f26277f48255b7fd574ad6702c64986c0f41be6a",
+          "subject": "Service",
+          "predicate": "type",
+          "object": "top-level resource"
+        },
+        {
+          "page": "concepts/workloads/pods/pod-lifecycle.md",
+          "line": 63,
+          "quote": "Kubernetes uses a higher-level abstraction",
+          "revision": "11b3a5fd72069e80f98a4d4ab09f18cd46f64c69",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "higher-level abstraction"
+        },
+        {
+          "page": "reference/kubernetes-api/cluster-resources/node-v1.md",
+          "line": 22,
+          "quote": "Node is a worker node",
+          "revision": "c4c8e409e9577221d59d5ff317200dd8b536696a",
+          "subject": "Node",
+          "predicate": "type",
+          "object": "worker node"
+        },
+        {
+          "page": "tasks/configure-pod-container/translate-compose-kubernetes.md",
+          "line": 200,
+          "quote": "Kompose supports conversion",
+          "revision": "f2eb18d733d6c1c28b248e8c5615193b9215dab2",
+          "subject": "Kompose",
+          "predicate": "supports",
+          "object": "conversion"
+        },
+        {
+          "page": "reference/glossary/garbage-collection.md",
+          "line": 9,
+          "quote": "Kubernetes uses garbage collection",
+          "revision": "7c180045b5c07d107e851d62e6d7ae7fd3bb15b4",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "garbage collection"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+          "line": 55,
+          "quote": "CertificateSigningRequestSpec contains the certificate request",
+          "revision": "b1378637eda9950e8a5ca9be5dc870050c81892f",
+          "subject": "CertificateSigningRequestSpec",
+          "predicate": "contains",
+          "object": "certificate request"
+        },
+        {
+          "page": "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+          "line": 147,
+          "quote": "CertificateSigningRequestStatus contains conditions used",
+          "revision": "b1378637eda9950e8a5ca9be5dc870050c81892f",
+          "subject": "CertificateSigningRequestStatus",
+          "predicate": "contains",
+          "object": "conditions used"
+        },
+        {
+          "page": "reference/kubernetes-api/policy-resources/network-policy-v1.md",
+          "line": 46,
+          "quote": "NetworkPolicySpec provides the specification",
+          "revision": "205df55e84eca4dfe02c3d946062ae192543fa8d",
+          "subject": "NetworkPolicySpec",
+          "predicate": "provides",
+          "object": "specification"
+        },
+        {
+          "page": "reference/kubernetes-api/authorization-resources/role-v1.md",
+          "line": 22,
+          "quote": "Role is a namespaced",
+          "revision": "684e1a2feec7080a987fd0075a0e3b62c1170e09",
+          "subject": "Role",
+          "predicate": "type",
+          "object": "namespaced"
+        }
+      ]
+    },
+    "mount-kubernetes": {
+      "eligible": 90,
+      "skipped": 65,
+      "choices": 0,
+      "skippedChoices": 0,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+          "line": 46,
+          "quote": "LeaseCandidateSpec is a specification",
+          "revision": "f7368896e87cc2bb796560435531b4298f28cc9e",
+          "subject": "LeaseCandidateSpec",
+          "predicate": "type",
+          "object": "specification"
+        },
+        {
+          "page": "concepts/storage/persistent-volumes.md",
+          "line": 1108,
+          "quote": "Kubernetes supports custom volume populators",
+          "revision": "52baad49ca600dd0b56d7b3fbc63615e2dc149ff",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "custom volume populators"
+        },
+        {
+          "page": "concepts/architecture/leases.md",
+          "line": 16,
+          "quote": "Kubernetes uses the Lease API",
+          "revision": "b318b9734f4397a444f09edfe48005308c5038c0",
+          "subject": "Kubernetes",
+          "predicate": "uses",
+          "object": "Lease API"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 6,
+          "quote": "Dashboard is a web-based Kubernetes user interface",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Dashboard",
+          "predicate": "type",
+          "object": "web-based Kubernetes user interface"
+        },
+        {
+          "page": "tasks/access-application-cluster/web-ui-dashboard.md",
+          "line": 188,
+          "quote": "Kubernetes supports declarative configuration",
+          "revision": "68a738e7021a462df3871a593e593b8763a24605",
+          "subject": "Kubernetes",
+          "predicate": "supports",
+          "object": "declarative configuration"
+        }
+      ]
+    },
+    "mount-prometheus": {
+      "eligible": 26,
+      "skipped": 2,
+      "choices": 0,
+      "skippedChoices": 0,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "configuration/promtool.md",
+          "line": 4,
+          "quote": "Promtool is a versatile CLI tool",
+          "revision": "f2b5b10dd84549a28afa62aaaca042cb8b58badb",
+          "subject": "Promtool",
+          "predicate": "type",
+          "object": "versatile CLI tool"
+        },
+        {
+          "page": "http_sd.md",
+          "line": 51,
+          "quote": "Prometheus\nsupports TLS authentication",
+          "revision": "c6881eef8c3ff5e2d2211f3ebe5bc64fc319e015",
+          "subject": "Prometheus",
+          "predicate": "supports",
+          "object": "TLS authentication"
+        },
+        {
+          "page": "querying/operators.md",
+          "line": 4,
+          "quote": "PromQL supports unary",
+          "revision": "9df3ddb43362cdb11f64354289e8793ec05be171",
+          "subject": "PromQL",
+          "predicate": "supports",
+          "object": "unary"
+        },
+        {
+          "page": "configuration/template_examples.md",
+          "line": 89,
+          "quote": "Prometheus supports defining templates",
+          "revision": "715c0e3c8f5803e5141c63f3688d17c3facec9ca",
+          "subject": "Prometheus",
+          "predicate": "supports",
+          "object": "defining templates"
+        },
+        {
+          "page": "querying/basics.md",
+          "line": 561,
+          "quote": "PromQL supports line comments",
+          "revision": "37e36d611b432e5ce1e83014919f35ea8a0e7903",
+          "subject": "PromQL",
+          "predicate": "supports",
+          "object": "line comments"
+        },
+        {
+          "page": "configuration/configuration.md",
+          "line": 3757,
+          "quote": "Relabeling is a powerful tool",
+          "revision": "af583ed642a9b44de08d351bb721023dbc337f1b",
+          "subject": "Relabeling",
+          "predicate": "type",
+          "object": "powerful tool"
+        }
+      ]
+    },
+    "mount-opentelemetry": {
+      "eligible": 84,
+      "skipped": 6,
+      "choices": 0,
+      "skippedChoices": 0,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "languages/dotnet/traces/tail-based-sampling.md",
+          "line": 23,
+          "quote": "The SDK uses a hybrid approach",
+          "revision": "57160e64f081b9b9af7b403e430bd8b0fe709f02",
+          "subject": "SDK",
+          "predicate": "uses",
+          "object": "hybrid approach"
+        },
+        {
+          "page": "platforms/mainframe.md",
+          "line": 108,
+          "quote": "OpenTelemetry provides building blocks",
+          "revision": "8b4294ec4935825d1f616fb79763cfabf8cf1199",
+          "subject": "OpenTelemetry",
+          "predicate": "provides",
+          "object": "building blocks"
+        },
+        {
+          "page": "concepts/components.md",
+          "line": 59,
+          "quote": "OpenTelemetry supports a broad number",
+          "revision": "1b726fe040c7168c32dfad1ff7d8419b974c2464",
+          "subject": "OpenTelemetry",
+          "predicate": "supports",
+          "object": "broad number"
+        },
+        {
+          "page": "concepts/components.md",
+          "line": 113,
+          "quote": "Sampling is a process",
+          "revision": "1b726fe040c7168c32dfad1ff7d8419b974c2464",
+          "subject": "Sampling",
+          "predicate": "type",
+          "object": "process"
+        },
+        {
+          "page": "languages/java/jmx.md",
+          "line": 102,
+          "quote": "OpenTelemetry provides predefined metric mappings",
+          "revision": "9839e038da0afac32ff494849fdc70c812d5bb5e",
+          "subject": "OpenTelemetry",
+          "predicate": "provides",
+          "object": "predefined metric mappings"
+        },
+        {
+          "page": "zero-code/obi/setup/standalone.md",
+          "line": 9,
+          "quote": "OBI provides pre-built binaries",
+          "revision": "75a096f9153530c1bde4714bb1c3f9e6c11e929a",
+          "subject": "OBI",
+          "predicate": "provides",
+          "object": "pre-built binaries"
+        },
+        {
+          "page": "zero-code/obi/setup/standalone.md",
+          "line": 185,
+          "quote": "OBI requires elevated privileges",
+          "revision": "75a096f9153530c1bde4714bb1c3f9e6c11e929a",
+          "subject": "OBI",
+          "predicate": "requires",
+          "object": "elevated privileges"
+        },
+        {
+          "page": "zero-code/php/distro/reference/long-running-server.md",
+          "line": 148,
+          "quote": "RoadRunner is a Go-based application server",
+          "revision": "31498879d8018dfd2d6e8d762082bbae76722203",
+          "subject": "RoadRunner",
+          "predicate": "type",
+          "object": "Go-based application server"
+        }
+      ]
+    },
+    "mount-grafana": {
+      "eligible": 45,
+      "skipped": 4,
+      "choices": 0,
+      "skippedChoices": 0,
+      "rows": 0,
+      "candidates": [
+        {
+          "page": "whatsnew/whats-new-in-v9/whats-new-in-v9-4.md",
+          "line": 98,
+          "quote": "Canvas is a new panel",
+          "revision": "b2df91fb4fdd9b8144b1b54941e3cdfa956afa98",
+          "subject": "Canvas",
+          "predicate": "type",
+          "object": "new panel"
+        },
+        {
+          "page": "whatsnew/whats-new-in-v9/whats-new-in-v9-4.md",
+          "line": 155,
+          "quote": "Zoom is a new feature",
+          "revision": "b2df91fb4fdd9b8144b1b54941e3cdfa956afa98",
+          "subject": "Zoom",
+          "predicate": "type",
+          "object": "new feature"
+        },
+        {
+          "page": "setup-grafana/set-up-for-high-availability.md",
+          "line": 12,
+          "quote": "Grafana uses an embedded sqlite3 database",
+          "revision": "ac84a29a8fb4c6d5824915674b82194429fd24a2",
+          "subject": "Grafana",
+          "predicate": "uses",
+          "object": "embedded sqlite3 database"
+        },
+        {
+          "page": "setup-grafana/set-up-for-high-availability.md",
+          "line": 63,
+          "quote": "Grafana uses auth token strategy",
+          "revision": "ac84a29a8fb4c6d5824915674b82194429fd24a2",
+          "subject": "Grafana",
+          "predicate": "uses",
+          "object": "auth token strategy"
+        },
+        {
+          "page": "alerting/guides/best-practices.md",
+          "line": 135,
+          "quote": "Alerting is an iterative process",
+          "revision": "8041182fadded7d659c21bc01c8b32accd9b00c5",
+          "subject": "Alerting",
+          "predicate": "type",
+          "object": "iterative process"
+        },
+        {
+          "page": "whatsnew/whats-new-in-v10/whats-new-in-v10-0.md",
+          "line": 30,
+          "quote": "Correlations is an extension",
+          "revision": "e4efb6712dcd01b926b22ec4e8e1d1af5f0f5096",
+          "subject": "Correlations",
+          "predicate": "type",
+          "object": "extension"
+        },
+        {
+          "page": "whatsnew/whats-new-in-v10/whats-new-in-v10-0.md",
+          "line": 46,
+          "quote": "Scenes is a new front-end library",
+          "revision": "e4efb6712dcd01b926b22ec4e8e1d1af5f0f5096",
+          "subject": "Scenes",
+          "predicate": "type",
+          "object": "new front-end library"
+        },
+        {
+          "page": "whatsnew/whats-new-in-v10/whats-new-in-v10-0.md",
+          "line": 96,
+          "quote": "Datagrid is a new panel",
+          "revision": "e4efb6712dcd01b926b22ec4e8e1d1af5f0f5096",
+          "subject": "Datagrid",
+          "predicate": "type",
+          "object": "new panel"
+        },
+        {
+          "page": "whatsnew/whats-new-in-v10/whats-new-in-v10-0.md",
+          "line": 403,
+          "quote": "PDC uses SOCKS over SSH",
+          "revision": "e4efb6712dcd01b926b22ec4e8e1d1af5f0f5096",
+          "subject": "PDC",
+          "predicate": "uses",
+          "object": "SOCKS over SSH"
+        }
+      ]
+    }
+  },
+  "baselineRetry": {
+    "wikiDiscoveryWorkerFaults": 1,
+    "original": "concurrent reservation subprocess timed out after 30 seconds"
+  },
+  "validation": {
+    "launcherInitialExit": 127,
+    "searchPasses": 25,
+    "contracts": {
+      "plans2": true,
+      "contracts": true,
+      "prose-last": true
+    },
+    "earlyProse": {
+      "candidates": 20,
+      "probeHits": 1
+    },
+    "finalRetries": {
+      "before": {
+        "wikiDiscoveryWorkerFaults": 0
+      }
+    }
+  },
+  "serialRetries": {
+    "before": {
+      "wikiDiscoveryWorkerFaults": 1
+    },
+    "after": {
+      "wikiDiscoveryWorkerFaults": 0,
+      "wikiDiscoveryRecovery": 0,
+      "wikiDiscoveryRefresh": 0
+    }
+  },
+  "earthdata": {
+    "trio-lc-directed": {
+      "typed": {
+        "correct": 8,
+        "returned": 8,
+        "expected": 38,
+        "precision": 1.0,
+        "recall": 0.21052631578947367
+      },
+      "other": 0
+    },
+    "trio-main-directed": {
+      "typed": {
+        "correct": 0,
+        "returned": 0,
+        "expected": 38,
+        "precision": null,
+        "recall": 0.0
+      },
+      "other": 0
+    }
+  },
+  "candidateRetrieval100": {
+    "kube-lc-blank": {
+      "lucene": 8,
+      "graph": 8,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 8,
+      "lucene+graph+candidate": 8
+    },
+    "kube-lc-directed": {
+      "lucene": 8,
+      "graph": 8,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 8,
+      "lucene+graph+candidate": 8
+    },
+    "kube-main-blank": {
+      "lucene": 8,
+      "graph": 8,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 8,
+      "lucene+graph+candidate": 8
+    },
+    "kube-main-directed": {
+      "lucene": 8,
+      "graph": 8,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 8,
+      "lucene+graph+candidate": 8
+    }
+  },
+  "early": {
+    "kube-lc-blank": {
+      "seconds": 19.768,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 44,
+      "evidence": 44,
+      "turns": 4,
+      "input": 7357,
+      "output": 928,
+      "usd": 0.0014011800000000001
+    },
+    "kube-lc-directed": {
+      "seconds": 15.491,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 41,
+      "evidence": 41,
+      "turns": 4,
+      "input": 7393,
+      "output": 284,
+      "usd": 0.0011486200000000002
+    },
+    "kube-main-blank": {
+      "seconds": 29.38,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 38,
+      "evidence": 38,
+      "turns": 4,
+      "input": 7955,
+      "output": 4096,
+      "usd": 0.0222673
+    },
+    "kube-main-directed": {
+      "seconds": 30.796,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 38,
+      "evidence": 38,
+      "turns": 4,
+      "input": 7612,
+      "output": 4096,
+      "usd": 0.02189
+    }
+  },
+  "pilot": {
+    "db-lc-blank": {
+      "seconds": 7.608,
+      "reason": "exhausted",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-foreign-keys"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 7,
+      "evidence": 7,
+      "turns": 3,
+      "input": 1820,
+      "output": 263,
+      "usd": 0.00036
+    },
+    "db-lc-directed": {
+      "seconds": 8.301,
+      "reason": "exhausted",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 4,
+      "evidence": 4,
+      "turns": 4,
+      "input": 2559,
+      "output": 1182,
+      "usd": 0.0008310600000000001
+    },
+    "db-local-blank": {
+      "seconds": 92.91,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 2,
+      "input": 1411,
+      "output": 683,
+      "usd": 0
+    },
+    "db-local-directed": {
+      "seconds": 92.571,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2331,
+      "output": 1539,
+      "usd": 0
+    },
+    "db-main-blank": {
+      "seconds": 11.999,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2137,
+      "output": 1803,
+      "usd": 0.0083006
+    },
+    "db-main-directed": {
+      "seconds": 11.739,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2170,
+      "output": 1501,
+      "usd": 0.0073403
+    }
+  },
+  "second": {
+    "db-lc-blank": {
+      "seconds": 8.451,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-foreign-keys"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 16,
+      "evidence": 16,
+      "turns": 3,
+      "input": 2637,
+      "output": 458,
+      "usd": 0.00055238
+    },
+    "db-lc-directed": {
+      "seconds": 4.597,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2234,
+      "output": 36,
+      "usd": 0.00032716
+    },
+    "db-local-blank": {
+      "seconds": 93.098,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2097,
+      "output": 1027,
+      "usd": 0
+    },
+    "db-local-directed": {
+      "incompleteReason": "missing_explanation",
+      "structuredPairs": 0,
+      "sampleCount": 4,
+      "seconds": 91.62,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2331,
+      "output": 1652,
+      "usd": 0
+    },
+    "db-main-blank": {
+      "seconds": 12.424,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-foreign-keys",
+        "catalog/kb-db-column-links"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 2,
+      "input": 1153,
+      "output": 1378,
+      "usd": 0.0058157
+    },
+    "db-main-directed": {
+      "seconds": 13.047,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-foreign-keys",
+        "catalog/kb-db-column-links"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 2,
+      "input": 1175,
+      "output": 1826,
+      "usd": 0.007318299999999999
+    }
+  },
+  "recovery": {
+    "deleted": 15,
+    "added": 58,
+    "modified": 293,
+    "unchanged": 1144,
+    "exactRenamePairs": 0,
+    "sample": [
+      "reference/command-line-tools-reference/feature-gates/APIServingWithRoute.md",
+      "concepts/cluster-administration/dra.md",
+      "concepts/architecture/cri.md",
+      "_index.md"
+    ],
+    "normal": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "kill": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "disconnect": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "429": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "malformed": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    }
+  },
+  "joins": {
+    "sharedLabels": 60,
+    "edges": [
+      70,
+      184,
+      210,
+      184
+    ]
+  },
+  "mounts": {
+    "mount-grafana": {
+      "pages": 100,
+      "graph": {
+        "nodes": 857,
+        "edges": 1199
+      },
+      "browsePartial": [
+        true,
+        true
+      ],
+      "reconcile": {
+        "ok": true,
+        "changed": 45,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 4,
+        "statements": 0,
+        "proseCandidates": 9,
+        "writes": 1,
+        "modelCalls": 0,
+        "batches": [
+          {
+            "ok": true,
+            "changed": 45,
+            "removed": 0,
+            "pending": 0,
+            "skipped": 4,
+            "statements": 0,
+            "proseCandidates": 9,
+            "writes": 1,
+            "modelCalls": 0
+          }
+        ]
+      },
+      "browse": [
+        true,
+        true
+      ]
+    },
+    "mount-kubernetes": {
+      "pages": 100,
+      "graph": {
+        "nodes": 1250,
+        "edges": 1737
+      },
+      "browsePartial": [
+        true,
+        true
+      ],
+      "reconcile": {
+        "ok": true,
+        "changed": 90,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 65,
+        "statements": 0,
+        "proseCandidates": 5,
+        "writes": 1,
+        "modelCalls": 0,
+        "batches": [
+          {
+            "ok": true,
+            "changed": 90,
+            "removed": 0,
+            "pending": 0,
+            "skipped": 65,
+            "statements": 0,
+            "proseCandidates": 5,
+            "writes": 1,
+            "modelCalls": 0
+          }
+        ]
+      },
+      "browse": [
+        true,
+        true
+      ]
+    },
+    "mount-opentelemetry": {
+      "pages": 100,
+      "graph": {
+        "nodes": 1345,
+        "edges": 1812
+      },
+      "browsePartial": [
+        true,
+        true
+      ],
+      "reconcile": {
+        "ok": true,
+        "changed": 84,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 6,
+        "statements": 0,
+        "proseCandidates": 8,
+        "writes": 1,
+        "modelCalls": 0,
+        "batches": [
+          {
+            "ok": true,
+            "changed": 84,
+            "removed": 0,
+            "pending": 0,
+            "skipped": 6,
+            "statements": 0,
+            "proseCandidates": 8,
+            "writes": 1,
+            "modelCalls": 0
+          }
+        ]
+      },
+      "browse": [
+        true,
+        true
+      ]
+    },
+    "mount-prometheus": {
+      "pages": 30,
+      "graph": {
+        "nodes": 1579,
+        "edges": 1724
+      },
+      "browsePartial": [
+        true,
+        true
+      ],
+      "reconcile": {
+        "ok": true,
+        "changed": 26,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 2,
+        "statements": 0,
+        "proseCandidates": 6,
+        "writes": 1,
+        "modelCalls": 0,
+        "batches": [
+          {
+            "ok": true,
+            "changed": 26,
+            "removed": 0,
+            "pending": 0,
+            "skipped": 2,
+            "statements": 0,
+            "proseCandidates": 6,
+            "writes": 1,
+            "modelCalls": 0
+          }
+        ]
+      },
+      "browse": [
+        true,
+        true
+      ]
+    }
+  },
+  "federation": [
+    {
+      "sources": [
+        "kubernetes"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus",
+        "opentelemetry"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus",
+        "opentelemetry",
+        "grafana"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus",
+        "opentelemetry"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": false
+    }
+  ],
+  "studio3.log": [
+    "{\"theme\":\"light\",\"overflow\":false,\"history\":true}",
+    "{\"theme\":\"dark\",\"overflow\":false,\"history\":true}"
+  ],
+  "retry.txt": [
+    "wikiEntityResolution 0",
+    "wikiOntologyMerge 0",
+    "wikiDiscoveryPersistence 0",
+    "wikiDiscoveryOntology 0",
+    "wikiDiscoveryModels 0",
+    "wikiIntegrated 1",
+    "wikiIntegrated 0"
+  ],
+  "gateway.json": [
+    "[200, 200, 403, 403, 403]"
+  ]
+}

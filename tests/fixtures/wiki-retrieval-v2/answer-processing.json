@@ -1,0 +1,337 @@
+{
+  "revision": "0787dda8f21b085c8c076a67e4ab3d67074bfd59",
+  "pages": [
+    "docs/basic-examples.md",
+    "docs/examples.md",
+    "docs/external-apis.md",
+    "docs/filters.md",
+    "docs/grids.md",
+    "docs/json-schemas.md",
+    "docs/manipulate-text.md",
+    "docs/parsing-unix-files.md",
+    "docs/template.md",
+    "docs/unix-commands.md",
+    "docs/with-docker.md",
+    "docs/with-elasticsearch.md",
+    "docs/with-kubectl.md",
+    "docs/with-openaf.md",
+    "docs/with-openai.md",
+    "docs/with-windows.md"
+  ],
+  "questions": [
+    {
+      "id": "p01",
+      "query": "How do I turn a stream of newline-separated objects into one JSON result?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/basic-examples.md",
+          "anchor": "in=ndjson ndjsonjoin=true out=json"
+        }
+      ]
+    },
+    {
+      "id": "p02",
+      "query": "How do I convert a list into separate YAML documents with oafp?",
+      "split": "processing",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/basic-examples.md",
+          "anchor": "data.json out=mdyaml"
+        }
+      ]
+    },
+    {
+      "id": "p03",
+      "query": "Can I chain two different query forms without exporting the intermediate data?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "apply different categories of queries in sequence"
+        }
+      ]
+    },
+    {
+      "id": "p04",
+      "query": "How do I pick one item from an array using its position?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "Returns the array index entry"
+        }
+      ]
+    },
+    {
+      "id": "p05",
+      "query": "How do I get totals for each distinct value of a field?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "Returns a count by array"
+        }
+      ]
+    },
+    {
+      "id": "p06",
+      "query": "Can I calculate elapsed time since a recorded date in different units?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "return the numeric difference to now"
+        }
+      ]
+    },
+    {
+      "id": "p07",
+      "query": "How can I overwrite a value at a nested location using a path expression?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "Given a path will try to set the object path"
+        }
+      ]
+    },
+    {
+      "id": "p08",
+      "query": "How do I use SQL to group drinks after renaming their fields?",
+      "split": "processing",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "SQL to group by category of drink"
+        }
+      ]
+    },
+    {
+      "id": "p09",
+      "query": "How should I arrange panel definitions so each dashboard row can have its own set of columns?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/grids.md",
+          "anchor": "First row with 2 columns"
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "query": "How do I display two resource measurements together as colored series?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/grids.md",
+          "anchor": "cpu:blue:CPU mem:red:Memory"
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "query": "Which helper gives me the environment setting named by a template parameter?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/template.md",
+          "anchor": "current environment variable identified by the parameter"
+        }
+      ]
+    },
+    {
+      "id": "p12",
+      "query": "What function serializes an object without the spacing in regular JSON output?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/template.md",
+          "anchor": "JSON representation, without spaces"
+        }
+      ]
+    },
+    {
+      "id": "p13",
+      "query": "How can an output template invoke the same data processor recursively?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/template.md",
+          "anchor": "uses the oafp function (inception)"
+        }
+      ]
+    },
+    {
+      "id": "p14",
+      "query": "How do I strip extra whitespace around a field using a path expression?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/manipulate-text.md",
+          "anchor": "path=\"trim(text)\""
+        }
+      ]
+    },
+    {
+      "id": "p15",
+      "query": "How can I join someone’s given name and surname into a single string?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/manipulate-text.md",
+          "anchor": "concat(firstName, ' ', lastName)"
+        }
+      ]
+    },
+    {
+      "id": "p16",
+      "query": "What expression replaces a fixed word in a text field?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/manipulate-text.md",
+          "anchor": "replace(text, 'old', 'new')"
+        }
+      ]
+    },
+    {
+      "id": "p17",
+      "query": "How do I take the first hundred characters of a description without editing its source?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/manipulate-text.md",
+          "anchor": "substring(description, `0`, `100`)"
+        }
+      ]
+    },
+    {
+      "id": "p18",
+      "query": "Which query parameters include defaults and flatten Elasticsearch cluster settings?",
+      "split": "processing",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/with-elasticsearch.md",
+          "anchor": "include_defaults=true&flat_settings=true"
+        }
+      ]
+    },
+    {
+      "id": "p19",
+      "query": "Which PowerShell command selects attached devices before conversion into rows?",
+      "split": "processing",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/with-windows.md",
+          "anchor": "Get-PnpDevice -PresentOnly"
+        }
+      ]
+    },
+    {
+      "id": "p20",
+      "query": "How does the container listing display which host sockets are forwarded?",
+      "split": "processing",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/with-docker.md",
+          "anchor": "0.0.0.0:5000->5000/tcp"
+        }
+      ]
+    },
+    {
+      "id": "pp1",
+      "query": "How do I turn a stream of newline-separated objects into one JSON result? What function serializes an object without the spacing in regular JSON output?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/basic-examples.md",
+          "anchor": "in=ndjson ndjsonjoin=true out=json"
+        },
+        {
+          "path": "docs/template.md",
+          "anchor": "JSON representation, without spaces"
+        }
+      ]
+    },
+    {
+      "id": "pp2",
+      "query": "How do I pick one item from an array using its position? How should I arrange panel definitions so each dashboard row can have its own set of columns?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/filters.md",
+          "anchor": "Returns the array index entry"
+        },
+        {
+          "path": "docs/grids.md",
+          "anchor": "First row with 2 columns"
+        }
+      ]
+    },
+    {
+      "id": "pp3",
+      "query": "Which helper gives me the environment setting named by a template parameter? How can I join someone’s given name and surname into a single string?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/template.md",
+          "anchor": "current environment variable identified by the parameter"
+        },
+        {
+          "path": "docs/manipulate-text.md",
+          "anchor": "concat(firstName, ' ', lastName)"
+        }
+      ]
+    },
+    {
+      "id": "pp4",
+      "query": "Which query parameters include defaults and flatten Elasticsearch cluster settings? How does the container listing display which host sockets are forwarded?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/with-elasticsearch.md",
+          "anchor": "include_defaults=true&flat_settings=true"
+        },
+        {
+          "path": "docs/with-docker.md",
+          "anchor": "0.0.0.0:5000->5000/tcp"
+        }
+      ]
+    },
+    {
+      "id": "pn1",
+      "query": "Who holds the trademark for the terminal dashboard?",
+      "split": "negative",
+      "support": [],
+      "absent": "trademark"
+    },
+    {
+      "id": "pn2",
+      "query": "What is the annual licensing fee for the filter tool?",
+      "split": "negative",
+      "support": [],
+      "absent": "annual licensing fee"
+    }
+  ]
+}

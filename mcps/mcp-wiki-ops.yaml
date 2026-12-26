@@ -80,6 +80,9 @@ help:
     desc     : Wiki access mode (`rw` or `ro`). Reindex requires `rw`.
     example  : "rw"
     mandatory: false
+  - name     : wikiontology
+    desc     : Enable ontology queries and confirmed curation on the local primary wiki (default false)
+    mandatory: false
   - name     : wikiopsreadonly
     desc     : If true, disable write operations in this MCP server.
     example  : "false"
@@ -134,7 +137,7 @@ todo:
   - (httpdStart   ): "${onport:-8080}"
   - (httpdHealthz ): "${onport:-8080}"
   - (httpdMetrics ): "${onport:-8080}"
-  - (httpdMCP     ): "${onport:-8080}"
+  - (wikiHttpMCP  ): "${onport:-8080}"
     ((toolPrefix )): "${toolPrefix:-}"
     ((tplDesc    )): true
     ((description)): &MCPSERVER
@@ -320,7 +323,7 @@ todo:
       graph_build : Wiki graph build
       graph_falkor: Wiki graph falkor
   ((else)):
-  - (stdioMCP  ): *MCPSERVER
+  - (wikiStdioMCP): *MCPSERVER
     ((toolPrefix)): "${toolPrefix:-}"
     ((tplDesc   )): true
     ((fnsMeta   )): *MCPFNSMETA
@@ -343,6 +346,69 @@ include:
 - oJobMCP.yaml
 
 jobs:
+- name: Start Wiki HTTP MCP
+  typeArgs:
+    shortcut:
+      name  : wikiHttpMCP
+      keyArg: port
+      args  :
+        description: description
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Wiki Ontology Tools
+  to  : HTTP MCP Server
+
+- name: Start Wiki STDIO MCP
+  typeArgs:
+    shortcut:
+      name  : wikiStdioMCP
+      keyArg: description
+      args  :
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Wiki Ontology Tools
+  to  : STDIO MCP Server
+
+- name: Set Wiki Ontology Tools
+  exec: | #js
+    var wm = global.__wikiManager
+    if (wm.wikiIntegration().wikiontology) {
+      args.fns.ontology_query = "Wiki ontology query"
+      args.fnsMeta.ontology_query = {
+        name: "ontology_query", description: "Browse the current wiki ontology. Use browse identities for same-name wiki entities. Use browse versions for edit history and browse diff with numeric version for rollback preview. Use browse suggestions or dismissed for review options with evidence IDs. Use params {browse:'index'} for predicates and constraints or {browse:'detail', id:claim} for history and violations.",
+        inputSchema: { type: "object", properties: { params: { type: "object" } }, additionalProperties: false },
+        annotations: { readOnlyHint: true }
+      }
+      if (wm._access === "rw") {
+        args.fns.ontology_curate = "Wiki ontology curate"
+        args.fnsMeta.ontology_curate = {
+          name: "ontology_curate", description: "For merge, separate or auto, require human review and use the group id from browse identities. For rollback require explicit approval of the diff and supply version, snapshot, diffToken, author and note. Only after explicit approval, add, correct, reject or restore a relationship. For approve, dismiss or reopen, send only the suggestion id, snapshot, decision, author and note, after human review. Use the ontology_query snapshot. Use declaredAs with object entity, class or predicate for declarations, type for instances and subClassOf for subclasses. Constraints use a predicate name as subject and maxCardinality, domainClass or rangeClass as predicate.",
+          inputSchema: { type: "object", required: ["params", "confirm"], additionalProperties: false, properties: {
+            confirm: { type: "boolean" }, params: { type: "object", required: ["decision", "snapshot", "author", "note"],
+              properties: { decision: { type: "string", enum: ["add", "correct", "reject", "restore", "approve", "dismiss", "reopen", "rollback", "merge", "separate", "auto"] },
+                version: { type: "integer" }, diffToken: { type: "string" },
+                snapshot: { type: "string" }, author: { type: "string" }, note: { type: "string" },
+                id: { type: "string" }, anchor: { type: "string" }, subject: { type: "string" },
+                predicate: { type: "string" }, object: { type: "string" } } }
+          } },
+          annotations: { readOnlyHint: false, destructiveHint: true }
+        }
+      }
+    }
+
+- name: Wiki ontology query
+  exec: | #js
+    return global.__wikiManager.ontology("query", args.params || {})
+
+- name: Wiki ontology curate
+  exec: | #js
+    if (args.confirm !== true) return { ok: false, error: "confirmation_required" }
+    return global.__wikiManager.ontology("curate", args.params)
+
 - name : Init
   check:
     in:
