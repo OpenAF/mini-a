@@ -465,10 +465,21 @@ sentence. For example, “more than one open ticket” and a subsequent
 ordering requirement on “open tickets” can yield “multiple open
 tickets”. For these candidates `statementSpan.subjectAnchor` is the
 literal phrase and `statementSpan.derivation` identifies the grammar
-rule (`moreThanOne`, `operationRole` or `listActivity`). The original
+rule. These include `moreThanOne`, `operationRole`, `listActivity`,
+`betweenBoundaries`, `restrictiveModifier` and `purpose`. The original
 offsets and hash cover the complete supporting text. The model verifier
 still requires literal evidence for both endpoints. These candidates
 retain the ordinary review and approval process.
+
+A disjunction such as “reject or delete” stays one obligation. The
+next sentence must confirm both actions and the affected items.
+A restricted passive statement keeps the prerequisite on the agent
+in `statementSpan.qualifier`. A named activity can resolve “for that
+purpose” in the same sentence. Read the predicate together with its
+qualifier. In particular, `can`, `could` and `MAY` remain distinct.
+Version directives and introductory column descriptions can qualify
+literal parameter or field names across adjacent verified postings.
+These also store the introduction as a witness.
 
 In the local prose scan a posting containing a standalone HTML comment
 stays excluded from full coverage and model input. Separately delimited
@@ -565,6 +576,16 @@ including identical passages at different offsets. Reopening or
 retrying keeps the checkpoint's order. A numeric reference is local
 to that run. Use the passage ID and revision to compare different runs.
 
+Full RFC inventories larger than 64 postings can receive individual
+review for a high-ranked posting at the start of each group of 32.
+A short direct clause qualifies. Other postings are packed normally
+up to the next such boundary. The scoring pass does not use model
+feedback or graph candidates. The request still contains the original
+passage in full. Individual requests use the same authorization, token
+reservation, retry rules and deadlines. This can increase calls and
+reduce passage coverage under a small budget. Check pending postings
+and explicitly reprocess when appropriate.
+
 For selected RFC-only evidence with no tools, the first model call
 reviews evidence directly even when embeddings are configured. Selected
 mode still asks for up to three explicit triples. Full mode asks the
@@ -579,7 +600,10 @@ direction, predicate and scope. The citation uses the original text
 and offsets. An invented sentence cannot borrow support from another
 sentence in the posting. A leading preposition cannot supply a direct
 object. A composition claim must include the complete complement,
-allowing a terminal reference. Existing tuple formats remain readable.
+allowing a terminal reference. A verb such as “relies” can match
+“relies on” only when the quote contains the complete phrase. Generic
+subjects such as “the field value” cannot establish a relationship
+across a whole page. Existing tuple formats remain readable.
 
 If the native Ollama adapter reports an explicit quota or rate limit
 without token counters, `provider_limited` stops the generation. The
@@ -622,7 +646,8 @@ Read the counters separately.
   deterministic confirmations, additional evidence and provisionally novel
   page-local relations. Review novelty against equivalent phrasings and scope.
 
-See the [scope and batching evaluation](../tests/wiki-semantic/ROUND4.md),
+See the [individual review and yield evaluation](../tests/wiki-semantic/ROUND5.md),
+[scope and batching evaluation](../tests/wiki-semantic/ROUND4.md),
 [context and efficiency evaluation](../tests/wiki-semantic/ROUND3.md),
 [follow-up evaluation](../tests/wiki-semantic/ROUND2.md) and
 [original five-corpus evaluation](../tests/wiki-semantic/REPORT.md).
