@@ -784,10 +784,18 @@ var MiniADiscovery = (function() {
   }
 
   // Validate ownership and current scope before exposing even a count.
-  function read(path, policy, purge) {
+  function read(path, policy, purge, leaseCopy) {
     requireSafe(String(new java.io.File(path).getCanonicalPath()) === path && io.fileExists(path), "run_missing")
     if (policy.audience !== "public") ownerOnly(path, false)
-    var state = JSON.parse(io.readFileString(path))
+    // Inside one model reservation the two authorization reads and
+    // settlement normally see the same multi-megabyte JSON. Always read
+    // the file again. Reuse parsing only on an exact text match.
+    var raw = io.readFileString(path)
+    var state = leaseCopy && leaseCopy.raw === raw ? leaseCopy.parsed : JSON.parse(raw)
+    if (leaseCopy) {
+      leaseCopy.raw = raw
+      leaseCopy.parsed = state
+    }
     requireSafe(state.version === 1, "unsupported_version")
     requireSafe((state.scope === policy.fingerprint || staged.retained(policy, state)) && state.root === policy.root &&
       state.authorizationScope === policy.authorizationScope, "scope_changed")
@@ -1165,6 +1173,10 @@ var MiniADiscovery = (function() {
   // Provisional gains can fall when a later read contradicts an earlier one.
   function documented(state) {
     var ids = Object.create(null)
+    // Only documented metadata can seed a documented claim. Candidate-only
+    // scans cannot gain or lose one, even when two hypotheses agree. The
+    // full assessment still runs at checkpoint and on every evidence read.
+    if (!state.observations.some(o => o.support === "documented" && o.method === "metadata")) return ids
     var cutoff = now() - state.freshSeconds * 1000
     assertions(state).forEach(function(c) {
       if (c.state === "documented" && c.observed > cutoff && !affected(state, c)) ids[c.id] = true
@@ -2191,9 +2203,9 @@ var MiniADiscovery = (function() {
     var path = runPath(policy, id)
     requireSafe(String(new java.io.File(path).getCanonicalPath()) === path, "store_denied")
     var retainUntil = policy.retentionSeconds ? now() + policy.retentionSeconds * 1000 : __
-    var current = function() {
+    var current = function(leaseCopy) {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
-      var saved = read(path, policy, action === "cancel" ? p : __)
+      var saved = read(path, policy, action === "cancel" ? p : __, leaseCopy)
       if (saved.purged) return saved
       if (policy.retentionSeconds) {
         retainUntil = saved.retainUntil
@@ -2369,7 +2381,7 @@ var MiniADiscovery = (function() {
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.page)
     var scanTasks = wikiTasks.filter(t => t.scanSize)
-    var scan = scanTasks.length ? { extractor: 6, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
+    var scan = scanTasks.length ? { extractor: 7, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
       total: scanTasks.reduce((n, t) => n + t.page.passageIds.length, 0),
       examined: 0, excluded: 0, windows: 0 } : savedEvidence?.passageScan
     // A resumed window must use the same passage order even after an index rebuild.
@@ -2406,7 +2418,7 @@ var MiniADiscovery = (function() {
     tasks.forEach(t => byName[key(t)] = t)
     // A complete, fresh, single-source scan is reusable only for the identical ordered index.
     // Older checkpoints without the extractor revision must be rebuilt once.
-    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 6 &&
+    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 7 &&
         base.scope === policy.fingerprint && base.wikiRevision === wikiRevision && base.goal === goal &&
         base.reason === "exhausted" && !base.failures && !base.uncertain && !base.skipped.length &&
         !plan.skipped.length && base.passageScan.total === scan.total && base.passageScan.examined === scan.total &&
@@ -2671,13 +2683,18 @@ var MiniADiscovery = (function() {
         continue
       }
 
+      // Only a single read-only RFC decision can share a parsed snapshot.
+      // The model receives separate state. Maintenance can trim history on read.
+      var leaseCopy = batch.length === 1 && batch[0].task.adaptive && !batch[0].task.action &&
+        state.exploration?.allPassages && state.exploration.consolidation && !policy.maintenance ? {} : __
+
       // Local batches close over the verified configuration without serializing it.
       // Remote requests carry only the coordinator's independently authorized contract.
       var dispatch = function(child) {
         var meter = { requests: 0, sent: 0, received: 0 }
         var result = { meter: meter, lease: child.lease }
         try {
-          var live = current()
+          var live = current(leaseCopy)
           requireSafe(live.status === "running" && live.reservation.token === token, "lease_lost")
           var task = child.task
           if (!task.adaptive) {
@@ -2685,7 +2702,7 @@ var MiniADiscovery = (function() {
           } else {
             // Recheck the pending lease after handshake and immediately before each external action.
             var authorize = function() {
-              var latest = current()
+              var latest = current(leaseCopy)
               requireSafe(latest.status === "running" && latest.reservation?.token === token &&
                 latest.goal === state.goal, "lease_lost")
               // Loading a large scan can consume the last milliseconds of an
@@ -2713,7 +2730,8 @@ var MiniADiscovery = (function() {
       var replies = batch[0].task.page ? batch.map(dispatch) : batch.length === 1 ? [dispatch(batch[0])] :
         coordinator.manager(batch.length).runDiscoveryBatch(batch, dispatch)
       locked(policy, function() {
-        var s = current()
+        var s = current(leaseCopy)
+        leaseCopy = __
         requireSafe(s.reservation && s.reservation.token === token, "lease_lost")
         var win = windowState(policy)
         var outcomes = []
