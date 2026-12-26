@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["scheduler","processes","tasks","in parallel"],["allocator","allocates","volume","Each container is allocated a volume by the allocator"]],
+    "negative": [["container","allocates","volume"],["supervisor","deletes","records"],["queue","processedAs","batch"]]
+  },
+  "python": {
+    "positive": [["Results","displayedIn","reverse chronological order"],["serializer","type","utility","for encoding messages"],["Entries","readIn","order submitted"]],
+    "negative": [["default","gives","token"],["visitor","gives","token"]]
+  },
+  "rfc": {
+    "positive": [["receiver","extracts","metadata","from the packet header"],["nonce","representedAs","integer"]],
+    "negative": [["client","derives","parameters"],["relay","mirrors","messages"],["nonce","type","integer"]]
+  },
+  "pet": {
+    "positive": [["order","partOf","shipment"],["gateway","retrieves","receipt","from its own cache"],["queue","mirrors","events"]],
+    "negative": [["shipment","partOf","order"],["customer","sends","invoice"]]
+  },
+  "air": {
+    "positive": [["region code","independentOf","airport name"],["registry","stores","codes","in batches"],["Coordinates","expressedAs","decimal degrees"]],
+    "negative": [["station","componentOf","route"],["airport name","independentOf","region code"]]
+  }
+}

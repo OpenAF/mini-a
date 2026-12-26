@@ -493,8 +493,21 @@ Event-dependent actions keep their own predicates. For example,
 “When a sensor detects a fault, the monitor sends a warning” gives
 `monitor sendsWhen warning` with `When a sensor detects a fault`
 as the qualifier. Consumers must read the condition before presenting
-the claim. Index scans predating extractor revision 7 rebuild once
-on incremental refresh. Saved model inventories retain their order.
+the claim.
+
+The local scanner also retains purpose, execution mode and source.
+For example, “A receiver extracts metadata from the packet header”
+gives `(receiver, extracts, metadata)` qualified by
+`from the packet header`. “A requester is sent a response by the
+processor” gives `(processor, sends, response)` with the full statement
+as its qualifier so the recipient remains explicit. Distinctions such as
+`processedAs`, `representedAs` and `partOf` survive extraction.
+
+When a legacy candidate cites a prefix of the same statement, discovery
+keeps its original passage and ID. It attaches the full qualified span
+once the scanner verifies the same source, revision, posting, start and
+directed relationship. Index scans predating extractor revision 8 rebuild
+once on incremental refresh. Saved model inventories retain their order.
 
 In the local prose scan a posting containing a standalone HTML comment
 stays excluded from full coverage and model input. Separately delimited
@@ -593,7 +606,9 @@ to that run. Use the passage ID and revision to compare different runs.
 
 Full RFC inventories larger than 64 postings can receive individual
 review for a high-ranked posting at the start of each group of 32.
-A short direct clause qualifies. Other postings are packed normally
+A short direct clause qualifies. A terminal citation or acronym can
+also follow the clause. Ranking treats this suffix separately while
+the evidence and quotation check include it. Other postings are packed normally
 up to the next such boundary. The scoring pass does not use model
 feedback or graph candidates. The request still contains the original
 passage in full. Individual requests use the same authorization, token
@@ -613,8 +628,7 @@ and tells the model to skip lists and ambiguous cases. The entire
 posting still goes to the authorized recipient. A complete empty
 answer counts toward passage coverage only. The configured output
 ceiling and reservation still apply, including any provider reasoning
-tokens. The host checks the
-visible numeric ID and confidence, locates that exact
+tokens. The host checks the visible numeric ID and confidence, locates that exact
 sentence with whitespace normalized, then verifies argument boundaries,
 direction, predicate and scope. The citation uses the original text
 and offsets. An invented sentence cannot borrow support from another
@@ -624,6 +638,9 @@ allowing a terminal reference. A verb such as “relies” can match
 “relies on” only when the quote contains the complete phrase. Generic
 subjects such as “the field value” cannot establish a relationship
 across a whole page. Existing tuple formats remain readable.
+Additional verbs such as `permits` and `affects` require a complete
+verbatim quote with a named subject and a direct complement. A tuple
+of labels alone cannot introduce one of these predicates.
 
 During a single full-scan model reservation the coordinator rereads
 the checkpoint on each authorization and at settlement. It can reuse
@@ -674,7 +691,8 @@ Read the counters separately.
   deterministic confirmations, additional evidence and provisionally novel
   page-local relations. Review novelty against equivalent phrasings and scope.
 
-See the [LC latency and prose evaluation](../tests/wiki-semantic/ROUND6.md),
+See the [qualified prose and LC yield evaluation](../tests/wiki-semantic/ROUND7.md),
+[LC latency and prose evaluation](../tests/wiki-semantic/ROUND6.md),
 [individual review and yield evaluation](../tests/wiki-semantic/ROUND5.md),
 [scope and batching evaluation](../tests/wiki-semantic/ROUND4.md),
 [context and efficiency evaluation](../tests/wiki-semantic/ROUND3.md),
