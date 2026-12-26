@@ -2369,7 +2369,7 @@ var MiniADiscovery = (function() {
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.page)
     var scanTasks = wikiTasks.filter(t => t.scanSize)
-    var scan = scanTasks.length ? { extractor: 5, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
+    var scan = scanTasks.length ? { extractor: 6, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
       total: scanTasks.reduce((n, t) => n + t.page.passageIds.length, 0),
       examined: 0, excluded: 0, windows: 0 } : savedEvidence?.passageScan
     // A resumed window must use the same passage order even after an index rebuild.
@@ -2406,7 +2406,7 @@ var MiniADiscovery = (function() {
     tasks.forEach(t => byName[key(t)] = t)
     // A complete, fresh, single-source scan is reusable only for the identical ordered index.
     // Older checkpoints without the extractor revision must be rebuilt once.
-    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 5 &&
+    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 6 &&
         base.scope === policy.fingerprint && base.wikiRevision === wikiRevision && base.goal === goal &&
         base.reason === "exhausted" && !base.failures && !base.uncertain && !base.skipped.length &&
         !plan.skipped.length && base.passageScan.total === scan.total && base.passageScan.examined === scan.total &&

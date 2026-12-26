@@ -464,9 +464,9 @@ var MiniADiscoveryExploration = (function() {
           visibleParagraphs(sample, raw, rows, blocked)
           return
         }
-        // Only the immediately preceding verified posting can supply a pronoun or list introduction.
+        // Only the preceding verified posting can resolve a pronoun, heading or version directive.
         var prior
-        if (first + offset && /^\s*(?:It\s|[*+-]\s+(?:MUST|SHOULD) )/.test(excerpt)) {
+        if (first + offset && /^\s*(?:It\s|[*+-]\s+(?:(?:MUST|SHOULD) |`)|The \*)/.test(excerpt)) {
           var p = index.pin.catalog.passages[page.passageIds[first + offset - 1]]
           var priorText = raw.slice(p.charStart, p.charEnd)
           if (p.charEnd <= start && sha1(priorText) === p.textHash && !blocked.some(span => span[0] < start && span[1] > p.charStart)) {
@@ -968,7 +968,10 @@ var MiniADiscoveryExploration = (function() {
         if (!isString(tuple[1]) || tuple[1].length > 640 || !isString(tuple[2]) ||
             !/^[a-z]+(?: [a-z]+)?$/.test(tuple[2])) return reject("invalid_fields")
         quote = tuple[1].replace(/\s+/g, " ").trim()
-        var part = quotedArguments(quote, tuple[2])
+        var selectedVerb = tuple[2]
+        var particles = { consists: "of", refers: "to", depends: "on", relies: "on" }
+        if (Object.prototype.hasOwnProperty.call(particles, selectedVerb)) selectedVerb += " " + particles[selectedVerb]
+        var part = quotedArguments(quote, selectedVerb)
         if (!part) return reject("statement_mismatch")
         tuple = [index, part.subject, part.verb, index, part.object, tuple[3]]
       }
@@ -1400,13 +1403,13 @@ var MiniADiscoveryExploration = (function() {
     if (/^(?:is|are|has|have|was|were) | (?:is|are|has|have|was|were|for|in|of|to|on|by|as|from|with)$/.test(parts[0])) return
     var object = parts[1].split(/(?: (?:that|which) |, which | \[| \()/)[0]
     if (/[,;]|\b(?:is|are|was|were|rather|except|unless)\b/.test(object)) return
-    return { subject: parts[0], verb: verb, object: object }
+    return { subject: parts[0], verb: /^is an?$/.test(verb) ? "is" : verb, object: object }
   }
 
   // Verify a model-selected lexical relation independently of deterministic extraction.
   // Both arguments must occupy their grammatical slots in one complete affirmative sentence.
   function verifyProse(row, quote) {
-    var verbs = /^(?:uses|defines|provides|requires|supports|incorporates|specifies|describes|enables|implements|extends|replaces|contains|includes|represents|identifies|indicates|carries|conveys|establishes|determines|stores|selects|requests|transfers|preserves|maintains|allows|controls|creates|generates|sends|receives|consists of|refers to|depends on|relies on|is an?)$/
+    var verbs = /^(?:uses|defines|provides|requires|supports|incorporates|specifies|describes|enables|implements|extends|replaces|contains|includes|represents|identifies|indicates|carries|conveys|establishes|determines|stores|selects|requests|transfers|preserves|maintains|allows|controls|creates|generates|sends|receives|returns|reports|lists|expresses|denotes|encodes|decodes|transmits|processes|delivers|protects|prevents|maps|validates|updates|assigns|tracks|consists of|refers to|depends on|relies on|is an?)$/
     var sentences = /(?:^|[.!?]\s+|\n[ \t]*\n)\s*((?:(?![.!?](?:\s|$)|\n[ \t]*\n)[\s\S]){1,640})\.(?=\s|$)/g
     var match
     while ((match = sentences.exec(row.excerpt))) {
@@ -1425,7 +1428,7 @@ var MiniADiscoveryExploration = (function() {
       var object = row.objectLabel
       if (!/^[\w/-]+(?: [\w/-]+){0,6}$/.test(subject) || !/^[\w/-]+(?:,? [\w/-]+){0,14}$/.test(object) ||
           /\b(?:it|this|that|there|they|their|its|these|those|and|which|we|you|following|such|other)\b/i.test(subject + " " + object) ||
-          /^(?:document|section|specification|example|note)$/i.test(subject)) continue
+          /^(?:document|section|specification|example|note|field value|value|parameter|entry|item|attribute|element|name)$/i.test(subject)) continue
       var text = sentence.replace(/^(?:An?|The) /, "")
       if (!text.startsWith(subject + " ")) continue
       var rest = text.slice(subject.length + 1)
@@ -1452,49 +1455,60 @@ var MiniADiscoveryExploration = (function() {
     return false
   }
 
-  // Score only sentence shape. Never use observations, review labels or
-  // earlier model answers to decide which passages go together.
+  // Prefer postings with compact finite clauses over lists, examples
+  // and instructions. The score uses only unlabelled source text.
   function prosePriority(sample) {
     var best = 0
     var sentences = sample.excerpt.trim().split(/[.!?](?:\s+|$)/)
     for (var i = 0; i + 1 < sentences.length; i++) {
-      if (!i && sample.openStart || i === sentences.length - 2 && sample.openEnd) continue
+      if ((!i && sample.openStart) || (i === sentences.length - 2 && sample.openEnd)) continue
       var line = sentences[i].replace(/\s+/g, " ")
       if (line.length > 180 || !/^[A-Z][\w/-]*(?: [\w/-]+){0,6} [a-z]+s [\w/-]+(?: [\w/-]+){0,14}$/.test(line)) continue
-      if (/\b(?:and|or|not|never|unless|if|when|may|should|must|can|it|this|that|there|they|only|example|following)\b/i.test(line)) continue
-      var direct = /\b(?:uses|defines|provides|includes|requires|contains|identifies|carries|indicates|represents|specifies|describes|requests|enables|supports|sends|receives|relies on|consists of) /.test(line)
+      if (/\b(?:and|or|not|never|unless|if|when|may|should|must|can|it|its|this|that|there|they|only|example|following|always|usually|normally|which)\b/i.test(line)) continue
+      var direct = /\b(?:uses|defines|provides|includes|requires|contains|identifies|carries|indicates|represents|specifies|describes|requests|enables|supports|sends|receives|relies on|consists of|depends on|allows|determines|creates|is an?) /.test(line)
       best = Math.max(best, (direct ? 400 : 200) - line.length)
     }
     return best
   }
 
+  // Space the strongest passages one maximum batch apart so that
+  // even a full batch never asks the model to pick between two of them.
+  var scanWidth = 32
+
   // Alternate large and small postings. Distribute short declarative
   // passages across the stream so lists and requirements do not fill
   // entire batches. All postings are retained, including zero scores.
   function balanceScan(samples) {
-    if (samples.length <= 32 || !samples.every(s => s.rfcScan)) return samples
+    if (samples.length <= scanWidth || !samples.every(s => s.rfcScan)) return samples
     var ranked = samples.map(function(sample, index) {
       return { sample: sample, index: index, rank: prosePriority(sample) }
     })
     if (!ranked.some(r => r.rank)) return samples
     ranked.sort((a, b) => b.rank - a.rank || a.index - b.index)
-    var stride = 16
-    var leaders = ranked.splice(0, Math.ceil(samples.length / stride))
+    var leaders = ranked.splice(0, Math.ceil(samples.length / scanWidth))
     ranked.sort((a, b) => b.sample.excerpt.length - a.sample.excerpt.length || a.index - b.index)
     var long = 0
     var short = ranked.length - 1
     return samples.map(function(_, i) {
-      if (i % stride === 0) return leaders[i / stride].sample
+      if (i % scanWidth === 0) return leaders[i / scanWidth].sample
       return ranked[i % 2 ? long++ : short--].sample
     })
+  }
+
+  // A full scan can spend one independent decision on a high-ranked
+  // posting per group. Do not mix it into an earlier batch. This only
+  // changes packing, never the saved reference order or reservations.
+  function individualReview(x, index) {
+    return x.allPassages && x.samples.length > 2 * scanWidth && index < x.samples.length && index % scanWidth === 0 &&
+      prosePriority(x.samples[index]) > 200
   }
 
   // Pack whole passages against the byte ceiling. Never supply host predictions, prior answers or labels.
   function scanBatch(cfg, model, state, deadline, post, meter, cursor, limit) {
     var x = state.exploration
     var isolate = x.compactScan && x.consolidation?.reprocess
-    var size = x.allPassages ? [32, 8, isolate ? 1 : 2][x.batchRetries || 0] : 4
-    if (x.consolidation?.retryDeferred) size = 1
+    var size = x.allPassages ? [scanWidth, 8, isolate ? 1 : 2][x.batchRetries || 0] : 4
+    if (x.consolidation?.retryDeferred || individualReview(x, cursor)) size = 1
     // A dense full scan asks for one literal decision per batch. Selected
     // evidence is already sparse, so keep its multi-fact prompt and ceiling.
     var max = Math.min(limit, 3)
@@ -1521,6 +1535,7 @@ var MiniADiscoveryExploration = (function() {
     body.messages[1].content = JSON.stringify(input)
     var bytes = af.fromString2Bytes(JSON.stringify(body)).length + 128
     for (var i = cursor; i < x.samples.length && visible.length < size && x.samples[i].rfcScan; i++) {
+      if (i !== cursor && individualReview(x, i)) break
       var entry = { id: i, excerpt: x.samples[i].excerpt }
       bytes += af.fromString2Bytes(JSON.stringify(JSON.stringify(entry))).length - 2 + (visible.length ? 1 : 0)
       if (bytes > model.inputTokens) break
@@ -2379,6 +2394,33 @@ var MiniADiscoveryExploration = (function() {
       .replace(/\s+/g, " ").trim()
   }
 
+  // Keep the passive vocabulary and clause patterns shared across postings.
+  var passiveVerbs = { used: "uses", provided: "provides", managed: "manages", defined: "defines",
+    created: "creates", stored: "stores", supported: "supports", controlled: "controls", sent: "sends",
+    selected: "selects", generated: "generates", validated: "validates", updated: "updates",
+    processed: "processes", maintained: "maintains", received: "receives", transmitted: "transmits",
+    cancelled: "cancels", canceled: "cancels", verified: "verifies", scheduled: "schedules", removed: "removes" }
+
+  // Build regular verb pairs once for active, passive and coordinated clauses.
+  // These transitive verbs require a complete concrete object in each voice.
+  var directActions = new Set()
+  var verbStems = ["mount", "list", "intercept", "load", "publish", "record", "inspect", "collect", "transport", "accept",
+    "dispatch", "watch", "assign", "monitor", "track", "deliver", "filter", "export", "import"]
+  verbStems.forEach(function(stem) {
+    var active = stem + (/(?:s|x|ch|sh)$/.test(stem) ? "es" : "s")
+    directActions.add(active)
+    passiveVerbs[stem + "ed"] = active
+  })
+
+  var regularVerbs = Array.from(directActions).join("|")
+  var activeClause = new RegExp("^([\\w/-]+(?:\\.\\w+)*(?: [\\w/-]+){0,4}?) (?:(?:also|always) )?" +
+    "(is an?|is used for|creates|identifies|stores|manages|contains|includes|supports|represents|uses|provides|returns|" +
+    "forwards|transmits|produces|sends|receives|generates|validates|updates|selects|processes|maintains|cancels|" +
+    "verifies|schedules|" + regularVerbs + "|belongs to|depends on|consists of) (?:an? |the )?(.+)$")
+  var pairedClause = new RegExp("^([\\w/-]+(?: [\\w/-]+){0,3}) and (creates|stores|uses|supports|manages|provides|" +
+    "contains|generates|validates|updates|selects|processes|maintains|returns|sends|receives|verifies|" +
+    regularVerbs + ") (?:an? |the )?([\\w/-]+(?: [\\w/-]+){0,3})$")
+
   // Parse closed English clauses. Keep the entire supporting sentence, even for one member of a list.
   function proseFacts(sample, raw, rows, previous, blocked, vocabulary) {
     var base = sample.passage.charStart
@@ -2393,12 +2435,6 @@ var MiniADiscoveryExploration = (function() {
     var emitted = new Set()
     var antecedent
     var context
-    var predicates = { used: "uses", provided: "provides", managed: "manages", defined: "defines",
-      created: "creates", stored: "stores", supported: "supports", controlled: "controls", sent: "sends",
-      selected: "selects", generated: "generates", validated: "validates", updated: "updates",
-      processed: "processes", maintained: "maintains", received: "receives", transmitted: "transmits",
-      assigned: "assigns", cancelled: "cancels", canceled: "cancels", verified: "verifies", tracked: "tracks",
-      monitored: "monitors", delivered: "delivers", scheduled: "schedules", removed: "removes" }
 
     // Reject incomplete or referential arguments even when the words are literally present.
     function noun(value) {
@@ -2537,14 +2573,104 @@ var MiniADiscoveryExploration = (function() {
       }
     }
 
+    // Compare the entire noun phrase, allowing regular inflection of its head.
+    function pluralOf(phrase) {
+      if (/[^aeiou]y$/.test(phrase)) return phrase.slice(0, -1) + "ies"
+      return phrase + (/(?:s|x|ch|sh|z)$/.test(phrase) ? "es" : "s")
+    }
+
+    // Keep an alternative obligation as one edge. Both actions and the affected
+    // item must be corroborated by the adjacent explicit restatement. Neither
+    // action alone is required. Preserve the full interval and the actor.
+    function alternatives(prior, line) {
+      if (!prior || /\b(?:except|unless|instead|otherwise|never|not|only|but|if|may)\b/i.test(prior.line + " " + line)) return
+      var parts = prior.line.split(" MUST either ")
+      if (parts.length !== 2) return
+      var event = /^(?:An?|The) [\w-]+ that (?:receives|finds|detects|encounters) ([a-z-]+(?: [a-z-]+)?) (?:between (?:an?|the) [\w-]+ and|before) the ((?:first|next|last) [\w-]+)(?: field)?$/.exec(parts[0])
+      var choice = /^(reject|discard|return|quarantine) (?:an?|the) [\w-]+(?: as invalid)? or (remove|delete|ignore|discard|consume) each ([\w-]+(?: [\w-]+){0,2})(?: without further processing(?: of it)?)?(?: \(i\.e\., ignore [^()]+\))?$/.exec(parts[1])
+      var summary = /^([A-Z][a-z]+) or ([a-z]+) of (?:invalid |the )?([\w-]+(?: [\w-]+){0,2}) is (?:necessary|required)(?: to (?:prevent|avoid|ensure) .+)?$/.exec(line)
+      if (!event || !choice || !summary || !noun(choice[3]) || pluralOf(choice[3]) !== summary[3]) return
+      var actions = { reject: "rejection", discard: "discard", return: "return", quarantine: "quarantine",
+        remove: "removal", delete: "deletion", ignore: "omission" }
+      var removal = choice[2] === "consume" && parts[1].includes(" without further processing") ? "removal" : actions[choice[2]]
+      if (actions[choice[1]] !== summary[1].toLowerCase() || removal !== summary[2]) return
+      start = prior.start
+      qualifier = prior.line
+      emit(event[1], "requires" + summary[1] + "Or" + title(summary[2]) + "Of", summary[3], false,
+        { subject: event[1] + " before " + event[2], rule: "betweenBoundaries" })
+    }
+
+    // Resolve a restrictive modifier and a passive agent without upgrading
+    // capability to permission. Retain the agent prerequisite on this edge.
+    function modalFacts(line) {
+      if (/\b(?:no|never|unless|except|instead|otherwise|without|only|example|neither|or)\b/i.test(line)) return
+      var text = line.replace(/ \((?:see )?Section \d+(?:\.\d+)*(?: of \[[\w-]+\])?\)/g, "")
+      var passive = /^(?:The )?([A-Za-z][\w-]*(?: [\w-]+){0,2}) that are ([a-z-]+) (can|could|MAY|MUST|SHOULD) be ([a-z]+) by (?:the|an?) ([\w-]+(?: [\w-]+)?),? if it (?:implements|supports|has|provides) (?:an?|the) ([\w-]+(?: [\w-]+){0,2})$/.exec(text)
+      if (passive && /^[A-Z]/.test(text) && Object.prototype.hasOwnProperty.call(passiveVerbs, passive[4]) &&
+          noun(passive[2]) && noun(passive[6]) && !/\b(?:not|if|when|without|with|on|to|in|by)\b/i.test([passive[1], passive[5], passive[6]].join(" "))) {
+        var item = passive[1].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())
+        qualifier = line
+        emit(passive[1], passive[3].toLowerCase() + "Be" + title(passive[4]) + "By", passive[5], false,
+          { subject: passive[2] + " " + item, rule: "restrictiveModifier" })
+        return
+      }
+
+      // A purpose anaphor may refer to a single named activity in the same
+      // sentence. A disclaimer about mandates does not negate possibility.
+      var activity = text.replace(/^(?:This|The) [\w-]+ does not (?:mandate|require|prescribe) a (?:specific |particular )?(?:method|mechanism|approach) for /, "")
+      if (activity === text) return
+      var purpose = /^([a-z]+ing) (?:the use of )?(?:an?|the) ([\w-]+(?: [\w-]+)?), but (?:it )?(?:notes|states|suggests) that (?:an?|the) ([\w-]+(?: [\w-]+)?) (could|can|may) be used for (?:that|this) purpose$/.exec(activity)
+      var activities = { negotiating: "negotiation", validating: "validation", processing: "processing",
+        verifying: "verification", selecting: "selection", tracking: "tracking", registering: "registration" }
+      if (!purpose || !Object.prototype.hasOwnProperty.call(activities, purpose[1])) return
+      qualifier = line
+      emit(purpose[2], purpose[4] + "Use", purpose[3], false,
+        { subject: purpose[2] + " " + activities[purpose[1]], rule: "purpose" })
+    }
+
     // A quantified list and its ordering constraint must refer to the
     // very same plural noun. The second duty remains in the source span.
     function orderedCollection(line) {
-      var order = /^(?:An?|The) [\w-]+ that has more than one ([\w-]+(?: [\w-]+){0,2})(?: (?:on|in|for) (?:an?|the) [\w-]+)? MUST (?:maintain|keep|store) a (?:list|sequence|queue) of \1s in the (order [a-z]+)(?: and MUST [a-z]+ .+)?$/.exec(line)
-      if (!order || !noun(order[1]) || /\b(?:unless|except|if|otherwise|but|instead|or)\b/i.test(line)) return
-      var items = order[1] + "s"
+      var order = /^(?:An?|The) [\w-]+ that has more than one ([\w-]+(?: [\w-]+){0,2})(?: (?:on|in|for) (?:an?|the) [\w-]+)? MUST (?:maintain|keep|store) a (?:list|sequence|queue) of ([\w-]+(?: [\w-]+){0,2}) in the (order [a-z]+)(?: and MUST [a-z]+ .+)?$/.exec(line)
+      if (!order || !noun(order[1]) || pluralOf(order[1]) !== order[2] || /\b(?:unless|except|if|otherwise|but|instead|or)\b/i.test(line)) return
+      var items = order[2]
       qualifier = line
-      emit(items, "requiresOrderingBy", order[2], false, { subject: "multiple " + items, rule: "moreThanOne" })
+      emit(items, "requiresOrderingBy", order[3], false, { subject: "multiple " + items, rule: "moreThanOne" })
+    }
+
+    // Keep the item as the primary posting and include the independently
+    // verified introduction in its citation, even across a window boundary.
+    function attachIntroduction(first) {
+      if (rows.length === first) return
+      var witness = Object.assign({}, previous)
+      delete witness.excerpt
+      rows[first].witness = witness
+    }
+
+    // Only read simple literal identifiers and glossary roles. Require
+    // an adjacent description of fields or an exact version directive.
+    function documentedItem(clause) {
+      if (!previous || raw.slice(previous.passage.charEnd, start).trim() || start - base > 16) return
+      var heading = previous.excerpt.trim()
+      if (!heading || heading.includes("\n") || heading.length > 180) return
+      var anchor = previous.passage.charStart + previous.excerpt.indexOf(heading)
+      if (anchor && !/\n[ \t]*$/.test(raw.slice(Math.max(0, anchor - 64), anchor))) return
+      var line = clause.replace(/\s+/g, " ")
+      var first = rows.length
+      var field = /^[*+-] `([A-Za-z][\w-]*)` (lists|shows|displays|contains) the ([\w-]+ of the [\w-]+(?: in the [\w-]+)?)$/.exec(line)
+      if (field && /(?:following (?:fields|columns)(?: are displayed)?|output (?:fields|columns)):$/.test(heading) &&
+          !/\b(?:if|unless|never|not|no|example|except|only|may|might|could|without|instead)\b/i.test(heading + " " + field[3])) {
+        start = anchor
+        qualifier = heading
+        emit(field[1], field[2], field[3])
+      }
+      var param = /^The \*([a-zA-Z][\w-]*)\* (parameter|argument|option) (accepts|supports|requires) (?:an?|the) :term:`([\w-]+(?: [\w-]+){0,3})`$/.exec(line)
+      if (param && /^\.\. version(?:added|changed):: \d+(?:\.\d+){1,2}$/.test(heading)) {
+        start = anchor
+        qualifier = heading
+        emit(param[1] + " " + param[2], param[3], param[4])
+      }
+      attachIntroduction(first)
     }
 
     // A list item can inherit a named activity from an adjacent heading.
@@ -2565,11 +2691,7 @@ var MiniADiscoveryExploration = (function() {
       qualifier = intro[1] + " " + line
       emit(item[4], item[1].toLowerCase() + title(item[2]) + "IfProvided", item[3], false,
         { subject: item[4] + " " + intro[2], rule: "listActivity" })
-      if (rows.length > first) {
-        var witness = Object.assign({}, previous)
-        delete witness.excerpt
-        rows[first].witness = witness
-      }
+      attachIntroduction(first)
     }
 
     // Link only adjacent complete sentences with an explicit lexical bridge.
@@ -2725,6 +2847,12 @@ var MiniADiscoveryExploration = (function() {
       end = base + cursor
       if (clause.length > 640 || blocked.some(span => span[0] < end && span[1] > start) ||
           /\S/.test(raw.charAt(end))) continue
+      if (!from && /^(?:[*+-]\s+`|The \*)/.test(clause) &&
+          !/^\s*(?:However,|Except\b|Unless\b|An exception\b)/.test(raw.slice(end, end + 512))) {
+        var beforeItem = rows.length
+        documentedItem(clause)
+        if (rows.length > beforeItem) continue
+      }
       if (!from && start && !/(?:[.!?]\s+|\n[ \t]*\n\s*)$/.test(raw.slice(Math.max(0, start - 128), start))) continue
       // Only remove decoration around single literal labels. Reject executable and mixed markup.
       var line = literalLabels(clause)
@@ -2744,6 +2872,15 @@ var MiniADiscoveryExploration = (function() {
         qualifier = __
       }
       context = { start: start, line: clause.replace(/\s+/g, " ") }
+      if (preceding && preceding.line.includes(" MUST either ")) {
+        alternatives(preceding, context.line)
+        start = context.start
+        qualifier = __
+      }
+      if (line.includes(" be ") && line.includes(" that ")) {
+        modalFacts(line)
+        qualifier = __
+      }
       linkedFacts(preceding, context.line)
       start = context.start
       qualifier = __
@@ -2772,8 +2909,8 @@ var MiniADiscoveryExploration = (function() {
 
       // Passive voice reverses the syntactic order. The by-phrase must name an agent.
       var passive = /^([\w/-]+(?: [\w/-]+){0,4})(?: \(\w+=\w+\))? (?:is|are) ([a-z]+) by (?:an? |the )?([\w/-]+(?: [\w/-]+){0,4}?)(?: to [a-z]+ .*)?$/.exec(line)
-      if (passive && Object.prototype.hasOwnProperty.call(predicates, passive[2]) && !/^It /.test(clause)) {
-        emit(passive[3], predicates[passive[2]], passive[1])
+      if (passive && Object.prototype.hasOwnProperty.call(passiveVerbs, passive[2]) && !/^It /.test(clause)) {
+        emit(passive[3], passiveVerbs[passive[2]], passive[1])
         continue
       }
 
@@ -2795,12 +2932,12 @@ var MiniADiscoveryExploration = (function() {
         emit(subtype[1], "subClassOf", subtype[2] || subtype[3])
         continue
       }
-      var active = /^([\w/-]+(?:\.\w+)*(?: [\w/-]+){0,4}?) (?:(?:also|always) )?(is an?|is used for|creates|identifies|stores|manages|contains|includes|supports|represents|uses|provides|returns|forwards|transmits|produces|sends|receives|generates|validates|updates|selects|processes|maintains|watches|monitors|tracks|assigns|cancels|verifies|schedules|delivers|belongs to|depends on|consists of) (?:an? |the )?(.+)$/.exec(line)
+      var active = activeClause.exec(line)
       if (!active) continue
       var verb = active[2] === "is used for" ? "usedFor" : active[2].startsWith("is ") ? "type" : active[2]
       var object = active[3]
       if (verb === "type" && /^(?:alias|subtype|subclass|good fit|way|kind|type|form|number|variety)\b/.test(object)) continue
-      var joint = /^([\w/-]+(?: [\w/-]+){0,3}) and (creates|stores|uses|supports|manages|provides|contains|generates|validates|updates|selects|processes|maintains|returns|sends|receives|tracks|monitors|verifies|delivers) (?:an? |the )?([\w/-]+(?: [\w/-]+){0,3})$/.exec(object)
+      var joint = pairedClause.exec(object)
       if (joint) {
         emit(active[1], verb, joint[1])
         emit(active[1], joint[2], joint[3])
@@ -2814,7 +2951,7 @@ var MiniADiscoveryExploration = (function() {
       }
       // Composition and membership need the entire complement. Do not retain
       // fragments of a list or split a modifier like "followed by".
-      if (/^(?:consists of|depends on|belongs to|generates|validates|updates|selects|processes|maintains|watches|monitors|tracks|assigns|cancels|verifies|schedules|delivers)$/.test(verb) &&
+      if ((directActions.has(verb) || /^(?:consists of|depends on|belongs to|generates|validates|updates|selects|processes|maintains|cancels|verifies|schedules)$/.test(verb)) &&
           /[,;()]|\b(?:followed|by|that|which|until|after|before|during|while|upon|except|via|then|also)\b/.test(object)) continue
       var phrase = object.split(/ (?:that|which|to [a-z]+ |by [a-z]+ |upon which|for each|approximately|describing|indicating)\b/)[0]
       if (/\b(?:for|by|in|at|as|from|with|on|to|using)\b/.test(phrase) || phrase.split(" ").length > 6) continue
