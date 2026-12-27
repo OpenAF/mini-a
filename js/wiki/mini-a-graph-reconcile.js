@@ -254,6 +254,11 @@ MiniAGraphReconciler.prototype.implicitTargets = function(path, index, options) 
     var target = mention.targetPath
     if (target === path || linked[target] || wanted[target] || !index.pages[target]) return
     var term = mention.props.evidence.quote
+    // A generic heading shared by unrelated projects is weak evidence. Require
+    // the destination project name for implicit links across repository roots.
+    var origin = index.repositories && index.repositories[path]
+    var destination = index.repositories && index.repositories[target]
+    if (origin && destination && origin !== destination && term.toLowerCase() !== destination) return
     var plainWord = !/\s/.test(term) && !graph._isCodeLike(term)
     if (term.length < 3 || plainWord && index.postings["name:" + term].length > maxDf) return
     wanted[target] = mention
@@ -363,7 +368,12 @@ MiniAGraphReconciler.prototype.run = function(pages, options, remainingCompariso
   var needsIndex = []
   paths.forEach(function(path) {
     var page = byPath[path]
-    var hash = graph._pageHash(page)
+    // One reconciler per build. Reuse hashes across bounded continuation batches.
+    var hash = self._batchHashes && self._batchHashes.get(page)
+    if (!hash) {
+      hash = graph._pageHash(page)
+      if (self._batchHashes) self._batchHashes.set(page, hash)
+    }
     var old = state.pages[path]
     var tokens = old && old.hash === hash ? old.tokens : MiniAGraphReconciler.tokens(page.body)
     var relevant = tokens.filter(function(token) { return vocabulary.first[token] }).map(function(token) { return [token, vocabulary.first[token].slice(0, 32).map(function(name) { return [name, vocabulary.names[name].length === 1 ? vocabulary.names[name] : "ambiguous"] })] })
@@ -387,6 +397,15 @@ MiniAGraphReconciler.prototype.run = function(pages, options, remainingCompariso
   }
   report.pendingIndex = needsIndex.length - report.indexed
   var index = { paths: paths, pages: state.pages, postings: Object.create(null) }
+
+  // Keep the repository boundary local to this authorized page inventory.
+  index.repositories = Object.create(null)
+  paths.forEach(function(path) {
+    var source = (byPath[path].meta || {}).repository_source
+    var explicit = (byPath[path].meta || {}).repository_name
+    if (isString(explicit)) index.repositories[path] = explicit.toLowerCase()
+    else if (isString(source) && source.includes("/")) index.repositories[path] = source.split("/")[0].toLowerCase()
+  })
 
   // Postings represent incidence only; their construction never enumerates pairs.
   function post(key, path) {
@@ -673,6 +692,18 @@ MiniAGraphReconciler.prototype.run = function(pages, options, remainingCompariso
     state.dirty = {}
     state.dirtyCount = 0
     changed = true
+  }
+  // Pair reconciliation can detach the last reference after structural indexing.
+  if (report.complete) {
+    graph._ensureIndexes()
+    report.prunedConcepts = 0
+    Object.keys(graph._state.nodes).forEach(function(id) {
+      if (graph._state.nodes[id].type === "concept" && !graph._nodeRefs[id]) {
+        delete graph._state.nodes[id]
+        report.prunedConcepts++
+        changed = true
+      }
+    })
   }
   report.elapsedMs = Date.now() - started
   if (report.calls || report.embeddingCalls || report.comparisons) changed = true

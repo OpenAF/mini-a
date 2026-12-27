@@ -79,6 +79,10 @@ function __miniAReadSource(src) {
   }
   var raw
   try { raw = io.readFileString(src.path) } catch(e) { return __ }
+  if (src.language) {
+    if (raw.includes("\u0000")) throw new Error("Binary source is not supported")
+    return raw
+  }
   if (/\.(adoc|asciidoc|asc)$/i.test(rel)) return this._asciiDoc(src, rel, raw, src.readInclude)
   if (/\.html?$/i.test(String(src.rel || src.path))) {
     try {

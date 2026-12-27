@@ -230,6 +230,15 @@ MiniAIngest.prototype._shouldSkipPath = function(rel, exclusionsOnly) {
   return false
 }
 
+// Source trees are opt-in. Keep structured job files as literal code in this mode.
+MiniAIngest.prototype._sourceLanguage = function(rel) {
+  if (!toBoolean(this._args.ingestrepository)) return
+  var ext = String(rel).split(".").pop().toLowerCase()
+  if (["java", "go", "js", "ts", "py", "rs", "rb", "sh", "bash", "c", "h", "cpp", "hpp", "yaml", "yml"].includes(ext)) return ext
+  if (/(^|\/)Dockerfile$/.test(rel)) return "dockerfile"
+  if (/(^|\/)bin\/[\w-]+$/.test(rel)) return "sh"
+}
+
 // _discover: lists candidate source documents under a resolved root.
 // Returns [{ id, path, rel, size }] ordered so README/docs come first.
 MiniAIngest.prototype._discover = function(resolved) {
@@ -282,7 +291,8 @@ MiniAIngest.prototype._discover = function(resolved) {
       present[rel] = { ignored: ignored, directory: f.isDirectory, size: Number(f.size || 0), reason: ignored ? "filtered" : "" }
       if (ignored) return
       if (f.isDirectory) { walk(full); return }
-      if (!__miniASourceFile(rel, false) || (__miniASourceFormat(rel) && !self._oafpFormat(rel))) {
+      var language = self._sourceLanguage(rel)
+      if (!language && (!__miniASourceFile(rel, false) || (__miniASourceFormat(rel) && !self._oafpFormat(rel)))) {
         present[rel].ignored = true
         present[rel].reason = "unsupported extension"
         return
@@ -299,7 +309,7 @@ MiniAIngest.prototype._discover = function(resolved) {
         skippedLarge.push(rel + " (" + detail + ")" + guidance)
         return
       }
-      out.push({ id: rel, path: full, rel: rel, size: Number(f.size || 0), root: resolved.single ? __ : root })
+      out.push({ id: rel, path: full, rel: rel, language: language, size: Number(f.size || 0), root: resolved.single ? __ : root })
     })
   }
   walk(root)
@@ -590,7 +600,7 @@ MiniAIngest.prototype._validatePage = function(page) {
 MiniAIngest.prototype._wikiPathFor = function(section, source, layout) {
   var rel = String(source.rel || source.id || "page")
   var sourceLayout = String(layout || this._args.ingestlayout || "source").toLowerCase() === "source" && !source.url
-  var slug = rel.replace(/\.[^./]+$/, "")
+  var slug = (source.language ? rel + ".md" : rel).replace(/\.[^./]+$/, "")
              .replace(/[^A-Za-z0-9/_-]+/g, "-")
              .replace(/\/+/g, sourceLayout ? "/" : "-")
              .replace(/-+/g, "-")
@@ -1185,7 +1195,10 @@ MiniAIngest.prototype.run = function() {
   try {
     if (["flat", "source"].indexOf(String(a.ingestlayout || "source").toLowerCase()) < 0) throw new Error("invalid ingestlayout")
     if (isDef(a.ingestmode) && ["auto", "normalize", "distill", "raw"].indexOf(String(a.ingestmode).trim().toLowerCase()) < 0) throw new Error("invalid ingestmode")
-    var indexPolicy = isDef(a.ingestindexpolicy) ? String(a.ingestindexpolicy).trim().toLowerCase() : "preserve"
+    var repository = toBoolean(a.ingestrepository) === true
+    var repoName = repository && isString(a.ingestreponame) ? a.ingestreponame.trim() : ""
+    if (repoName && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/.test(repoName)) throw new Error("invalid ingestreponame")
+    var indexPolicy = isDef(a.ingestindexpolicy) ? String(a.ingestindexpolicy).trim().toLowerCase() : repository ? "manage" : "preserve"
     if (["preserve", "manage"].indexOf(indexPolicy) < 0) throw new Error("invalid ingestindexpolicy: expected preserve or manage")
     result.index_policy = indexPolicy
     result.index_link_warnings = []
@@ -1343,6 +1356,7 @@ MiniAIngest.prototype.run = function() {
     var scope = sha1(self._destinationIdentity(wm) + "|" + resolved.type + "|" + origin + "|" + section)
     result.scope = { id: scope, origin: origin, type: resolved.type, section: section }; result.section = section
     var discoveryOptions = { include: this._csv("ingestinclude"), exclude: this._csv("ingestexclude"), maxKb: this._num("ingestmaxfilekb", 512), defaults: _INGEST_DEFAULT_EXCLUDES }
+    if (repository) discoveryOptions.repository = true
     var maxOfficeKb = this._num("ingestmaxofficefilekb", discoveryOptions.maxKb)
     if (maxOfficeKb !== discoveryOptions.maxKb) discoveryOptions.maxOfficeKb = maxOfficeKb
     if (self._excludeRegex.values.length) discoveryOptions.excludeRegex = self._excludeRegex.values
@@ -1463,7 +1477,8 @@ MiniAIngest.prototype.run = function() {
       var remainsIndex = prev && /(^|\/)index\.md$/.test(prev.page)
       var sourceIndexFile = !src.url && /(^|\/)index\.md$/i.test(src.rel)
       var authoredIndex = sourceIndexFile && indexPolicy === "preserve"
-      var sourceFingerprint = authoredIndex ? sha1("preserve-index-verbatim-v1") : fingerprint
+      var sourceFingerprint = authoredIndex ? sha1("preserve-index-verbatim-v1") : repository ? sha1("repository-v1|" + (repoName ? repoName + "|" : "") + fingerprint) : fingerprint
+      if (repository && sourceIndexFile && !authoredIndex) pathFromSource = pathFromSource.replace(/index\.md$/, "source-index.md")
       // Changing policy is not permission to demote or rewrite a previously imported landing page.
       if (sourceIndexFile && !authoredIndex && remainsIndex) {
         sourcePaths[src.rel] = prev.page
@@ -1537,7 +1552,7 @@ MiniAIngest.prototype.run = function() {
       if (!authoredIndex && prev && page && self._signature(page) !== prev.signature) { result.conflicts.push({ source: src.id, page: pagePath, reason: "page ownership or local edit conflict" }); return }
       result.sources_changed++
       if (prev && (!page || prev.legacyRepair || prev.bindingRepair || !intact)) result.planned_repairs.push(pagePath)
-      var needs = !authoredIndex && (mode === "distill" || mode === "auto" && chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs }))
+      var needs = !src.language && !authoredIndex && (mode === "distill" || mode === "auto" && chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs }))
       candidate.needs = needs
       pending.push(candidate)
       result.planned_writes.push(pagePath)
@@ -1595,7 +1610,7 @@ MiniAIngest.prototype.run = function() {
     var linkIdentityWriter = { _relativePath: function(from, target) { return target } }
     // Authored indexes keep the same content and never enter link-only model reconciliation.
     var linksHash = function(p) {
-      return p.sourceIndex ? p.hash : sha1(self._rewriteSourceLinks(linkIdentityWriter, p.src, p.path, p.content, linkTargets, {}))
+      return p.sourceIndex || p.src.language ? p.hash : sha1(self._rewriteSourceLinks(linkIdentityWriter, p.src, p.path, p.content, linkTargets, {}))
     }
     pending.forEach(function(p) { p.sourceLinksHash = linksHash(p) })
     unchanged.forEach(function(p) {
@@ -1656,7 +1671,17 @@ MiniAIngest.prototype.run = function() {
     for (var i = 0; i < pending.length; i++) {
       var p = pending[i]; if (p.deferred) continue
       var d
-      if (p.sourceIndex) d = { ok: true, page: self._sourceIndexPage(wm, p.src, p.content) }
+      if (p.src.language) {
+        // A fence longer than any source delimiter preserves embedded Markdown and literal links.
+        var fence = "~~~~~~~~"
+        p.content.replace(/~{8,}/g, function(run) {
+          if (run.length >= fence.length) fence = run + "~"
+          return run
+        })
+        var title = p.src.rel
+        var body = "# " + title + "\n\n" + fence + p.src.language + "\n" + p.content + "\n" + fence
+        d = { ok: true, page: { title: title, description: title, body: body } }
+      } else if (p.sourceIndex) d = { ok: true, page: self._sourceIndexPage(wm, p.src, p.content) }
       else if (p.needs) {
         d = llmResults[p.key] || { ok: false, error: "no LLM configured or distillation result missing" }
       } else d = { ok: true, page: self._normalizedPage(wm, p.src, p.content, mode) }
@@ -1679,7 +1704,10 @@ MiniAIngest.prototype.run = function() {
         meta.ingest_source_index = true
       }
       if (p.src.sourceBrowser) meta.source_browser = p.src.sourceBrowser
-      if (!p.sourceIndex) d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
+      if (repository) meta.repository_source = p.src.rel
+      if (repoName) meta.repository_name = repoName
+      if (p.src.language) meta.source_language = p.src.language
+      if (!p.sourceIndex && !p.src.language) d.page.body = self._rewriteSourceLinks(wm, p.src, p.path, d.page.body, sourcePaths, result)
       var after = self._signature({ meta: meta, body: d.page.body })
       self._invalidate(manifest, p.key, result)
       oldIds = oldIds.concat(p.legacyRetiredIds || [])

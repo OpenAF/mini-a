@@ -35,6 +35,13 @@ function __miniAWikiConfigFromArgs(args, overrides) {
     "wikigraphmounts", "wikimountgraphttlms", "wikigraphcross", "wikigraphcrossjoin", "wikigraphcrosscap", "wikigraphcrossdepth",
     "wikigraphcrossmaxdf", "wikigraphcrossminkeylen", "wikigraphproximity", "wikigraphimplicitlinks", "wikigraphautoreconcile", "wikigraphautoreconcilemaxpages", "wikigraphautosave", "wikigraphsavedebouncems", "wikilintstreamthreshold", "wikilintmaxpairs"
   ].forEach(function(key) { cfg[key] = args[key] })
+  // Keep one-shot model release data out of reusable wiki managers.
+  var repository = {}
+  ;["Search", "Structured", "Lexical", "Blocks", "Neighbors"].forEach(function(suffix) {
+    var value = args["wikirepository" + suffix.toLowerCase()]
+    if (isDef(value)) repository["repository" + suffix] = toBoolean(value) === true
+  })
+  if (Object.keys(repository).length) cfg.repositoryOptions = repository
   cfg.wikigraphfalkor = { host: args.wikigraphfalkorhost, port: args.wikigraphfalkorport, graph: args.wikigraphfalkorgraph, user: args.wikigraphfalkoruser, pass: args.wikigraphfalkorpass }
   if (backend === "s3" || backend === "s3fs") {
     cfg.bucket = args.wikibucket; cfg.prefix = args.wikiprefix; cfg.url = args.wikiurl
@@ -4680,7 +4687,90 @@ MiniAWikiManager.prototype.answer = function(question, options) {
     reasoning: options && options.reasoning })
 }
 
+// Expose public-input inference only at the one-shot operator boundary. Never
+// accept model release parameters from a wiki tool or a stored wiki page.
+function __miniAWikiRepositoryCommand(args) {
+  var mode = args.wikirepositoryretrieve
+  var question = args.goal
+  if (args.usewiki !== true || args.wikirepositorysearch !== true || !isString(args.wikiroot) || !args.wikiroot.trim()) {
+    throw new Error("Repository retrieval requires usewiki=true, wikirepositorysearch=true and wikiroot")
+  }
+  if (!["local", "pool", "plan", "rank"].includes(mode)) throw new Error("Expected local, pool, plan or rank")
+  if (!isString(question) || !question.trim() || question.length > 2048) throw new Error("Invalid repository question")
+
+  // Accept a single row from the corresponding Discovery response.
+  function row(value, field) {
+    if (isUnDef(value)) return
+    var item = isString(value) ? JSON.parse(value) : value
+    if (!isMap(item) || item.question !== sha256(question) || isUnDef(item[field])) {
+      throw new Error("Invalid or mismatched repository " + field)
+    }
+    return item
+  }
+
+  var plan = row(args.wikirepositoryplan, "terms")
+  var ranking = row(args.wikirepositoryranking, "order")
+  if (ranking && mode !== "local") throw new Error("Use wikirepositoryranking only with local retrieval")
+  var cfg = __miniAWikiConfigFromArgs(args, { access: "ro", skipBootstrap: true })
+  var wiki = new MiniAWikiManager(cfg)
+  try {
+    if (!wiki.supportsRetrievalV2({ wiki: "primary" })) throw new Error("A published V2 repository index is required")
+    if (mode === "local" || mode === "pool") return wiki.repositoryRetrieve(question, mode === "pool", plan, ranking)
+
+    // Preview the actual payload locally. Recompute it on approval, binding
+    // consent to the role, endpoint, model, focus mode and current passages.
+    if (args.wikiaccess !== "rw") throw new Error("Repository model assistance requires wikiaccess=rw")
+    loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+    var role = args.wikirepositorymodel
+    if (!["main", "lc"].includes(role)) throw new Error("Set wikirepositorymodel=main or lc")
+    var operator = { access: "rw", discoveryOptions: function() { return args } }
+    var model = MiniADiscoveryExploration.goalModels(operator).find(m => m.role === role)
+    if (!model) throw new Error("Configured repository model unavailable")
+    var focus = args.wikirepositoryfocus === true
+    var preview = { operation: mode, role: role, recipient: model.recipient, model: model.model, question: question }
+    var items = [question]
+    if (mode === "rank") {
+      var pool = wiki.repositoryRetrieve(question, true, plan)
+      if (!pool.sources[0].routes.includes("repository-passages") || !pool.evidence.length) {
+        throw new Error("No repository passages available for ranking")
+      }
+      preview.focus = focus
+      preview.candidates = pool.evidence.map(function(e) {
+        return { path: e.path, revision: e.revision, passage: e.passage,
+          excerpt: MiniADiscovery.repositoryRankExcerpt(e.content, question, focus) }
+      })
+      items = [{ question: question, candidates: pool.evidence }]
+    }
+    var digest = sha256(JSON.stringify(preview))
+    if (isUnDef(args.wikirepositoryrelease)) return { preview: preview, release: digest }
+    if (args.wikirepositoryrelease !== digest) throw new Error("Repository release mismatch. Review a new preview.")
+    var grant = { operation: mode, recipient: model.recipient, focus: focus, publicRelease: true }
+    var response = MiniADiscovery.repositoryAssist(operator, grant, items)
+    if (mode === "rank") response.result = wiki.repositoryRetrieve(question, false, plan, response.rows[0])
+    return response
+  } finally {
+    wiki.close()
+  }
+}
+
+// Run the same primary-wiki search for preview, local replay and model ranking.
+// The wide pass and final pass each enforce their own retrieval budgets.
+MiniAWikiManager.prototype.repositoryRetrieve = function(question, wide, plan, ranking) {
+  return this.retrieve(question, {
+    wiki: "primary", repositoryPlan: plan, repositoryRanking: ranking,
+    maxCandidates: 32, maxQueries: 16, maxMillis: 5000,
+    expandGraph: !!this._graph, maxGraphExpansion: 5, maxGraphEdges: 128,
+    chunks: wide ? 14 : 5, maxInspected: wide ? 14 : 5,
+    maxBytes: wide ? 64000 : 12000, tokens: wide ? 16000 : 3000
+  })
+}
+
 MiniAWikiManager.prototype.retrieve = function(query, options) {
+  // Explicit per-request values, including false, take priority over CLI defaults.
+  if (this._config.repositoryOptions) {
+    options = Object.assign({}, this._config.repositoryOptions, options)
+    if (options.repositorySearch === true) delete options.__answerPassages
+  }
   var retrievalEngine = this._retrievalEngineFor(options)
   if (retrievalEngine) return retrievalEngine.retrieve(query, options)
   var opts = isObject(options) ? options : {}

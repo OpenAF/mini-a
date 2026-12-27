@@ -770,6 +770,67 @@ mini-a usewiki=true wikibackend=http wikiurl=https://docs.example/wiki
 mini-a usewiki=true wikiaccess=ro wikibackend=s3 wikibucket=team-wiki \
   wikis3artifactprefix=published/ s3artifactbundle=true
 ```
+## Ingest repository documentation and code
+
+Prepare a directory containing one subdirectory per repository. Use reviewed source
+snapshots, without credentials, private configuration, dependencies or build products.
+For a single repository root, add `ingestreponame=my-project`. Otherwise the first
+component of each relative source path identifies its project. Keep the same root,
+layout and project names across refreshes.
+
+```sh
+ojob mini-a-ingest.yaml ingestsource=./snapshots wikiroot=./knowledge \
+  ingestrepository=true ingestsection=repos ingestmode=raw ingestmaxfilekb=4096 \
+  ingestdryrun=true
+```
+
+Check the proposed files and size exclusions. Remove `ingestdryrun=true` to apply.
+For subsequent refreshes, preview with `ingestprune=true ingestdryrun=true` before
+applying deletions. Missing files must represent genuine removals from a complete
+snapshot. Source refresh does not fetch updates to local Git checkouts.
+
+Repository mode is opt-in. It keeps Java, Go, JavaScript, TypeScript, Python,
+Ruby, Rust, C/C++, shell, Dockerfile and YAML sources in literal fences. It also
+accepts extensionless names under `bin/` as shell sources. YAML is preserved as
+code instead of converted to records. The default 512 KiB per-file limit still
+applies unless overridden. Each page retains its relative source and source hash.
+A new authored `index.md` becomes a searchable `source-index.md`, leaving folder
+navigation to the wiki. Explicit `ingestindexpolicy=preserve` keeps the standard
+navigation-only behavior. Existing owned landing pages stay in place when changing
+policy. Review `retained_managed_indexes` or build a fresh wiki for migration.
+
+```sh
+ojob utils/wikiOps.yaml wikiroot=./knowledge wikiaccess=rw confirm=true \
+  operation=graph.build wikigraphreconcile=lexical
+ojob utils/wikiOps.yaml wikiroot=./knowledge wikiaccess=rw confirm=true \
+  operation=ontology.reconcile
+```
+
+Repeat reconciliation until pending reaches zero. Inspect skipped pages and remaining
+dangling links. Graph reports distinguish processed inventory, cached pages and
+`structuralProcessed` extraction work. Reconciliation checks the complete vocabulary
+for affected neighbors. Search reserves bounded passage candidates for named projects
+and code identifiers. Project hints affect ranking only. They never grant access.
+
+For one-shot [CLI retrieval and optional model reranking](WIKI-DISCOVERY.md#use-repository-retrieval-from-mini-ayaml),
+set `usewiki=true wikirepositorysearch=true wikirepositoryretrieve=local`.
+For the full local scoring profile, use the [repository retrieval options](WIKI-DISCOVERY.md#enable-repository-scoring)
+on `wiki.retrieve`. Set `repositorySearch`, `repositoryLexical`,
+`repositoryBlocks` and `repositoryNeighbors` to `true`. Structured scoring
+is automatic on a compatible repository index. Use the same options for
+collection and final retrieval. Model planning and excerpt ranking require
+separate calls and authorization.
+
+The page ontology suggests up to five declarations plus one dependency and one
+literal mapping per code page. Recognizers cover Go, Java, JavaScript, C headers
+and sources, shell and YAML. These are syntax-based candidates with passage offsets.
+Review the quoted lines before promotion. Comments, shadowed names, overloads and
+conditional imports can be ambiguous. No source code is executed. LLM-assisted
+Discovery is separate and requires an authorized model and profile. Wiki model
+calls have a 60-second timeout capped by the remaining run budget.
+
+Run `oaf -f tests/wikiRepository.js` to exercise capture, retrieval, edits and deletion.
+
 # Wiki incremental knowledge
 
 Wiki stores its private, content-addressed manifest under the index cache as

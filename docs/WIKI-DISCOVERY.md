@@ -929,11 +929,414 @@ Invoice`, `Invoice is a subtype of Document` and `Issue precedes Pay` use the
 Wiki Ontology grammar. Links produce references. A model inference remains
 a candidate even when its supporting line is present.
 
-### Optional prose extraction
+### Semantic search with configured models
 
-To permit page text to leave the process, the operator must configure a
-trusted loopback chat-completions gateway that enforces the declared token
-limits and zero cost. For example, before starting Studio or Wiki Manager, set
+The public wiki reader can use either configured OpenAF model directly, including
+cloud deployments. No page is sent by default. Load the desired environment
+first, then list the recipient fingerprints.
+
+```sh
+ojob utils/wikiDiscover.yaml wikiroot=./knowledge wikiaccess=rw discoveryoperation=catalog
+```
+
+Choose the recipient for `main` (OAF_MODEL) or `lc` (OAF_LC_MODEL).
+Check its provider and deployment before releasing any text. Changing the model,
+credentials, endpoint or pricing requires a new selection. Keep the profile
+and its store outside the wiki. Use one public wiki source with inventory
+enabled, publishing disabled and explicit call and time limits. Use this
+example inside that source.
+
+```yaml
+wiki:
+  scope: pages
+  include: [repos/example/readme.md, repos/example/main-go.md]
+  semantic: true
+  modelAssistance: "on"
+  modelRecipient: "replace-with-the-reviewed-recipient-fingerprint"
+  searchHints: true
+```
+
+```sh
+export MINIA_DISCOVERY_PROFILE=/absolute/path/to/operator/profile.json
+ojob utils/wikiDiscover.yaml wikiroot=./knowledge wikiaccess=rw discoveryoperation=preview runid=project1
+ojob utils/wikiDiscover.yaml wikiroot=./knowledge wikiaccess=rw discoveryoperation=start runid=project1 confirm=true
+```
+
+Preview lists the role and token ceiling. Each eligible page costs at most one
+request with an 8,192-token input reservation and an output limit of 1,536.
+Pricing is unknown unless configured. Use only material authorized for that
+recipient. A bounded, numbered prefix may include code, configuration and
+comments in code. Frontmatter is omitted. With search hints enabled, eligible
+pages with standalone Markdown comments can contribute visible lines with
+those comments removed. No model is substituted after failure.
+
+Mini-A checks that the two literal terms occur within at most three consecutive
+lines in one indexed passage. A match establishes provenance. The relationship
+and its interpretation still require review. Optional short search phrases help
+recall paraphrases and never serve as source quotations.
+
+To use the saved run with the same profile and primary filesystem wiki, pass
+`discoveryRun` to the JavaScript retrieval API.
+
+```javascript
+var result = wiki.retrieve(question, {
+  wiki: "primary", discoveryRun: "project1", chunks: 5,
+  maxQueries: 16, maxCandidates: 32, maxMillis: 5000
+})
+```
+
+Retrieval does not send questions to a provider. It reserves at most a quarter
+of the candidate pool (up to eight slots) for matching current passage IDs.
+Normal permissions, page constraints and evidence checks still apply. Inspect
+`stages` for `discovery` or `discovery-unavailable`. Refresh the index and run
+after edits. Explicit Lucene syntax bypasses hints. When optional expansion
+exceeds Lucene's clause limit, natural questions retry once without expansion
+if budget remains. The source route records `clause-limit-fallback`.
+
+### Repository passage search and independent review
+
+Reindex an existing repository wiki once with `wiki.reindex()` under write access.
+Subsequent incremental index updates replace the search fields for changed pages
+and retire removed passages with their original records. The projection splits
+identifiers, indexes source paths and headings, carries enclosing declarations
+across passage boundaries and labels common technical topics locally. Declaration
+detection uses patterns and brace depth. It can miss multiline signatures,
+nested languages and unusual formatting. Search labels are never evidence.
+
+For local search use `wiki.retrieve(question, { repositorySearch: true })`.
+Mention one repository name to scope a question to that repository. Multiple
+names leave the search open. This option targets repository wikis. It takes
+precedence over saved-run hints when projection fields are present.
+Explicit Lucene queries and older indexes retain the standard search route.
+
+#### Use repository retrieval from mini-a.yaml
+
+Ingest with `ingestrepository=true` and use a published V2 wiki. To fetch
+cited evidence without starting an agent or contacting a model, run this
+from the checkout. The example uses a Bash or zsh array so the same settings
+can be reused for each step.
+
+```sh
+repo=(ojob mini-a.yaml usewiki=true wikiroot=./knowledge wikiretrievalv2=true
+  wikirepositorysearch=true wikirepositorystructured=true
+  wikirepositorylexical=true wikirepositoryblocks=true
+  wikirepositoryneighbors=true
+  'goal=In ntwire, where are the server configuration options?')
+
+"${repo[@]}" wikirepositoryretrieve=local
+```
+
+The five scoring switches also apply as defaults to normal agent wiki
+`retrieve` calls and to passage lookup in `wikiunifiedretrieval=true`
+answers. Omit `wikirepositoryretrieve` to run a regular agent goal.
+Ordinary wiki search, explicit Lucene syntax and ontology claims retain
+their existing behavior. Agent sessions do not automatically run the
+separate planning and ranking calls described below.
+
+| CLI switch | Library option | Default |
+|---|---|---|
+| `wikirepositorysearch` | `repositorySearch` | Off. Required to use repository scoring. |
+| `wikirepositorystructured` | `repositoryStructured` | On when repository fields are available. |
+| `wikirepositorylexical` | `repositoryLexical` | Off. Adds phrase, source and definition scoring. |
+| `wikirepositoryblocks` | `repositoryBlocks` | Off. Scores nearby lines. |
+| `wikirepositoryneighbors` | `repositoryNeighbors` | Off. Includes adjacent passages. |
+
+The one-shot command reads the primary wiki in read-only mode. It uses
+32 candidates, 16 queries and a five-second local limit per search. Set
+`usewikigraph=true` to request graph expansion with an existing graph.
+`wikirepositoryretrieve=local` returns up to five passages within 12,000 bytes
+and 3,000 estimated tokens. `wikirepositoryretrieve=pool` returns up to 14
+within 64,000 bytes and 16,000 tokens. Both work without model credentials.
+
+##### Optional one-shot model planning and ranking
+
+Use only with public questions and excerpts. Choose
+`wikirepositorymodel=main` for `OAF_MODEL` or `wikirepositorymodel=lc` for
+`OAF_LC_MODEL`. The operator must explicitly set `wikiaccess=rw` for model
+assistance. The command still opens the wiki read-only. Each approved
+operation can incur one provider request. Without `wikirepositoryrelease`
+the command returns a local preview and digest without invoking the model.
+
+```sh
+provider=(wikiaccess=rw wikirepositorymodel=main)
+"${repo[@]}" "${provider[@]}" wikirepositoryretrieve=plan
+```
+
+Inspect the question, recipient and model. To approve the preview, repeat
+the command with its returned `release` digest. Use the resulting
+`rows[0]` object as a compact JSON argument for the next step.
+
+```sh
+"${repo[@]}" "${provider[@]}" wikirepositoryretrieve=plan \
+  wikirepositoryrelease="$PLAN_DIGEST"
+
+rank=(wikirepositoryretrieve=rank wikirepositoryfocus=true
+  "wikirepositoryplan=$PLAN_ROW_JSON")
+"${repo[@]}" "${provider[@]}" "${rank[@]}"
+```
+
+Planning is optional. Omit `wikirepositoryplan` to rank a local pool.
+Review **all** paths and text slices before releasing the rank preview.
+`wikirepositoryfocus=true` selects question-focused windows instead of
+the default prefixes. The preview can contain private text, so protect
+terminal logs. A changed question, model recipient, focus setting or
+candidate payload requires a new digest. Do not automate consent by piping
+unreviewed digests into the next call.
+
+```sh
+"${repo[@]}" "${provider[@]}" "${rank[@]}" \
+  wikirepositoryrelease="$RANK_DIGEST"
+```
+
+The approved rank response includes usage in `meter`, the ranking in
+`rows[0]` and the final evidence in `result`. To replay the vote locally,
+pass that row as `wikirepositoryranking` with the same question, options
+and plan. Check `stages` for `repository-rerank`. Stale or unsupported
+votes cannot supply new evidence.
+
+```sh
+"${repo[@]}" wikirepositoryretrieve=local \
+  "wikirepositoryplan=$PLAN_ROW_JSON" "wikirepositoryranking=$RANK_ROW_JSON"
+```
+
+#### Enable repository scoring
+
+In JavaScript, use the case-sensitive options below on
+`MiniAWikiManager.retrieve`. The corresponding CLI options are listed
+[above](#use-repository-retrieval-from-mini-ayaml). Ingesting a repository
+does not by itself enable the retrieval options.
+
+| Where | Option | Default and purpose |
+|---|---|---|
+| Ingest job | `ingestrepository=true` | Off. Keep code, source language and repository provenance. |
+| Wiki manager | `wikiretrievalv2: true` | Normally on. Requires a V2 serving index with repository fields. |
+| Both retrieval calls | `repositorySearch: true` | Off. Use repository fields and named project filtering. |
+| Both retrieval calls | `repositoryStructured: true` | Automatic with repository search and indexed options. Set false for a control. |
+| Both retrieval calls | `repositoryLexical: true` | Off. Use extra literal scoring for names, definitions and phrases. |
+| Both retrieval calls | `repositoryBlocks: true` | Off. Score nearby lines and use them when clipping. |
+| Both retrieval calls | `repositoryNeighbors: true` | Off. Reserve bounded adjacent passage lookups on the primary wiki. |
+| Both retrieval calls | `repositoryPlan` | Optional question-bound plan from a separate model call. |
+| Rank grant | `focus: true` | Off. Allow an approved excerpt to move beyond the prefix. |
+| Final retrieval call | `repositoryRanking` | Optional vote from the approved rank call. |
+
+A local search with all repository scoring options needs no model credentials.
+Save the following as `search.js` in the checkout, adjust the root and question,
+and run `oaf -f search.js` against an existing indexed wiki.
+
+```javascript
+load("js/wiki/mini-a-wiki.js")
+var wiki = new MiniAWikiManager({
+  root: "./knowledge", backend: "fs", access: "ro", wikiretrievalv2: true
+})
+var question = "Which setting controls startup timeouts in my-project?"
+var options = {
+  wiki: "primary", repositorySearch: true, repositoryStructured: true,
+  repositoryLexical: true, repositoryBlocks: true, repositoryNeighbors: true,
+  maxCandidates: 32, maxQueries: 16, maxMillis: 5000
+}
+try {
+  var result = wiki.retrieve(question, Object.assign({}, options, {
+    chunks: 5, maxInspected: 5, maxBytes: 12000, tokens: 3000
+  }))
+  print(stringify(result, __, ""))
+} finally {
+  wiki.close()
+}
+```
+
+Check `sources[0].routes` for `repository-passages`, `repository-lexical`,
+`repository-structure` and `repository-blocks`. A route records an enabled
+search path. The stages list shows whether neighbors or block promotions
+actually ran. If the repository route is missing, verify V2 availability,
+ingestion metadata and the index generation. Rebuild an older index once
+with write access. Lexical scoring itself uses existing repository fields.
+
+With `repositoryLexical: true`, the strongest matching phrase per field
+adds weight to source paths and headings, code and enclosing symbols.
+Scoring also favors an exact filename, a distinctive filename stem and
+calls or declarations matching a qualified member. Bare code headings
+lose priority. For a question about a project's acronym, the project name
+can match body text as well as scope the search. Parenthesized expansions
+get priority, but multiple pages may define the same acronym. Inspect
+`evidence[].scoreComponents.repositorySource` for a nonzero source adjustment.
+The option is independent of `repositoryBlocks` and `repositoryStructured`.
+Leave `repositoryLexical` off to retain the original scoring.
+
+#### Add an optional model plan
+
+To optionally plan public questions with a configured model, load the Discovery
+library with `loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))` after
+loading the wiki library. The main and low-cost profiles come from
+`OAF_MODEL` and `OAF_LC_MODEL`. Select an approved recipient from
+`MiniADiscoveryExploration.goalModels(cfg)`. Use the recipient for the
+intended role, `main` or `lc`. Never set the release flag for private material.
+This is a trusted operator API. Do not bind grants to untrusted request fields.
+For the two-pass workflow, replace the contents of the local example's
+`try` block with the plan, collection and approved ranking steps below.
+Keep the manager open through final retrieval. Supply `approvedRecipient`
+and `approvedEvidence` from your trusted approval workflow.
+
+```javascript
+loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+var cfg = { access: "rw" }
+var grant = { operation: "plan", recipient: approvedRecipient, publicRelease: true }
+var batch = MiniADiscovery.repositoryAssist(cfg, grant, [question])
+options.repositoryPlan = batch.rows[0]
+```
+
+Only the planning call sends questions to the selected provider. Each call
+accepts one to ten items and can incur charges. Check `batch.meter` and
+apply operator spending limits before continuing. A plan is bound to the
+question hash. It cannot change the project filter or add candidates.
+The local `repository-intent` pass reorders the `repository-passages` pool
+with a preference for its first two lexical hits. Source adjustments can
+still promote definitions or demote bare headings, subject to permissions,
+freshness, deduplication and output limits. Omit the plan for local fallback.
+
+For a separate review, set `operation` to `"review"`, `author` to the
+original recipient and `recipient` to a different configured role and model.
+Pass records with `subject`, `predicate`, `object`, `quote` and `passage`.
+The operator must verify the live page revision and exact quote at the supplied
+UTF-16 offsets before releasing the text. The helper checks the supplied
+span length, hash and endpoints. It sends the triple and quote to the reviewer.
+Inspect `reviewerSupported`, `supported`, `reason` and `receipt` on each row.
+The receipt is a digest for comparison. It does not authenticate the reviewer
+or authorize publication. Review never writes to the graph or ontology.
+
+#### Structured option indexing
+
+Rebuild existing repository indexes once with `wiki.reindex()` under write
+access. After that, ordinary incremental index maintenance replaces changed
+passages and retires deleted ones. The added fields are local Lucene postings.
+They require no model calls. Unchanged pages in a partially upgraded index do
+not acquire new fields until rebuilt. Older indexes retain plain repository
+search. Use `repositorySearch: true` and inspect `result.sources[].routes` for
+`repository-structure` to check availability. Set `repositoryStructured: false`
+to compare the same index without structured scoring. Both modes look up
+structural context on demand. Explicit Lucene searches
+continue to use the normal syntax route.
+
+The index preserves flag case (for example `-B` versus `-b`), folds configuration
+names to lower case, and indexes dotted names and their final component.
+It recognizes shell case arms and environment substitutions, flag registration,
+environment reads, configuration properties and Markdown table keys. The
+retriever can boost exact flags, an option appearing with a default or guard,
+and the combination of an enclosing declaration and option. Only literal
+question text selects these keys. Generated search plans cannot supply field
+queries. Results still cite the original passage.
+
+The stored `repoRules` field contains candidate names and half-open UTF-16
+ranges for the original line within the page. A fallback or condition marker
+describes a cue on that line, not a guarantee of effective runtime behavior.
+Values stay in the original source, preserving the surrounding conditions.
+The enclosing declaration is approximate. Multiline expressions, aliases,
+nested configuration, dynamic defaults and unusual CLI parsers can be missed.
+To bound index work, extraction skips lines longer than 4,096 UTF-16 units,
+limits keys to 96 units and considers up to 12 names per line and 64 records
+per passage. None of these hints changes graph or ontology assertions.
+
+#### Retrieve nearby lines as a block
+
+For a single repository wiki, set `repositoryBlocks: true` together with
+`repositorySearch: true` on both the collection and final retrieval calls.
+This opt-in pass runs locally against existing repository postings. It needs
+no additional reindex, page reads or model requests. Leave the option off
+to use the previous ranking.
+
+The search can boost a matching passage for related cleanup, backup,
+storage, navigation, parsing and error-handling terms. These hints come from
+the question. A hint alone cannot satisfy the original search or change
+the repository filter. Explicit Lucene syntax skips this route.
+
+After optional neighbor lookup, the retriever checks up to 32 authorized
+candidates. It examines the first 16,384 UTF-16 units per passage in groups
+of up to eight lines, normally within 700 units. A single longer line can
+form a group on its own. Blank lines and common heading, function, fence
+and branch markers reset the group. These are heuristics, so a group can
+miss a multiline operation or contain unrelated statements.
+
+The first two locally ranked hits stay ahead of the block promotions. Up to three
+other passages can move forward when question terms or actions appear
+together. An authorized model vote can subsequently change the order.
+When an output budget forces clipping, the best block provides a local
+anchor. The returned offsets and revision still refer to the original page.
+This option leaves the separate model excerpt grant unchanged.
+
+Check `sources[].routes` for `repository-blocks` and `stages` for the
+same name when additional candidates qualified for block selection.
+
+#### Rank authorized excerpts and inspect equivalent sources
+
+A question-only plan cannot distinguish a passage that mentions an API from
+one that answers the question. Use an optional second pass to rank short
+excerpts from real results. This mode is for the primary repository wiki.
+It makes one additional provider call per question and performs two local
+searches. Neither search initiates network inference. Budget each call
+separately and check the returned meters.
+
+Start with a wider local pool. The neighbor option reserves up to four of the
+candidate slots for preceding and following passages on the same live pages
+as the two leading hits. Use at least 16 candidate slots and leave spare
+queries. Neighbors enter after eight leading candidates, so use a wider pool
+than the final answer. Each gets its own citation, not a merged quotation.
+
+```javascript
+// Reuse the local options above, with or without a question plan.
+var pool = wiki.retrieve(question, Object.assign({}, options, {
+  chunks: 14, maxInspected: 14, maxBytes: 64000, tokens: 16000
+}))
+```
+
+Only after an operator confirms the destination and checks the public release
+of the question, paths and excerpts, supply the approved subset. The example
+uses `approvedEvidence` from `pool.evidence`. Do not automatically approve all
+retrieved material. This API trusts its caller to check authorization and
+freshness immediately before disclosure. Use a single repository when
+comparing alternate sources. A read grant alone does not permit release.
+
+```javascript
+var item = { question: question, candidates: approvedEvidence }
+// Set focus only after reviewing and approving the focused slices.
+var approval = { operation: "rank", recipient: approvedRecipient, publicRelease: true, focus: true }
+var response = MiniADiscovery.repositoryAssist(cfg, approval, [item])
+var ranking = response.rows[0]
+var overlap = MiniADiscovery.repositoryEquivalents(item, ranking)
+var answer = wiki.retrieve(question, Object.assign({}, options, {
+  repositoryRanking: ranking,
+  chunks: 5, maxInspected: 5, maxBytes: 12000, tokens: 3000
+}))
+print(stringify(answer, __, ""))
+```
+
+Rank accepts one question and up to 14 candidates. By default the provider receives
+numbered paths and the first 700 UTF-16 units of each excerpt, subject to the
+15,600-byte message limit. Reduce the list if it exceeds the limit. Use the
+original local search when no candidates are approved or inference fails.
+An empty order, stale vote or missing selection leaves the local order intact.
+A valid vote promotes up to three passages ahead of the original two anchors.
+Normal permission, revision, deduplication and output limits still apply.
+Inspect `stages` for `repository-neighbors` and `repository-rerank`.
+
+For long passages, a trusted caller can set `focus: true` on the rank grant.
+This selects a contiguous window of up to 700 UTF-16 units using literal
+question terms, with extra weight for flags and identifiers. The window can
+include text beyond the prefix. Preview the actual slice with
+`MiniADiscovery.repositoryRankExcerpt(row.content, question, true)` and
+authorize its release to the selected recipient before ranking. The message
+limit and citation boundaries stay the same.
+
+Overlap indices are zero-based in the approved list. A `shared-answer` requires
+a model-proposed verbatim fragment on both pages. A `shared-line` is a local
+hint from a repeated line containing a question term. Check the context of
+both citations before treating them as interchangeable. Neither designation
+changes stored knowledge, replaces a citation, or counts as an exact hit on a
+different page. Refresh the pool and ranking after indexing changes.
+
+### Loopback gateway for identifier extraction
+
+For the original identifier-only mode, omit `modelRecipient` and `searchHints`.
+Configure a trusted loopback gateway that enforces the declared token limits
+and zero cost before starting Studio or Wiki Manager.
 
 ```sh
 export MINIA_DISCOVERY_WIKI_MODEL='{"url":"http://127.0.0.1:8124/v1/chat/completions","model":"local","inputTokens":2048,"outputTokens":128,"terms":[],"enforcedLimits":true,"zeroCost":true}'

@@ -1,0 +1,272 @@
+// End-to-end local repository capture, graph refresh and source-grounded inference.
+global.__mini_a_ingest_lib_mode = true
+load("js/core/mini-a-common.js")
+load("js/wiki/mini-a-wiki.js")
+load("js/wiki/mini-a-ingest.js")
+var root = String(new java.io.File(String(io.createTempDir("repo-wiki-"))).getCanonicalPath())
+var src = root + "/source"
+var wiki = root + "/wiki"
+var checks = 0
+
+// Fail closed if a page, evidence span or refresh counter is missing.
+function checkRepo(value, message) {
+  if (!value) throw new Error(message)
+  checks++
+}
+
+// Open a fresh reader for every generation.
+function inspectRepo(fn) {
+  var manager = new MiniAWikiManager({ root: wiki, backend: "fs", access: "rw", skipBootstrap: true,
+    usegraph: true, wikigraphsemantic: false, wikiontology: true })
+  try {
+    var report = manager.graph("build", { extraction: "structural", modelHelp: "off", reconcile: "lexical" })
+    checkRepo(report.ok && !report.pending, "graph incomplete")
+    var ontology = manager.ontology("reconcile")
+    checkRepo(ontology.ok && !ontology.pending, "ontology incomplete")
+    fn(manager, report, io.readFileJSON(wiki + "/.mini-a-wiki-state/ontology.json").pages)
+  } finally {
+    manager.close()
+  }
+}
+
+// Test real managed navigation and pruning with no model or external service.
+function captureRepo() {
+  var r = new MiniAIngest({ usewiki: true, wikiroot: wiki, wikiaccess: "rw", ingestmode: "raw",
+    ingestsection: "source", ingestrepository: true, ingestsource: src, ingestprune: true }, function() {}).run()
+  checkRepo(r.ok && r.sync_complete && !r.llm_calls, JSON.stringify(r.failed))
+  return r
+}
+
+try {
+  // An enclosing function should span multiple passages but stop before its sibling.
+  var body = "func ReadBuffer() {\n" + "  consume()\n".repeat(300) + "}\n"
+  var spans = MiniAWikiRetrievalV2.repositoryScopes(body + "func Close() {}", "go")
+  checkRepo(spans.length === 2 && spans[0].end === body.length && spans[1].name === "Close", "function spans")
+  checkRepo(MiniAWikiRetrievalV2.repositoryFacets("throw invalid").includes("failure"), "error facet")
+
+  // Distinguish CLI references from local assignments and shell predicates.
+  var rules = MiniAWikiRetrievalV2.repositoryRules
+  checkRepo(!rules("err := run()\nok = true", 0, [], "go").length, "ignore local variables")
+  checkRepo(!rules('if [ -f "$file" ]; then', 0, [], "sh").some(r => r.flag), "shell predicate is not a flag")
+  checkRepo(rules('flag.StringVar(&bind, "listen", ":80", "server")', 0, [], "go").some(r => r.key === "listen"), "Go flag")
+  checkRepo(rules('if (cfg.maxWait) return cfg.maxWait', 0, [], "js").some(r => r.key === "maxwait" && r.conditional), "conditional read")
+  checkRepo(rules("pollSecs: toNumber.isNumber.default(15)", 0, [], "js").some(r => r.key === "pollsecs" && r.fallback), "OpenAF fallback")
+  checkRepo(rules('var addr = System.getenv("BIND_HOST");', 0, [], "java").some(r => r.key === "bind_host"), "environment lookup")
+  var setting = "network.timeout: 45"
+  var optionRange = rules(setting, 20, [], "yaml")[0]
+  checkRepo(optionRange.key === "network.timeout" && optionRange.leaf === "timeout" && optionRange.start === 20 &&
+    optionRange.end === 20 + setting.length, "dotted option source span")
+
+  io.mkdir(src)
+  io.mkdir(src + "/amber")
+  io.mkdir(src + "/indigo")
+  io.writeFileString(src + "/amber/index.md", "# Navigation\n\nAmber quartz reader")
+  io.writeFileString(src + "/indigo/README.md", "# Indigo\n\nIndigo quartz reader")
+  var code = 'package amber\nimport "fmt"\nconst Limit = 42\nfunc Serve() { fmt.Println("~~~~~~~~ [[bogus]]") }'
+  io.writeFileString(src + "/amber/main.go", code)
+  io.writeFileString(src + "/amber/main.js", "function Example() {}")
+  io.writeFileString(src + "/indigo/job.yaml", "jobs:\n- name: Sample job\n  exec: throw 'never run'")
+  var native = new MiniAIngest({ ingestsource: src }, function() {})
+  checkRepo(!native._discover({ root: src }).sources.some(x => x.rel.endsWith(".go")), "source ingestion must be opt-in")
+  checkRepo(captureRepo().written.length === 5, "initial source count")
+  var path = "source/amber/main-go.md"
+  checkRepo(io.readFileString(wiki + "/" + path).includes(code), "literal code")
+  checkRepo(io.readFileString(wiki + "/source/indigo/job-yaml.md").includes("never run"), "literal YAML")
+  inspectRepo(function(manager, report, pages) {
+    checkRepo(report.structuralProcessed === 5 && !!pages["source/amber/source-index.md"], "searchable index")
+    var rows = pages[path].prose
+    checkRepo(rows.some(r => r.statement.objectLabel === "42" && r.statement.predicate === "mapsTo"), "literal default")
+    checkRepo(rows.some(r => r.statement.objectLabel === "fmt" && r.statement.predicate === "requires"), "import")
+    checkRepo(rows.some(r => r.statement.subjectLabel === "amber/main.go#Serve" && r.inferred), "scoped function")
+    checkRepo(!manager._graph._state.nodes["doc:bogus"], "code cannot create wiki links")
+    var answer = manager.retrieve("amber indigo quartz", { chunks: 5 })
+    checkRepo(["amber", "indigo"].every(n => answer.evidence.some(e => e.path.includes("/" + n + "/"))), "repository diversity")
+
+    // A long question with character n-grams must stay within the configured
+    // budgets, even when optional expansions exceed Lucene's clause limit.
+    var longQuery = "Where does amber Serve print the diagnostic message for this repository " +
+      "when the surrounding application initializes the reader and prepares the output?"
+    var longAnswer = manager.retrieve(longQuery, { maxCandidates: 32, maxQueries: 16, chunks: 5 })
+    checkRepo(longAnswer.evidence.some(e => e.path === path), "long question lost source evidence")
+    checkRepo(longAnswer.budget.used.queries <= 16 && longAnswer.budget.used.candidates <= 32, "fallback over budget")
+    // A plan may reorder hits inside the candidate pool. It cannot change
+    // the project, enable syntax or apply to a different question.
+    var q = "Where does amber Serve print?"
+    var plan = { question: sha256(q), terms: "indigo quartz", symbols: "Serve" }
+    var options = { repositorySearch: true, repositoryPlan: plan, wiki: "primary", maxCandidates: 16, maxQueries: 8 }
+    var planned = manager.retrieve(q, options)
+    checkRepo(planned.sources[0].routes.includes("repository-intent"), "intent rerank")
+    checkRepo(planned.evidence.length && planned.evidence.every(e => e.path.includes("/amber/")), "repository filter")
+    checkRepo(planned.evidence.some(e => e.path === path && e.scoreComponents.repositoryRank <= 2), "lexical protection")
+    checkRepo(planned.budget.used.queries <= 8 && planned.budget.used.candidates <= 16, "intent budget")
+    plan.terms = "path:*"
+    checkRepo(!manager.retrieve(q, options).sources[0].routes.includes("repository-intent"), "reject query syntax")
+    plan.terms = "quartz"
+    checkRepo(!manager.retrieve(q + " now", options).sources[0].routes.includes("repository-intent"), "reject stale plan")
+    checkRepo(MiniAWikiRetrievalV2.focusTerms("ReadStreamBytes").includes("stream"), "split identifiers")
+  })
+  io.writeFileString(src + "/amber/main.go", "package amber\nconst Limit = 43")
+  io.rm(src + "/amber/main.js")
+  var delta = captureRepo()
+  checkRepo(delta.written.length === 1 && delta.removed.length === 1, "delta")
+  inspectRepo(function(manager, report, pages) {
+    checkRepo(report.structuralProcessed === 1 && report.cached === 3, "structural reuse")
+    var answer = manager.retrieve("amber Limit", { repositorySearch: true })
+    checkRepo(answer.evidence.some(e => e.path === path && e.content.includes("43")), "refreshed passage")
+    checkRepo(!answer.evidence.some(e => e.content.includes("42") || e.path.endsWith("main-js.md")), "retired passage")
+    checkRepo(!pages["source/amber/main-js.md"], "deleted page")
+    checkRepo(!pages[path].prose.some(r => r.statement.objectLabel === "42"), "no stale mapping")
+    checkRepo(pages[path].prose.some(r => r.statement.objectLabel === "43"), "updated mapping")
+
+    // Retrieve a nonmatching sentence next to an identifier and promote it
+    // using an opaque vote. A different question must invalidate that vote.
+    var neighborPath = "source/amber/neighbor.md"
+    manager.write(neighborPath, { title: "Protocol", repository_source: "amber/protocol.md" },
+      "# Protocol\n\nFluxAnchor\n\n" + "The fallback is thirty seconds. ".repeat(120))
+    var probe = "amber FluxAnchor"
+    var config = { repositorySearch: true, repositoryNeighbors: true, wiki: "primary",
+      chunks: 14, maxBytes: 64000, tokens: 16000, maxQueries: 8, maxCandidates: 24 }
+    var collected = manager.retrieve(probe, config)
+    var adjacent = collected.evidence.find(e => e.scoreComponents.neighbor && e.content.includes("thirty"))
+    checkRepo(!!adjacent && adjacent.path === neighborPath, "neighbor lookup")
+    checkRepo(collected.budget.used.queries <= 8 && collected.budget.used.candidates <= 24, "neighbor budget")
+    var p = adjacent.passage
+    var vote = sha256(JSON.stringify([probe, p.wikiId, p.generation, p.page, p.revision, p.passageId]))
+    config.repositoryRanking = { question: sha256(probe), order: [vote] }
+    config.chunks = 1
+    var replay = manager.retrieve(probe, config)
+    checkRepo(replay.evidence[0].passage.passageId === p.passageId && replay.stages.includes("repository-rerank"), "neighbor promotion")
+    config.repositoryBlocks = true
+    var replayBlocks = manager.retrieve(probe, config)
+    checkRepo(replayBlocks.evidence[0].passage.passageId === p.passageId, "blocks preserve bound neighbor vote")
+    checkRepo(!manager.retrieve(probe + " changed", config).stages.includes("repository-rerank"), "question binding")
+    manager.write(neighborPath, { title: "Protocol", repository_source: "amber/protocol.md" }, "# Protocol\n\nFluxAnchor changed")
+    checkRepo(!manager.retrieve(probe, config).stages.includes("repository-rerank"), "revision binding")
+    manager.delete(neighborPath)
+    // Inspect live postings rather than statistics that can include tombstones.
+    function countRule(field, key) {
+      var pin = manager._retrievalV2.acquire()
+      try {
+        var L = Packages.org.apache.lucene
+        return Number(pin.searcher.count(new L.search.TermQuery(new L.index.Term(field, key))))
+      } finally {
+        manager._retrievalV2.release(pin)
+      }
+    }
+
+    // One-letter CLI options must remain case-sensitive and project scoped.
+    var rulePath = "source/amber/start.md"
+    var ruleMeta = { title: "Startup", repository_source: "amber/start.sh", source_language: "sh" }
+    var sample = 'launch() {\n  B) timeout=90 ;;\n  mode=${RUN_MODE:-safe}\n}\n'
+    manager.write(rulePath, ruleMeta, "# Startup\n\n```sh\n" + sample + "```")
+    manager.write(neighborPath, { title: "Startup", repository_source: "amber/other.md" },
+      "# Startup\n\nUse -b for verbose startup output.")
+    checkRepo(countRule("repoOption", "-B") === 1 && countRule("repoOption", "-b") === 1, "distinct short flags")
+    checkRepo(countRule("repoBinding", "launch/-B") === 1, "function to option")
+    checkRepo(countRule("repoDefault", "run_mode") === 1, "shell fallback")
+    checkRepo(countRule("repoCondition", "run_mode") === 1, "preserve conditional")
+    var flags = manager.retrieve("Which amber startup option is -B?", { repositorySearch: true })
+    checkRepo(flags.sources[0].routes.includes("repository-structure"), "structured route")
+    checkRepo(flags.evidence[0].path === rulePath && flags.evidence[0].content.includes("timeout=90"), "case-sensitive ranking")
+    // A shell trap and an adjacent operation form one block. A separate
+    // branch or heading must not combine arbitrary mentions into a match.
+    var actions = MiniAWikiRetrievalV2.repositoryActions("cleanup on exit")
+    var terms = new Set(["workspace"])
+    var block = MiniAWikiRetrievalV2.repositoryBlock
+    var shell = "😀\nworkspace=tmp\ntrap cleanup EXIT\n"
+    var found = block(shell, terms, actions)
+    checkRepo(shell.substring(found.start, found.end) === "workspace=tmp\ntrap cleanup EXIT", "exact UTF-16 block")
+    checkRepo(block("workspace\ncase x:\ntrap cleanup EXIT", terms, actions).score < found.score, "reset branch")
+    checkRepo(block("workspace\n# Next\nrm temp", terms, actions).score < found.score, "reset heading")
+    checkRepo(block("workspace\n" + "pass\n".repeat(8) + "rm temp", terms, actions).score < found.score, "bounded line window")
+    checkRepo(block("[Guide](help.md)", new Set(), MiniAWikiRetrievalV2.repositoryActions("linked resources")).score > 0, "link block")
+    var blockQuery = "Which amber startup option enables cleanup on exit?"
+    var tested = manager.retrieve(blockQuery, { repositorySearch: true, repositoryBlocks: true, maxCandidates: 8 })
+    checkRepo(tested.sources[0].routes.includes("repository-blocks") && tested.budget.used.candidates <= 8, "block route and budget")
+    checkRepo(!flags.sources[0].routes.includes("repository-blocks"), "preserve default")
+    checkRepo(!manager.retrieve("prose:startup", { repositorySearch: true, repositoryBlocks: true })
+      .sources[0].routes.includes("repository-blocks"), "no block expansion for explicit syntax")
+
+    // Exercise promotion in the live reader with multiple paragraph hits.
+    var blocksPath = "source/amber/workspace.md"
+    var paragraphs = ["Workspace cleanup", "Cleanup workspace", "Workspace", "Workspace draft", "Workspace staging",
+      "Workspace handling", "workspace=temp\ntrap release EXIT", "Workspace with a very long description."]
+    manager.write(blocksPath, { title: "Work", repository_source: "amber/task.sh", source_language: "sh" },
+      "# Tasks\n\n" + paragraphs.map((text, i) => "## Task " + i + "\n\n" + text + "\n" + "echo filler\n".repeat(75)).join("\n"))
+    var blockOpts = { wiki: "primary", repositorySearch: true, repositoryBlocks: true, maxCandidates: 16,
+      maxQueries: 8, maxBytes: 12000, chunks: 5 }
+    var selected = manager.retrieve("amber workspace cleanup", blockOpts)
+    checkRepo(selected.stages.includes("repository-blocks"), "block selection on live candidates")
+    checkRepo(selected.evidence.some(e => e.path === blocksPath && e.content.includes("trap release EXIT")), "shell lifecycle evidence")
+    checkRepo(selected.evidence.every(e => e.path.startsWith("source/amber/")), "block repository isolation")
+    checkRepo(selected.evidence.slice(0, 2).every(e => e.scoreComponents.repositoryRank <= 2), "preserve leading anchors")
+    manager.delete(blocksPath)
+    checkRepo(!manager.retrieve("amber workspace cleanup", blockOpts).evidence.some(e => e.path === blocksPath), "no stale block")
+
+    // File and API scores are literal. A shared stem, substring or supplied
+    // plan should not direct the query to a particular implementation.
+    var sourceScore = MiniAWikiRetrievalV2.repositorySourceScore
+    var sourceMeta = { repository_source: "amber/src/NetworkReader.go", source_language: "go" }
+    checkRepo(sourceScore(sourceMeta, "func Read()", "NetworkReader.go") > 0, "source filename")
+    checkRepo(sourceScore(sourceMeta, "func Read()", "NetworkReader") > 0, "source stem")
+    checkRepo(sourceScore(sourceMeta, "func Read()", "Reader") === 0, "no partial basename")
+    checkRepo(sourceScore(sourceMeta, "func Read ()", "Buffer.Read") > 0, "qualified member")
+    checkRepo(sourceScore(sourceMeta, "func canRead()", "Buffer.Read") === 0, "no partial member")
+    checkRepo(sourceScore(sourceMeta, "# NetworkReader.go", "NetworkReader.go") < 0, "demote bare code title")
+    checkRepo(sourceScore({ repository_source: "amber/amber.c" }, "body", "amber") === 0, "ignore project stem")
+
+    // Project-scoped definitions should survive removal of the scope word.
+    var definition = "AMBER (A Minimal Binary Encoding Reader)"
+    var definitionPath = "source/amber/definition.md"
+    manager.write(definitionPath, { title: "Introduction", repository_source: "amber/intro.md" }, definition)
+    var lexicalQuery = "What does the acronym AMBER stand for?"
+    var lexicalOpts = { repositorySearch: true, repositoryLexical: true, wiki: "primary",
+      repositoryPlan: { question: sha256(lexicalQuery), symbols: "indigo", terms: "quartz" },
+      maxCandidates: 16, maxQueries: 8 }
+    var lexical = manager.retrieve(lexicalQuery, lexicalOpts)
+    checkRepo(lexical.sources[0].routes.includes("repository-lexical"), "enhanced lexical route")
+    checkRepo(lexical.evidence[0].content.includes(definition), "prefer acronym expansion")
+    checkRepo(lexical.evidence.every(e => e.path.startsWith("source/amber/")), "retain project filter")
+    checkRepo(lexical.budget.used.queries <= 8 && lexical.budget.used.candidates <= 16, "lexical limits")
+    checkRepo(!flags.sources[0].routes.includes("repository-lexical"), "lexical default unchanged")
+    checkRepo(!manager.retrieve("prose:startup", lexicalOpts).sources[0].routes.includes("repository-lexical"), "no syntax rewrite")
+    checkRepo(!manager.retrieve(lexicalQuery, { repositoryLexical: true }).sources[0].routes.includes("repository-lexical"),
+      "requires repository search")
+    manager.delete(definitionPath)
+    checkRepo(!manager.retrieve(lexicalQuery, lexicalOpts).evidence.some(e => e.path === definitionPath), "definition retired")
+
+    var plain = manager.retrieve("Which amber startup option is -B?", { repositorySearch: true, repositoryStructured: false })
+    checkRepo(!plain.sources[0].routes.includes("repository-structure"), "disable structured boosts")
+    var explicit = manager.retrieve("prose:startup", { repositorySearch: true })
+    checkRepo(!explicit.sources[0].routes.includes("repository-structure"), "preserve explicit syntax")
+
+    manager.write(rulePath, ruleMeta, "# Startup\n\nUse --quiet to silence output.")
+    checkRepo(countRule("repoBinding", "launch/-B") === 0 && countRule("repoDefault", "run_mode") === 0, "updated postings")
+    checkRepo(countRule("repoOption", "--quiet") === 1, "long option")
+    // Structural support should probe only a bounded part of a long page.
+    var longPage = "# Startup\n\nNeedleOption=35\n\n" + "An unrelated paragraph of filler. ".repeat(2500)
+    manager.write(rulePath, ruleMeta, longPage)
+    var engine = manager._retrievalV2
+    var originalLookup = engine.lookupPassage
+    var lookups = 0
+    try {
+      engine.lookupPassage = function(pin, id) {
+        lookups++
+        return originalLookup.call(engine, pin, id)
+      }
+      var bounded = manager.retrieve("amber NeedleOption", { repositorySearch: true, chunks: 1, maxCandidates: 8 })
+      checkRepo(bounded.evidence[0].path === rulePath && lookups < 40, "bounded support lookups")
+    } finally {
+      engine.lookupPassage = originalLookup
+    }
+    manager.write(rulePath, ruleMeta, "# Startup\n\nUse --quiet to silence output.")
+    manager.delete(rulePath)
+    manager.delete(neighborPath)
+    checkRepo(countRule("repoOption", "--quiet") === 0, "removed postings")
+
+  })
+  checkRepo(captureRepo().written.length === 0, "idempotent")
+  print("PASS repository wiki: " + checks + " assertions")
+} finally {
+  io.rm(root)
+}

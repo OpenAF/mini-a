@@ -335,11 +335,90 @@ var MiniAWikiOntology = (function() {
     return out
   }
 
+  // Recognize declarations only inside the repository reader's source envelope.
+  // These are syntax candidates, never documentary statements or executed code.
+  function sourceSymbols(raw, page, window) {
+    var meta = page.metadata || {}
+    var language = meta.source_language
+    if (!language || !isString(meta.source) || meta.source !== meta.repository_source ||
+        !/^[a-f0-9]{40}$/.test(String(meta.ingest_source_key))) return []
+    var header = /^---\r?\n[\s\S]{1,4096}?\r?\n---\r?\n# ([^\r\n]+)\r?\n\r?\n(~{8,})(\w+)\r?\n/.exec(raw)
+    if (!header || header[1] !== meta.source || header[3] !== language || !raw.trimEnd().endsWith("\n" + header[2])) return []
+    var rules = {
+      go: [[/^type\s+(\w+)\s+struct\s*\{/, "Struct"], [/^type\s+(\w+)\s+interface\s*\{/, "Interface"],
+        [/^func\s+(?:\([^()]+\)\s+)?(\w+)\s*\(/, "Function"], [/^const\s+(\w+)\s*(?:\w+\s*)?=/, "Constant"]],
+      java: [[/^\s*(?:public |abstract |final |static )*(?:class|interface|enum|record)\s+(\w+)/, "JavaType"],
+        [/^\s*public\s+(?:static |final |synchronized )*[\w.<>\[\],]+\s+(\w+)\s*\(/, "Method"]],
+      js: [[/^\s*(?:export )?(?:async )?function\s+(\w+)\s*\(/, "Function"],
+        [/^([\w.]+)\s*=\s*function\s*\(/, "Method"], [/^class\s+(\w+)/, "Class"]],
+      c: [[/^(?:static\s+)?(?:const\s+)?\w+\s+\**(\w+)\s*\([^;{}]*\)\s*[{;]/, "Function"]],
+      sh: [[/^(?:function\s+)?([\w-]+)\s*\(\)\s*\{/, "Function"], [/^([A-Z][A-Z0-9_]+)=/, "Variable"]],
+      yaml: [[/^\s*-\s+name\s*:\s*([\w][\w .-]{0,80})\s*$/, "NamedItem"]]
+    }
+    var aliases = { h: "c", bash: "sh", yml: "yaml" }
+    var patterns = rules[aliases[language] || language]
+    if (!isArray(patterns)) return []
+    var rows = []
+    var seen = new Set()
+    var start = header[0].length
+    // Bound per-page work and preserve the original UTF-16 offsets for passage verification.
+    var dependency
+    var mapping
+    var imports = false
+    while (start < raw.length && (seen.size < 5 || !dependency || !mapping)) {
+      var end = raw.indexOf("\n", start)
+      if (end < 0) break
+      var line = raw.slice(start, end).replace(/\r$/, "")
+      if (line === header[2]) break
+      if (line.length <= 512 && (!window || start >= window.start && start < window.end)) {
+        // Preserve the module spelling and literal defaults without evaluating expressions.
+        var module
+        var value
+        if (language === "go") {
+          if (/^import\s*\(/.test(line)) imports = true
+          if (/^\s*\)/.test(line)) imports = false
+          module = (imports ? /^\s*(?:[.\w]+\s+)?"([^"]+)"/ : /^import\s+(?:[.\w]+\s+)?"([^"]+)"/).exec(line)
+          value = /^const\s+(\w+)\s*(?:\w+\s*)?=\s*(\d+)\s*$/.exec(line)
+        } else if (language === "java") {
+          module = /^\s*import\s+(?:static\s+)?([\w.]+)\s*;/.exec(line)
+        } else if (language === "js") {
+          module = /^\s*(?:loadLib|load|require)\((?:__miniAPath\()?["']([^"']+)["']\)/.exec(line)
+          value = /\._num\(["']([\w-]+)["'],\s*(\d+)\)/.exec(line)
+        } else if (language === "c" || language === "h") {
+          module = /^#include\s*[<"]([^>"]+)[>"]/.exec(line)
+        } else if (language === "sh" || language === "bash") {
+          value = /^(?:\[ -z "[^"]+" \] && )?([A-Z][A-Z0-9_]+)=(\d+)\s*$/.exec(line)
+        }
+        if (!dependency && module && module[1].length <= 128) {
+          dependency = { start: start, end: start + line.length, subject: meta.source, predicate: "requires", object: module[1] }
+        }
+        if (!mapping && value) {
+          mapping = { start: start, end: start + line.length, subject: meta.source + "#" + value[1], predicate: "mapsTo", object: value[2] }
+        }
+        for (var i = 0; i < patterns.length && seen.size < 5; i++) {
+          var match = patterns[i][0].exec(line)
+          if (!match) continue
+          var name = match[1].trim()
+          if (!seen.has(name)) {
+            seen.add(name)
+            rows.push({ start: start, end: start + line.length, subject: meta.source + "#" + name,
+              predicate: "type", object: patterns[i][1] })
+          }
+          break
+        }
+      }
+      start = end + 1
+    }
+    if (dependency) rows.push(dependency)
+    if (mapping) rows.push(mapping)
+    return rows
+  }
+
   // Keep suggestions separate from the documented row store and from verified proofs.
   function proseRows(engine, pin, page, raw, prior, visible, window) {
     var rows = []
     var choices = window?.first ? [] : prose(raw, isDef(visible) ? visible : outsideExamples(raw))
-    choices = choices.concat(structured(raw, page, window))
+    choices = choices.concat(structured(raw, page, window), sourceSymbols(raw, page, window))
     var envelope = /^---\r?\n([\s\S]{1,4096}?)\r?\n---\r?\n# [^\r\n]+\r?\n\r?\n/.exec(raw)
     var source = envelope && /^source: ([^\r\n]+)$/m.exec(envelope[1])
     if (!window?.first && source && /^ingest_source_key: [a-f0-9]{40}$/m.test(envelope[1])) {
@@ -411,7 +490,7 @@ var MiniAWikiOntology = (function() {
       window.end = next < page.passageIds.length ? engine.lookupPassage(pin, page.passageIds[next]).charStart : raw.length
     }
     var visible = outsideExamples(raw)
-    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 7, rows: [],
+    var entry = { revision: page.revision, pageId: page.pageId, proseVersion: 9, rows: [],
       prose: proseRows(engine, pin, page, raw, __, visible, window) }
     if (raw.length > 1048576) {
       entry.skipped = true
@@ -460,7 +539,7 @@ var MiniAWikiOntology = (function() {
     var candidates = 0
     eligible.forEach(function(page) {
       var entry = state.pages[page.path]
-      if (!entry || entry.proseVersion !== 7 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!entry || entry.proseVersion !== 9 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
         if (changed >= maxPages) {
           pending++
           return

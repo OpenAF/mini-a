@@ -128,6 +128,13 @@ help:
     example  : "false"
     mandatory: false
     options  : ["true", "false"]
+  - name     : ingestrepository
+    desc     : Ingest literal source code and searchable documentation indexes
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : ingestreponame
+    desc     : Repository name for a single source tree (otherwise each top-level directory names a repository)
+    mandatory: false
   - name     : ingestindexpolicy
     desc     : "preserve (default) retains source landing pages verbatim; manage builds wiki navigation"
     options  : ["preserve", "manage"]
@@ -224,7 +231,9 @@ jobs:
       ingestlayout     : isString.default("source")
       ingestmode       : isString.default("auto")
       ingestindependent: toBoolean.isBoolean.default(false)
-      ingestindexpolicy: isString.default("preserve")
+      ingestrepository: toBoolean.isBoolean.default(false)
+      ingestreponame : isString.default(__)
+      ingestindexpolicy: isString.default(__)
       ingestreplaceindex: isString.default(__)
       ingestforce      : toBoolean.isBoolean.default(false)
       ingestledger     : isString.default(__)

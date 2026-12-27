@@ -1283,6 +1283,39 @@ help:
     desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
     example  : "true"
     mandatory: false
+  - name     : wikirepositorysearch
+    desc     : "Enable V2 repository passage retrieval and project filtering on indexed repository wikis"
+    mandatory: false
+  - name     : wikirepositorystructured
+    desc     : "Score structured options and conditions during repository search (default true)"
+    mandatory: false
+  - name     : wikirepositorylexical
+    desc     : "Boost source filenames, API members, phrases and definitions during repository search"
+    mandatory: false
+  - name     : wikirepositoryblocks
+    desc     : "Score nearby source lines and use the best block when clipping repository evidence"
+    mandatory: false
+  - name     : wikirepositoryneighbors
+    desc     : "Include bounded adjacent passages in primary repository retrieval"
+    mandatory: false
+  - name     : wikirepositoryretrieve
+    desc     : "One-shot repository retrieval for goal (local, pool, plan or rank). Requires usewiki=true and wikirepositorysearch=true"
+    mandatory: false
+  - name     : wikirepositoryplan
+    desc     : "One-shot question-bound repository plan row in JSON"
+    mandatory: false
+  - name     : wikirepositoryranking
+    desc     : "One-shot question-bound repository ranking row in JSON for local replay"
+    mandatory: false
+  - name     : wikirepositorymodel
+    desc     : "Configured model role for one-shot plan or rank (main or lc)"
+    mandatory: false
+  - name     : wikirepositoryfocus
+    desc     : "Preview and rank focused windows instead of prefixes (default false)"
+    mandatory: false
+  - name     : wikirepositoryrelease
+    desc     : "Approve the exact public preview digest for one-shot plan or rank"
+    mandatory: false
   - name     : wikiretrievalconfig
     desc     : "Validated SLON/JSON passage, cache and artifact budgets; readPolicy auto (default) adopts published analysis for read-only V2 wikis, strict requires configured analysis to match"
     mandatory: false
@@ -1339,6 +1372,13 @@ help:
     desc     : "New-page layout: source (default) mirrors source folders, flat joins them with hyphens; existing mappings stay in place"
     mandatory: false
     options  : ["flat", "source"]
+  - name     : ingestrepository
+    desc     : Ingest literal source code and searchable documentation indexes
+    mandatory: false
+    options  : ["true", "false"]
+  - name     : ingestreponame
+    desc     : Repository name for a single source tree (otherwise each top-level directory names a repository)
+    mandatory: false
   - name     : ingestindexpolicy
     desc     : "Folder indexes: preserve (default) or manage"
     options  : ["preserve", "manage"]
@@ -1744,7 +1784,7 @@ jobs:
 - name : MiniAgent CheckEnv
   exec : | #js
     var hasModelOverride = isDef(args) && isDef(args.model) && ((isString(args.model) && args.model.trim().length > 0) || isMap(args.model))
-    if (isUnDef(getEnv("OAF_MODEL")) && !hasModelOverride && !(isString(args.runstatus) && args.runstatus.trim().length > 0)) {
+    if (isUnDef(args.wikirepositoryretrieve) && isUnDef(getEnv("OAF_MODEL")) && !hasModelOverride && !(isString(args.runstatus) && args.runstatus.trim().length > 0)) {
       throw "OAF_MODEL environment variable not set. Please export OAF_MODEL or provide model= with your model configuration before running Mini-A."
     }
 
@@ -2036,6 +2076,8 @@ jobs:
         toolargrepair   : toolargrepair
         usewiki        : usewiki
         ingestlayout   : ingestlayout
+        ingestrepository: ingestrepository
+        ingestreponame : ingestreponame
         ingestindexpolicy: ingestindexpolicy
         wikiaccess     : wikiaccess
         wikibackend    : wikibackend
@@ -2054,6 +2096,17 @@ jobs:
         wikihttpindexurl: wikihttpindexurl
         wikihttptimeout: wikihttptimeout
         wikiartifactrefreshsecs: wikiartifactrefreshsecs
+        wikirepositorysearch: wikirepositorysearch
+        wikirepositorystructured: wikirepositorystructured
+        wikirepositorylexical: wikirepositorylexical
+        wikirepositoryblocks: wikirepositoryblocks
+        wikirepositoryneighbors: wikirepositoryneighbors
+        wikirepositoryretrieve: wikirepositoryretrieve
+        wikirepositoryplan: wikirepositoryplan
+        wikirepositoryranking: wikirepositoryranking
+        wikirepositorymodel: wikirepositorymodel
+        wikirepositoryfocus: wikirepositoryfocus
+        wikirepositoryrelease: wikirepositoryrelease
         wikiretrievalv2: wikiretrievalv2
         wikiontology: wikiontology
         wikiontologyadvisor: wikiontologyadvisor
@@ -2384,7 +2437,9 @@ jobs:
       toolargrepair   : toBoolean.isBoolean.default(true)
       usewiki        : toBoolean.isBoolean.default(false)
       ingestlayout   : isString.default("source")
-      ingestindexpolicy: isString.default("preserve")
+      ingestrepository: toBoolean.isBoolean.default(false)
+      ingestreponame : isString.default(__)
+      ingestindexpolicy: isString.default(__)
       wikiaccess     : isString.default(__)
       wikibackend    : isString.default(__)
       wikiroot       : isString.default(__)
@@ -2402,6 +2457,17 @@ jobs:
       wikihttpindexurl: isString.default(__)
       wikihttptimeout: toNumber.isNumber.default(__)
       wikiartifactrefreshsecs: toNumber.isNumber.default(__)
+      wikirepositorysearch: toBoolean.isBoolean.default(__)
+      wikirepositorystructured: toBoolean.isBoolean.default(__)
+      wikirepositorylexical: toBoolean.isBoolean.default(__)
+      wikirepositoryblocks: toBoolean.isBoolean.default(__)
+      wikirepositoryneighbors: toBoolean.isBoolean.default(__)
+      wikirepositoryretrieve: isString.default(__)
+      wikirepositoryplan: isString.default(__)
+      wikirepositoryranking: isString.default(__)
+      wikirepositorymodel: isString.default(__)
+      wikirepositoryfocus: toBoolean.isBoolean.default(__)
+      wikirepositoryrelease: isString.default(__)
       wikiretrievalv2: toBoolean.isBoolean.default(__)
       wikiontology: toBoolean.isBoolean.default(__)
       wikiontologyadvisor: toBoolean.isBoolean.default(__)
@@ -2481,6 +2547,12 @@ jobs:
       return
     }
     if (!isString(args.goal) || args.goal.trim().length === 0) throw "goal is required unless eval=true or runstatus is set"
+    // One-shot retrieval never starts an agent or grants it model release authority.
+    if (isDef(args.wikirepositoryretrieve)) {
+      loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
+      print(JSON.stringify(__miniAWikiRepositoryCommand(args)))
+      return
+    }
     log(`🎯 goal: ${args.goal}`)
     MiniA.applyLibEnvDefault(args)
     var _ma = new MiniA()
