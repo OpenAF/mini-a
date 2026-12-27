@@ -47,6 +47,8 @@ export R=$(mktemp -d /private/tmp/mini-a-real.XXXXXXXX)
 bash tests/wiki-discovery-realworld/run.sh
 ```
 
+For the family comparison use `FAMILY_ACCEPTANCE=1 bash tests/wiki-discovery-realworld/run.sh` with a fresh private R. This switches the baseline to `407bfce6b66b412933768422f6209682fdaa3247` unless BASELINE is set. The after suite uses tracked working files and the family runtime. The runner also measures the four queue orders on pinned Kubernetes 1.32 and 1.33 metadata. See `$R/headers.json` for the individual runs and `$R/score-headers.json` for paired timings. Run the separate autonomous answer comparison after the suites finish to avoid memory contention.
+
 This starts a PostgreSQL container with a loopback-only random port and random temporary credentials. Setup creates roles and databases and runs hash-checked upstream SQL inside that container. The generic query path sends only the fixed catalog SELECT. The model path only receives metadata tools. Never repoint the seeder at an existing database. The job uses a private copy of the MCP descriptor to isolate its PID file. The runner stops the container after the database phase. Keep the work directory private. It contains temporary credentials, job logs and local state. A fresh directory is required for a new run.
 
 For focused offline checks use `oaf -f "$D/plans.js"` and `oaf -f "$D/prose.js"`. Look for “Pair contracts passed” and “Prose contracts passed”. The regression.py wrapper runs fixtures in isolated process groups. retry.py keeps the original exit codes and records serial retries separately.

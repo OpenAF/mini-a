@@ -1,5 +1,7 @@
 # Optional Wiki answers and ontology
 
+See [Ontology Families](WIKI-FAMILIES.md) for experimental opt-in reuse across independent primary wikis.
+
 Use this on a local primary Wiki with a published [V2 passage index](WIKI-RETRIEVAL-V2.md).
 Markdown remains authoritative. Wiki pages, [Graph V2](WIKI-GRAPH-V2.md) and
 [Discovery](WIKI-DISCOVERY.md) retain their IDs and independent lifecycles.

@@ -403,7 +403,7 @@ MiniAIngest.prototype._chunk = function(text, maxChars) {
 // Wiki keeps the source-to-page mapping compatible, but makes the work unit a stable
 // heading-aware chunk.  The manager owns the shared implementation used by retrieval too.
 MiniAIngest.prototype._chunkRecords = function(wm, source, text) {
-  if (isFunction(wm.knowledgeChunks)) return wm.knowledgeChunks(String(source.rel || source.id), text, { maxChars: this._num("ingestchunkchars", 24000), namespace: source.sourceKey })
+  if (isFunction(wm.knowledgeChunks)) return wm.knowledgeChunks(String(source.rel || source.id), text, { maxChars: this._num("ingestchunkchars", 24000), namespace: source.sourceKey, family: this.family })
   return this._chunk(text).map(function(t, i) { return { id: sha1(String(source.id) + "#" + i), hash: sha1(t), normalizedHash: sha1(t), text: t, estimatedTokens: Math.ceil(t.length / 4), ordinal: i + 1 } })
 }
 
@@ -1607,6 +1607,7 @@ MiniAIngest.prototype.run = function() {
       p.needs = mode === "distill" || mode === "auto" && p.chunks.some(function(c) { return wm.knowledgeNeedsDistillation(c).needs })
       pending.push(p); result.sources_changed++; result.planned_writes.push(p.path)
     })
+    if (self.family) result.familySectionHits = self.family.count("sections")
     if (!found.complete) result.failed.push({ source: "discovery", error: "incomplete source inventory" })
     this._log("[ingest] Planned " + found.sources.length + " source(s): " + result.sources_changed + " changed, " + result.skipped_unchanged + " unchanged, " + result.failed.length + " failed.")
     // Sibling destinations are what [[links]] must resolve to, not source filenames.
@@ -1641,6 +1642,7 @@ MiniAIngest.prototype.run = function() {
           fingerprint: sha256("overflow-recovery-v2|" + fingerprint + "|" + modelRaw + "|" + String(self._resolvedModelFingerprint || "") + "|" + stringify(a.libs || [], __, "")), budget: budget, budgetLock: self._operationContext.budgetLock, calls: self._operationContext.calls, estimate: self._operationContext.estimate, paths: new java.util.concurrent.ConcurrentLinkedQueue() }
         self._stage = "transformation"
         self._distillAll(llm, llmWork, siblings, Math.max(1, Math.round(self._num("ingestconcurrency", 4)))).forEach(function(d) { llmResults[d.key] = d })
+        if (self.family) result.familyHits = self.family.count("page")
         result.llm_calls = Number(self._transformContext.calls.get())
         result.budget = self._transformContext.budget.stats()
         result.estimated_input_tokens = result.budget.estimated_input_tokens
@@ -1863,6 +1865,14 @@ MiniAIngest.prototype._distillRecover = function(llm, pending, chunks, siblings)
         }
       } catch(ignoreCache) {}
     }
+    // Keep local recovery first. Bind portable output to the full prompt and source dependencies.
+    var portable = self.family && context && !source._imageDigest && phase === "full"
+    if (portable) {
+      var key = self.family.key("page", [context.fingerprint, pending.fingerprint, pending.hash,
+        pending.sourceLinksHash, sha256(fullText), sha256(prompt)])
+      var page = self.family.lookup(key)
+      if (isMap(page) && !self._validatePage(page)) return { ok: true, page: page }
+    }
     if (calls >= allowance) return { ok: false, deferred: true, error: "wikiingestmaxcalls exhausted" }
     var estimate = context && isFunction(context.estimate) ? context.estimate(prompt) : Math.ceil(prompt.length / 4)
     if (budget) {
@@ -1873,6 +1883,10 @@ MiniAIngest.prototype._distillRecover = function(llm, pending, chunks, siblings)
     }
     calls++
     var response = self._distill(llm, source, parts, siblings, prompt)
+    if (response.ok && portable) {
+      var draft = response.page
+      self.family.record(key, { title: draft.title, description: draft.description, tags: draft.tags, type: draft.type, body: draft.body }, source.rel)
+    }
     if (response.ok && path) {
       try {
         self._atomicJson(path, { promptHash: sha256(prompt), page: response.page })

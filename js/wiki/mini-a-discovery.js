@@ -460,7 +460,7 @@ var MiniADiscovery = (function() {
   }
 
   // Ground links and inferred candidates in a single numbered passage.
-  function wikiRows(task, deadline, meter) {
+  function wikiRows(task, deadline, meter, family) {
     var index = task.wikiIndex
     var page = task.page
     var source = task.source
@@ -558,15 +558,39 @@ var MiniADiscovery = (function() {
         prompt = next
         count++
       }
-      var reply = post(model.url, { model: model.model, max_tokens: model.outputTokens,
-        messages: [{ role: "user", content: prompt }] }, deadline, false, 16384, meter)
-      var claims = JSON.parse(reply.choices[0].message.content)
-      requireSafe(isArray(claims), "invalid_response")
+      // Resolve only after local index, visibility and consent checks. Page paths and
+      // passage receipts are rebuilt by add() against this destination's pinned index.
+      var body = { model: model.model, max_tokens: model.outputTokens, messages: [{ role: "user", content: prompt }] }
+      var portable = family && family.key("discovery", ["line-claims-v1", source.domain, source.wiki,
+        model, sha256(raw), JSON.stringify(body)])
+      if (family) meter.familyChecked = true
+      var claims = family ? family.lookup(portable) : __
+      if (isArray(claims)) {
+        meter.familyHit = true
+      } else {
+        var reply = post(model.url, body, deadline, false, 16384, meter)
+        claims = JSON.parse(reply.choices[0].message.content)
+        requireSafe(isArray(claims), "invalid_response")
+      }
+      var candidates = []
+      var supported = 0
       claims.slice(0, 16).forEach(function(c) {
         if (isMap(c) && identifier(c.subject) && identifier(c.object) && Number.isInteger(c.line) && c.line > 0 && c.line <= count &&
             ["requires", "mapsTo", "type", "aliasOf", "nextStep"].includes(c.predicate) &&
-            lines[c.line - 1].includes(c.subject) && lines[c.line - 1].includes(c.object)) add(c.line, c.subject, c.predicate, c.object, true)
+            lines[c.line - 1].includes(c.subject) && lines[c.line - 1].includes(c.object)) {
+          candidates.push({ line: c.line, subject: c.subject, predicate: c.predicate, object: c.object })
+          // A single mention cannot support both endpoints of a self relation.
+          var sentence = lines[c.line - 1]
+          if (c.subject !== c.object || sentence.indexOf(c.subject) !== sentence.lastIndexOf(c.object)) {
+            supported++
+            add(c.line, c.subject, c.predicate, c.object, true)
+          }
+        }
       })
+      // An explicit abstention is reusable. A malformed response is not a negative result.
+      if (family && !meter.familyHit && candidates.length === claims.length) family.record(portable, candidates, page.path)
+      if (family) meter.familyRejected = claims.length - supported
+      meter.familyEmpty = meter.familyHit && claims.length === 0
     }
     var observations = rows.map(observation)
     if (source.wiki.semantic) exploration.wiki(task, raw, observations, deadline)
@@ -918,12 +942,12 @@ var MiniADiscovery = (function() {
   }
 
   // Project only bounded identifiers from a fixed structured result.
-  function collect(task, deadline, lease, meter) {
+  function collect(task, deadline, lease, meter, family) {
     var rule = task.rule
     var source = task.source
     requireSafe(now() < deadline, "deadline")
     if (task.staged) return staged.read(task, deadline)
-    if (source.wiki) return wikiRows(task, deadline, meter)
+    if (source.wiki) return wikiRows(task, deadline, meter, family)
     if (source.document) {
       requireSafe(!MiniADiscoveryPolicy.restriction(source), "read_denied")
       return acquisition.read(source)
@@ -1736,12 +1760,19 @@ var MiniADiscovery = (function() {
       coverage: coverage,
       incompleteReason: incompleteReason(state) || __,
       retainUntil: state.retainUntil, sources: state.sources, revision: reviewRevision(state), freshnessSeconds: state.freshSeconds,
-      counts: counts, callsPerFact: counts.documented ? state.calls / counts.documented : null,
+      counts: counts, callsPerFact: counts.documented ? (state.calls - (state.familyHits || 0)) / counts.documented : null,
       ok: true, generation: state.started, runId: state.runId, status: state.status,
       approval: state.approval, requested: state.approval ? (state.exploration ?
         state.queue.filter(name => name !== "@explore").concat(state.exploration.versions.map(v => v[0] + "/" + v[1]),
           ["model " + state.exploration.model]) : state.queue) : __,
-      reason: state.reason, retryAt: state.retryAt, modelCalls: state.wikiModelCalls || 0, planning: state.planning, calls: state.calls, eligible: state.queue.length + (state.reused || 0),
+      reason: state.reason, retryAt: state.retryAt, modelCalls: (state.wikiModelCalls || 0) - (state.familyHits || 0),
+      family: state.familyHits || state.familyMisses ? {
+        reused: state.familyHits || 0, unmatched: state.familyMisses || 0, abstentions: state.familyEmpty || 0,
+        rejectedCandidates: state.familyRejected || 0, reservedCalls: state.calls,
+        documented: counts.documented || 0, disputed: counts.disputed || 0, stale: counts.stale || 0,
+        unexplored: state.queue.length - state.cursor, unavailable: state.failures
+      } : __,
+      planning: state.planning, calls: state.calls - (state.familyHits || 0), eligible: state.queue.length + (state.reused || 0),
       explored: state.cursor, reused: state.reused || 0, failures: state.failures, skipped: state.skipped,
       uncertain: !!(state.reservation || state.uncertain), observations: state.observations.length,
       execution: state.execution, budget: state.budget, traffic: state.traffic,
@@ -2423,6 +2454,14 @@ var MiniADiscovery = (function() {
       requireSafe(JSON.stringify(prior.exploration.versions) === JSON.stringify(versions), "revision_changed")
     }
     maintenance.rank(tasks, base)
+    // Only rank already authorized inventory on a fresh plan. Resume retains its saved queue.
+    if (!policy.authorizationScope && !prior && !savedEvidence && isFunction(cfg.familyOrder)) {
+      var authorized = new Set(tasks)
+      var familyQueue = cfg.familyOrder(tasks.slice())
+      requireSafe(isArray(familyQueue) && familyQueue.length === tasks.length && new Set(familyQueue).size === tasks.length &&
+        familyQueue.every(t => authorized.has(t)), "invalid_plan")
+      tasks = familyQueue
+    }
     var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision, p.continueCoverage) : { count: 0, observations: [], pending: tasks }
     if (p.continueCoverage) reuse.pending.forEach(function(task) {
       if (task.resumeOffset) task.coverageWindows = p.coverageWindows || 1
@@ -2725,7 +2764,8 @@ var MiniADiscovery = (function() {
           requireSafe(live.status === "running" && live.reservation.token === token, "lease_lost")
           var task = child.task
           if (!task.adaptive) {
-            result.rows = collect(task, state.deadline, child.lease, meter)
+            var family = task.assist && !policy.authorizationScope && isFunction(cfg.familySession) ? cfg.familySession() : __
+            result.rows = collect(task, state.deadline, child.lease, meter, family)
           } else {
             // Recheck the pending lease after handshake and immediately before each external action.
             var authorize = function() {
@@ -2798,6 +2838,15 @@ var MiniADiscovery = (function() {
             if (s.authorizationScope) (reply.samples || reply.passages || task.samples || []).forEach(sample => { sample.authorizationScope = s.authorizationScope })
             if (reply.similarities) s.exploration.similarities = reply.similarities
             exploration.accept(s, task, accepted ? reply : { error: reply.error, uncertain: uncertain, receivedBytes: reply.meter.received })
+          }
+          // Preserve conservative reservations and the queue cursor even for replayed work.
+          if (reply.meter.familyChecked) {
+            if (!reply.meter.familyHit) s.familyMisses = (s.familyMisses || 0) + 1
+            s.familyRejected = (s.familyRejected || 0) + (reply.meter.familyRejected || 0)
+          }
+          if (reply.meter.familyHit) {
+            s.familyHits = (s.familyHits || 0) + 1
+            if (reply.meter.familyEmpty) s.familyEmpty = (s.familyEmpty || 0) + 1
           }
           // Meter even rejected decisions once the gateway has reported valid usage.
           if (reply.meter.inputTokens) {

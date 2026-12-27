@@ -1313,6 +1313,18 @@ MiniAWikiGraph.prototype.buildSemantic = function(pages, options) {
     var tokens = self._estimateTokens(stringify(payload, __, "")) + 2048
     if (isFunction(opts.isCancelled) && opts.isCancelled()) stopped = "cancelled"
     if (Date.now() - started >= opts.maxMinutes * 60000) stopped = stopped || "time-budget"
+    // Replay the raw proposal only. The destination still checks every quote and endpoint.
+    var family = self._cfg.family
+    if (!stopped && family && isString(model.fingerprint) && model.fingerprint.length) {
+      var key = family.key("graph", [MiniAWikiGraph.PROMPT_VERSION, MiniAGraphBuild.extractionContract.version,
+        fingerprint, model.role, model.fingerprint, plan.inputHash, stringify(payload, __, ""),
+        toBoolean(getEnv(model.role === "lc" ? "OAF_MINI_A_LCNOJSONPROMPT" : "OAF_MINI_A_NOJSONPROMPT")) === true])
+      var saved = family.lookup(key)
+      if (isMap(saved)) {
+        report.familyHits = (report.familyHits || 0) + 1
+        return saved
+      }
+    }
     if (report.calls >= opts.maxCalls) stopped = stopped || "call-budget"
     if (report.estimatedTokens + tokens > opts.maxTokens) stopped = stopped || "token-budget"
     if (stopped) return null
@@ -1322,7 +1334,13 @@ MiniAWikiGraph.prototype.buildSemantic = function(pages, options) {
     report.callsByRole[role] = (report.callsByRole[role] || 0) + 1
     report.estimatedTokens += tokens
     try {
-      return model.extract(payload, Math.max(1, opts.maxMinutes * 60000 - (Date.now() - started)))
+      var response = model.extract(payload, Math.max(1, opts.maxMinutes * 60000 - (Date.now() - started)))
+      if (key && response && response.ok !== false && isArray(response.relationships) && !response.needsContext) {
+        family.record(key, { relationships: response.relationships, summary: response.summary }, payload.path)
+      } else if (key && role === "decision" && response && isArray(response.paths)) {
+        family.record(key, { paths: response.paths.slice(0, 8).filter(path => payload.candidates.some(c => c.path === path)) })
+      }
+      return response
     } catch(e) {
       // Only caller-sanitized exception samples may enter persisted reports.
       if (isFunction(opts.formatModelError)) {

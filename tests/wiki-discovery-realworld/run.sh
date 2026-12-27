@@ -10,7 +10,11 @@ test -d "$R" && test -z "$(ls -A "$R")" || { echo "R must be an empty directory"
 R=$(cd "$R" && pwd -P)
 echo "Artifacts in $R"
 d=tests/wiki-discovery-realworld
-export BASELINE=${BASELINE:-51b5b61cfa2b591301c88144be87e333c5549215}
+if [ "${FAMILY_ACCEPTANCE:-0}" = 1 ]; then
+  export BASELINE=${BASELINE:-407bfce6b66b412933768422f6209682fdaa3247}
+else
+  export BASELINE=${BASELINE:-51b5b61cfa2b591301c88144be87e333c5549215}
+fi
 bash "$d/regress.sh" before
 
 # Stop only the disposable container created by this invocation.
@@ -31,6 +35,10 @@ python3 "$d/selectivity.py"
 
 python3 "$d/public.py" | tee "$R/trio.log"
 python3 "$d/snapshots.py"
+if [ "${FAMILY_ACCEPTANCE:-0}" = 1 ]; then
+  oaf -f tests/wikiFamiliesGuidance.js > "$R/headers.log"
+  python3 tests/wikiFamiliesGuidance.py > "$R/score-headers.json"
+fi
 python3 "$d/wiki.py"
 python3 "$d/wiki_trial.py"
 python3 "$d/ontology.py" tier100 tier500 tier1000 tier1495

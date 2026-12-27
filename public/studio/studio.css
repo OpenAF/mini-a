@@ -710,3 +710,14 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-merge-list { max-height: 34vh; overflow: auto; margin: 12px 0; border-block: 1px solid var(--line); }
 .onto-merge-list p { margin: 8px 0; }
 .onto-merge summary { cursor: pointer; padding: 8px 0; }
+
+/* Long immutable digests must fit phone layouts. */
+#view fieldset:has(select[multiple]) { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 12px }
+#view fieldset select[multiple] { display: block; width: 100%; max-width: 100%; margin: 6px 0 12px }
+.family-tree div {
+  padding: .5rem 0 .25rem .75rem;
+  margin-left: .25rem;
+  border-left: 2px solid currentColor;
+  overflow-wrap: anywhere;
+}
+.family-tree button { display: block; margin: .4rem; }

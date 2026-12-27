@@ -44,10 +44,13 @@ if (base/"results.json").exists():
         assert trial["ok"] and not trial["writes"] and not trial["verified"],name
     assert "gateway.json" in report and "recovery" in report
     assert len(report["tiers"])==4 and len(report["mounts"])==4
-    for tier in report["tiers"].values():
+    for label,tier in report["tiers"].items():
         exact,count=tier["citationExact"]
         assert count and exact==count
-        assert tier["ontology"][0]["pending"]==0 and all(r.get("ok") for r in tier["ontology"])
+        # Replay retains timeout codes as strings. Fail the check with the affected tier.
+        outcomes=tier["ontology"]
+        assert len(outcomes)==3 and all(isinstance(row,dict) and row.get("ok") for row in outcomes),(label,outcomes)
+        assert outcomes[0]["pending"]==0,label
     for mount in report["mounts"].values():
         assert mount["reconcile"]["pending"]==0 and mount["browse"]==[True,True]
     assert len(report["federation"])==5 and not any(s["outside"] for s in report["federation"])

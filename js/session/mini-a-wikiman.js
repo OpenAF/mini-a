@@ -21,6 +21,7 @@ var MiniAWikiMan = function(args, ui) {
 // Decorate labels only: operation IDs, category matching and menu indices stay stable.
 MiniAWikiMan.menuLabel = function(label) {
   var names = {
+    "Ontology Families": "🌳",
     "Ontology": "🔗",
     "Discovery": "🧭", "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
     "Dream": "💤", "Ingestion & absorption": "📥", "Session": "⚙️", "Exit": "👋", "Back": "🔙",
@@ -522,6 +523,12 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
   this.ui.print(ansiColor("FG(41),BOLD", "▶ Running: " + spec.operation))
   if (spec.operation.startsWith("discovery.") && MiniADiscoveryProfile.managed(runner.targetConfig().root)) gates = Object.assign({}, gates, { localOwner: true })
   var started = Date.now(), result = runner.execute(spec, gates)
+  // Family results and review inputs must not survive revocation in exportable history.
+  if (spec.operation.startsWith("family.")) {
+    this._lastReplay = __
+    this.show(result)
+    return result
+  }
   var record = { time: new Date(started).toISOString(), elapsed_ms: Date.now() - started, operation: spec.operation,
     target: runner.args.wikitarget || runner.args.wikiroot || runner.args.wikiurl || runner.args.wikibucket,
     params: spec.params, result: result, command: replay.command, prerequisites: replay.prerequisites }
@@ -854,10 +861,61 @@ MiniAWikiMan.prototype.reviewAdvisor = function(runner, operation) {
   }
 }
 
+// Choose from live grants. Keep the primary parent first and let the user
+// narrow each selection without writing an operation profile.
+MiniAWikiMan.prototype.familySelection = function(runner) {
+  var status = runner.execute(runner.spec("family.status", {}))
+  if (!status.ok) throw new Error(status.error)
+  if (!status.available.length) throw new Error("No approved bases for this wiki")
+  this.show({ root: runner.args.wikiroot, revision: status.revision, active: status.selected.pins })
+
+  var self = this
+  function select(label, options, initial) {
+    var selected = initial.slice()
+    while (true) {
+      var rows = options.map(value => (selected.includes(value) ? "☑ " : "☐ ") + value)
+      var choice = self.ui.choose(label, rows.concat(["Continue", "🔙 Back"]))
+      if (choice < 0 || choice > options.length) throw new Error("cancelled")
+      if (choice === options.length) {
+        if (selected.length) return selected
+        self.show("Select at least one entry.")
+      } else {
+        var value = options[choice]
+        if (selected.includes(value)) selected.splice(selected.indexOf(value), 1)
+        else selected.push(value)
+      }
+    }
+  }
+
+  return { pins: select("Approved bases", status.available, status.selected.pins),
+    modules: select("Inherited modules", status.modules, status.selected.modules || status.modules),
+    sources: this.input("Source labels, comma separated (blank for all)", (status.selected.sources || []).join(",")),
+    revision: status.revision }
+}
+
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
   var op = MiniAWikiOps.operation(id), runner = this.runner(), params = merge({}, op.defaults), self = this
-  op.fields.forEach(function(field) {
+  if (!advanced && ["family.attach", "family.preview", "family.rebase", "family.decomposePreview"].includes(id)) {
+    params = this.familySelection(runner)
+    if (id === "family.attach" || id === "family.rebase") {
+      var preview = runner.execute(runner.spec("family.preview", params))
+      this.show(preview)
+      if (!preview.ok) return
+      if (preview.conflicts.length && id === "family.attach") {
+        this.show("Use Rebase to review local corrections.")
+        return
+      }
+      if (preview.conflicts.length) {
+        params.resolutions = {}
+        preview.conflicts.forEach(function(key) {
+          var choice = self.choose(key, ["Keep local", "Use incoming", "Back"])
+          if (choice !== 0 && choice !== 1) throw new Error("cancelled")
+          params.resolutions[key] = choice === 0 ? "local" : "incoming"
+        })
+      }
+    }
+  } else op.fields.forEach(function(field) {
     if (id === "wiki.write" && field[0] === "contentfile") return
     if (id === "absorb.plan" && field[0] === "spec") { params.spec = self.absorbSpec(); return }
     params[field[0]] = field[3] === "boolean" ? self.yes(field[1] + "?") : self.input(field[1], field[2])
@@ -1132,6 +1190,7 @@ MiniAWikiMan.prototype.run = function() {
   var self = this, groups = ["Inspect", "Browse & organize", "Pages & structure", "Indexes & storage", "Graph", "Dream", "Ingestion & absorption", "Session", "Exit"]
   if (MiniADiscoveryProfile.configured()) groups.splice(groups.indexOf("Session"), 0, "Discovery")
   else groups.splice(groups.indexOf("Session"), 0, "Discovery setup")
+  if (!this.args.wikitarget && getEnv("MINIA_FAMILY_GRANTS")) groups.splice(groups.indexOf("Session"), 0, "Ontology Families")
   if (MiniAWikiManager.integrationSettings(this.args, this.args.wikiroot).wikiontology) groups.splice(groups.indexOf("Session"), 0, "Ontology")
   try {
     try { this.runner().targetConfig(); if (!this.args.wikitarget && this.mounts().length > 0) this.selectTarget() } catch(e) { this.show(String(e.message || e)); this.setup() }

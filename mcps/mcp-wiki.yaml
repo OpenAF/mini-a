@@ -269,6 +269,10 @@ todo:
         inputSchema:
           type      : object
           properties:
+            familyVocabulary:
+              type       : boolean
+              description: "With wiki=primary, request only host-approved family definitions. These are never local evidence."
+              default    : false
             query:
               type       : string
               description: "Lexical keyword query for page metadata/body. Prefer exact terms, names, aliases, and short phrases; this is not a semantic natural-language question-answering field."
@@ -761,6 +765,7 @@ jobs:
 - name : Wiki search pages
   check:
     in:
+      familyVocabulary: toBoolean.isBoolean.default(false)
       query        : isString
       limit        : toNumber.isNumber.default(20)
       caseSensitive: toBoolean.isBoolean.default(false)
@@ -778,6 +783,23 @@ jobs:
       maxMillis: default(__)
       maxBytes: default(__)
   exec : | #js
+    if (args.familyVocabulary) {
+      // Deliberately separate vocabulary from page results and opaque restricted references.
+      var info = global.__miniAMcpWiki
+      try {
+        if (info.restriction.enabled || args.wiki !== "primary" || args.path || args.regex || isDef(args.applicability) ||
+            !getEnv("MINIA_FAMILY_GRANTS")) throw new Error("Unavailable")
+        loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+        var host = MiniAFamilies.host(info.config)
+        var bytes = isDef(args.maxBytes) ? Number(args.maxBytes) : 16384
+        if (!host || !isFinite(bytes) || bytes < 128) throw new Error("Unavailable")
+        return { vocabulary: host.vocabulary(args.query, args.limit, bytes), localEvidence: false }
+      } catch (ignore) {
+        return { error: "Family vocabulary unavailable" }
+      } finally {
+        if (host) host.close()
+      }
+    }
     return global.__wikiTool.wiki({
       operation    : "search",
       query        : args.query,

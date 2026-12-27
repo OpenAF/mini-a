@@ -99,6 +99,37 @@ MiniAWikiOps.catalog = (function() {
   add("wiki.read", "Inspect", "Read a page (bounded)", false, [["path", "Page path"]], { startLine: 1, maxLines: 100 })
   add("wiki.search", "Inspect", "Search", false, [["query", "Search query"]], { limit: 20 })
   add("wiki.answer", "Inspect", "Ask with citations", false, [["question", "Question"]])
+  // Host-selected immutable pins, shared by Studio, CLI and the console.
+  var selection = [["pins", "Approved base digests, comma separated"], ["modules", "Modules (blank for all)", ""], ["sources", "Source labels (blank for all)", ""]]
+  var revision = [["revision", "Selection revision from status"]]
+  var proposal = [["name", "Base namespace"], ["version", "Positive version number"], ["claims", "Claim IDs (blank for all)", ""],
+    ["peers", "Shared wiki aliases (optional)", ""], ["promote", "Require independent witnesses", false, "boolean"], ["parents", "Parent and import digests (optional)", ""],
+    ["documents", "Markdown paths or folders ending in / for sections and header schemas (optional)", ""],
+    ["runId", "Discovery run ID (optional)", ""], ["draft", "Captured operation (optional)", ""],
+    ["sources", "Captured source labels (optional)", ""], ["modules", "Captured modules (optional)", ""], ["manual", "Manual modules as JSON/SLON (optional)", ""]]
+  add("family.propose", "Ontology Families", "Review wiki vocabulary and directed patterns", false, proposal)
+  add("family.publish", "Ontology Families", "Publish reviewed proposal", true, proposal.concat([["digest", "Reviewed proposal digest"]]))
+  add("family.review", "Ontology Families", "Record a local mapping or exception", true, revision.concat([
+    ["key", "Inherited key"], ["decision", "map, reject, dispute, exception or clear"], ["identifier", "Local identifier", ""],
+    ["path", "Evidence page", ""], ["line", "Evidence line", ""], ["note", "Review note", ""]]))
+  add("family.edit", "Ontology Families", "Edit local overlay", true, revision.concat([["key", "Definition or pattern key"], ["decision", "local, exclude or clear"], ["value", "Local text", ""]]))
+  add("family.search", "Ontology Families", "Search wiki and vocabulary", false, [["query", "Search terms"]])
+  add("family.answer", "Ontology Families", "Ask with separate family vocabulary", false, [["query", "Question"]])
+  add("family.graph", "Ontology Families", "Follow directed family relationships", false, [["subject", "From"], ["object", "To (blank for neighbors)", ""], ["namespace", "Namespace (optional)", ""]])
+  add("family.plan", "Ontology Families", "Compare local schema descriptors", false, [["inventory", "Local structures (JSON/SLON)"]])
+  add("family.suggest", "Ontology Families", "Compare approved bases", false, [["query", "Product or domain terms (optional)", ""],
+    ["inventory", "Local structures (JSON/SLON, optional)", ""]])
+  add("family.impact", "Ontology Families", "Inspect dependent bases", false, [["pin", "Dependency digest"]])
+  add("family.federate", "Ontology Families", "Search shared wikis with distinct local evidence", false, [["query", "Search terms"], ["peers", "Shared wiki aliases"]])
+  add("family.rebase", "Ontology Families", "Resolve conflicts and rebase", true, selection.concat(revision, [["resolutions", "Decisions by key, local or incoming (JSON/SLON)", ""]]))
+  add("family.decomposePreview", "Ontology Families", "Preview removal of identical overlay values", false, selection)
+  add("family.decompose", "Ontology Families", "Apply equivalent decomposition", true, selection.concat(revision, [["digest", "Reviewed preview digest"]]))
+  add("family.materialize", "Ontology Families", "Copy effective descriptions locally and detach", true, revision)
+  add("family.status", "Ontology Families", "Inspect inherited knowledge", false)
+  add("family.preview", "Ontology Families", "Preview dependency graph and conflicts", false, selection)
+  add("family.attach", "Ontology Families", "Replace selection with reviewed bases", true, selection.concat(revision))
+  add("family.detach", "Ontology Families", "Detach all bases", true, revision)
+  add("family.rollback", "Ontology Families", "Restore selection revision", true, revision.concat([["target", "Restore revision (blank for previous)", ""]]))
   add("ontology.advise", "Ontology", "Suggest ontology", false, [], {},
     "Requires wikiontologyadvisor=true. Sends selected wiki passages to the main model. No edits are saved.")
   add("ontology.incremental", "Ontology", "Update advisor cache", true, [], {},
@@ -288,6 +319,7 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
   if ((MiniAWikiOps.mutates(spec) || id === "wiki.compact") && id !== "graph.html" && !(id === "absorb.plan" && this.args.absorboutput) && !writable) return "Requires a writable primary wiki; mounts, archives and HTTP wikis are read-only"
   var folderOp = /^wiki\.(folder(?!Create)|selection)/.test(id)
   if ((folderOp || id === "wiki.compact" || id === "wiki.indexstats" || id === "wiki.export" || id === "graph.filestats" || id === "graph.html" || id.indexOf("absorb.") === 0) && (backend !== "fs" || archive || cfg.__catalog)) return "Requires a local filesystem wiki"
+  if (id.indexOf("family.") === 0 && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Families require a local primary wiki"
   if (id.indexOf("discovery.") === 0 && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Discovery requires a local primary wiki"
   if (folderOp && this.args.wikitarget) return "Folder operations require a local primary wiki; mounted wikis are read-only"
   if (id === "dream.auto" && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Auto requires a local primary filesystem wiki"
@@ -333,7 +365,7 @@ MiniAWikiOps.formatReplay = function(replay) {
   return out
 }
 
-MiniAWikiOps.prototype._execute = function(spec, gates) {
+MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
   var self = this, id = spec.operation, p = spec.params, op = MiniAWikiOps.operation(id), wm
   try {
     spec = this.spec(spec.operation, spec.params)
@@ -344,6 +376,27 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (id === "dream.reorg" && this.args.dreamwikipolicy !== "preserve" && (!(gates && toBoolean(gates.backupconfirmed) === true) || toBoolean(this.args.dreamwikireorg) !== true || this.args.dreamwikiapproval !== "auto")) throw new Error("Reorg requires backupconfirmed=true, dreamwikireorg=true and dreamwikiapproval=auto")
     if (id === "wiki.compact" && MiniAWikiOps.mutates(spec) && toBoolean(p.offline) !== true) throw new Error("Compaction requires params.offline=true after stopping other readers and writers")
     var a = merge({}, this.args), cfg = this.targetConfig(), group = id.split(".")[0], action = id.split(".")[1]
+    var host
+    if (!a.wikitarget && getEnv("MINIA_FAMILY_GRANTS") && ["family", "discovery", "ontology", "graph", "ingest", "dream"].includes(group)) {
+      loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+      host = MiniAFamilies.host(cfg)
+      if (host && pending) pending.close = host.close
+    }
+    if (group === "family") {
+      if (!host) throw new Error("No family grant for this primary wiki")
+      return host.execute(action, p, this)
+    }
+    var family = this.family
+    if (host && ["ingest.run", "graph.build", "graph.embeddings", "graph.reconcile", "ontology.incremental", "dream.graph", "dream.rebuild", "dream.apply"].includes(id)) {
+      family = host.session(id, toBoolean(p.dryrun) === true ? __ : pending)
+    }
+    if (group === "discovery" && ["start", "resume", "refresh"].includes(action)) {
+      if (host && !this.discoveryAuthorization) {
+        cfg.familyOrder = function(tasks) { return host.order(tasks, pending) }
+        family = host.session(id, pending)
+      }
+      if (family && !a.wikitarget && !this.discoveryAuthorization) cfg.familySession = function() { return family }
+    }
     if (group === "ontology" || id === "wiki.answer") {
       if (this.args.wikitarget || cfg.__catalog || cfg.backend !== "fs") throw new Error("Requires local primary wiki")
       var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
@@ -404,7 +457,9 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
       var originalConfig = dream._buildWikiConfig
       dream._buildWikiConfig = function() {
         if (self.args.wikitarget) return cfg
-        return merge(originalConfig.call(dream), { access: cfg.access })
+        var settings = merge(originalConfig.call(dream), { access: cfg.access })
+        if (family) settings.familySession = function() { return family }
+        return settings
       }
       dream._args.dreamwikimode = action; dream._args.dreammode = "wiki"
       dream._args.dreamwikidryrun = action === "plan" || action === "auto" && p.dryrun === true
@@ -427,6 +482,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
         Object.keys(p).forEach(function(k) { if (["source", "section", "dryrun"].indexOf(k) < 0) a["ingest" + k] = p[k] })
       }
       var ingest = new MiniAIngest(a, this.log)
+      if (family && !a.wikitarget) ingest.family = family
       ingest._officeCancelled = self.isCancelled
       ingest._remoteConnectionOptions = self.ingestRemoteConnectionOptions
       // A V2 manager references its engine and cannot be deep-merged into Dream args.
@@ -444,6 +500,10 @@ MiniAWikiOps.prototype._execute = function(spec, gates) {
     if (!MiniAWikiOps.mutates(spec) && id !== "wiki.compact" && id !== "graph.stats") cfg.access = "ro"
     wm = __miniAWikiCreatePrimary(cfg, function(level, msg) { self.log(msg) })
     if (MiniAWikiOps.mutates(spec) && wm._access !== "rw") throw new Error("Selected backend is read-only")
+    if (family && !a.wikitarget) {
+      wm._config.family = family
+      if (wm._graph && group === "graph" && wm._access === "rw") wm._graph._cfg.family = family
+    }
     if (group === "ontology") return wm.ontology(action, p)
     if (id === "wiki.answer") return wm.answer(p.question, p)
     if (group === "graph") {
@@ -572,8 +632,36 @@ MiniAWikiOps.prototype.utility = function(name, args) {
 }
 MiniAWikiOps.prototype.execute = function(spec, gates) {
   var result
-  try { result = this._execute(spec, gates) } catch(e) { return { ok: false, error: String(e.message || e), operation: spec.operation } }
-  if (isUnDef(result)) return { ok: false, error: "Operation returned no result", operation: spec.operation }
-  if (isMap(result) && result.error && isUnDef(result.ok)) result.ok = false
-  return result
+  var pending = {}
+  try {
+    result = this._execute(spec, gates, pending)
+    if (isUnDef(result)) return { ok: false, error: "Operation returned no result", operation: spec.operation }
+    if (isMap(result) && result.error && isUnDef(result.ok)) result.ok = false
+    // A reporting or draft failure must never cause a completed wiki mutation to be retried.
+    if (pending.delta && isMap(result) && result.ok) {
+      try {
+        result.familyDelta = pending.delta()
+      } catch (ignore) {
+        result.familyDelta = { unavailable: true }
+      }
+    }
+    if (pending.finish && isMap(result) && result.ok !== false) {
+      try {
+        result.familyDraft = pending.finish()
+      } catch (ignore) {
+        result.familyDraft = { unavailable: true }
+      }
+    }
+    return result
+  } catch (error) {
+    return { ok: false, error: String(error.message || error), operation: spec.operation }
+  } finally {
+    if (pending.close) {
+      try {
+        pending.close()
+      } catch (ignore) {
+        this.log("Unable to close family storage")
+      }
+    }
+  }
 }

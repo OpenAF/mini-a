@@ -2703,6 +2703,7 @@ MiniAWikiManager.prototype._initializeGraph = function() {
         communityAlgo: isString(cfg.wikigraphcommunity) ? cfg.wikigraphcommunity : "louvain",
         falkor: isMap(cfg.wikigraphfalkor) ? cfg.wikigraphfalkor : __,
         llmExtractFn: isFunction(cfg.llmExtractFn) ? cfg.llmExtractFn : __,
+        family: this._access === "rw" && isFunction(cfg.familySession) ? cfg.familySession() : __,
         modelExtractors: cfg.modelExtractors,
         decisionExtractor: cfg.decisionExtractor,
         modelFingerprint: cfg.modelFingerprint,

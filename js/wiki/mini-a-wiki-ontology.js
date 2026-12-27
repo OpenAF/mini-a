@@ -2407,8 +2407,19 @@ var MiniAWikiOntology = (function() {
       return key
     }
 
-    function restore(key, batch) {
-      var rows = state.entries[key]
+    // Keep the original wiki cache key. For portable proposals verify that each
+    // identity is exactly the V2 binding of its current path, excluding moved pages.
+    function portable(batch, body, callModel) {
+      if (!ctx.wm._config.family || pending || !batch.refs.length) return
+      var refs = batch.refs.map(r => r.passage)
+      if (!refs.every(r => r && r.wikiId && r.pageId === sha1(r.wikiId + ":" + r.page))) return
+      return ctx.wm._config.family.key("advisor", ["path-bound-v1", recipient, callModel, body,
+        refs.map(r => [r.page, r.revision, r.charStart, r.charEnd])])
+    }
+
+    // Reconstruct quotes from the destination before applying the normal advisor validator.
+    function restore(key, batch, imported) {
+      var rows = isDef(imported) ? imported : state.entries[key]
       if (isUnDef(rows)) return
       check(isArray(rows) && rows.length <= batch.limit, "advisor_invalid_cache")
       var proposals = rows.map(function(row) {
@@ -2455,7 +2466,7 @@ var MiniAWikiOntology = (function() {
       publish()
     }
 
-    return { identity: identity, restore: restore, checkpoint: checkpoint, finish: finish,
+    return { identity: identity, portable: portable, restore: restore, checkpoint: checkpoint, finish: finish,
       limits: limits, pending: pending, deadline: deadline }
   }
 
@@ -2517,10 +2528,13 @@ var MiniAWikiOntology = (function() {
         var output = Math.min(model.outputTokens, left - reserve)
         callModel = Object.assign({}, model, { inputTokens: Math.min(model.inputTokens, left - output), outputTokens: output })
         deadline = Math.min(deadline, cache.deadline)
+        var familyKey = cache.portable(batch, body, callModel)
+        var imported = familyKey ? cfg.family.lookup(familyKey) : __
       }
       var response
       try {
-        response = MiniADiscoveryModel.complete(cfg, callModel, body, deadline, { requests: 0 })
+        if (isDef(imported)) response = cache.restore(key, batch, imported)
+        else response = MiniADiscoveryModel.complete(cfg, callModel, body, deadline, { requests: 0 })
       } catch (error) {
         var code = error.discoveryCode
         check(false, ["deadline", "model_usage_required", "model_usage_exceeded"].includes(code) ?
@@ -2534,7 +2548,11 @@ var MiniAWikiOntology = (function() {
       check(current.snapshot === input.snapshot, "advisor_stale")
       var rows = cache ? [] : __
       advisorResult(batch, response, result, rows)
-      if (cache) cache.checkpoint(key, rows)
+      if (cache) {
+        cache.checkpoint(key, rows)
+        if (familyKey && isUnDef(imported)) cfg.family.record(familyKey, rows, batch.refs[0].passage.page)
+        if (isDef(imported)) result.familyHits = (result.familyHits || 0) + 1
+      }
     }
 
     // Stable per-page batches keep unrelated changes from invalidating cached evidence.

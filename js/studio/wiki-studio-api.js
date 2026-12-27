@@ -51,6 +51,10 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
   if (role === "admin" && w.root) {
+    if (getEnv("MINIA_FAMILY_GRANTS")) {
+      loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+      if (MiniAFamilies.host({ root: w.root, backend: w.backend || "fs" })) result.families = true
+    }
     // Integration flags come from launch arguments or the root-bound MINIA_WIKI_INTEGRATION profile.
     if (MiniAWikiManager.integrationRequested()) {
       var integration = MiniAWikiManager.integrationSettings({}, w.root)
@@ -239,6 +243,19 @@ WikiStudioServer.prototype.dispatch = function(req) {
         })
         return {items:items}
       })
+    }
+    // Family selections require the same verified primary root and mutation gates as ontology edits.
+    if (p.length === 6 && p[4] === "families" && req.method === "POST") {
+      WikiStudio.authorize(role, "admin")
+      this.registry.verify(w)
+      WikiStudio.fields(body, ["params", "confirm"])
+      WikiStudio.assert(MiniAWikiOps.catalog.some(entry => entry.id === "family." + p[5]), 400, "invalid_operation", "Unknown operation")
+      var familyRunner = this.discoveryRunner(w)
+      var request = familyRunner.spec("family." + p[5], body.params || {})
+      var mutation = MiniAWikiOps.mutates(request)
+      if (mutation) WikiStudio.authorize(role, "admin", w)
+      if (this.assertIdle) this.assertIdle(w.id, !mutation)
+      return familyRunner.execute(request, { confirm: body.confirm === true })
     }
     // The Studio never dispatches an investigation. Reviews authorize the separate maintenance job.
     if (p.length === 6 && p[4] === "knowledge" && req.method === "POST") {

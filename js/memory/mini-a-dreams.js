@@ -1236,10 +1236,11 @@ MiniADreams.prototype._dispatchWiki = function(mode, opts) {
             if (isDef(a.wikiontologyadvisorbudget)) budget.maxTokens = Number(a.wikiontologyadvisorbudget)
             if (isDef(a.wikiontologyadvisorcalls)) budget.maxCalls = Number(a.wikiontologyadvisorcalls)
             if (isDef(a.wikiontologyadvisorseconds)) budget.maxSeconds = Number(a.wikiontologyadvisorseconds)
+            if (isFunction(cfg.familySession)) reader._config.family = cfg.familySession()
             var report = reader.ontology("incremental", budget)
             // Keep page text and model-generated content out of Dream reports.
             result.advisor = { ok: report.ok, error: report.error, modelCalls: report.modelCalls, cacheHits: report.cacheHits,
-              remaining: report.remaining, stopReason: report.stopReason, proposals: (report.proposals || []).length,
+              remaining: report.remaining, stopReason: report.stopReason, familyHits: report.familyHits, proposals: (report.proposals || []).length,
               inputTokens: report.inputTokens, outputTokens: report.outputTokens, costMicros: report.costMicros }
           }
         }

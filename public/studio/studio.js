@@ -300,7 +300,7 @@ function structuredResult(value, parent) {
   display()
 }
 
-const VIEW_ICONS = { Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
+const VIEW_ICONS = { "Ontology Families": "ontology", Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
 // Inline status line; the header message chip keeps the latest non-empty message.
@@ -769,8 +769,11 @@ function addWikiForm(host) {
     showStatus(info);
     if (!info.selectable) throw new Error(info.reason);
     const body = { id: fields.id.value.trim(), name: fields.name.value.trim(), root: info.path, access: fields.access.value, create: !info.exists };
-    await StudioApi.register(body);
-    message(body.create ? "Wiki created and registered" : "Wiki registered");
+    var registered = await StudioApi.register(body)
+    message(body.create ? "Wiki created and registered" : "Wiki registered")
+    if (registered?.families && registered.access === "rw" && await askConfirmation("Review approved bases for this wiki before importing sources?")) {
+      return openWiki(registered, "Ontology Families")
+    }
     await dashboard();
   });
 }
@@ -1357,6 +1360,9 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
     navButton(nav, "Discovery", () => navigate("Discovery", true, undefined,
       activeView === "Ontology" && currentOntologyRun() ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
   }
+  if (wiki.families) {
+    navButton(nav, "Ontology Families", () => navigate("Ontology Families")).dataset.view = "Ontology Families"
+  }
   if (wiki.discovery || wiki.ontology) {
     navButton(nav, "Ontology", () => navigate("Ontology", true, undefined,
       activeView === "Discovery" && currentOntologyRun() || (wiki.ontology ? "@wiki" : undefined))).dataset.view = "Ontology"
@@ -1416,9 +1422,234 @@ window.addEventListener("popstate",safely(async event=>{
   const wiki=await StudioApi.request("wikis/"+encodeURIComponent(event.state.wikiId));
   await openWiki(wiki, event.state.view || "Pages", false, event.state.path, event.state.pane)
 }));
+// Keep previews separate from the active selection and require confirmation before changing it.
+async function familyView(content) {
+  var version = navigationVersion
+  var token = StudioApi.token
+  var active = () => version === navigationVersion && token === StudioApi.token
+  var status = el("p", "Loading authorized bases…", content)
+  status.setAttribute("role", "status")
+  var form = el("fieldset", undefined, content)
+  var report = el("section", undefined, content)
+  var state
+  var pins
+  var modules
+  var sources
+
+  // Keep the reviewed inputs fixed while the user resolves conflicts.
+  function selection() {
+    return { pins: Array.from(pins.selectedOptions, o => o.value),
+      modules: Array.from(modules.selectedOptions, o => o.value), sources: sources.value }
+  }
+
+  // Render each shared parent once, preserving all incoming dependency links.
+  function render(result, preview) {
+    report.replaceChildren()
+    el("h4", "Dependencies", report)
+    var keys = Object.keys(result.dependencies)
+    if (!keys.length) el("p", "Standalone wiki", report)
+    var graph = el("div", undefined, report)
+    graph.className = "family-tree"
+    var shown = new Set()
+
+    // Show diamond joins as keyboard-accessible links to the first occurrence.
+    function branch(parent, pin) {
+      var base = result.versions[pin]
+      var label = base.name + " v" + base.version + " · " + pin.slice(0, 12)
+      if (shown.has(pin)) {
+        button(parent, "↗ " + label, () => document.getElementById("base-" + pin).focus())
+        return
+      }
+      shown.add(pin)
+      var node = el("div", undefined, parent)
+      var title = el("strong", label, node)
+      title.id = "base-" + pin
+      title.tabIndex = -1
+      title.title = pin
+      result.dependencies[pin].forEach(p => branch(node, p))
+    }
+    result.selected.pins.forEach(pin => branch(graph, pin))
+    if (preview) {
+      var changed = Array.from(new Set(Object.keys(state.effective).concat(Object.keys(result.effective))))
+        .filter(k => JSON.stringify(state.effective[k]) !== JSON.stringify(result.effective[k]))
+      technical(changed.map(key => ({ key, before: state.effective[key], after: result.effective[key] })), report, "Changed entries · " + changed.length)
+      if (state.canSelect && currentWiki.access === "rw") {
+        var choices = result.conflicts.map(key => field(report, key, ["Choose resolution", "local", "incoming"]))
+        button(report, "Apply reviewed rebase", function() {
+          var resolutions = {}
+          choices.forEach((input, i) => resolutions[result.conflicts[i]] = input.value)
+          run("rebase", Object.assign({}, preview, { resolutions: JSON.stringify(resolutions) }))
+        })
+      }
+    }
+    technical(result.states, report, "Knowledge status")
+    technical(result.origins, report, "Publishing revisions")
+    technical(result.reviews, report, "Mappings, rejections and exceptions")
+    if (result.conflicts.length) el("p", "Conflicts · " + result.conflicts.join(", "), report).className = "error"
+    el("h4", "Inherited modules", report)
+    jsonView(result.counts, report)
+    technical(result.inherited, report, "Definitions, references and unverified patterns")
+    technical(result.selected.overlay || {}, report, "Local overlay")
+    technical(result.effective, report, "Effective knowledge")
+    technical(result.dependencies, report, "Full digests")
+  }
+
+  // Never replay mutations automatically after network failures.
+  async function run(action, values) {
+    if (!active() || form.disabled) return
+    var write = ["attach", "detach", "rollback", "review", "edit", "publish", "rebase", "decompose", "materialize"].includes(action)
+    var params = state ? { revision: state.revision } : {}
+    if (values) Object.assign(params, values)
+    if (["attach", "preview", "decomposePreview"].includes(action)) {
+      Object.assign(params, selection())
+      if (!params.pins.length || !params.modules.length) {
+        status.textContent = "Choose at least one base and one module."
+        return
+      }
+    }
+    form.disabled = true
+    try {
+      var confirmation = action === "publish" ? "Publish the reviewed entries and source labels to the shared catalog? This creates an immutable version." :
+        "Apply " + action + " to this wiki’s inheritance? Existing pages will remain."
+      if (write && !await askConfirmation(confirmation)) return
+      if (!active()) return
+      status.textContent = "Checking selection…"
+      var result = await StudioApi.wiki("families/" + action, "POST", { params: params, confirm: write })
+      if (!active()) return
+      if (!result.ok) throw new Error(result.error || "Unable to load families")
+      if (["search", "answer", "graph", "plan", "suggest", "impact", "federate", "decomposePreview", "propose", "publish"].includes(action)) {
+        report.replaceChildren()
+        status.textContent = action === "publish" ? "Published. The host must authorize the new digest." :
+          action === "propose" ? "Review for private information before publishing" : "Review results"
+        if (action === "suggest") {
+          if (!result.suggestions.length) el("p", "No compatible catalog entries available.", report)
+          result.suggestions.forEach(function(match) {
+            var line = row(report)
+            var version = match.version
+            button(line, "Preview " + version.name + " v" + version.version, function() {
+              pins.value = match.pin
+              return run("preview")
+            })
+            el("span", match.overlap + " definitions or patterns · " + match.lexical + " terms · " + match.structure + " structures", line)
+          })
+          technical(result, report, "Match details")
+        } else jsonView(result, report)
+        if (action === "decomposePreview" && result.equivalent && result.removed.length && state.canSelect && currentWiki.access === "rw") {
+          button(report, "Remove identical local entries", () => run("decompose", Object.assign({}, params, { digest: result.digest })))
+        }
+        if (action === "propose" && currentWiki.access === "rw" && !result.proposal.disputed.length && Object.keys(result.proposal.entries).length) {
+          button(report, "Publish reviewed proposal", () => run("publish", Object.assign({}, values, { digest: result.digest })))
+        }
+        return
+      }
+      if (action !== "preview") {
+        state = result
+        form.replaceChildren()
+        pins = field(form, "Approved base digests", result.available)
+        modules = field(form, "Modules", result.modules)
+        pins.multiple = true
+        modules.multiple = true
+        Array.from(pins.options).forEach(o => o.selected = result.selected.pins.includes(o.value))
+        Array.from(modules.options).forEach(o => o.selected = (result.selected.modules || result.modules).includes(o.value))
+        sources = field(form, "Source labels (comma separated, blank for all)", undefined, (result.selected.sources || []).join(","))
+        var actions = row(form)
+        button(actions, "Preview", () => run("preview"))
+        var terms = field(form, "Product or domain terms (optional)")
+        button(form, "Suggest bases", () => run("suggest", { query: terms.value, inventory: inventory.value }))
+        button(actions, "Dependency impact", () => run("impact", { pin: pins.value }))
+        button(actions, "Preview decomposition", () => run("decomposePreview"))
+        if (currentWiki.access === "rw" && result.canSelect) {
+          button(actions, "Attach selection", () => run("attach"))
+          button(actions, "Detach all", () => run("detach"))
+          if (result.canMaterialize) button(actions, "Materialize and detach", () => run("materialize"))
+          if (result.history.length) {
+            var history = field(form, "Earlier revision", result.history.slice().reverse())
+            button(form, "Rollback", () => run("rollback", { target: history.value }))
+          }
+          if (Object.keys(result.inherited).length) {
+            var review = el("disclosure", undefined, form)
+            el("disclosure-toggle", "Review a mapping or exception", review)
+            var entry = field(review, "Inherited key", Object.keys(result.inherited))
+            var actionType = field(review, "Decision", ["map", "reject", "dispute", "exception", "clear"])
+            var identifier = field(review, "Local identifier")
+            var path = field(review, "Local evidence page")
+            var line = field(review, "Line")
+            var note = field(review, "Review note")
+            button(review, "Record review", () => run("review", { key: entry.value, decision: actionType.value,
+              identifier: identifier.value, path: path.value, line: line.value, note: note.value }))
+          }
+          var edit = el("disclosure", undefined, form)
+          el("disclosure-toggle", "Edit local overlay", edit)
+          var key = field(edit, "Definition or pattern key")
+          var decision = field(edit, "Action", ["local", "exclude", "clear"])
+          var value = field(edit, "Local text")
+          decision.onchange = () => value.parentElement.hidden = decision.value !== "local"
+          button(edit, "Save local change", () => run("edit", { key: key.value, decision: decision.value, value: value.value }))
+        }
+        var query = field(form, "Search local pages and family vocabulary")
+        button(form, "Search", () => run("search", { query: query.value }))
+        button(form, "Ask", () => run("answer", { query: query.value }))
+        var peers = field(form, "Shared wikis", result.peers)
+        peers.multiple = true
+        peers.parentElement.hidden = !result.peers.length
+        var aliases = () => Array.from(peers.selectedOptions, o => o.value).join(",")
+        if (result.peers.length) button(form, "Search across wikis", () => run("federate", { query: query.value, peers: aliases() }))
+        var compare = el("disclosure", undefined, form)
+        el("disclosure-toggle", "Compare source structures", compare)
+        var inventory = field(compare, "Local schema descriptors (JSON)")
+        button(compare, "Review delta and mappings", () => run("plan", { inventory: inventory.value }))
+        var traverse = el("disclosure", undefined, form)
+        el("disclosure-toggle", "Explore directed relationships", traverse)
+        var subject = field(traverse, "From")
+        var object = field(traverse, "To (blank for neighbors)")
+        var namespace = field(traverse, "Namespace (optional)")
+        button(traverse, "Explore", () => run("graph", { subject: subject.value, object: object.value, namespace: namespace.value }))
+        if (result.canPublish) {
+          var draft = el("disclosure", undefined, form)
+          el("disclosure-toggle", "Create from wiki ontology", draft)
+          var name = field(draft, "Base namespace")
+          var number = field(draft, "Version", undefined, "1")
+          var documents = field(draft, "Markdown pages or folders ending in / (optional)")
+          el("p", "Review page paths, section fingerprints and header field names and types before publishing.", draft)
+          var claims = field(draft, "Claim IDs (blank for all)")
+          var promote = field(draft, "Peer review", ["Find common entries", "Promote independently supported entries"])
+          promote.parentElement.hidden = !result.peers.length
+          var runId = field(draft, "Discovery run ID (optional)")
+          var parents = field(draft, "Parent and imports (optional)", result.available)
+          parents.multiple = true
+          var captured = field(draft, "Captured computation (optional)", [""].concat(result.drafts))
+          captured.parentElement.hidden = !result.drafts.length
+          var manual = field(advancedOptions(draft), "Manual modules (JSON)")
+          el("p", "Select shared wikis above to extract common definitions. Leave them empty for a Discovery run or manual proposal.", draft)
+          button(draft, "Review proposal", () => run("propose", { name: name.value, version: number.value, claims: claims.value,
+            documents: documents.value, promote: promote.selectedIndex === 1, draft: captured.value, sources: sources.value, modules: selection().modules.join(","),
+            runId: runId.value, manual: manual.value, peers: aliases(), parents: Array.from(parents.selectedOptions, o => o.value).join(",") }))
+        }
+      }
+      status.textContent = action === "preview" ? "Preview only" : "Selection revision " + state.revision
+      if (result.unavailable) status.textContent += " · Unavailable selection. Detach or restore access."
+      if (!result.available.length) status.textContent += " · No approved bases"
+      render(result, action === "preview" ? params : null)
+    } catch (error) {
+      if (active()) {
+        report.replaceChildren()
+        status.textContent = error.message
+      }
+    } finally {
+      form.disabled = false
+    }
+  }
+
+  button(content, "Reload families", () => run("status"))
+  await run("status")
+}
+
 async function showView(name, content, pane, path) {
   withIcon(el("h3", name, content), VIEW_ICONS[name]);
   if (name === "Pages") return pagesView(content, path, pane)
+  if (currentWiki.families && ["Import", "Discovery"].includes(name)) {
+    button(content, "Select a base before " + name, () => navigate("Ontology Families"))
+  }
   if (name === "Import") {
     if (pane === "plans") {
       button(content, "Source library", () => navigate("Import"))
@@ -1429,6 +1660,7 @@ async function showView(name, content, pane, path) {
     importPanes.set(currentWiki.id, form)
     return sourcesView(form)
   }
+  if (name === "Ontology Families" && currentWiki.families) return familyView(content)
   if (name === "Ontology" && (currentWiki.discovery || currentWiki.ontology)) return ontologyView(content, pane)
   if (name === "Discovery" && currentWiki.discoveryManaged) {
     discoveryEditor(currentWiki, content, pane?.startsWith("staged/") ? pane.slice(7) : undefined)
@@ -3568,7 +3800,13 @@ async function jobDetail(id) {
       let received;
       do {received=0;for(const frame of (await StudioApi.events(id,cursor,{silent:true})).split("\n\n")){const line=frame.split("\n").find(l=>l.startsWith("data: "));if(!line)continue;const event=JSON.parse(line.slice(6));if(event.seq<=cursor)continue;cursor=event.seq;received++;events.textContent=(events.textContent+date(event.time)+" · "+event.message+"\n").slice(-100000);}}while(received===200&&dialog.isConnected);
       if(finished){
-        outcome(summary,job.result);
+        outcome(summary, job.result)
+        var reuse = job.result
+        if (reuse?.family || reuse?.familyHits !== undefined || reuse?.familyDraft || reuse?.familyDelta) {
+          el("h4", "Knowledge reuse", summary)
+          jsonView({ pages: reuse.familyHits, sections: reuse.familySectionHits, extraction: reuse.family,
+            review: reuse.familyDraft, delta: reuse.familyDelta }, summary)
+        }
         if(job.backupId)button(summary,"View recovery snapshots",async()=>{dialog.close();if(currentWiki.id!==job.wikiId)await openWiki(await StudioApi.request("wikis/"+job.wikiId));await navigate("Maintenance", true, undefined, "Backups");},"snapshot");
         const changes=await StudioApi.request("wikis/"+encodeURIComponent(job.wikiId)+"/changes?jobId="+id);
         if(!dialog.isConnected)return;
@@ -5962,6 +6200,13 @@ function discoveryView(content, graphOnly, pane) {
     }
     var scope = result.sources ? result.sources.join(", ") : "All configured sources"
     el("span", scope + " · " + result.explored + " explored · " + result.reused + " reused · " + result.eligible + " eligible", header)
+    if (result.family) {
+      var reuse = result.family
+      el("p", reuse.reused + " reused extractions · " + (reuse.unmatched || 0) + " unmatched · " +
+        reuse.abstentions + " reused abstentions · " + (reuse.rejectedCandidates || 0) + " rejected candidates", output)
+      el("p", reuse.reservedCalls + " calls reserved · " + result.modelCalls + " wiki model calls made", output)
+    }
+    if (result.familyDelta) technical(result.familyDelta, output, "Structural matches and unresolved mappings")
     var metrics = el("div", undefined, output)
     metrics.className = "metrics discovery-metrics"
     ;[[counts.documented || 0, "Documented"], [counts.candidate || 0, "Tentative"],

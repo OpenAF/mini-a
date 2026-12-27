@@ -127,7 +127,7 @@ MiniAGraphReconciler.prototype.refreshEmbeddings = function(pages, options) {
     channel = new java.io.RandomAccessFile(path + ".lock", "rw").getChannel()
     lock = channel.tryLock()
     if (!lock) throw new Error("embedding-cache-busy")
-    cache = new MiniAWikiEmbeddings(path, { model: graph._cfg.reconcileEmbeddingModel, request: graph._cfg.reconcileEmbeddingRequest, dimensions: graph._cfg.reconcileEmbeddingDimensions })
+    cache = new MiniAWikiEmbeddings(path, { family: graph._cfg.family, model: graph._cfg.reconcileEmbeddingModel, request: graph._cfg.reconcileEmbeddingRequest, dimensions: graph._cfg.reconcileEmbeddingDimensions })
     var list = pages.slice().sort(function(a, b) { return a.path.localeCompare(b.path) })
     for (var at = 0; at < list.length; at++) {
       if (isFunction(options.isCancelled) && options.isCancelled()) {
@@ -431,7 +431,7 @@ MiniAGraphReconciler.prototype.run = function(pages, options, remainingCompariso
         embeddingChannel = new java.io.RandomAccessFile(cachePath + ".lock", "rw").getChannel()
         embeddingLock = embeddingChannel.tryLock()
         if (!embeddingLock) throw new Error("embedding-cache-busy")
-        embeddingCache = new MiniAWikiEmbeddings(cachePath, { model: graph._cfg.reconcileEmbeddingModel, request: graph._cfg.reconcileEmbeddingRequest, dimensions: graph._cfg.reconcileEmbeddingDimensions })
+        embeddingCache = new MiniAWikiEmbeddings(cachePath, { family: graph._cfg.family, model: graph._cfg.reconcileEmbeddingModel, request: graph._cfg.reconcileEmbeddingRequest, dimensions: graph._cfg.reconcileEmbeddingDimensions })
       }
 
       // Limit input size and charge only cache misses against the provider budget.
