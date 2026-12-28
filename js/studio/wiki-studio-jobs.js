@@ -165,6 +165,9 @@ WikiStudioServer.prototype.extraRoute = function(req, parts, role) {
       if (j.operation === "graph.export") {
         return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: "Cancellation requested. An export already generating its HTML will finish." }))
       }
+      if (j.operation === "dream.ontology") {
+        return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: "Cancellation requested. The refresh stops after the current pass and keeps its progress. A proposal update already running will finish." }))
+      }
       return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: (j.operation.indexOf("graph.") === 0 || j.operation === "dream.rebuild") ? "Cancellation requested. Completed graph work is checkpointed; no further model calls will be scheduled. In-flight calls use their request timeout." : "Cancellation requested. Active engines have no safe abort checkpoint; the job may finish with writes. No rollback is implied." }))
     }
   }

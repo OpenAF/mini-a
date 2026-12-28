@@ -785,7 +785,7 @@ MiniAFamilies.host = function(cfg) {
 
   // Private scratch space is bounded to one complete snapshot per supported operation.
   var operations = ["ingest.run", "graph.build", "graph.embeddings", "graph.reconcile", "ontology.incremental",
-    "dream.graph", "dream.rebuild", "dream.apply", "discovery.start", "discovery.resume", "discovery.refresh"]
+    "dream.graph", "dream.rebuild", "dream.apply", "dream.ontology", "discovery.start", "discovery.resume", "discovery.refresh"]
 
   function draftFile(operation) {
     if (!operations.includes(operation) || !allowed("capture")) throw new Error("Capture unavailable")

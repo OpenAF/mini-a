@@ -14,6 +14,13 @@ help:
     saves review candidates. Repeat to resume with params='{"maxCalls":4,"maxTokens":32768,"maxSeconds":120}'.
     Use ontology.pending to inspect current cached proposals without inference. Dream updates
     require wikiontologydream=true wikiontologyadvisordream=true and model access.
+    Use dream.ontology with wikiontology=true wikiaccess=rw confirm=true to repeat the refresh until no page
+    is pending and count what needs review. It never accepts proposals, merges objects or edits pages.
+    Preview the counts with params='{"dryrun":true}'. With wikiontologyadvisor=true also cache model proposals with
+    params='{"proposals":true,"maxCalls":4,"maxTokens":32768,"maxSeconds":120}'.
+    Use ontology.model for the model combined from all pages and completed Discovery runs. Set params view to
+    classes, taxonomy, instances, relations, properties, axioms, documents, issues or detail (with id), plus
+    search, limit and offset. ontology.export returns it as Turtle, or JSON with params='{"format":"json"}'.
     For ontology.curate, pass the current ontology.query snapshot, decision (add, correct,
     reject or restore), author and note. Include id for existing claims and subject, predicate
     and object for additions or corrections. Use predicate=aliasOf for aliases.

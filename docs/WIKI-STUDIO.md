@@ -535,6 +535,12 @@ the preference with CLI and console Dream runs. Studio records the effective
 policy when queuing a job. See [Dream write policy](WIKI.md#dream-write-policy)
 for index ownership and scope.
 
+With `wikiontology=true`, **Maintenance → Dream tasks → Refresh ontology** updates typed
+relationships from all changed pages and lists what needs review. Studio suggests it when pages
+changed since the last update. It takes no backup because pages are not changed. The option to
+update cached model proposals appears only when Studio starts with `wikiontologyadvisor=true`,
+and each run asks for confirmation. Use **Review in Ontology** in the finished job to decide.
+
 Choose **Maintenance → Dream tasks → Fully rebuild graph and index** for an expensive reconstruction from existing wiki pages. Model enrichment defaults off; select `auto` to permit model calls, with per-run call/time budgets. **Start / resume full rebuild** resumes pending graph work. Keep the same model-enrichment selection when resuming; choosing `off` completes only the deterministic graph. Interrupted index publication restarts atomically. Source edits invalidate the previous index checkpoint. Partial or cancelled runs remain visible in Activity; repeat the task to resume. Each Studio run first creates a verified snapshot. The same engine is available in `wikiman=true` and batch Dream with `dreamwikimode=rebuild`.
 
 Reorg is not an immutable plan/apply contract. Maintenance plan must never be
@@ -850,6 +856,13 @@ Merged assertions and their provenance remain in the wiki after a run is
 deleted, including the audit history of undone batches. Raw source responses
 stay in Discovery. If evidence becomes unavailable, a merged assertion can
 still be inspected as stale but cannot support a cited answer.
+
+#### Browse the consolidated model
+
+With **Wiki-wide** scope, open **Consolidated model** to see one model of all pages,
+completed Discovery runs and reviewed edits. Browse classes, taxonomy, instances,
+relations, rules and issues, open an entry to read its evidence, or download Turtle
+or JSON. See [Consolidated ontology](WIKI.md#consolidated-ontology).
 
 #### Maintain the page projection
 

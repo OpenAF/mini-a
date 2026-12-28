@@ -42,7 +42,7 @@ MiniAWikiMan.menuLabel = function(label) {
     path: "🧭", communities: "👥", surprise: "✨", cross: "🌐", export: "📤", build: "🛠️",
     report: "📋", falkor: "🗄️", html: "🌐", plan: "📝", apply: "✅", repair: "🔧",
     graph: "🕸️", reorg: "🧩", run: "📥", recovery: "🛟", resume: "▶️", discard: "🗑️",
-    advise: "✨", incremental: "🔄", pending: "📋", status: "📊", show: "📖", cancel: "❌"
+    ontology: "🔗", model: "🧬", advise: "✨", incremental: "🔄", pending: "📋", status: "📊", show: "📖", cancel: "❌"
   }
   var title = String(label).replace(/ \[(unavailable|last used)\]$/, "").split(" [unavailable:")[0], icon = names[title]
   if (!icon) {
@@ -893,8 +893,63 @@ MiniAWikiMan.prototype.familySelection = function(runner) {
     revision: status.revision }
 }
 
+// Page through the consolidated ontology and show the evidence of one entry.
+MiniAWikiMan.prototype.browseModel = function(runner) {
+  var views = ["classes", "taxonomy", "instances", "relations", "axioms", "issues"]
+  var summary = runner.execute(runner.spec("ontology.model", {}))
+  if (!summary.ok) throw new Error(summary.error)
+  this.show(summary.quality)
+  if (summary.pending) this.show(summary.pending + " pages pending. Choose Refresh from current Wiki passages to include them.")
+  while (true) {
+    var pick = this.choose("Consolidated ontology", ["Classes", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Back"])
+    if (!(pick >= 0 && pick < views.length)) return summary
+    var query = { view: views[pick], limit: 10, offset: 0 }
+    var search = this.input("Search (blank lists all)", "")
+    if (search.trim()) query.search = search.trim()
+    while (true) {
+      var page = runner.execute(runner.spec("ontology.model", query))
+      if (!page.ok) throw new Error(page.error)
+      var labels = page.items.map(function(item) {
+        var kinds = (item.classes || []).map(c => c.label).join(", ")
+        if (item.subject && item.object) return item.subject.label + " " + item.predicate + " " + item.object.label + " · " + item.status
+        return (item.label || item.kind) + (kinds ? " · " + kinds : "") + (item.detail ? " · " + item.detail : "") +
+          (isDef(item.value) ? " · " + item.kind + " " + [].concat(item.value).join(", ") : "")
+      })
+      var navigation = []
+      if (query.offset) navigation.push("Previous page")
+      if (page.more) navigation.push("Next page")
+      var choice = this.choose(query.view + " (" + page.total + ")", labels.concat(navigation, "Back"))
+      if (!(choice >= 0 && choice < labels.length + navigation.length)) break
+      if (choice >= labels.length) {
+        query.offset += navigation[choice - labels.length] === "Next page" ? 10 : -10
+        continue
+      }
+      this.show(runner.execute(runner.spec("ontology.model", { view: "detail", id: page.items[choice].id })))
+    }
+  }
+}
+
+// Save the export to a new file instead of printing thousands of statements.
+MiniAWikiMan.prototype.exportModel = function(runner) {
+  var formats = ["turtle", "json"]
+  var format = formats[this.choose("Export format", ["Turtle (OWL, SKOS, PROV)", "JSON", "Back"])]
+  if (!format) throw new Error("cancelled")
+  var out = this.input("New local ." + (format === "turtle" ? "ttl" : "json") + " file")
+  this._fileAccess.assert(out)
+  var result = runner.execute(runner.spec("ontology.export", { format: format }))
+  if (!result.ok) throw new Error(result.error)
+
+  // Creating the file first refuses to replace an existing one.
+  java.nio.file.Files.createFile(new java.io.File(out).toPath())
+  io.writeFileString(out, isString(result.data) ? result.data : JSON.stringify(result.data, __, 2))
+  this.show("Exported " + out)
+  return { ok: true, format: format, file: out, partial: result.partial }
+}
+
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
+  if (!advanced && id === "ontology.model") return this.browseModel(this.runner())
+  if (!advanced && id === "ontology.export") return this.exportModel(this.runner())
   var op = MiniAWikiOps.operation(id), runner = this.runner(), params = merge({}, op.defaults), self = this
   if (!advanced && ["family.attach", "family.preview", "family.rebase", "family.decomposePreview"].includes(id)) {
     params = this.familySelection(runner)
@@ -962,6 +1017,13 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (id === "ontology.curate") params = this.curate(runner)
   if (id === "wiki.write") this.editPage(params)
   if (id === "dream.auto") params.dryrun = !this.yes("Run automatic repairs instead of previewing?")
+  if (id === "dream.ontology" && !advanced && toBoolean(runner.args.wikiontologyadvisor) === true &&
+      this.yes("Also send uncached passages to the main model and cache proposals for review? Charges may apply.")) {
+    params.proposals = true
+    params.maxCalls = Number(this.input("Model calls including consolidation (1–32)", 4))
+    params.maxTokens = Number(this.input("Total token budget (1–655360)", 32768))
+    params.maxSeconds = Number(this.input("Model time budget in seconds (1–1800)", 120))
+  }
   if (id === "ingest.run") params.dryrun = !this.yes("Apply ingestion instead of previewing?")
   if (advanced === true) {
     this.show({ parameters: params })

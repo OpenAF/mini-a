@@ -364,6 +364,12 @@ function ontologyView(content, pane) {
   var constraintNames
   var changing = false
   var reviewRequest = 0
+  if (wide) {
+    ontologyModelPanel(root, function() {
+      return root.isConnected && wiki === currentWiki && version === navigationVersion &&
+        token === StudioApi.token && session === StudioApi.mcpSession
+    })
+  }
   if (wide && wiki.access === "rw") {
     ontologySourcePicker(root, function() {
       return root.isConnected && wiki === currentWiki && version === navigationVersion &&
@@ -2208,6 +2214,209 @@ function ontologyView(content, pane) {
   })
   search.oninput = () => drawTree(false)
   loadRuns(route[0], route[1])
+}
+
+// Browse the classes, individuals and rules combined from every page and completed Discovery run.
+function ontologyModelPanel(root, active) {
+  var panel = el("details", undefined, root)
+  panel.className = "onto-source-picker onto-model"
+  el("summary", "Consolidated model", panel)
+  el("p", "Combines wiki pages, completed Discovery runs and reviewed edits. Reading it changes nothing and calls no model.", panel)
+  var figures = el("dl", undefined, panel)
+  figures.className = "onto-figures"
+  var tabs = row(panel)
+  var controls = row(panel)
+  var search = field(controls, "Find in model")
+  search.type = "search"
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  var list = el("div", undefined, panel)
+  var actions = row(panel)
+  var views = { classes: "Classes", taxonomy: "Taxonomy", instances: "Instances", relations: "Relations", axioms: "Rules", issues: "Issues" }
+  var icons = { classes: "tree", taxonomy: "tree", instances: "pages", relations: "graph", axioms: "pages", issues: "search" }
+  var kinds = { oneOf: "allowed values", domain: "domain", range: "range", maxCardinality: "maximum", expectedProperty: "usually has",
+    notMapsTo: "does not map to" }
+  var view = "classes"
+  var filter
+  var offset = 0
+  var serial = 0
+  var loaded = false
+  var timer
+  var size = 25
+
+  Object.keys(views).forEach(function(name) {
+    var tab = button(tabs, views[name], () => open(name), icons[name])
+    tab.dataset.view = name
+  })
+  var download = button(actions, "Download Turtle", () => save("turtle"), "download")
+  var json = button(actions, "Download JSON", () => save("json"), "download")
+
+  // Start a new list. A class filter applies only to its instances.
+  function open(name, only) {
+    view = name
+    filter = only
+    offset = 0
+    search.value = ""
+    return load()
+  }
+
+  function mark() {
+    Array.from(tabs.children).forEach(tab => tab.setAttribute("aria-pressed", String(tab.dataset.view === view)))
+  }
+
+  // Explain the known failures without exposing server details.
+  function explain(error) {
+    var messages = {
+      v2_required: "Reindex this wiki in Maintenance, then choose Update from pages.",
+      ontology_run_unavailable: "A selected run is unavailable. Review Ontology sources."
+    }
+    return messages[error.message] || "The model could not be loaded. Choose a tab to retry."
+  }
+
+  function count(value, noun) {
+    return value.toLocaleString() + " " + noun + (value === 1 ? "" : "s")
+  }
+
+  // Describe one entry as text. Page content is never rendered as HTML.
+  function describe(item) {
+    if (view === "classes") return [item.label, count(item.members, "instance") + " · " + count(item.sources.length, "source")]
+    if (view === "taxonomy") return [item.subject.label + " is a kind of " + item.object.label, item.basis || ""]
+    if (view === "relations") return [item.subject.label + " " + ontologyRelation(item.predicate) + " " + item.object.label, item.sources.join(", ")]
+    if (view === "axioms") {
+      var value = Array.isArray(item.value) ? item.value.join(", ") : item.value
+      return [item.label + " · " + (kinds[item.kind] || item.kind), [item.property, value].filter(v => v !== undefined).join(": ")]
+    }
+    if (view === "issues") return [human(item.kind), item.detail]
+    return [item.label + " · " + item.classes.map(c => c.label).join(", "), (item.definitions || [])[0] || item.sources.join(", ")]
+  }
+
+  // Ignore a response after navigation or a newer selection.
+  async function load() {
+    var ticket = ++serial
+    mark()
+    list.replaceChildren()
+    status.textContent = "Loading model…"
+    try {
+      if (!loaded) {
+        var summary = await knowledgeRead("model", {})
+        if (ticket !== serial || !active()) return
+        if (!summary.ok) throw new Error(summary.error)
+        showFigures(summary)
+        loaded = true
+      }
+      var params = { view: view, limit: size, offset: offset }
+      if (search.value.trim()) params.search = search.value.trim()
+      if (filter) params["class"] = filter.id
+      var page = await knowledgeRead("model", params)
+      if (ticket !== serial || !active()) return
+      if (!page.ok) throw new Error(page.error)
+      drawList(page)
+    } catch (error) {
+      if (ticket === serial && active()) status.textContent = explain(error)
+    }
+  }
+
+  function showFigures(summary) {
+    var quality = summary.quality
+    figures.replaceChildren()
+    ;[["Classes", quality.classes + quality.pageClasses], ["Instances", quality.instances], ["Relations", quality.relations], ["Rules", quality.axioms],
+      ["Issues", quality.issues], ["Discovery runs", summary.runs.length]].forEach(function(entry) {
+      var box = el("div", undefined, figures)
+      el("dt", entry[0], box)
+      el("dd", entry[1].toLocaleString(), box)
+    })
+  }
+
+  function drawList(page) {
+    status.textContent = page.total ? (offset + 1) + "–" + (offset + page.items.length) + " of " + page.total.toLocaleString() +
+      (filter ? " in class " + filter.label : "") : search.value.trim() ? "No matches." : "Nothing here yet. Choose Update from pages to refresh."
+    if (page.pending) status.textContent += " · " + page.pending + " pages pending. Choose Update from pages to include them."
+    page.items.forEach(function(item) {
+      var text = describe(item)
+      var entry = el("button", undefined, list)
+      entry.type = "button"
+      entry.className = "onto-related"
+      ontologyGlyph(entry, view === "classes" || view === "taxonomy" ? "type" : "entity", "var(--green)")
+      el("strong", text[0], entry)
+      el("small", [text[1], item.status].filter(Boolean).join(" · "), entry)
+      entry.onclick = safely(() => inspect(item))
+    })
+    var pager = row(list)
+    if (offset) button(pager, "Previous", () => turn(-size), "back")
+    if (page.more) button(pager, "Next", () => turn(size), "open")
+  }
+
+  function turn(step) {
+    offset = Math.max(0, offset + step)
+    return load()
+  }
+
+  // Show the exact words that support an entry, with its nearest links.
+  async function inspect(item) {
+    var ticket = ++serial
+    status.textContent = "Loading evidence…"
+    try {
+      var result = await knowledgeRead("model", { view: "detail", id: item.id })
+      if (ticket !== serial || !active()) return
+      if (!result.ok) throw new Error(result.error)
+      list.replaceChildren()
+      status.textContent = ""
+      var tools = row(list)
+      button(tools, "Back to list", () => load(), "back")
+      if (result.kind === "classes") button(tools, "Show instances", () => open("instances", item), "pages")
+      el("h4", describe(item)[0], list)
+      Object.entries(result.item.properties || {}).forEach(entry => el("p", human(entry[0]) + ": " + entry[1].join(" / "), list))
+      result.issues.forEach(issue => el("p", human(issue.kind) + ": " + issue.detail, list))
+      result.evidence.slice(0, 20).forEach(function(ref) {
+        var citation = el("div", ref.quote || (ref.unavailable ? "Evidence unavailable" : "Discovery evidence"), list)
+        citation.className = "onto-citation"
+        el("small", (ref.page || ref.source) + (ref.line ? " · line " + ref.line : ""), citation)
+      })
+      if (!result.evidence.length) el("p", "Derived from other entries. It has no direct quotation.", list)
+      if (result.relations.length) el("h4", "Links", list)
+      result.relations.slice(0, 20).forEach(link =>
+        el("p", link.subject.label + " " + ontologyRelation(link.predicate) + " " + link.object.label + " · " + link.status, list))
+    } catch (error) {
+      if (ticket === serial && active()) status.textContent = explain(error)
+    }
+  }
+
+  // Export the whole model, not the filtered list.
+  async function save(format) {
+    download.disabled = json.disabled = true
+    status.textContent = "Preparing download…"
+    try {
+      var result = await knowledgeRead("export", { format: format })
+      if (!active()) return
+      if (!result.ok) throw new Error(result.error)
+      var data = typeof result.data === "string" ? result.data : JSON.stringify(result.data, null, 2)
+      var url = URL.createObjectURL(new Blob([data], { type: format === "turtle" ? "text/turtle" : "application/json" }))
+      var link = el("a", undefined, actions)
+      link.href = url
+      link.download = "ontology." + (format === "turtle" ? "ttl" : "json")
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 10000)
+      status.textContent = "Download ready."
+    } catch (error) {
+      if (active()) status.textContent = explain(error)
+    } finally {
+      download.disabled = json.disabled = false
+    }
+  }
+
+  search.oninput = function() {
+    clearTimeout(timer)
+    timer = setTimeout(function() {
+      offset = 0
+      if (active()) load()
+    }, 250)
+  }
+
+  // Building the model reads many pages, so wait until the user opens the panel.
+  panel.ontoggle = function() {
+    if (panel.open && !loaded) load()
+  }
 }
 
 // Edit the source selection without changing the saved Wiki-wide view until Save succeeds.

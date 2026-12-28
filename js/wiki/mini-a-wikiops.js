@@ -139,6 +139,9 @@ MiniAWikiOps.catalog = (function() {
   add("ontology.curate", "Ontology", "Edit relationships and aliases or review suggestions", true, [], {},
     "Save a manual wiki decision. Source pages and Discovery records stay intact.")
   add("ontology.status", "Ontology", "Check freshness", false)
+  add("ontology.model", "Ontology", "Browse consolidated ontology", false, [], {},
+    "Classes, taxonomy, instances, relations, axioms and annotations across pages, merges and completed Discovery runs. Set view for one part.")
+  add("ontology.export", "Ontology", "Export consolidated ontology", false, [], {}, "Turtle (OWL, SKOS and PROV) or format=json. Read-only.")
   add("ontology.mergeCandidates", "Ontology", "List Discovery merge candidates", false)
   add("ontology.mergePreview", "Ontology", "Preview Discovery merge", false)
   add("ontology.mergeApply", "Ontology", "Merge Discovery objects", true)
@@ -202,6 +205,8 @@ MiniAWikiOps.catalog = (function() {
   ;["plan", "apply", "repair", "reindex", "graph", "indexes", "reorg"].forEach(function(op) {
     add("dream." + op, "Dream", op, op !== "plan", op === "reorg" ? [["instructions", "Additional reorg guidance (optional)", ""], ["organize", "Organization: none or topics", "none"]] : [], {}, op === "reorg" ? "Live agent changes; no automatic rollback. A rerun may produce different edits." : "")
   })
+  add("dream.ontology", "Dream", "Refresh ontology", true, [], {},
+    "Requires wikiontology=true. Updates derived ontology data only. Proposals, conflicts and merges stay for review.")
   add("ingest.run", "Ingestion & absorption", "Ingest sources (preview by default)", true, [["source", "Folder, URL, video ID or MCP connection ID"], ["section", "Destination section", ""], ["layout", "New-page layout: flat or source", "source"], ["indexpolicy", "Folder indexes: preserve or manage", "preserve"]], { dryrun: true })
   add("ingest.recovery", "Ingestion & absorption", "List ingestion recovery", false)
   add("ingest.resume", "Ingestion & absorption", "Resume ingestion", true, [["id", "Recovery ID"]])
@@ -251,7 +256,7 @@ MiniAWikiOps.prototype.spec = function(id, params) {
   Object.keys(p).forEach(function(k) {
     if (/^(wiki|dream|ingest|absorb|__)/.test(k) || ["confirm", "backupconfirmed", "model", "modellc", "modeldec", "pricing", "policy", "policyfile", "_inheritedPolicies", "usedecide", "libs", "usewiki", "usewikigraph"].indexOf(k) >= 0) throw new Error("Use configuration arguments, not params, for " + k)
   })
-  ;["dryRun", "dryrun", "offline", "semantic", "withMeta", "force", "retryFailed", "reconcileRetryFailed", "preview", "confirmExpensive", "graphOnly", "detailed", "prune", "allowemptyprune", "independent", "nobundle"].forEach(function(k) {
+  ;["dryRun", "dryrun", "offline", "semantic", "withMeta", "force", "retryFailed", "reconcileRetryFailed", "preview", "proposals", "confirmExpensive", "graphOnly", "detailed", "prune", "allowemptyprune", "independent", "nobundle"].forEach(function(k) {
     if (isDef(p[k])) {
       if ([true, false, "true", "false"].indexOf(p[k]) < 0) throw new Error("Expected boolean parameter: " + k)
       p[k] = toBoolean(p[k]) === true
@@ -273,7 +278,7 @@ MiniAWikiOps.prototype.spec = function(id, params) {
 MiniAWikiOps.mutates = function(spec) {
   if (spec.params && spec.params.preview === true && /^graph\./.test(spec.operation)) return false
   if (spec.operation === "wiki.compact") return toBoolean(spec.params.dryRun) !== true
-  if (spec.operation === "ingest.run" || spec.operation === "dream.auto") return toBoolean(spec.params.dryrun) !== true
+  if (["ingest.run", "dream.auto", "dream.ontology"].includes(spec.operation)) return toBoolean(spec.params.dryrun) !== true
   return MiniAWikiOps.operation(spec.operation).writes
 }
 MiniAWikiOps.prototype.config = function() {
@@ -323,6 +328,11 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
   if (id.indexOf("discovery.") === 0 && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Discovery requires a local primary wiki"
   if (folderOp && this.args.wikitarget) return "Folder operations require a local primary wiki; mounted wikis are read-only"
   if (id === "dream.auto" && (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget)) return "Auto requires a local primary filesystem wiki"
+  if (id === "dream.ontology") {
+    if (backend !== "fs" || archive || cfg.__catalog || this.args.wikitarget) return "Ontology refresh requires a local primary filesystem wiki"
+    var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+    if (!integration.wikiontology) return "Enable wikiontology=true in session settings"
+  }
   if (id === "dream.rebuild" && (backend !== "fs" || archive || cfg.__catalog)) return "Full rebuild requires a local writable filesystem wiki"
   if (id === "wiki.compact" && toBoolean(cfg.wikiretrievalv2) === false) return "Compaction requires Retrieval V2"
   if (id.indexOf("graph.") === 0 && id !== "graph.html" && id !== "graph.filestats" && id !== "graph.settings" && id !== "graph.defaults" && toBoolean(cfg.usegraph) !== true) return "Enable usewikigraph=true in session settings"
@@ -387,7 +397,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       return host.execute(action, p, this)
     }
     var family = this.family
-    if (host && ["ingest.run", "graph.build", "graph.embeddings", "graph.reconcile", "ontology.incremental", "dream.graph", "dream.rebuild", "dream.apply"].includes(id)) {
+    if (host && ["ingest.run", "graph.build", "graph.embeddings", "graph.reconcile", "ontology.incremental", "dream.graph", "dream.rebuild", "dream.apply", "dream.ontology"].includes(id)) {
       family = host.session(id, toBoolean(p.dryrun) === true ? __ : pending)
     }
     if (group === "discovery" && ["start", "resume", "refresh"].includes(action)) {
@@ -462,10 +472,14 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
         return settings
       }
       dream._args.dreamwikimode = action; dream._args.dreammode = "wiki"
-      dream._args.dreamwikidryrun = action === "plan" || action === "auto" && p.dryrun === true
+      dream._args.dreamwikidryrun = action === "plan" || ["auto", "ontology"].includes(action) && p.dryrun === true
       if (action === "reorg") {
         dream._args.dreamwikiinstructions = String(p.instructions || a.dreamwikiinstructions || "")
         dream._args.dreamwikiorganize = String(p.organize || a.dreamwikiorganize || "none")
+      }
+      if (action === "ontology") {
+        dream._args.isCancelled = self.isCancelled
+        return dream.dreamWiki(p)
       }
       return dream.dreamWiki(["rebuild", "graph"].indexOf(action) >= 0 ? merge(p.rebuild || p, { onProgress: self.onGraphProgress, formatModelError: self.formatModelError, isCancelled: self.isCancelled }) : __)
     }

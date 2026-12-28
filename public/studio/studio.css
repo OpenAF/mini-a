@@ -586,6 +586,12 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-source-picker fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
 .onto-source-picker fieldset > div { max-height: 15rem; overflow: auto; }
 .onto-source-picker p:last-child { margin-bottom: 0; }
+.onto-model .onto-citation small { display: block; margin-top: 4px; color: var(--muted); }
+.onto-model .onto-citation { white-space: pre-wrap; }
+.onto-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0; }
+.onto-figures > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+.onto-figures dt { color: var(--muted); font-size: 12px; }
+.onto-figures dd { margin: 0; font-size: 18px; font-weight: 600; }
 .ontology [role=status]:empty, .ontology .onto-switch { display: none; }
 .ontology [role=status] button { margin-left: 12px; }
 .onto-workspace { display: grid; grid-template-columns: minmax(210px, 20%) minmax(0, 1fr) minmax(286px, 25%); gap: 14px; align-items: start; }

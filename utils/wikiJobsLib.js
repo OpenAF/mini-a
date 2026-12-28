@@ -9,7 +9,7 @@
 var WIKI_JOBS_DEFAULT_LEXICAL = "(language: english, ngrams: true, shingles: true, queryExpansion: true, pseudoRelevanceFeedback: true)"
 // Dream modes that can change pages and therefore get a pre-run backup.
 var WIKI_JOBS_MUTATING_DREAMS = { reorg: true, apply: true, repair: true, auto: true, rebuild: true }
-var WIKI_JOBS_DREAM_MODES = ["auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes"]
+var WIKI_JOBS_DREAM_MODES = ["auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "ontology"]
 // Job-level controls translated into Mini-A args; never forwarded verbatim.
 var WIKI_JOBS_CONTROL_KEYS = { source: true, semantic: true, dreamsemantic: true, prune: true, dryrun: true, compact: true,
   backup: true, dream: true, organize: true, instructions: true, mode: true, objid: true, execid: true, init: true }

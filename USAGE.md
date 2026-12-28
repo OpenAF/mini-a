@@ -4087,7 +4087,7 @@ Think of it as REM sleep for your agent: the active session ends, then the dream
 | `wikiroot` / `wikibucket` / `wikibackend` | string | - | Same wiki backend settings as the regular agent |
 | `model` | string | - | SLON/JSON model config used for the memory consolidation LLM call |
 | `dryrun` | boolean | `false` | Preview what would change without writing anything back |
-| `dreamwikimode` | string | `apply` | Wiki dream mode: `auto`, `plan`, `apply`, `reorg`, `repair`, `reindex`, `rebuild`, `graph`, `indexes` |
+| `dreamwikimode` | string | `apply` | Wiki dream mode: `auto`, `plan`, `apply`, `reorg`, `repair`, `reindex`, `rebuild`, `graph`, `indexes`, `ontology` |
 | `dreammemorymode` | string | `apply` | Memory dream mode: `plan` or `apply` |
 | `dreamwikidryrun` | boolean | `false` | Propose wiki changes without writing (opt-out of `apply`) |
 | `dreamwikiapproval` | string | `ask` | Reorg approval mode: `auto`, `ask`, `never` |
@@ -4279,6 +4279,7 @@ The `/dream` slash command is available in interactive console sessions when at 
 | `/dream wiki reindex` | Search-index-only rebuild: no lint, no repair, no graph rebuild |
 | `/dream wiki graph` | Knowledge-graph-only rebuild (requires `usewikigraph=true`): no lint, no repair, no search reindex |
 | `/dream wiki indexes` | Index.md-only regeneration: no lint, no repair, no search/graph rebuild |
+| `/dream wiki ontology` | Ontology-only refresh (requires `wikiontology=true`): processes every changed page and counts what needs review, without editing pages or accepting proposals |
 
 Sub-commands and `dryrun` complete with Tab.
 
@@ -5001,10 +5002,6 @@ entries. Combine the text filter with **Activity event type** to narrow the stre
 While auto-follow is off, **new events · Resume** counts arriving events (including
 filtered events) and resumes following the latest matching entry.
 
-In the **Wiki** pane, use **Theme** to choose **Light**, **Dark**, or **System**.
-The choice applies to both panes and is saved in this browser. **System** follows
-your device’s appearance.
-
 Drag the centered divider handle to resize the Advanced pane; its size is remembered.
 The handle supports touch and mouse dragging, or arrow keys when focused. On narrow
 screens the panes initially stack and the divider moves vertically. The
@@ -5012,6 +5009,9 @@ position button in the pane header opens a menu to dock Advanced on the right, b
 an explicit position is remembered across reloads.
 **Focus pane** expands Advanced to fill the window; **Restore split** returns to
 the previous pane size and docking position without changing the saved layout.
+The **Theme** button beside it offers **Light**, **Dark**, and **System**.
+The choice applies to both panes and is remembered in this browser. **System**
+follows your device’s appearance.
 The expand icon at the top right of the prompt opens a full-screen composer in
 both Simple and Advanced views, including on mobile. The draft and attachments
 stay in place. Enter adds a newline; **Ctrl/Cmd+Enter** or **Send** submits.

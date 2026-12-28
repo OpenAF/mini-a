@@ -28,7 +28,7 @@ help:
   - name: dreamwikipolicy
     desc: "Preserve existing pages or allow conventional maintenance (preserve, manage)"
   - name: dreamwikimode
-    desc: "Wiki dream mode (default reorg): auto, plan, apply, reorg, repair, reindex, rebuild, graph, indexes"
+    desc: "Wiki dream mode (default reorg): auto, plan, apply, reorg, repair, reindex, rebuild, graph, indexes, ontology"
     mandatory: false
   - name: semantic
     desc: "Opt-in LLM semantic graph extraction (default false)"
@@ -71,8 +71,8 @@ jobs:
     var logFn = wikiJobsLog
     var prepared = wikiJobsPrepare(args, { kind: "dream", log: logFn, createRoot: false })
     var dreamArgs = wikiJobsDreamArgs(prepared, args)
-    // plan only previews; nothing changes, so there is nothing to compact
-    if (dreamArgs.dreamwikimode === "plan") prepared.compact = false
+    // plan and ontology leave the serving index alone, so there is nothing to compact
+    if (["plan", "ontology"].includes(dreamArgs.dreamwikimode)) prepared.compact = false
 
     var dream = wikiJobsDreamStage(prepared, dreamArgs, logFn)
     if (dream.ok === false) wikiJobsFail("Dream (compaction skipped)", dream.reason || dream.error || (isMap(dream.wiki) ? dream.wiki.reason || dream.wiki.error : __), dream.backup)

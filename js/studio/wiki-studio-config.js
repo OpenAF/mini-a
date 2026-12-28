@@ -123,7 +123,7 @@ var wikiStudioConfig = function(args, base) {
     hitl: args.hitl, hitlcheckpoints: args.hitlcheckpoints, hitltimeout: args.hitltimeout,
     hitlsign: args.hitlsign, hitlsignkeyenv: args.hitlsignkeyenv, hitlsignttl: args.hitlsignttl, shellbatch: true
   }
-  // Model access belongs to the interactive listener only.
+  // The listener authorizes model access. A worker only receives the consent saved with one job.
   c.ontologyAdvisor = toBoolean(args.wikiontologyadvisor) === true
   c.directories = directories
   // Launch-wide integration flags reach the listener and every worker through config.json.

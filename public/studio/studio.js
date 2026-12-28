@@ -1225,6 +1225,22 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", function
   refreshThemedCharts()
   StudioIndicators.showTheme()
 })
+// Summarize what an ontology Dream left for a person to decide
+function ontologyReview(result, parent) {
+  var review = result.review
+  if (review && review.ok !== false) {
+    var section = el("section", undefined, parent)
+    el("h4", "Ready for review", section)
+    var list = el("ul", undefined, section)
+    el("li", review.disputed + " disputed relationships", list)
+    el("li", review.suggestions + " suggestions", list)
+    if (review.mergeCandidates !== undefined) el("li", review.mergeCandidates + " Discovery relationships not merged yet", list)
+    if (result.advisor) el("li", result.advisor.proposals + " cached model proposals", list)
+    if (review.skippedPages?.length) technical(review.skippedPages, section, "Unsupported pages (" + review.skipped + ")")
+  } else if (review) el("p", "The review counts could not be read. Open the Ontology view to check them.", parent)
+  if (result.advisor && !result.advisor.ok) el("p", "Model proposals were not updated · " + human(result.advisor.error || "unavailable"), parent)
+  else if (result.advisor?.remaining) el("p", result.advisor.remaining + " proposal batches remain. Repeat the task to continue.", parent)
+}
 function destroyDetachedCharts() { for (const chart of charts) if (!chart.canvas?.isConnected) { chart.destroy(); charts.delete(chart); } }
 function outcome(parent, result) {
   if (!result) return;
@@ -1297,8 +1313,10 @@ function outcome(parent, result) {
     var report = result.ontology
     var label = report.ok ? report.statements + " statements · " + report.changed + " pages updated · " +
       report.pending + " pending · " + report.skipped + " skipped" : "Check the Wiki index and retry the ontology update."
+    if (["claim_limit", "state_limit"].includes(report.error)) label = "The wiki exceeds the ontology storage limit. Repeating the update will not help. " + (report.changed || 0) + " pages were updated before it stopped."
     withIcon(el("p", "Ontology · " + label, parent), "ontology")
   }
+  if (result.mode === "ontology") ontologyReview(result, parent)
   // Summary fields (ok, status, dryrun, discovered, ...) render as one nJSMap table instead of loose lines
   var scalar = Object.entries(result)
                      .filter(([k, v]) => ["string", "number", "boolean"].includes(typeof v) && !/^(?:id|version)$/.test(k))
@@ -3810,6 +3828,14 @@ async function jobDetail(id) {
             review: reuse.familyDraft, delta: reuse.familyDelta }, summary)
         }
         if(job.backupId)button(summary,"View recovery snapshots",async()=>{dialog.close();if(currentWiki.id!==job.wikiId)await openWiki(await StudioApi.request("wikis/"+job.wikiId));await navigate("Maintenance", true, undefined, "Backups");},"snapshot");
+        // Decisions left by an ontology refresh belong to the wiki-wide Ontology view
+        if (job.operation === "dream.ontology" && job.result?.ok) button(summary, "Review in Ontology", async function() {
+          if (!(await mayLeave())) return
+          dirty = false
+          dialog.close()
+          if (currentWiki.id !== job.wikiId) await openWiki(await StudioApi.request("wikis/" + job.wikiId))
+          await navigate("Ontology", true, undefined, "@wiki")
+        }, "ontology")
         const changes=await StudioApi.request("wikis/"+encodeURIComponent(job.wikiId)+"/changes?jobId="+id);
         if(!dialog.isConnected)return;
         for(const change of changes.changes||[]){const r=row(summary);el("span",(job.result?.written?.includes(change.path) ? "Imported page" : job.operation === "ingest.run" ? "Other wiki change" : human(change.kind || change.type || change.action))+" · "+change.path,r);if(change.path&&!/delete|removed/i.test(change.kind||change.type||change.action||""))button(r,"Open page",async()=>{if(!(await mayLeave()))return;dirty=false;dialog.close();if(currentWiki.id!==job.wikiId)await openWiki(await StudioApi.request("wikis/"+job.wikiId));await navigate("Pages",true,change.path);});}
@@ -4892,6 +4918,14 @@ var DREAM_TASKS = {
     effect: "Rebuilds graph",
     model: "Model optional"
   },
+  ontology: {
+    title: "Refresh ontology",
+    short: "Update typed relationships from current pages.",
+    summary: "Repeats the ontology update until every changed page is processed, then counts conflicts, suggestions and merge candidates that need your review. It never accepts proposals, merges objects or edits pages.",
+    when: "Pages changed since the last ontology update, or the Ontology view reports pending pages. Run Rebuild search first after edits made outside Studio.",
+    effect: "Updates ontology",
+    model: "Model optional"
+  },
   reorg: {
     title: "Reorganize pages",
     short: "Model moves, merges or removes pages.",
@@ -4914,7 +4948,7 @@ var DREAM_TASKS = {
 var DREAM_TASK_GROUPS = [
   { title: "Find out what needs attention", hint: "Safe to run any time. Nothing is changed.", tasks: ["plan"] },
   { title: "Fix problems", hint: "Edit pages to resolve findings. A verified backup is taken first.", tasks: ["apply", "repair", "auto"] },
-  { title: "Refresh derived data", hint: "Rebuild what Mini-A derives from your pages. Page content stays the same.", tasks: ["reindex", "indexes", "graph", "rebuild"] },
+  { title: "Refresh derived data", hint: "Rebuild what Mini-A derives from your pages. Page content stays the same.", tasks: ["reindex", "indexes", "graph", "ontology", "rebuild"] },
   { title: "Restructure with the model", hint: "Larger structural changes driven by the model. Review findings first.", tasks: ["reorg"] },
   { title: "Storage", hint: "Housekeeping for the files behind the wiki.", tasks: ["compact"] }
 ]
@@ -4925,8 +4959,9 @@ var DREAM_REPAIRABLE = ["broken_link", "heading_hierarchy", "index_missing_links
 // Lint finding types that only a model-driven reorganization can address
 var DREAM_STRUCTURAL = ["near_duplicate", "semantic_orphan"]
 
-// Derive task suggestions, with the reason for each, from a gathered health snapshot
-function dreamSuggestions(snapshot) {
+// Derive task suggestions, with the reason for each, from a gathered health snapshot.
+// ontology is the optional status report of a wiki with the ontology enabled.
+function dreamSuggestions(snapshot, ontology) {
   var out = []
   if (!snapshot) return out
   var reports = snapshot.reports
@@ -4974,6 +5009,9 @@ function dreamSuggestions(snapshot) {
 
   // A missing graph snapshot means the Graph view falls back to Markdown links
   if (graph && graph.source === "markdown-links-fallback") out.push({ mode: "graph", reason: "No extracted graph snapshot yet; the Graph view only shows Markdown links." })
+
+  // Unsupported pages stay pending after a refresh, so only outdated pages count here
+  if (ontology && ontology.outdated > 0) out.push({ mode: "ontology", reason: ontology.outdated + " page(s) changed since the last ontology update." })
 
   if (!out.length) out.push({ mode: "plan", reason: "No findings in the last health check. Nothing urgent; run Check wiki periodically and Rebuild search after editing pages outside Studio." })
   return out
@@ -5025,6 +5063,24 @@ async function dreamsView(content, openTab) {
   var entry = SummaryCache.entry(wikiId)
   var rendered
   var whyHost
+  var ontology
+
+  // Check ontology freshness apart from the shared health snapshot. A failed check only omits the suggestion.
+  async function checkOntology() {
+    if (!selectedWiki.ontology || selectedWiki.access !== "rw") return
+    try {
+      var status = await knowledgeRead("status", {})
+      if (!content.isConnected || selectedWiki !== currentWiki) return
+      ontology = status.ok ? status : undefined
+    } catch (error) {
+      return
+    }
+    if (!entry.snapshot) return
+    suggestions = dreamSuggestions(entry.snapshot, ontology)
+    drawSuggestions()
+    drawGroups()
+    drawWhy()
+  }
 
   // Reasons a task is currently suggested
   function reasonsFor(mode) {
@@ -5090,7 +5146,7 @@ async function dreamsView(content, openTab) {
       el("small", group.hint, text).className = "muted"
       var list = el("div", undefined, block)
       list.className = "dream-task-list"
-      group.tasks.forEach(mode => {
+      group.tasks.filter(mode => mode !== "ontology" || selectedWiki.ontology).forEach(mode => {
         var task = DREAM_TASKS[mode]
         var option = el("button", undefined, list)
         option.type = "button"
@@ -5142,6 +5198,11 @@ async function dreamsView(content, openTab) {
 
     if (mode === "graph") {
       await graphBuildControls(optionsPanel, true)
+      return
+    }
+
+    if (mode === "ontology") {
+      ontologyDreamControls(optionsPanel, selectedWiki)
       return
     }
 
@@ -5261,10 +5322,11 @@ async function dreamsView(content, openTab) {
       return
     }
     rendered = entry.snapshot
-    suggestions = dreamSuggestions(entry.snapshot)
+    suggestions = dreamSuggestions(entry.snapshot, ontology)
     drawSuggestions()
     drawGroups()
     drawWhy()
+    checkOntology()
   }
 
   entry.listeners.add({ host: suggestionsHost, update, needsLint: true })
@@ -5272,6 +5334,59 @@ async function dreamsView(content, openTab) {
   await select(selectedMode)
   SummaryCache.load(wikiId)
 }
+// Options for the ontology Dream. The model choice only appears when Studio allows the advisor.
+function ontologyDreamControls(parent, wiki) {
+  var proposals
+  var limits
+  if (wiki.ontologyAdvisor) {
+    var block = el("div", undefined, parent)
+    block.className = "dream-block"
+    el("h4", "Options", block)
+    proposals = check(block, "Also update cached model proposals")
+    disable(proposals, writeReason(true))
+    limits = el("div", undefined, block)
+    limits.hidden = true
+    el("p", "Sends uncached passages and consolidation evidence to the main model. Charges may apply. Proposals wait for your review.", limits)
+    var calls = ontologyLimit(limits, "Maximum model calls", 4, 32)
+    var tokens = ontologyLimit(limits, "Maximum tokens", 32768, 655360)
+    var seconds = ontologyLimit(limits, "Maximum seconds", 120, 1800)
+    proposals.onchange = function() {
+      limits.hidden = !proposals.checked
+    }
+  }
+  el("p", "Pages are not changed and no backup is needed. Progress is saved after every pass, so a stopped run can be repeated.", parent).className = "muted"
+
+  var actions = row(parent)
+  actions.classList.add("dream-actions")
+  var submit = button(actions, "Start Dream · refresh ontology", async function() {
+    var options = {}
+    if (proposals && proposals.checked) {
+      var invalid = [calls, tokens, seconds].find(input => !input.value || !input.checkValidity())
+      if (invalid) {
+        invalid.reportValidity()
+        throw new Error("Choose 1–32 calls, 1–655360 tokens and 1–1800 seconds.")
+      }
+      if (!await askConfirmation("Send uncached passages from " + wiki.name + " to the main model in up to " + calls.value + " calls?")) return
+      options = { proposals: true, maxCalls: Number(calls.value), maxTokens: Number(tokens.value), maxSeconds: Number(seconds.value) }
+    }
+    await queue("dreams", { mode: "ontology", options: { ontology: options }, confirmation: { modelAccess: options.proposals === true } })
+  })
+  disable(submit, writeReason())
+  button(actions, "Open ontology", () => navigate("Ontology", true, undefined, "@wiki"), "ontology")
+  technical({ engineMode: "ontology" }, parent)
+}
+
+// One bounded whole-number limit with a persistent label
+function ontologyLimit(parent, label, value, maximum) {
+  var input = field(parent, label)
+  input.type = "number"
+  input.min = "1"
+  input.step = "1"
+  input.max = String(maximum)
+  input.value = String(value)
+  return input
+}
+
 // Show actionable journal identities only after the engine has inspected them.
 async function recoveryView(content) {
   var overview = await StudioApi.wiki("overview")

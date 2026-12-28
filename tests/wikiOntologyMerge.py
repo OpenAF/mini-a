@@ -29,9 +29,15 @@ def exercise(folder, server):
     preview, = op(root, ["ontology.mergePreview", params])
     assert preview.get("ready"), preview
     apply = ["ontology.mergeApply", dict(params, token=preview["token"])]
+    dream = ["dream.ontology", {}]
+    waiting, = op(root, dream)
+    assert waiting["ok"] and waiting["review"]["mergeRuns"][0]["runId"] == "first", waiting
     saved, replay, view, duplicate = op(root, apply, apply, query, ["ontology.mergePreview", params])
     assert saved["ok"] and not replay["ok"] and duplicate["count"] == 0, (saved, replay, duplicate)
     assert any(e.get("merges") for e in view["edges"]), view
+    # The report counts what is left, and the refresh itself never merges anything.
+    left, = op(root, dream)
+    assert left["review"]["mergeCandidates"] == waiting["review"]["mergeCandidates"] - 1, (waiting, left)
     server.rows["lookup"] = [dict(subject="invoice", object="other")]
     second = dict(runId="second")
     plan = dict(second, all=True)

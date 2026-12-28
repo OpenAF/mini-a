@@ -1,5 +1,6 @@
 // The page projection is disposable. Explicit merges retain assertions and refer back to Discovery evidence.
 loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ontology-model.js"))
 
 var MiniAWikiOntology = (function() {
   var rules = MiniADiscoveryOntology
@@ -337,7 +338,7 @@ var MiniAWikiOntology = (function() {
 
   // Recognize declarations only inside the repository reader's source envelope.
   // These are syntax candidates, never documentary statements or executed code.
-  function sourceSymbols(raw, page, window) {
+  function sourceSymbols(raw, page, window, complete) {
     var meta = page.metadata || {}
     var language = meta.source_language
     if (!language || !isString(meta.source) || meta.source !== meta.repository_source ||
@@ -365,7 +366,8 @@ var MiniAWikiOntology = (function() {
     var dependency
     var mapping
     var imports = false
-    while (start < raw.length && (seen.size < 5 || !dependency || !mapping)) {
+    var cap = complete ? 200 : 5
+    while (start < raw.length && (seen.size < cap || !dependency || !mapping)) {
       var end = raw.indexOf("\n", start)
       if (end < 0) break
       var line = raw.slice(start, end).replace(/\r$/, "")
@@ -391,11 +393,16 @@ var MiniAWikiOntology = (function() {
         }
         if (!dependency && module && module[1].length <= 128) {
           dependency = { start: start, end: start + line.length, subject: meta.source, predicate: "requires", object: module[1] }
+          // The consolidated model follows every import. The review queue keeps its single sample.
+          if (complete) {
+            if (rows.length < cap * 2) rows.push(dependency)
+            dependency = __
+          }
         }
         if (!mapping && value) {
           mapping = { start: start, end: start + line.length, subject: meta.source + "#" + value[1], predicate: "mapsTo", object: value[2] }
         }
-        for (var i = 0; i < patterns.length && seen.size < 5; i++) {
+        for (var i = 0; i < patterns.length && seen.size < cap; i++) {
           var match = patterns[i][0].exec(line)
           if (!match) continue
           var name = match[1].trim()
@@ -539,7 +546,7 @@ var MiniAWikiOntology = (function() {
     var candidates = 0
     eligible.forEach(function(page) {
       var entry = state.pages[page.path]
-      if (!entry || entry.proseVersion !== 9 || !isArray(entry.prose) || entry.revision !== page.revision || entry.pageId !== page.pageId) {
+      if (!currentEntry(entry, page)) {
         if (changed >= maxPages) {
           pending++
           return
@@ -564,6 +571,168 @@ var MiniAWikiOntology = (function() {
     }
     return { ok: true, changed: changed, removed: removed, pending: pending, skipped: skipped,
       statements: claims, proseCandidates: candidates, writes: dirty ? 1 : 0, modelCalls: 0 }
+  }
+
+  // Share the validated source readers with the consolidated model.
+  var readers = {
+    structured: (raw, page) => structured(raw, page),
+    symbols: (raw, page) => sourceSymbols(raw, page, __, true),
+    rfc: function(raw, page) {
+      var envelope = /^---\r?\n([\s\S]{1,4096}?)\r?\n---\r?\n# [^\r\n]+\r?\n\r?\n/.exec(raw)
+      var source = envelope && /^source: ([^\r\n]+)$/m.exec(envelope[1])
+      if (!source || !/^ingest_source_key: [a-f0-9]{40}$/m.test(envelope[1])) return []
+      return MiniADiscoveryAcquisition.rfcRows(raw.slice(envelope[0].length), source[1]).map(row =>
+        Object.assign(row, { start: row.start + envelope[0].length, end: row.end + envelope[0].length }))
+    }
+  }
+
+  // The fact store is disposable. Rebuild it when its format or owner does not match.
+  function readFacts(ctx, wiki) {
+    var file = new java.io.File(ctx.modelFile)
+    check(String(file.getCanonicalPath()) === ctx.modelFile, "unsafe_state")
+    var empty = { version: 1, extractor: MiniAOntologyFacts.version, wiki: wiki, pages: {} }
+    if (!file.exists()) return empty
+    check(file.isFile() && file.length() <= 67108864, "state_limit")
+    var state
+    try {
+      state = JSON.parse(io.readFileString(ctx.modelFile))
+    } catch (ignore) {
+      return empty
+    }
+    return isMap(state) && state.version === 1 && state.wiki === wiki && isMap(state.pages) &&
+      state.extractor === MiniAOntologyFacts.version ? state : empty
+  }
+
+  function currentFacts(entry, page) {
+    return isMap(entry) && entry.revision === page.revision && entry.pageId === page.pageId && isMap(entry.facts)
+  }
+
+  // Update the structural facts of changed pages. A page that cannot be read keeps the others usable.
+  function refreshFacts(ctx, engine, pin, eligible) {
+    var state = readFacts(ctx, pin.manifest.catalogue.wikiId)
+    var out = { changed: 0, removed: 0, pending: 0, unreadable: 0, facts: 0 }
+    var pages = {}
+    eligible.forEach(function(page) {
+      var entry = state.pages[page.path]
+      if (!currentFacts(entry, page)) {
+        if (out.changed >= maxPages) {
+          out.pending++
+          return
+        }
+        entry = { revision: page.revision, pageId: page.pageId }
+        try {
+          entry.facts = MiniAOntologyFacts.extract(engine._body(pin, page), page, readers)
+        } catch (ignore) {
+          entry.facts = { doc: { t: page.path }, items: [], relations: [], mentions: [], links: [], unreadable: true }
+        }
+        out.changed++
+      }
+      if (entry.facts.unreadable) out.unreadable++
+      out.facts += entry.facts.items.length + entry.facts.relations.length
+      pages[page.path] = entry
+    })
+    out.removed = Object.keys(state.pages).filter(path => !pages[path]).length
+    if (out.changed || out.removed || state.generation !== pin.generation) {
+      state.pages = pages
+      state.generation = pin.generation
+      state.updated = now()
+      check(JSON.stringify(state).length <= 33554432, "state_limit")
+      __miniAWikiMaintenanceJson(ctx.modelFile, state)
+    }
+    return out
+  }
+
+  // Keep one consolidated model. Its key covers every authorized page, claim and decision.
+  var modelCache
+  function consolidated(ctx, data, eligible) {
+    var state = readFacts(ctx, ctx.pin.manifest.catalogue.wikiId)
+    var pages = eligible.filter(page => currentFacts(state.pages[page.path], page))
+    var separate = []
+    ;(data.groups || new Map()).forEach(function(group) {
+      if (group.decision === "separate") separate.push(group.name)
+    })
+    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, separate,
+      pages.map(page => page.path + page.revision)]))
+    if (!modelCache || modelCache.key !== key) {
+      modelCache = { key: key, model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, separate: separate,
+        pages: pages.map(page => ({ path: page.path, facts: state.pages[page.path].facts })) }) }
+    }
+    return { model: modelCache.model, snapshot: key, pending: eligible.length - pages.length }
+  }
+
+  // Read the cited words again from the verified page. The fact store holds offsets only.
+  function modelEvidence(ctx, refs, eligible, data) {
+    var pages = new Map(eligible.map(page => [page.path, page]))
+    return refs.map(function(ref) {
+      var out = Object.assign({}, ref)
+      var page = ref.page && pages.get(ref.page)
+      if (page && ref.end > ref.start) {
+        try {
+          var raw = ctx.wm._retrievalV2._body(ctx.pin, page, ctx.deadline)
+          out.line = raw.slice(0, ref.start).split("\n").length
+          out.quote = raw.slice(ref.start, Math.min(ref.end, ref.start + 400))
+          out.revision = page.revision
+        } catch (ignore) {
+          out.unavailable = true
+        }
+      }
+      return out
+    })
+  }
+
+  // Page one part of the model, or inspect one item with its links and quotes.
+  function browseModel(ctx, data, eligible, p) {
+    var built = consolidated(ctx, data, eligible)
+    var model = built.model
+    var out = { ok: true, snapshot: built.snapshot, pending: built.pending, partial: data.missing > 0 || built.pending > 0 }
+    var view = p.view || "summary"
+    var views = ["classes", "taxonomy", "instances", "relations", "properties", "axioms", "documents", "issues"]
+    if (view === "summary") {
+      out.quality = model.quality
+      out.runs = ctx.settings.runs.slice()
+      out.views = views
+      return out
+    }
+    if (view === "detail") {
+      check(isString(p.id), "invalid_params")
+      var item
+      views.some(function(name) {
+        item = model[name].find(row => row.id === p.id)
+        if (item) out.kind = name
+        return !!item
+      })
+      check(item, "item_missing")
+      out.item = item
+      var links = model.relations.concat(model.taxonomy).filter(r => r.subject.id === p.id || r.object.id === p.id)
+      out.relations = links.slice(0, 100).map(r => ({ id: r.id, subject: r.subject, predicate: r.predicate, object: r.object, status: r.status }))
+      out.more = links.length > 100
+      out.axioms = model.axioms.filter(a => a.subject === p.id || item.key && a.value === item.key).slice(0, 50)
+      out.issues = model.issues.filter(i => (i.items || []).includes(p.id))
+      out.evidence = modelEvidence(ctx, item.refs || [], eligible, data)
+      return out
+    }
+    check(views.includes(view), "invalid_params")
+    var start = isDef(p.offset) ? p.offset : 0
+    var limit = isDef(p.limit) ? p.limit : 100
+    check(Number.isInteger(start) && start >= 0 && Number.isInteger(limit) && limit > 0 && limit <= 500, "invalid_range")
+    var term = isString(p.search) ? p.search.trim().toLowerCase() : ""
+    var rows = model[view].filter(function(row) {
+      if (isDef(p.status) && row.status !== p.status) return false
+      if (isDef(p.predicate) && (row.predicate || row.property || row.name) !== p.predicate) return false
+      if (isDef(p.class) && !(row.classes || []).some(c => c.id === p.class || c.label.toLowerCase() === String(p.class).toLowerCase())) return false
+      if (!term) return true
+      return [row.label, row.name, row.path, row.detail, row.property, row.value, row.predicate, row.subject && row.subject.label, row.object && row.object.label]
+        .concat(row.alternatives || []).some(v => isDef(v) && String(v).toLowerCase().includes(term))
+    })
+    out.total = rows.length
+    out.items = rows.slice(start, start + limit).map(function(row) {
+      var item = Object.assign({}, row, { evidence: (row.refs || []).length })
+      delete item.refs
+      if (item.definitions) item.definitions = item.definitions.slice(0, 1).map(d => d.text)
+      return item
+    })
+    out.more = start + out.items.length < rows.length
+    return out
   }
 
   // Consult already grounded Graph V2 extractions only. A matching quote proves a mention,
@@ -1501,6 +1670,7 @@ var MiniAWikiOntology = (function() {
       check(Object.keys(p).every(k => ["browse", "offset", "limit"].includes(k)), "invalid_params")
       data.options = suggestions(data, index, log).filter(item => !!item.dismissed === (p.browse === "dismissed"))
     }
+    if (ctx.report) data.options = suggestions(data, index, log).filter(item => !item.dismissed)
     if (action !== "curate") return
     return saveEdit(ctx, data, p, log, index)
   }
@@ -2725,6 +2895,38 @@ var MiniAWikiOntology = (function() {
     return result
   }
 
+  // True when the saved projection still describes this exact page revision.
+  function currentEntry(entry, page) {
+    return !!entry && entry.proseVersion === 9 && isArray(entry.prose) && entry.revision === page.revision &&
+      entry.pageId === page.pageId
+  }
+
+  // Count what is left for a person to review. Reading a count never records a decision.
+  function reviewCounts(ctx, data, out) {
+    out.disputed = data.claims.filter(c => c.state === "disputed").length
+    out.suggestions = (data.options || []).length
+
+    // Documented relationships of completed runs that no active merge has copied yet.
+    var catalog = MiniADiscovery.execute(ctx.cfg, "runs", {})
+    if (!catalog.ok || !isArray(catalog.runs) || !catalog.runs.length) return out
+    var merged = new Set()
+    mergeLog(ctx).batches
+                 .filter(b => !b.undone)
+                 .forEach(b => b.claims.forEach(c => merged.add(b.runId + "/" + c.id)))
+    out.mergeCandidates = 0
+    out.mergeRuns = []
+    catalog.runs.slice(0, 8).forEach(function(run) {
+      var source = projection(ctx, run.runId)
+      if (!source.ok || !source.complete || !source.completed) return
+      var count = source.claims.filter(c => c.state === "documented" && !merged.has(run.runId + "/" + c.id)).length
+      if (!count) return
+      out.mergeCandidates += count
+      out.mergeRuns.push({ runId: run.runId, count: count })
+    })
+    if (catalog.runs.length > 8) out.moreRuns = true
+    return out
+  }
+
   // Read a consistent V2 snapshot and never upgrade a legacy reader implicitly.
   function operation(ctx, action, p) {
     var wm = ctx.wm
@@ -2735,7 +2937,7 @@ var MiniAWikiOntology = (function() {
     var selecting = action === "previewSources" || action === "saveSources"
     var selection = { pages: true, runs: settings.runs }
     // Keep page maintenance and investigation grants on the host's existing configuration.
-    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise"].includes(action))) {
+    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "export"].includes(action))) {
       selection = sourceSelection(ctx)
       var sourceRevision = sha256(JSON.stringify(selection))
       if (action === "sources") {
@@ -2781,6 +2983,7 @@ var MiniAWikiOntology = (function() {
     }
     // Bind destructive actions to the exact local projection, including review decisions.
     var reset = action === "delete" || action === "restart"
+    var modelling = action === "model" || action === "export"
     var metadata
     if (reset || action === "status" || action === "query" && p.browse === "index" && !p.offset) {
       metadata = {
@@ -2796,6 +2999,7 @@ var MiniAWikiOntology = (function() {
       check(!metadata.reserved, "investigation_reserved")
       if (action === "delete") {
         java.nio.file.Files.delete(new java.io.File(ctx.file).toPath())
+        java.nio.file.Files.deleteIfExists(new java.io.File(ctx.modelFile).toPath())
         return { ok: true, deleted: true }
       }
       // Build in memory. Only replace the old generation once extraction succeeds.
@@ -2805,7 +3009,7 @@ var MiniAWikiOntology = (function() {
     // Resolve only the page shards for inventory. Check each contributed passage at use.
     var pages = {}
     if (selection.pages) {
-      var inventory = ["query", "status", "reconcile", "answer"].includes(action)
+      var inventory = ["query", "status", "reconcile", "answer", "model", "export"].includes(action)
       pages = inventory ? engine._resolveCatalogue(pin.dir, pin.manifest, __, true).pages : pin.catalog.pages
       check(Object.keys(pages).length === Number(pin.manifest.catalogue.stats.pageCount), "invalid_catalogue")
     }
@@ -2820,12 +3024,27 @@ var MiniAWikiOntology = (function() {
           engine._constraints(page, { applicability: p.applicability }) &&
           engine._active(page, pending, __, ctx.deadline, __, __, pin)) eligible.push(page)
     })
-    if (action === "reconcile" || action === "restart") return refresh(wm, state, ctx.file, engine, pin, eligible)
+    if (action === "reconcile" || action === "restart") {
+      if (action === "restart") java.nio.file.Files.deleteIfExists(new java.io.File(ctx.modelFile).toPath())
+      // Save the structural facts first, so a full claim store cannot block them.
+      var facts = refreshFacts(ctx, engine, pin, eligible)
+      var refreshed = refresh(wm, state, ctx.file, engine, pin, eligible)
+      refreshed.changed = Math.max(refreshed.changed, facts.changed)
+      refreshed.pending = Math.max(refreshed.pending, facts.pending)
+      if (facts.changed || facts.removed) refreshed.writes = 1
+      refreshed.model = facts
+      return refreshed
+    }
     // Fresh and reopened V2 catalogs can enumerate pages differently. Keep snapshots and paging identical.
     eligible.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
     if (action === "advise") return advisorInput(ctx, eligible, p)
     if (action === "curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) return reviewAdvice(ctx, eligible, p)
     data = collect(wm, state, pin, eligible, ctx.deadline)
+    // Without an explicit selection the consolidated model covers every completed public run.
+    if ((modelling || ctx.report) && !io.fileExists(ctx.sourcesFile) && !settings.runs.length) {
+      var available = MiniADiscovery.execute(ctx.cfg, "runs", {})
+      if (available.ok && isArray(available.runs)) settings.runs = available.runs.map(r => r.runId).slice(0, 8)
+    }
     var pageClaims = data.claims.length
     var pagePending = data.missing
     if (isUnDef(p.applicability)) {
@@ -2860,13 +3079,31 @@ var MiniAWikiOntology = (function() {
       ctx.guidePages = new Map()
       eligible.forEach(page => ctx.guidePages.set(page.path, page))
     }
-    var edit = curate(ctx, data, action, p)
+    var edit = curate(ctx, data, modelling ? "query" : action, modelling ? {} : p)
     if (edit) return edit
     if (action === "answer") return answer(ctx, data, p)
     if (!data.snapshot) data.snapshot = sha256(JSON.stringify([pin.generation, data.claims]))
+    if (action === "model") return browseModel(ctx, data, eligible, p)
+    if (action === "export") {
+      check(isUnDef(p.format) || ["turtle", "json"].includes(p.format), "invalid_params")
+      var exported = consolidated(ctx, data, eligible)
+      return { ok: true, format: p.format || "turtle", snapshot: exported.snapshot, partial: data.missing > 0 || exported.pending > 0,
+        data: p.format === "json" ? exported.model : MiniAOntologyModel.turtle(exported.model) }
+    }
     if (action === "status") {
-      return { ok: true, snapshot: data.snapshot, local: metadata, pending: data.missing, claims: data.claims.length,
+      // Pending also counts unsupported pages. Outdated only counts pages that a refresh would update.
+      var unsupported = selection.pages ? eligible.filter(page => currentEntry(state.pages[page.path], page) &&
+        state.pages[page.path].skipped) : []
+      var facts = readFacts(ctx, pin.manifest.catalogue.wikiId)
+      var outdated = selection.pages ? eligible.filter(page => !currentEntry(state.pages[page.path], page) ||
+        !currentFacts(facts.pages[page.path], page)).length : 0
+      var out = { ok: true, snapshot: data.snapshot, local: metadata, pending: data.missing, outdated: outdated,
+        skipped: unsupported.length, claims: data.claims.length,
         documented: data.claims.filter(c => c.state === "documented").length }
+      if (!ctx.report) return out
+      out.skippedPages = unsupported.slice(0, 50).map(page => page.path)
+      out.model = consolidated(ctx, data, eligible).model.quality
+      return reviewCounts(ctx, data, out)
     }
     if (action === "query") {
       var result = browse(data, p)
@@ -2977,11 +3214,17 @@ var MiniAWikiOntology = (function() {
 
   // Never hold the Wiki writer or a retrieval pin during an investigative call.
   function execute(wm, settings, action, p, passageDeadline) {
+    // The Dream report reads the same state as status, with time to count reviewable items.
+    var report = action === "report"
+    if (report) action = "status"
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
     var inventory = action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
-    var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", deadline: now() + (write ? 30000 : inventory ? 5000 : 2000),
+    var whole = action === "model" || action === "export"
+    var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", report: report,
+      deadline: now() + (write || report || whole ? 30000 : inventory ? 5000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
+      modelFile: settings.root + "/.mini-a-wiki-state/ontology-model.json",
       mergeFile: settings.root + "/.mini-a-wiki-state/ontology-merges.json",
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
@@ -3001,6 +3244,7 @@ var MiniAWikiOntology = (function() {
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],
         answer: ["question", "applicability", "reasoning"],
+        model: ["view", "id", "search", "class", "predicate", "status", "offset", "limit"], export: ["format"],
         query: ["version", "id", "subject", "predicate", "object", "domain", "source", "applicability", "offset", "limit", "browse"] }
       check(isArray(fields[action]) && isMap(p) && Object.keys(p).every(k => fields[action].includes(k)), "invalid_params")
       check(isUnDef(p.version) && isUnDef(p.diffToken) || action === "query" && p.browse === "diff" ||

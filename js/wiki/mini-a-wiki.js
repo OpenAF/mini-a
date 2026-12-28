@@ -4664,12 +4664,53 @@ MiniAWikiManager.prototype.ontology = function(action, params) {
   return MiniAWikiOntology.execute(this, settings, action, params || {})
 }
 
+// Repeat the bounded page refresh until nothing is pending. Every pass saves its own
+// progress and releases the writer lock, so a stopped run resumes where it ended.
+MiniAWikiManager.prototype.refreshOntology = function(options) {
+  options = options || {}
+  var seconds = isDef(options.maxSeconds) ? Number(options.maxSeconds) : 600
+  if (!isFinite(seconds) || seconds <= 0 || seconds > 3600) return { ok: false, error: "invalid_budget" }
+  var deadline = now() + seconds * 1000
+  var total = { ok: true, changed: 0, removed: 0, pending: 0, skipped: 0, statements: 0, proseCandidates: 0,
+    writes: 0, modelCalls: 0, passes: 0 }
+
+  while (true) {
+    if (isFunction(options.isCancelled) && options.isCancelled()) {
+      total.stopReason = "cancelled"
+      break
+    }
+    if (total.passes > 0 && now() >= deadline) {
+      total.stopReason = "maxSeconds"
+      break
+    }
+    var pass = this.ontology("reconcile")
+
+    // Fixed storage limits fail the same way again. Report them with the progress already saved.
+    if (!isMap(pass) || pass.ok !== true) {
+      total.ok = false
+      total.error = isMap(pass) && isString(pass.error) ? pass.error : "ontology_unavailable"
+      break
+    }
+    total.passes++
+    ;["changed", "removed", "writes"].forEach(k => total[k] += pass[k])
+    ;["pending", "skipped", "statements", "proseCandidates"].forEach(k => total[k] = pass[k])
+    if (isFunction(options.onProgress)) options.onProgress(clone(total))
+    if (!pass.pending) break
+    if (!pass.changed) {
+      total.stopReason = "no_progress"
+      break
+    }
+  }
+  return total
+}
+
 // A failed optional pass never changes the result of the authoritative source commit.
-MiniAWikiManager.prototype.enrichOntology = function(trigger, result) {
+// Dream finishes the whole refresh. Ingestion keeps a single bounded pass.
+MiniAWikiManager.prototype.enrichOntology = function(trigger, result, options) {
   var settings = this.wikiIntegration()
   if (settings.wikiontology && settings["wikiontology" + trigger]) {
     try {
-      result.ontology = this.ontology("reconcile")
+      result.ontology = trigger === "dream" ? this.refreshOntology(options) : this.ontology("reconcile")
     } catch (e) {
       result.ontology = { ok: false, error: "ontology_unavailable" }
     }

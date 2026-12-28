@@ -264,7 +264,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       var operation = p[5]
       WikiStudio.assert(["answer", "query", "status", "gaps", "review", "investigate", "reconcile", "restart", "delete",
         "mergeCandidates", "mergePreview", "mergeApply", "mergeHistory", "mergeUndo",
-        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending"].includes(operation), 400, "invalid_operation", "Unknown operation")
+        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending", "model", "export"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
       if (operation === "investigate") {
         WikiStudio.assert(body.confirm === true, 400, "confirmation_required", "Confirm the online investigation.")

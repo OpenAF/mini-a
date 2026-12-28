@@ -406,6 +406,57 @@ The following table describes the default `manage` policy.
 
 ## Operational and maintenance modes
 
+### Ontology refresh
+
+`dreamwikimode=ontology` (`dream.ontology` in WikiMan and `utils/wikiOps.yaml`) repeats the
+100-page ontology update until nothing is pending. It stops after 10 minutes by default; set
+`refreshSeconds` (up to 3600) in the operation parameters to change that. Each pass is saved,
+so repeat a partial or cancelled run to continue.
+
+The report counts disputed relationships, suggestions, unsupported pages and documented
+Discovery relationships that were not merged yet. The refresh never accepts proposals, merges
+objects or edits pages, so both Dream write policies allow it. It reads the published search
+index: run `reindex` first after edits made outside Mini-A.
+
+Model proposals need `wikiontologyadvisor=true` plus `proposals: true` in the parameters, or
+`wikiontologyadvisordream=true`. They are cached for review within the advisor budgets.
+The refresh fails with `claim_limit` or `state_limit` when a wiki exceeds the ontology storage
+limits. Repeating it does not help. Progress saved by earlier passes is kept.
+
+With `wikiontologydream=true`, the refresh after `apply`, `auto`, `reindex`, `rebuild` and
+`reorg` uses the same loop.
+
+### Consolidated ontology
+
+`ontology.query` lists relationships page by page. `ontology.model` combines every current
+page, completed public Discovery runs, merged objects and reviewed edits into one model.
+`ontology.reconcile` and `dream.ontology` keep it current. Neither calls a language model for it.
+
+| Part | Where it comes from |
+| --- | --- |
+| Classes | Section headings, table headers, definitions such as "X is a message broker", JSON and OpenAPI schemas, code declarations, and `type` relationships |
+| Taxonomy | Declared `subClassOf`, plus parents implied by compound names (`storage backend` → `backend`) |
+| Instances | Table rows, definition lists, named records, tools, jobs, parameters and symbols, joined across sources |
+| Relations | Ownership, dependencies, schema references, job order, code mentions and page links |
+| Axioms | Declared constraints and allowed values, plus regularities observed in the data |
+| Annotations | Definitions, data types, defaults, alternative names and source offsets |
+| Issues | Conflicting defaults or types, defaults outside the allowed values, cycles and disputed claims |
+
+Each entry has a status. `manual`, `documented` and `structural` entries have direct evidence.
+`candidate` entries have weak evidence. `derived` entries come from other entries and have no
+quotation. Two names join only within one project when owner, class, type and default agree.
+A rejected relationship or a "keep separate" decision also applies to the model.
+
+Read it with `operation=ontology.model`. Set `view` to `classes`, `taxonomy`, `instances`,
+`relations`, `properties`, `axioms`, `documents`, `issues` or `detail` (with `id`). Without a
+`view` it returns quality figures. `operation=ontology.export` writes Turtle using OWL, SKOS and
+PROV, or JSON. The export never states derived parents and regularities as OWL facts.
+
+When no ontology sources are saved, up to eight completed runs are included. A saved selection
+always wins. `wiki.answer` still uses only documented claims, not this model.
+
+### Unattended maintenance
+
 Beyond interactive `/wiki` commands, maintenance work can also run unattended via
 `mini-a dream=true usewiki=true dreamwikimode=<mode>`. Dedicated utility jobs also
 provide batch operations, including `utils/wikiCompact.yaml` for local compaction
@@ -417,6 +468,7 @@ and the [graph/inspection utilities](#utility-ojobs-utils). Built-in console com
 | Rebuild search index | `/wiki reindex` | `reindex` | `dreamwikimode=reindex` | No |
 | Rebuild knowledge graph | `/graph build` (if `usewikigraph`) | `graph` op `build` | `dreamwikimode=graph` | No (Yes if `wikigraphsemantic=true`) |
 | Regenerate index.md pages | — | — | `dreamwikimode=indexes` | No |
+| Refresh the ontology | `/dream wiki ontology` | — | `dreamwikimode=ontology` (requires `wikiontology=true`) | No (Yes with `wikiontologyadvisor=true wikiontologyadvisordream=true`) |
 | Fix lint issues (links, indexes, headings) | `/wiki lint` (report only) | `lint` | `dreamwikimode=repair` | No |
 | Full deterministic pass | — | — | `dreamwikimode=apply` (default) | Yes if `usewikigraph=true` (defaults `wikigraphsemantic=true`; pass `wikigraphsemantic=false` to opt out) — otherwise No |
 | Structural reorg (LLM agent) | — | — | `dreamwikimode=reorg` (requires `dreamwikireorg=true`) | Yes |
@@ -732,7 +784,7 @@ ojob utils/wikiDream.yaml wikiroot=okts/docs dreamwikimode=plan
 
 - **Model**: `mode=` applies a mode preset (default `poweruser`; `mode=none` skips it), resolved exactly as the console does, from `mini-a-modes.yaml` plus `~/.openaf-mini-a_modes.yaml` and `~/.openaf-mini-a/modes.yaml`. An explicit `model=` overrides the preset, and `OAF_MODEL` is the fallback.
 - **Semantic graph**: off unless `semantic=true`. Both jobs always pass an explicit `wikigraphsemantic`, because dream `apply`/`plan` would otherwise enable it implicitly. On hydrate, `semantic` applies to the graph build at ingestion finalization, and `dreamsemantic=` overrides it for a chained `dream=true`.
-- **Dream modes**: `dreamwikimode` defaults to `reorg`, with `dreamwikireorg=true` and `dreamwikiapproval=auto`. `auto`, `plan`, `apply`, `repair`, `reindex`, `graph` and `indexes` are also accepted. `plan` skips compaction.
+- **Dream modes**: `dreamwikimode` defaults to `reorg`, with `dreamwikireorg=true` and `dreamwikiapproval=auto`. `auto`, `plan`, `apply`, `repair`, `reindex`, `graph`, `indexes` and `ontology` are also accepted. `plan` and `ontology` skip compaction.
 - **Backup**: before a mutating dream (`reorg`, `apply`, `repair`, `auto`), the whole wiki, including its hidden index and state folders, is zipped to `<wikiroot>.predream-<timestamp>.zip` beside it. If the backup fails, the dream does not start. Use `backup=false` to skip it.
 - **Defaults**: `usewikigraph=true`, `wikiretrievalv2=true`, `wikitelemetry=true`, and `wikilexical` from `OAF_MINI_A_WIKI_LEXICAL` (otherwise English with ngrams, shingles, query expansion and pseudo-relevance feedback). `wikiretrievalconfig` comes from `OAF_MINI_A_WIKI_RETRIEVAL_CONFIG`. Hydrate also defaults to `ingestmode=auto`, `ingestlayout=source` and `wikimaxprompttokens=200000`.
 - Other `mini-a-ingest` and Mini-A wiki/dream arguments (`ingestinclude`, `dreammaxsteps`, `dreamreport`, ...) pass through. `wikiaccess=rw` and `wikibackend=fs` are enforced. `dryrun=true` previews without writing, backing up or compacting. `compact=false` leaves the serving index as it is.
