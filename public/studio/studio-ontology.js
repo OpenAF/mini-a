@@ -700,6 +700,14 @@ function ontologyView(content, pane) {
           preview()
         }
       })
+      if (result.full) {
+        var evidence = result.relationships <= result.maximum
+        status.textContent = "This merge would bring the wiki-wide ontology to " +
+          (evidence ? result.evidence : result.relationships).toLocaleString() + (evidence ? " evidence records" : " relationships") +
+          ". The limit is " + (evidence ? result.maximumEvidence : result.maximum).toLocaleString() +
+          ". Select fewer objects, or remove a run in Ontology sources."
+        return
+      }
       if (!result.ready) {
         status.textContent = result.count ? "Resolve conflicts or deselect blocked relationships and preview again." : "Nothing new to merge."
         return

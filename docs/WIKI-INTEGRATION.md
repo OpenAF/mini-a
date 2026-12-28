@@ -70,8 +70,8 @@ For a managed Wiki replace the sample JSON with a root-specific value such as
 }
 ```
 
-The integration supports local primary filesystems only. Mounted, archive, remote
-and catalog roots are outside the ontology scope. Set `MINIA_DISCOVERY_PROFILE`
+The integration supports local wiki folders. Archive and remote roots are outside
+the ontology scope. Mounted folders are read-only: see [Use mounted wikis](#use-mounted-wikis). Set `MINIA_DISCOVERY_PROFILE`
 to a reviewed profile file separately if linking runs. Permissions, scope,
 freshness, corrections and source revisions are checked on read. Only link
 sources approved for the full audience of this Wiki, its trusted MCP and any
@@ -154,6 +154,33 @@ Explicit Lucene expressions retain
 the previous selection path. No model or application calls
 occur during the answer operation. The reader targets two seconds, five
 citations and a 16,000-byte response. Time checks are cooperative.
+
+### Use mounted wikis
+
+With `wikimounts` and no `wikiroot`, answers and ontology queries read every
+local mounted folder. The mounts use the `wikiontology` and `wikiunifiedretrieval`
+values given at launch. Set either one on a mount to override it there.
+
+```js
+wm.answer("What does INV12 require?")                    // All mounts
+wm.answer("What does INV12 require?", { wiki: "sales" }) // One mount
+wm.ontology("query", { wiki: "sales", browse: "index" }) // Browse one mount
+```
+
+* Each wiki is asked separately and statements are never joined across them.
+  Paths appear as `@sales/Guide.md`. Matching proofs count as one answer.
+  Different proofs for the same question return `ambiguous`. Choose a `wiki`
+  to see each one.
+* A combined answer has a four-second budget and searches wikis named in the
+  question first. `sources` lists each wiki as answered, `unavailable` or
+  `omitted`. Check it before assuming complete coverage.
+* Browse, detail, paging, model and export views need one `wiki`. Without it
+  they return `wiki_required` and the available names.
+* Refresh and curation still need `wikiroot` set to the wiki being changed.
+* When `wikiroot` is set, answers and queries stay in that primary wiki unless
+  the caller passes `wiki`.
+
+The agent warns at startup when a requested switch has no usable wiki.
 
 ### Compare named wikis in an agent goal
 

@@ -96,6 +96,42 @@ def dependencies(folder, server):
     print("Dependencies, tentative opt-in, historical selection, declaration and manual mapping passed")
 
 
+def linked_copy(folder, server):
+    """Merge a large run that Ontology sources already links. Shared statements count once."""
+    profile = setup(folder, server)
+    root = folder/"wiki"
+    server.names = ["large%d" % n for n in range(22)]
+    server.rows = {name: [dict(subject="%s-item%d" % (name, i), object="target%d" % i) for i in range(100)] for name in server.names}
+    policy = json.loads(profile.read_text())
+    rule = policy["sources"][0]["allow"][0]
+    policy["sources"][0].update(allow=[dict(rule, name=name) for name in server.names], deny=[])
+    policy.update(publish=False, calls=22, seconds=60)
+    profile.write_text(json.dumps(policy))
+    (root/"Notes.md").write_text("# Orders\nInvoice requires Order\n")
+    config = dict(root=str(root), wikiontology=True, runs=["large"])
+    os.environ.update(MINIA_WIKI_INTEGRATION=json.dumps(config), MINIA_DISCOVERY_PROFILE=str(profile))
+    plan = dict(runId="large", all=True)
+    _, _, started, preview = op(root, ["wiki.reindex"], ["ontology.reconcile"],
+        ["discovery.start", dict(runId="large")], ["ontology.mergePreview", plan])
+    assert started["observations"] == 2200, started
+    assert preview["ready"] and preview["count"] == 2200 and preview["relationships"] < 2210, {k: v for k, v in preview.items() if k != "rows"}
+    saved, status, view = op(root, ["ontology.mergeApply", dict(plan, token=preview["token"])],
+        ["ontology.previewSources", dict(pages=True, runs=["large"])], ["ontology.query", dict(browse="index", limit=500)])
+    assert saved["ok"] and saved["count"] == 2200, saved
+    assert status["ok"] and status["runs"][0]["available"] and status["claims"] == preview["relationships"], status
+    assert view["ok"] and any(e.get("merges") for e in view["edges"]), view
+
+    # A second run with different statements really exceeds the limit. The preview says so and saves nothing.
+    server.rows = {name: [dict(row, subject="new-" + row["subject"]) for row in rows] for name, rows in server.rows.items()}
+    plan = dict(runId="other", all=True)
+    before = (root/".mini-a-wiki-state/ontology-merges.json").read_bytes()
+    _, full = op(root, ["discovery.start", dict(runId="other")], ["ontology.mergePreview", plan])
+    assert full["full"] and not full["ready"] and full["relationships"] > full["maximum"] == 4096, full
+    refused, = op(root, ["ontology.mergeApply", dict(plan, token=full["token"])])
+    assert refused.get("error") == "merge_limit" and before == (root/".mini-a-wiki-state/ontology-merges.json").read_bytes(), refused
+    print("Linked run merge, shared counting and the real limit passed")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -103,5 +139,7 @@ if __name__ == "__main__":
             exercise(Path(work).resolve(), server)
             with tempfile.TemporaryDirectory() as other:
                 dependencies(Path(other).resolve(), server)
+            with tempfile.TemporaryDirectory() as large:
+                linked_copy(Path(large).resolve(), server)
         finally:
             server.shutdown()

@@ -408,9 +408,18 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       if (family && !a.wikitarget && !this.discoveryAuthorization) cfg.familySession = function() { return family }
     }
     if (group === "ontology" || id === "wiki.answer") {
-      if (this.args.wikitarget || cfg.__catalog || cfg.backend !== "fs") throw new Error("Requires local primary wiki")
-      var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
-      if (!integration[group === "ontology" ? "wikiontology" : "wikiunifiedretrieval"]) return { ok: false, error: "disabled" }
+      // Mounted wikis can be read. Everything else still needs the primary wiki.
+      var mounted = !!this.args.wikitarget || cfg.__catalog
+      if (mounted && !["wiki.answer", "ontology.query", "ontology.status", "ontology.model", "ontology.export"].includes(id) ||
+          !cfg.__catalog && (cfg.backend || "fs") !== "fs") throw new Error("Requires local primary wiki")
+      if (this.args.wikitarget) {
+        var parent = this.config()
+        ;["wikiontology", "wikiunifiedretrieval"].forEach(function(k) { if (isUnDef(cfg[k])) cfg[k] = parent[k] })
+      }
+      if (!cfg.__catalog) {
+        var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+        if (!integration[group === "ontology" ? "wikiontology" : "wikiunifiedretrieval"]) return { ok: false, error: "disabled" }
+      }
       cfg.skipBootstrap = true
       if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id) || id === "ontology.curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) {
         if (toBoolean(a.wikiontologyadvisor) !== true) return { ok: false, error: "advisor_disabled" }

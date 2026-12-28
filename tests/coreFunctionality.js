@@ -287,6 +287,9 @@
       ow.test.assert(agent.start(merge({}, args)), "verified fixture", "Separate-object startup executes JSON actions")
       ow.test.assert(searches, 1, "Search executes exactly once")
       ow.test.assert(reads, 1, "Read executes exactly once")
+      var wikiStats = agent.getMetrics().wiki
+      ow.test.assert(wikiStats.ops_total, 2, "Read and search each count once")
+      ow.test.assert(wikiStats.ops_errors, 0, "Successful dispatches leave errors at zero")
       var errorRequests = 0
       agent._wikiManager.agenticSearch = function() { throw new Error("fixture-backend-unavailable") }
       agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
@@ -298,6 +301,14 @@
         return {response: errorRequests === 1 ? {action:"wiki",params:{op:"search",query:"fixture"}} : {action:"final",answer:"retrieval failed"},stats:{}}
       }
       ow.test.assert(agent.start(merge({}, args)), "retrieval failed", "Error remains observable on reused session")
+      wikiStats = agent.getMetrics().wiki
+      ow.test.assert(wikiStats.ops_search, 2, "Failed search still counts as a request")
+      ow.test.assert(wikiStats.ops_errors, 1, "Thrown failure counts once")
+
+      errorRequests = 0
+      agent._wikiManager.agenticSearch = function() { return { ok: false, error: "fixture-backend-unavailable" } }
+      ow.test.assert(agent.start(merge({}, args)), "retrieval failed", "Structured failure remains observable")
+      ow.test.assert(agent.getMetrics().wiki.ops_errors, 2, "Formatted structured failure also counts once")
 
     } finally { agent._stopAgentResources(); io.rm(root) }
   }
@@ -322,7 +333,7 @@
               ow.test.assert(path, "fixture.md", "Dispatch preserves wiki path")
               return read(path, opts)
             }
-            agent._wikiManager.graph = function(op, params) {
+            agent._wikiManager._graphOperation = function(op, params) {
               graphCalls++
               ow.test.assert(op, "retrieve", "Graph must execute requested operation instead of stats")
               ow.test.assert(params.query, "fixture", "Dispatch preserves graph query")
@@ -347,6 +358,10 @@
             ow.test.assert(agent.start(merge({}, args)), "verified fixture", "Replay completes for " + shape + ", chatbot=" + chatbot)
             ow.test.assert(reads, 1, "Wiki read executes exactly once")
             ow.test.assert(graphCalls, 1, "Graph retrieval executes exactly once")
+            var wikiStats = agent.getMetrics().wiki
+            ow.test.assert(wikiStats.ops_read, 1, "Wiki read counts in both dispatch modes")
+            ow.test.assert(wikiStats.graph.ops_retrieve, 1, "Graph retrieval counts in both dispatch modes")
+            ow.test.assert(wikiStats.ops_errors, 0, "Successful read creates no error")
           } finally { agent._stopAgentResources() }
         })
       })

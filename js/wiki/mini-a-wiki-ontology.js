@@ -1087,16 +1087,30 @@ var MiniAWikiOntology = (function() {
       }
     })
     var token = sha256(JSON.stringify([revision, p.runId, source.snapshot, rows, incoming]))
-    var ready = !blocked && incoming.length > 0
-    if (action === "mergePreview") return { ok: true, rows: rows, count: incoming.length, ready: ready, token: token }
-    check(ready && token === p.token, "revision_conflict")
     var references = new Set(data.evidence.map(o => o.id))
     incoming.forEach(c => c.evidence.forEach(id => references.add(id)))
-    check(data.claims.length + incoming.length <= maxClaims && references.size <= 8192, "merge_limit")
+    var total = combinedSize(data.claims, incoming)
+    var full = total > maxClaims || references.size > 8192
+    var ready = !blocked && !full && incoming.length > 0
+
+    // Report the size with the preview, before anyone tries to apply it.
+    if (action === "mergePreview") {
+      return { ok: true, rows: rows, count: incoming.length, ready: ready, token: token, full: full,
+        relationships: total, maximum: maxClaims, evidence: references.size, maximumEvidence: 8192 }
+    }
+    check(!full, "merge_limit")
+    check(ready && token === p.token, "revision_conflict")
     var batch = { id: token, recorded: now(), generation: source.generation, runId: p.runId, claims: incoming }
     log.batches.push(batch)
     saveMerges(ctx, log)
     return { ok: true, id: token, count: incoming.length }
+  }
+
+  // A linked run and its merged copy share identifiers. Count each statement once.
+  function combinedSize(rows, added) {
+    var ids = new Set(rows.map(row => row.id))
+    added.forEach(row => ids.add(row.id))
+    return ids.size
   }
 
   // Federate public runs through current Discovery permissions. Never copy a run into the Wiki index.
@@ -1107,7 +1121,7 @@ var MiniAWikiOntology = (function() {
     ctx.settings.runs.forEach(function(runId) {
       check(now() < ctx.deadline, "time_limit")
       var result = projection(ctx, runId)
-      if (!result.ok || data.claims.length + result.claims.length > maxClaims || data.evidence.length + result.evidence.length > 8192) {
+      if (!result.ok || combinedSize(data.claims, result.claims) > maxClaims || combinedSize(data.evidence, result.evidence) > 8192) {
         data.missing++
         if (ctx.sourceReport) ctx.sourceReport.push({ runId: runId, available: false })
         return
@@ -3115,12 +3129,12 @@ var MiniAWikiOntology = (function() {
 
   // Recognize explicit lists of named sources. Never fan an ordinary question out to mounts.
   function comparison(wm, goal) {
-    if (!isString(goal) || goal.length > 1000 || !wm.wikiIntegration().wikiunifiedretrieval) return
+    if (!isString(goal) || goal.length > 1000 || !wm.supportsOntology("answer")) return
     var list = /\b(?:repositories|repository|repos?|wikis?|folders?|mounts?|sources?)\s*:\s*([^\n]+)/i.exec(goal)
     if (!list) return
     var parts = list[1].split(/[.!?](?:\s|$)/)[0].split(/\s*[,;]\s*/)
     if (parts.length < 2 || parts.length > 6) return
-    var targets = wm.resolveWikiSelection("*").targets
+    var targets = wm.resolveWikiSelection("*").targets.filter(t => !t.manager._catalog)
     var mounted = targets.length > 1
     var seen = new Set()
 
@@ -3141,6 +3155,8 @@ var MiniAWikiOntology = (function() {
       if (!matches.length) unmatched++
       requests.push({ label: label, query: match[1] + " " + match[2], topic: match[2], target: matches[0] || targets[0] })
     }
+    // A mounts-only catalog has no primary to infer.
+    if (mounted && unmatched && wm._catalog) return
     // The primary has no public alias. Infer it only by elimination in a complete list.
     if (mounted && unmatched && (unmatched !== 1 || parts.length !== targets.length)) return
 
@@ -3213,22 +3229,26 @@ var MiniAWikiOntology = (function() {
   }
 
   // Never hold the Wiki writer or a retrieval pin during an investigative call.
-  function execute(wm, settings, action, p, passageDeadline) {
+  function execute(wm, settings, action, p, passageDeadline, sharedDeadline) {
     // The Dream report reads the same state as status, with time to count reviewable items.
     var report = action === "report"
     if (report) action = "status"
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
-    var inventory = action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
+    var inventory = action === "status" || action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
     var whole = action === "model" || action === "export"
+    // A merge or source preview reads a complete run, so it needs more time than an answer.
+    var preparing = ["mergeCandidates", "mergePreview", "previewSources"].includes(action)
     var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", report: report,
-      deadline: now() + (write || report || whole ? 30000 : inventory ? 5000 : 2000),
+      deadline: now() + (write || report || whole || preparing ? 30000 : inventory ? 5000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
       modelFile: settings.root + "/.mini-a-wiki-state/ontology-model.json",
       mergeFile: settings.root + "/.mini-a-wiki-state/ontology-merges.json",
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
+    // Several wikis can share the time available for one request.
+    if (isNumber(sharedDeadline)) ctx.deadline = Math.min(ctx.deadline, sharedDeadline)
     if (action === "answer" && isNumber(passageDeadline)) {
       ctx.deadline = Math.min(ctx.deadline, passageDeadline)
       ctx.passagesOnly = true
@@ -3283,5 +3303,148 @@ var MiniAWikiOntology = (function() {
     }
   }
 
-  return { comparison: comparison, execute: execute, extract: extract, graphCandidates: graphCandidates }
+  function byteLength(value) {
+    return af.fromString2Bytes(JSON.stringify(value)).length
+  }
+
+  // Qualify every path from a mount so a citation can be opened as shown.
+  function mountedResult(target, result) {
+    if (!target.mounted || !result.ok) return result
+    var out = Object.assign({}, result, { wiki: target.name })
+    function qualify(path) {
+      return isString(path) && !path.startsWith("@") ? "@" + target.name + "/" + path : path
+    }
+    function row(item) {
+      var next = Object.assign({ wiki: target.name }, item)
+      if (isString(next.page)) next.page = qualify(next.page)
+      if (isMap(next.passage)) next.passage = Object.assign({}, next.passage, { wiki: target.name, page: qualify(next.passage.page) })
+      ;["subject", "object"].forEach(function(end) {
+        if (isMap(next[end]) && isString(next[end].sourceLabel)) {
+          next[end] = Object.assign({}, next[end], { sourceLabel: qualify(next[end].sourceLabel) })
+        }
+      })
+      return next
+    }
+    ;["claims", "citations", "edges", "evidence", "leads"].forEach(function(key) {
+      if (isArray(out[key])) out[key] = out[key].map(row)
+    })
+    return out
+  }
+
+  // Ask each wiki separately. Statements are never joined across independent ontologies.
+  function federate(targets, action, p) {
+    if (targets.length === 1 && !targets[0].mounted) {
+      return execute(targets[0].manager, targets[0].settings, action, p)
+    }
+    // Mounts are read-only, and paging or detail IDs only have meaning inside one wiki.
+    if (!["answer", "query", "status", "model", "export"].includes(action)) return { ok: false, error: "wiki_read_only" }
+    if (targets.length === 1) {
+      return mountedResult(targets[0], execute(targets[0].manager, targets[0].settings, action, p))
+    }
+    if (["model", "export"].includes(action) || action === "query" && ["browse", "id", "offset", "version"].some(k => isDef(p[k]))) {
+      return { ok: false, error: "wiki_required", available: targets.map(t => t.name) }
+    }
+    // Search wikis named in the question first, in case the time runs out.
+    var order = targets.slice()
+    if (action === "answer" && isString(p.question)) {
+      var words = "-" + p.question.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-"
+      var named = targets.filter(t => words.includes("-" + t.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-"))
+      order = named.concat(targets.filter(t => !named.includes(t)))
+    }
+    var deadline = now() + (action === "answer" ? 4000 : 8000)
+    var sources = []
+    var results = []
+    var error
+    order.forEach(function(target) {
+      if (now() >= deadline) {
+        sources.push({ wiki: target.name, status: "omitted", reason: "time_limit" })
+        return
+      }
+      var result = execute(target.manager, target.settings, action, p, __, deadline)
+      if (!result.ok) {
+        error = error || result.error
+        sources.push({ wiki: target.name, status: "unavailable", reason: result.error })
+        return
+      }
+      sources.push({ wiki: target.name, status: result.status || "read" })
+      results.push(mountedResult(target, result))
+    })
+    // Report a failure only when no wiki could be read.
+    if (!results.length) return { ok: false, error: error || "time_limit", sources: sources }
+    var partial = results.length < targets.length || results.some(r => r.partial)
+    if (action === "status") return { ok: true, partial: partial, sources: sources, wikis: results }
+    if (action === "query") return mergeQueries(results, sources, partial, p)
+    return mergeAnswers(results, sources, partial, p.question.trim(), named)
+  }
+
+  // Combine one page of statements. Continue inside a single wiki to read more.
+  function mergeQueries(results, sources, partial, p) {
+    var limit = isDef(p.limit) ? Number(p.limit) : 500
+    var total = results.reduce((sum, r) => sum + r.edges.length, 0)
+    var edges = []
+    // Take turns so the first wiki cannot fill the whole page.
+    for (var row = 0; edges.length < Math.min(limit, total); row++) {
+      results.forEach(function(r) {
+        if (row < r.edges.length && edges.length < limit) edges.push(r.edges[row])
+      })
+    }
+    return { ok: true, partial: partial, sources: sources, edges: edges,
+      more: total > limit || results.some(r => r.more) }
+  }
+
+  // Prefer a proof over excerpts, but withhold it when wikis make different statements.
+  function mergeAnswers(results, sources, partial, question, named) {
+    var decisive = results.filter(r => ["supported", "disputed", "ambiguous"].includes(r.status))
+    function statement(result) {
+      return result.status + JSON.stringify(result.claims.map(c => [c.subject.value, c.predicate, c.object.value]).sort())
+    }
+    var out
+    if (decisive.length) {
+      var agreed = decisive.every(r => statement(r) === statement(decisive[0]))
+      out = agreed ? Object.assign({}, decisive[0]) :
+        { ok: true, status: "ambiguous", answer: "unknown", claims: [], citations: [], routes: ["ontology"], gaps: ["ambiguous"] }
+    } else {
+      var terms = Array.from(new Set((question.toLowerCase().match(/[a-z0-9_-]{4,}/g) || [])
+                                     .filter(t => !/^(?:show|what|which|when|where|does|with|from|this|that|between)$/.test(t))))
+      var names = named.map(t => t.name)
+      var rows = []
+      results.forEach(function(result) {
+        result.citations.forEach(function(citation, rank) {
+          if (!isString(citation.excerpt)) return
+          var text = (citation.page + " " + citation.excerpt).toLowerCase()
+          var score = terms.filter(term => text.includes(term)).length
+          if (score) rows.push({ citation: citation, rank: rank, score: score + (names.includes(citation.wiki) ? terms.length + 1 : 0) })
+        })
+      })
+      rows.sort((a, b) => b.score - a.score || a.rank - b.rank)
+      var routes = new Set()
+      results.forEach(r => r.routes.forEach(route => routes.add(route)))
+      out = { ok: true, status: "unknown", answer: "unknown", claims: [], citations: rows.slice(0, 5).map(r => r.citation),
+        routes: Array.from(routes), gaps: [] }
+      var leads = []
+      results.forEach(r => leads = leads.concat(r.leads || []))
+      if (leads.length) out.leads = leads.slice(0, 3)
+      // Quote only when a source wiki considered its own passages suitable as an answer.
+      if (out.citations.length && results.some(r => r.status === "excerpts")) out.status = "excerpts"
+    }
+    out.partial = partial
+    out.sources = sources
+    delete out.wiki
+    // Keep the response limit of a single wiki, dropping the weakest evidence first.
+    if (byteLength(out) > 15000) delete out.leads
+    if (!out.claims.length) while (out.citations.length && byteLength(out) > 15000) out.citations.pop()
+    if (out.status === "excerpts") {
+      var quotes = answerQuotes(question, out.citations)
+      if (quotes.length) out.answer = quotes.join("\n")
+      else out.status = "unknown"
+    }
+    if (out.status === "unknown" && !out.gaps.length) out.gaps.push("unknown")
+    if (byteLength(out) > 16000) {
+      return { ok: true, status: "unknown", answer: "unknown", partial: true, claims: [], citations: [], routes: [],
+        gaps: ["limit"], sources: sources }
+    }
+    return out
+  }
+
+  return { comparison: comparison, execute: execute, extract: extract, federate: federate, graphCandidates: graphCandidates }
 })()

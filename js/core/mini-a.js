@@ -136,6 +136,7 @@ var MiniA = function() {
   this._memoryScope = "both"
   this._memoryConfig = { enabled: true, maxPerSection: 80, maxTotalEntries: 500, compactEvery: 8, dedup: true }
   this._memorychName = __
+  this._wikiUsage = new MiniAWikiUsage()
   this._wikiManager = __
   this._metricschName = __
   this._metricschCollecting = false
@@ -348,26 +349,6 @@ var MiniA = function() {
     memory_persist_deferred: $atomic(0, "long"),
     memory_persist_flushes: $atomic(0, "long"),
     tool_args_prevalidation_failures: $atomic(0, "long"),
-    wiki_ops_list: $atomic(0, "long"),
-    wiki_ops_read: $atomic(0, "long"),
-    wiki_ops_search: $atomic(0, "long"),
-    wiki_ops_write: $atomic(0, "long"),
-    wiki_ops_delete: $atomic(0, "long"),
-    wiki_ops_lint: $atomic(0, "long"),
-    wiki_ops_errors: $atomic(0, "long"),
-    graph_ops_build: $atomic(0, "long"),
-    graph_ops_query: $atomic(0, "long"),
-    graph_ops_neighbors: $atomic(0, "long"),
-    graph_ops_path: $atomic(0, "long"),
-    graph_ops_communities: $atomic(0, "long"),
-    graph_ops_surprise: $atomic(0, "long"),
-    graph_ops_stats: $atomic(0, "long"),
-    graph_ops_export: $atomic(0, "long"),
-    graph_ops_falkor: $atomic(0, "long"),
-    graph_ops_retrieve: $atomic(0, "long"),
-    graph_ops_answer: $atomic(0, "long"),
-    graph_ops_cross: $atomic(0, "long"),
-    graph_ops_errors: $atomic(0, "long"),
     llm_cache_creation_tokens: $atomic(0, "long"),
     llm_cache_read_tokens: $atomic(0, "long"),
     llm_cached_tokens: $atomic(0, "long"),
@@ -3274,6 +3255,8 @@ MiniA.prototype.getMetrics = function() {
     var memorySnapshot = this._getMemoryMetricsSnapshot()
     var decisionMetrics = this._decisionMetrics || {}
     var embeddingMetrics = typeof MiniAEmbeddings !== "undefined" ? MiniAEmbeddings.metrics() : {}
+    var wikiMetrics = this._wikiUsage.wikiSnapshot(isObject(this._wikiManager))
+    var wikiConfig = wikiMetrics.enabled ? this._wikiManager._config : __
 
     return {
         hitl: this._hitl ? clone(this._hitl.metrics) : __,
@@ -3560,32 +3543,10 @@ MiniA.prototype.getMetrics = function() {
             files_deleted_by_period: global.__mini_a_metrics.history_files_deleted_by_period.get(),
             files_deleted_by_count: global.__mini_a_metrics.history_files_deleted_by_count.get()
         },
-        wiki: {
-            enabled: isObject(this._wikiManager),
-            ops_list: global.__mini_a_metrics.wiki_ops_list.get(),
-            ops_read: global.__mini_a_metrics.wiki_ops_read.get(),
-            ops_search: global.__mini_a_metrics.wiki_ops_search.get(),
-            ops_write: global.__mini_a_metrics.wiki_ops_write.get(),
-            ops_delete: global.__mini_a_metrics.wiki_ops_delete.get(),
-            ops_lint: global.__mini_a_metrics.wiki_ops_lint.get(),
-            ops_errors: global.__mini_a_metrics.wiki_ops_errors.get(),
-            ops_total: global.__mini_a_metrics.wiki_ops_list.get() + global.__mini_a_metrics.wiki_ops_read.get() + global.__mini_a_metrics.wiki_ops_search.get() + global.__mini_a_metrics.wiki_ops_write.get() + global.__mini_a_metrics.wiki_ops_delete.get() + global.__mini_a_metrics.wiki_ops_lint.get()
-        },
-        graph: {
-            enabled: isObject(this._wikiManager) && isFunction(this._wikiManager.graph),
-            ops_build: global.__mini_a_metrics.graph_ops_build.get(),
-            ops_query: global.__mini_a_metrics.graph_ops_query.get(),
-            ops_neighbors: global.__mini_a_metrics.graph_ops_neighbors.get(),
-            ops_path: global.__mini_a_metrics.graph_ops_path.get(),
-            ops_communities: global.__mini_a_metrics.graph_ops_communities.get(),
-            ops_surprise: global.__mini_a_metrics.graph_ops_surprise.get(),
-            ops_stats: global.__mini_a_metrics.graph_ops_stats.get(),
-            ops_export: global.__mini_a_metrics.graph_ops_export.get(),
-            ops_falkor: global.__mini_a_metrics.graph_ops_falkor.get(),
-            ops_retrieve: global.__mini_a_metrics.graph_ops_retrieve.get(),
-            ops_answer: global.__mini_a_metrics.graph_ops_answer.get(),
-            ops_errors: global.__mini_a_metrics.graph_ops_errors.get()
-        }
+        wiki: wikiMetrics,
+        graph: merge({}, wikiMetrics.graph, {
+            enabled: isObject(wikiConfig) && toBoolean(wikiConfig.usegraph) === true
+        })
     }
 }
 
@@ -10362,6 +10323,7 @@ MiniA.prototype._adoptStartupWiki = function(args) {
   } catch(refreshError) { this._closeStartupEntry(entry); return false }
   entry.adopted = true
   this._wikiManager = entry.wiki
+  if (entry.wiki) entry.wiki._setUsage(this._wikiUsage)
   this._skillWikiManager = entry.skillWiki
   this._wikiLintStaleDays = args.wikilintstaleddays
   entry.messages.forEach(function(message) { this.fnI(message.level, message.message) }.bind(this))
@@ -10596,8 +10558,10 @@ MiniA.prototype._initWiki = function(args, prepareOnly, report) {
     var manager = __miniAWikiCreatePrimary(cfg, function(level, msg) {
       report(level || "info", "[wiki] " + msg)
     }.bind(this))
+    manager.integrationWarnings().forEach(function(message) { report("warn", "[wiki] " + message) })
     if (prepareOnly) return manager
     this._wikiManager = manager
+    manager._setUsage(this._wikiUsage)
     this._wikiLintStaleDays = isNumber(args.wikilintstaleddays) ? args.wikilintstaleddays : 90
     report("info", `📖 [wiki] enabled (backend=${this._wikiManager._backendType}, access=${this._wikiManager._access})`)
   } catch(e) {
@@ -23707,7 +23671,8 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       var stepContext = cachedHookContextBlock
       // Only the first ordinary turn needs the bounded, untrusted evidence packet.
       if (step === 0 && this._wikiManager && isFunction(this._wikiManager.answer) &&
-          (toBoolean(args.wikiunifiedretrieval) === true || getEnv("MINIA_WIKI_INTEGRATION"))) {
+          (toBoolean(args.wikiunifiedretrieval) === true || getEnv("MINIA_WIKI_INTEGRATION")) &&
+          (!isFunction(this._wikiManager.supportsOntology) || this._wikiManager.supportsOntology("answer"))) {
         try {
           var grounded = isFunction(this._wikiManager.agentAnswer) ? this._wikiManager.agentAnswer(args.goal) : this._wikiManager.answer(args.goal)
           // Session capture is a separate, local opt-in. The broker accepts exact allowed topics only.
@@ -25384,10 +25349,16 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             section   : isString(wkParams.section)    ? wkParams.section    : __
           }
           this._trace("wiki_call", { op: wkOp, params: wkParams })
+          this._wikiUsage.start("wiki", wkOp)
+          var wkFailed = false
           try {
+            // Detect structured failures before serializing the result for the model.
+            var wkFormat = function(value) {
+              wkFailed = MiniAWikiUsage.failed(value)
+              return af.toTOON(value)
+            }
             var wkResult
             if (wkOp === "list") {
-              global.__mini_a_metrics.wiki_ops_list.inc()
               var wkListOpts = {
                 withMeta: wkParams.withMeta === true || wkParams.withMeta === "true",
                 limit: isNumber(wkParams.limit) ? wkParams.limit : 1000,
@@ -25395,58 +25366,47 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
               }
               var wkPages = this._wikiManager.list(wkPath, wkListOpts)
               if (wkListOpts.withMeta) {
-                wkResult = "Wiki pages with metadata (" + wkPages.length + "):\n" + af.toTOON(wkPages)
+                wkResult = "Wiki pages with metadata (" + wkPages.length + "):\n" + wkFormat(wkPages)
               } else {
                 wkResult = "Wiki pages (" + wkPages.length + "):\n" + wkPages.join("\n")
               }
             } else if (wkOp === "tree") {
-              global.__mini_a_metrics.wiki_ops_list.inc()
-              wkResult = af.toTOON(this._wikiManager.tree(wkPath, isNumber(wkParams.depth) ? wkParams.depth : 3))
+              wkResult = wkFormat(this._wikiManager.tree(wkPath, isNumber(wkParams.depth) ? wkParams.depth : 3))
             } else if (wkOp === "browse") {
-              global.__mini_a_metrics.wiki_ops_list.inc()
-              wkResult = af.toTOON(this._wikiManager.browse(wkPath))
+              wkResult = wkFormat(this._wikiManager.browse(wkPath))
             } else if (wkOp === "open") {
-              global.__mini_a_metrics.wiki_ops_read.inc()
-              wkResult = wkPath.length === 0 ? "[ERROR] wiki open requires 'path'" : af.toTOON(this._wikiManager.open(wkPath, { maxHeadings: wkParams.maxHeadings }))
+              wkResult = wkPath.length === 0 ? "[ERROR] wiki open requires 'path'" : wkFormat(this._wikiManager.open(wkPath, { maxHeadings: wkParams.maxHeadings }))
             } else if (wkOp === "navigate") {
-              global.__mini_a_metrics.wiki_ops_list.inc()
-              wkResult = wkPath.length === 0 ? "[ERROR] wiki navigate requires 'path'" : af.toTOON(this._wikiManager.navigate(wkPath, { section: wkParams.section }))
+              wkResult = wkPath.length === 0 ? "[ERROR] wiki navigate requires 'path'" : wkFormat(this._wikiManager.navigate(wkPath, { section: wkParams.section }))
             } else if (wkOp === "read") {
-              global.__mini_a_metrics.wiki_ops_read.inc()
               if (wkPath.length === 0) {
                 wkResult = "[ERROR] wiki read requires 'path'"
               } else {
                 var wkPage = this._wikiManager.agenticRead(wkPath, merge({}, wkReadOpts, { maxChars: wkParams.maxChars }))
                 this._captureContextToolResult("wiki", wkParams, wkPage)
-                wkResult = isObject(wkPage) ? af.toTOON(wkPage) : "[ERROR] Page not found: " + wkPath
+                wkResult = isObject(wkPage) ? wkFormat(wkPage) : "[ERROR] Page not found: " + wkPath
               }
             } else if (wkOp === "grep") {
-              global.__mini_a_metrics.wiki_ops_search.inc()
-              wkResult = wkPath.length === 0 || !isString(wkParams.pattern) ? "[ERROR] wiki grep requires 'path' and 'pattern'" : af.toTOON(this._wikiManager.grep(wkPath, wkParams.pattern, wkSearchOpts))
+              wkResult = wkPath.length === 0 || !isString(wkParams.pattern) ? "[ERROR] wiki grep requires 'path' and 'pattern'" : wkFormat(this._wikiManager.grep(wkPath, wkParams.pattern, wkSearchOpts))
             } else if (wkOp === "related") {
-              global.__mini_a_metrics.wiki_ops_search.inc()
-              wkResult = wkPath.length === 0 ? "[ERROR] wiki related requires 'path'" : af.toTOON(this._wikiManager.related(wkPath, { limit: wkParams.limit }))
+              wkResult = wkPath.length === 0 ? "[ERROR] wiki related requires 'path'" : wkFormat(this._wikiManager.related(wkPath, { limit: wkParams.limit }))
             } else if (wkOp === "retrieve") {
-              global.__mini_a_metrics.wiki_ops_search.inc()
-              wkResult = wkQuery.length === 0 ? "[ERROR] wiki retrieve requires 'query'" : isDef(wkParams.applicability) && !this._wikiManager.supportsRetrievalV2(wkParams) ? af.toTOON({ok:false,error:"applicability-requires-v2"}) : af.toTOON(this._wikiManager.retrieve(wkQuery, { wiki: wkParams.wiki, applicability: wkParams.applicability, maxQueries: wkParams.maxQueries, maxMillis: wkParams.maxMillis, maxCandidates: wkParams.maxCandidates, maxInspected: wkParams.maxInspected, maxGraphExpansion: wkParams.maxGraphExpansion, maxGraphEdges: wkParams.maxGraphEdges, maxBytes: wkParams.maxBytes, expandGraph: wkParams.expandGraph }))
+              wkResult = wkQuery.length === 0 ? "[ERROR] wiki retrieve requires 'query'" : isDef(wkParams.applicability) && !this._wikiManager.supportsRetrievalV2(wkParams) ? wkFormat({ok:false,error:"applicability-requires-v2"}) : wkFormat(this._wikiManager.retrieve(wkQuery, { wiki: wkParams.wiki, applicability: wkParams.applicability, maxQueries: wkParams.maxQueries, maxMillis: wkParams.maxMillis, maxCandidates: wkParams.maxCandidates, maxInspected: wkParams.maxInspected, maxGraphExpansion: wkParams.maxGraphExpansion, maxGraphEdges: wkParams.maxGraphEdges, maxBytes: wkParams.maxBytes, expandGraph: wkParams.expandGraph }))
             } else if (wkOp === "search") {
-              global.__mini_a_metrics.wiki_ops_search.inc()
               if (wkQuery.length === 0) {
                 wkResult = "[ERROR] wiki search requires 'query'"
               } else {
                 var wkHits = isDef(wkParams.applicability) && !this._wikiManager.supportsRetrievalV2(wkParams) ? { ok:false, error:"applicability-requires-v2" } : this._wikiManager.agenticSearch(wkQuery, wkSearchOpts)
-                wkResult = isArray(wkHits.results) && wkHits.results.length === 0 && wkHits.ok !== false && wkHits.outcome !== "partial" ? "No results for: " + wkQuery : af.toTOON(this._wikiManager.presentSearch(wkHits))
+                wkResult = isArray(wkHits.results) && wkHits.results.length === 0 && wkHits.ok !== false && wkHits.outcome !== "partial" ? "No results for: " + wkQuery : wkFormat(this._wikiManager.presentSearch(wkHits))
 
               }
             } else if (wkOp === "backlinks") {
-              global.__mini_a_metrics.wiki_ops_search.inc()
               if (wkPath.length === 0) {
                 wkResult = "[ERROR] wiki backlinks requires 'path'"
               } else {
-                wkResult = af.toTOON(this._wikiManager.backlinks(wkPath))
+                wkResult = wkFormat(this._wikiManager.backlinks(wkPath))
               }
             } else if (wkOp === "lint") {
-              global.__mini_a_metrics.wiki_ops_lint.inc()
               var wkLint = this._wikiManager.lint(this._memoryManager, { staleDays: this._wikiLintStaleDays })
               var wkLintLimit = isNumber(wkParams.limit) && wkParams.limit > 0
                 ? Math.floor(wkParams.limit)
@@ -25461,10 +25421,10 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 return wkLintPage.length === 0 || String(issue.page || "") === wkLintPage
               })
               if (wkLintLimit > 0) {
-                wkResult = af.toTOON({ summary: wkLint.summary, issues: wkFilteredIssues.slice(0, wkLintLimit), shown: Math.min(wkLintLimit, wkFilteredIssues.length), total: wkFilteredIssues.length, next: wkFilteredIssues.length > wkLintLimit ? "Refine severity, types, or page to inspect more issues." : __ })
-              } else wkResult = af.toTOON(wkLint)
+                wkResult = wkFormat({ summary: wkLint.summary, issues: wkFilteredIssues.slice(0, wkLintLimit), shown: Math.min(wkLintLimit, wkFilteredIssues.length), total: wkFilteredIssues.length, next: wkFilteredIssues.length > wkLintLimit ? "Refine severity, types, or page to inspect more issues." : __ })
+              } else wkResult = wkFormat(wkLint)
             } else if (wkOp === "write") {
-              global.__mini_a_metrics.wiki_ops_write.inc()
+
               var wikiPolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wikiPolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki write denied by policy: " + wikiPolicy.reason
@@ -25481,7 +25441,6 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 wkResult = isObject(wkWrite) && wkWrite.ok ? "Wrote " + wkPath : "[ERROR] " + (isObject(wkWrite) ? wkWrite.error : "write failed")
               }
             } else if (wkOp === "move") {
-              global.__mini_a_metrics.wiki_ops_write.inc()
               var wkTo = isString(wkParams.to) ? wkParams.to.trim() : ""
               var wkMovePolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wkMovePolicy.decision !== "allow") {
@@ -25492,10 +25451,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 wkResult = "[ERROR] wiki move requires 'path' and 'to'"
               } else {
                 var wkMove = this._wikiManager.move(wkPath, wkTo, { leaveRedirect: wkParams.leaveRedirect === true || wkParams.redirect === true, overwrite: wkParams.overwrite === true })
-                wkResult = isObject(wkMove) && wkMove.ok ? af.toTOON(wkMove) : "[ERROR] " + (isObject(wkMove) ? wkMove.error : "move failed")
+                wkResult = isObject(wkMove) && wkMove.ok ? wkFormat(wkMove) : "[ERROR] " + (isObject(wkMove) ? wkMove.error : "move failed")
               }
             } else if (wkOp === "delete") {
-              global.__mini_a_metrics.wiki_ops_delete.inc()
               var wkDeletePolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wkDeletePolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki delete denied by policy: " + wkDeletePolicy.reason
@@ -25508,20 +25466,18 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 wkResult = isObject(wkDelete) && wkDelete.ok ? "Deleted " + wkPath : "[ERROR] " + (isObject(wkDelete) ? wkDelete.error : "delete failed")
               }
             } else if (wkOp === "init") {
-              global.__mini_a_metrics.wiki_ops_write.inc()
               var wkInitPolicy = this._reviewWiki(wkPath, wkOp, wkParams)
               if (wkInitPolicy.decision !== "allow") {
                 wkResult = "[ERROR] Wiki init denied by policy: " + wkInitPolicy.reason
               } else if (args.wikiaccess !== "rw") {
                 wkResult = "[ERROR] wiki init requires wikiaccess=rw"
               } else {
-                wkResult = af.toTOON(this._wikiManager.init(wkPath))
+                wkResult = wkFormat(this._wikiManager.init(wkPath))
               }
             } else if (wkOp === "context") {
-              global.__mini_a_metrics.wiki_ops_list.inc()
-              wkResult = af.toTOON(this._wikiManager.context({ wiki: wkParams.wiki, path: wkPath }))
+              wkResult = wkFormat(this._wikiManager.context({ wiki: wkParams.wiki, path: wkPath }))
             } else if (wkOp === "mounts") {
-              wkResult = af.toTOON(this._wikiManager.mounts())
+              wkResult = wkFormat(this._wikiManager.mounts())
             } else if (wkOp === "attach") {
               if (args.wikiaccess !== "rw" && isString(wkParams.name)) {
                 // attach is allowed even on ro agents so they can browse mounts
@@ -25538,30 +25494,32 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
                 if (isString(wkParams.accessKey))   wkMountCfg.accessKey   = wkParams.accessKey
                 if (isString(wkParams.secret))      wkMountCfg.secret      = wkParams.secret
                 if (isString(wkParams.region))      wkMountCfg.region      = wkParams.region
-                wkResult = af.toTOON(this._wikiManager.attach(wkMountName, wkMountCfg))
+                wkResult = wkFormat(this._wikiManager.attach(wkMountName, wkMountCfg))
               }
             } else if (wkOp === "detach") {
               var wkDetachName = isString(wkParams.name) ? wkParams.name.trim() : wkPath
               if (wkDetachName.length === 0) {
                 wkResult = "[ERROR] wiki detach requires 'name'"
               } else {
-                wkResult = af.toTOON(this._wikiManager.detach(wkDetachName))
+                wkResult = wkFormat(this._wikiManager.detach(wkDetachName))
               }
             } else if (wkOp === "reindex") {
-              global.__mini_a_metrics.wiki_ops_write.inc()
               var wkReindexPolicy = this._reviewWiki("reindex", wkOp, wkParams)
-              wkResult = wkReindexPolicy.decision !== "allow" ? "[ERROR] Wiki reindex denied by policy: " + wkReindexPolicy.reason : af.toTOON(this._wikiManager.reindex())
+              wkResult = wkReindexPolicy.decision !== "allow" ? "[ERROR] Wiki reindex denied by policy: " + wkReindexPolicy.reason : wkFormat(this._wikiManager.reindex())
             } else {
               wkResult = "[ERROR] Unknown wiki op: " + wkOp + ". Use retrieve, search, open, navigate, read, grep, related, context, list, tree, browse, backlinks, lint, mounts, attach, detach" + (args.wikiaccess === "rw" ? ", write, move, delete, init, reindex" : "")
             }
-            if (isString(wkResult) && wkResult.indexOf("[ERROR]") === 0) global.__mini_a_metrics.wiki_ops_errors.inc()
-            this._trace("wiki_result", { op: wkOp, params: wkParams, result: wkResult, error: isString(wkResult) && wkResult.indexOf("[ERROR]") === 0 })
+            wkFailed = wkFailed || MiniAWikiUsage.failed(wkResult)
+            this._trace("wiki_result", { op: wkOp, params: wkParams, result: wkResult, error: wkFailed })
             runtime.context.push(`[OBS ${stepLabel}] (wiki/${wkOp}) ${wkResult}`)
           } catch(wkErr) {
-            global.__mini_a_metrics.wiki_ops_errors.inc()
+            wkFailed = true
+
             var wkError = __miniAErrMsg(wkErr)
             this._trace("wiki_result", { op: wkOp, params: wkParams, result: wkError, error: true })
             runtime.context.push(`[OBS ${stepLabel}] (wiki/${wkOp}) [ERROR] ${wkError}`)
+          } finally {
+            if (wkFailed) this._wikiUsage.increment("wiki", "ops_errors")
           }
           runtime.consecutiveThoughts = 0
           runtime.stepsWithoutAction = 0
@@ -25576,23 +25534,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           var gParams = isMap(currentMsg.params) ? currentMsg.params : {}
           var gOp = isString(gParams.op) ? gParams.op.trim().toLowerCase() : "stats"
           try {
-            if (gOp === "build") global.__mini_a_metrics.graph_ops_build.inc()
-            else if (gOp === "query") global.__mini_a_metrics.graph_ops_query.inc()
-            else if (gOp === "neighbors") global.__mini_a_metrics.graph_ops_neighbors.inc()
-            else if (gOp === "path") global.__mini_a_metrics.graph_ops_path.inc()
-            else if (gOp === "communities") global.__mini_a_metrics.graph_ops_communities.inc()
-            else if (gOp === "surprise") global.__mini_a_metrics.graph_ops_surprise.inc()
-            else if (gOp === "stats") global.__mini_a_metrics.graph_ops_stats.inc()
-            else if (gOp === "export") global.__mini_a_metrics.graph_ops_export.inc()
-            else if (gOp === "falkor") global.__mini_a_metrics.graph_ops_falkor.inc()
-            else if (gOp === "retrieve") global.__mini_a_metrics.graph_ops_retrieve.inc()
-            else if (gOp === "answer") global.__mini_a_metrics.graph_ops_answer.inc()
-            else if (gOp === "cross") global.__mini_a_metrics.graph_ops_cross.inc()
             var gResult = this._wikiManager.graph(gOp, gParams)
             runtime.context.push(`[OBS ${stepLabel}] (graph/${gOp}) ${af.toTOON(gResult)}`)
-            if (isString(gResult) && gResult.indexOf("[ERROR]") === 0) global.__mini_a_metrics.graph_ops_errors.inc()
           } catch(gErr) {
-            global.__mini_a_metrics.graph_ops_errors.inc()
             runtime.context.push(`[OBS ${stepLabel}] (graph/${gOp}) [ERROR] ${__miniAErrMsg(gErr)}`)
           }
           runtime.consecutiveThoughts = 0
@@ -26257,48 +26201,55 @@ MiniA.prototype._runChatbotMode = function(options) {
               section   : isString(cbWkParams.section)    ? cbWkParams.section    : __
             }
             this._trace("wiki_call", { op: cbWkOp, params: cbWkParams, source: "chatbot" })
+            this._wikiUsage.start("wiki", cbWkOp)
+            var cbWkFailed = false
             try {
+              // Detect structured failures before serializing the result for the model.
+              var cbWkFormat = function(value) {
+                cbWkFailed = MiniAWikiUsage.failed(value)
+                return af.toTOON(value)
+              }
               var cbWkResult
               if (cbWkOp === "list") {
                 var cbWkPages = this._wikiManager.list(cbWkPath)
                 cbWkResult = "Wiki pages (" + cbWkPages.length + "):\n" + cbWkPages.join("\n")
               } else if (cbWkOp === "context") {
-                cbWkResult = af.toTOON(this._wikiManager.context({ wiki: cbWkParams.wiki, path: cbWkPath }))
+                cbWkResult = cbWkFormat(this._wikiManager.context({ wiki: cbWkParams.wiki, path: cbWkPath }))
               } else if (cbWkOp === "mounts") {
-                cbWkResult = af.toTOON(this._wikiManager.mounts())
+                cbWkResult = cbWkFormat(this._wikiManager.mounts())
               } else if (cbWkOp === "tree") {
-                cbWkResult = af.toTOON(this._wikiManager.tree(cbWkPath, isNumber(cbWkParams.depth) ? cbWkParams.depth : 3))
+                cbWkResult = cbWkFormat(this._wikiManager.tree(cbWkPath, isNumber(cbWkParams.depth) ? cbWkParams.depth : 3))
               } else if (cbWkOp === "browse") {
-                cbWkResult = af.toTOON(this._wikiManager.browse(cbWkPath))
+                cbWkResult = cbWkFormat(this._wikiManager.browse(cbWkPath))
               } else if (cbWkOp === "open") {
-                cbWkResult = cbWkPath.length === 0 ? "[ERROR] wiki open requires 'path'" : af.toTOON(this._wikiManager.open(cbWkPath, { maxHeadings: cbWkParams.maxHeadings }))
+                cbWkResult = cbWkPath.length === 0 ? "[ERROR] wiki open requires 'path'" : cbWkFormat(this._wikiManager.open(cbWkPath, { maxHeadings: cbWkParams.maxHeadings }))
               } else if (cbWkOp === "navigate") {
-                cbWkResult = cbWkPath.length === 0 ? "[ERROR] wiki navigate requires 'path'" : af.toTOON(this._wikiManager.navigate(cbWkPath, { section: cbWkParams.section }))
+                cbWkResult = cbWkPath.length === 0 ? "[ERROR] wiki navigate requires 'path'" : cbWkFormat(this._wikiManager.navigate(cbWkPath, { section: cbWkParams.section }))
               } else if (cbWkOp === "read") {
                 if (cbWkPath.length === 0) { cbWkResult = "[ERROR] wiki read requires 'path'" }
                 else {
                   var cbWkPage = this._wikiManager.agenticRead(cbWkPath, merge({}, cbWkReadOpts, { maxChars: cbWkParams.maxChars }))
                   this._captureContextToolResult("wiki", cbWkParams, cbWkPage)
-                  cbWkResult = isObject(cbWkPage) ? af.toTOON(cbWkPage) : "[ERROR] Page not found: " + cbWkPath
+                  cbWkResult = isObject(cbWkPage) ? cbWkFormat(cbWkPage) : "[ERROR] Page not found: " + cbWkPath
                 }
               } else if (cbWkOp === "grep") {
-                cbWkResult = cbWkPath.length === 0 || !isString(cbWkParams.pattern) ? "[ERROR] wiki grep requires 'path' and 'pattern'" : af.toTOON(this._wikiManager.grep(cbWkPath, cbWkParams.pattern, cbWkSearchOpts))
+                cbWkResult = cbWkPath.length === 0 || !isString(cbWkParams.pattern) ? "[ERROR] wiki grep requires 'path' and 'pattern'" : cbWkFormat(this._wikiManager.grep(cbWkPath, cbWkParams.pattern, cbWkSearchOpts))
               } else if (cbWkOp === "related") {
-                cbWkResult = cbWkPath.length === 0 ? "[ERROR] wiki related requires 'path'" : af.toTOON(this._wikiManager.related(cbWkPath, { limit: cbWkParams.limit }))
+                cbWkResult = cbWkPath.length === 0 ? "[ERROR] wiki related requires 'path'" : cbWkFormat(this._wikiManager.related(cbWkPath, { limit: cbWkParams.limit }))
               } else if (cbWkOp === "retrieve") {
-                cbWkResult = cbWkQuery.length === 0 ? "[ERROR] wiki retrieve requires 'query'" : isDef(cbWkParams.applicability) && !this._wikiManager.supportsRetrievalV2(cbWkParams) ? af.toTOON({ok:false,error:"applicability-requires-v2"}) : af.toTOON(this._wikiManager.retrieve(cbWkQuery, { wiki: cbWkParams.wiki, applicability: cbWkParams.applicability, maxQueries: cbWkParams.maxQueries, maxMillis: cbWkParams.maxMillis, maxCandidates: cbWkParams.maxCandidates, maxInspected: cbWkParams.maxInspected, maxGraphExpansion: cbWkParams.maxGraphExpansion, maxGraphEdges: cbWkParams.maxGraphEdges, maxBytes: cbWkParams.maxBytes, expandGraph: cbWkParams.expandGraph }))
+                cbWkResult = cbWkQuery.length === 0 ? "[ERROR] wiki retrieve requires 'query'" : isDef(cbWkParams.applicability) && !this._wikiManager.supportsRetrievalV2(cbWkParams) ? cbWkFormat({ok:false,error:"applicability-requires-v2"}) : cbWkFormat(this._wikiManager.retrieve(cbWkQuery, { wiki: cbWkParams.wiki, applicability: cbWkParams.applicability, maxQueries: cbWkParams.maxQueries, maxMillis: cbWkParams.maxMillis, maxCandidates: cbWkParams.maxCandidates, maxInspected: cbWkParams.maxInspected, maxGraphExpansion: cbWkParams.maxGraphExpansion, maxGraphEdges: cbWkParams.maxGraphEdges, maxBytes: cbWkParams.maxBytes, expandGraph: cbWkParams.expandGraph }))
               } else if (cbWkOp === "search") {
                 if (cbWkQuery.length === 0) { cbWkResult = "[ERROR] wiki search requires 'query'" }
                 else {
                   var cbWkHits = isDef(cbWkParams.applicability) && !this._wikiManager.supportsRetrievalV2(cbWkParams) ? { ok:false, error:"applicability-requires-v2" } : this._wikiManager.agenticSearch(cbWkQuery, cbWkSearchOpts)
-                  cbWkResult = isArray(cbWkHits.results) && cbWkHits.results.length === 0 && cbWkHits.ok !== false && cbWkHits.outcome !== "partial" ? "No results for: " + cbWkQuery : af.toTOON(this._wikiManager.presentSearch(cbWkHits))
+                  cbWkResult = isArray(cbWkHits.results) && cbWkHits.results.length === 0 && cbWkHits.ok !== false && cbWkHits.outcome !== "partial" ? "No results for: " + cbWkQuery : cbWkFormat(this._wikiManager.presentSearch(cbWkHits))
                 }
               } else if (cbWkOp === "backlinks") {
                 if (cbWkPath.length === 0) { cbWkResult = "[ERROR] wiki backlinks requires 'path'" }
-                else cbWkResult = af.toTOON(this._wikiManager.backlinks(cbWkPath))
+                else cbWkResult = cbWkFormat(this._wikiManager.backlinks(cbWkPath))
               } else if (cbWkOp === "lint") {
                 var cbWkLint = this._wikiManager.lint(this._memoryManager, { staleDays: this._wikiLintStaleDays })
-                cbWkResult = af.toTOON(cbWkLint)
+                cbWkResult = cbWkFormat(cbWkLint)
               } else if (cbWkOp === "write") {
                 var cbWikiPolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
                 if (cbWikiPolicy.decision !== "allow") { cbWkResult = "[ERROR] Wiki write denied by policy: " + cbWikiPolicy.reason }
@@ -26317,7 +26268,7 @@ MiniA.prototype._runChatbotMode = function(options) {
                 else if (cbWkPath.length === 0 || cbWkTo.length === 0) { cbWkResult = "[ERROR] wiki move requires 'path' and 'to'" }
                 else {
                   var cbWkMove = this._wikiManager.move(cbWkPath, cbWkTo, { leaveRedirect: cbWkParams.leaveRedirect === true || cbWkParams.redirect === true, overwrite: cbWkParams.overwrite === true })
-                  cbWkResult = isObject(cbWkMove) && cbWkMove.ok ? af.toTOON(cbWkMove) : "[ERROR] " + (isObject(cbWkMove) ? cbWkMove.error : "move failed")
+                  cbWkResult = isObject(cbWkMove) && cbWkMove.ok ? cbWkFormat(cbWkMove) : "[ERROR] " + (isObject(cbWkMove) ? cbWkMove.error : "move failed")
                 }
               } else if (cbWkOp === "delete") {
                 var cbWkDeletePolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
@@ -26332,16 +26283,20 @@ MiniA.prototype._runChatbotMode = function(options) {
                 var cbWkInitPolicy = this._reviewWiki(cbWkPath, cbWkOp, cbWkParams)
                 if (cbWkInitPolicy.decision !== "allow") { cbWkResult = "[ERROR] Wiki init denied by policy: " + cbWkInitPolicy.reason }
                 else if (args.wikiaccess !== "rw") { cbWkResult = "[ERROR] wiki init requires wikiaccess=rw" }
-                else cbWkResult = af.toTOON(this._wikiManager.init(cbWkPath))
+                else cbWkResult = cbWkFormat(this._wikiManager.init(cbWkPath))
               } else {
                 cbWkResult = "[ERROR] Unknown wiki op: " + cbWkOp
               }
-              this._trace("wiki_result", { op: cbWkOp, params: cbWkParams, result: cbWkResult, error: isString(cbWkResult) && cbWkResult.indexOf("[ERROR]") === 0, source: "chatbot" })
+              cbWkFailed = cbWkFailed || MiniAWikiUsage.failed(cbWkResult)
+              this._trace("wiki_result", { op: cbWkOp, params: cbWkParams, result: cbWkResult, error: cbWkFailed, source: "chatbot" })
               pendingPrompt = `wiki/${cbWkOp} result:\n${cbWkResult}\nUse this information to continue.`
             } catch(cbWkErr) {
+              cbWkFailed = true
               var cbWkError = __miniAErrMsg(cbWkErr)
               this._trace("wiki_result", { op: cbWkOp, params: cbWkParams, result: cbWkError, error: true, source: "chatbot" })
               pendingPrompt = `wiki/${cbWkOp} error: ${cbWkError}`
+            } finally {
+              if (cbWkFailed) this._wikiUsage.increment("wiki", "ops_errors")
             }
             handled = true
             break

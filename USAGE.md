@@ -364,6 +364,7 @@ To view conversation token usage:
 - `/context details` — Shows estimated tool definitions and results for the latest request when available, plus the conversation's per-role estimates, message counts, and history file. Open **Tool context details** under the web chart to see the same tool split.
 - `/context llm` or `/context analyze` — Asks an isolated model to estimate the breakdown by message role. It prefers the configured low-cost model and requires an active session.
 - `/stats memory` — Displays working-memory statistics for the current console session when `usememory=true`, including resolved/session/global entry totals, activity counters, and per-section counts across `facts`, `evidence`, `openQuestions`, `hypotheses`, `decisions`, `artifacts`, `risks`, and `summaries`.
+- `/stats wiki` shows session wiki operations and errors, Lucene query attempts by index type, scan searches, graph operations and retrieval lookups, and ontology operations. A single wiki request can query multiple indexes or look up multiple graph seeds. Use `out=<file.json>` for the full breakdown, or open **Advanced → Statistics → Wiki** in the web interface. These counters are collected in memory.
 - `/stats detailed memory` — Prints the regular detailed metrics tree plus the focused memory tables. Add `out=<file.json>` to save the exported data.
 
 Ask a decision model directly with `/decide`: compose scope/evidence and typed questions in the console or Advanced web **Decisions** screen, or pass `/decide <JSON/SLON>` with `state` and `questions`. `/decide interactive` asks for each input individually, including choice/score criteria, using console prompts or web dialogs. `/decide help` shows an example. It uses `modeldec` or `OAF_DECIDE_MODEL`, requires no agent goal or utility tools, and respects `usedecide=false`. Calls appear in session statistics; see [Direct decision requests](docs/DECISIONS.md#direct-console-and-advanced-web-requests).
@@ -5710,7 +5711,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `wikiontologyadvisorseconds` | number | unset | Dream advisor model time budget in seconds (default 120) |
 | `wikiontologyingest` | boolean | unset | Refresh ontology after verified ingestion |
 | `wikiontologydream` | boolean | unset | Refresh ontology after offline Wiki Dream |
-| `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers |
+| `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers. Without `wikiroot`, reads local mounted wikis |
 | `wikidiscoverygaps` | string | unset | Investigation queue: off (default), review or auto |
 | `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |
 | `wikidiscoverydir` | string | unset | Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR). |

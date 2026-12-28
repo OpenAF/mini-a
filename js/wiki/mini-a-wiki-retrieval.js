@@ -2536,6 +2536,7 @@ MiniAWikiRetrievalV2.prototype._repositorySelection = function(pin, analyzer, qu
 }
 
 MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansionBudget, request) {
+  this.manager._recordUsage("index", "passage_queries")
   var L = Packages.org.apache.lucene, analyzer = this._analyzer(snapshot.analysis.lexical, snapshot.analysis.options)
   try {
     var options = snapshot.analysis.options
@@ -3134,6 +3135,7 @@ MiniAWikiRetrievalV2.prototype._expandGraph = function(candidates, contexts, opt
     if (!graph || !isFunction(graph.expansionCandidates)) {partial(context,"graph-unavailable");return}
     var base=(previous ? previous.supports : []).concat([bind(context,{path:seed.record.path,revision:seed.page.revision})])
     var accept=function(path){var route=previous && path.indexOf("@")===0 ? null : resolve(context,path);return !!route && !known[publicPath(route.context,route.path)] && (!route.cross || crossUsed<crossCap)}
+    context.engine.manager._recordUsage("graph", "retrieval_lookups")
     var related=graph.expansionCandidates(seed.record.path,{cap:budget.maxGraphExpansion-used.graphExpansion,budget:work,deadline:deadline,accept:accept})
     for(var i=0;i<related.length;i++) {
       if(exhausted()){partial(context,"graph-budget");return}

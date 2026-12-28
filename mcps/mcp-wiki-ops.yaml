@@ -376,10 +376,10 @@ jobs:
 - name: Set Wiki Ontology Tools
   exec: | #js
     var wm = global.__wikiManager
-    if (wm.wikiIntegration().wikiontology) {
+    if (wm.supportsOntology("query")) {
       args.fns.ontology_query = "Wiki ontology query"
       args.fnsMeta.ontology_query = {
-        name: "ontology_query", description: "Browse the current wiki ontology. Use browse identities for same-name wiki entities. Use browse versions for edit history and browse diff with numeric version for rollback preview. Use browse suggestions or dismissed for review options with evidence IDs. Use params {browse:'index'} for predicates and constraints or {browse:'detail', id:claim} for history and violations.",
+        name: "ontology_query", description: "Browse the current wiki ontology. With mounted wikis, set params.wiki to a mount name for browse and detail views. Use browse identities for same-name wiki entities. Use browse versions for edit history and browse diff with numeric version for rollback preview. Use browse suggestions or dismissed for review options with evidence IDs. Use params {browse:'index'} for predicates and constraints or {browse:'detail', id:claim} for history and violations.",
         inputSchema: { type: "object", properties: { params: { type: "object" } }, additionalProperties: false },
         annotations: { readOnlyHint: true }
       }

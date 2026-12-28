@@ -55,6 +55,7 @@
     var hits = [{path:"guide.md",title:"Guide"}]
     hits.outcome = "partial"; hits.stopReasons = ["deadline"]; hits.sources = [{wiki:"docs",status:"partial"}]
     var manager = {
+      _usage: new MiniAWikiUsage(),
       list: function(path, opts) { calls.push({path:path,options:opts}); return opts.withMeta ? [{path:"guide.md",title:"Guide",description:"Metadata visible"}] : ["guide.md"] },
       search: function() { return hits },
       context: function(opts) { calls.push(opts); return {access:"ro",retrieval:{mode:"legacy",fallbackReason:"v2-build-required",nextAction:"Ask the publisher"}} }
@@ -82,6 +83,59 @@
     ow.test.assert(output.join("\n").indexOf("No matches in the searched portion")>=0,true,"partial zero is not global absence")
     hits=[]; output.length=0; run('search absent')
     ow.test.assert(output.join("\n").indexOf("coverage is incomplete"),-1,"complete zero has no partial warning")
+    run('search')
+    hits = { ok: false, error: "source unavailable" }
+    run('search failure')
+    var metrics = manager._usage.snapshot("wiki")
+    ow.test.assert(metrics.ops_total, 7, "only dispatched wiki commands are counted")
+    ow.test.assert(metrics.ops_list, 3, "list and context share an operation bucket")
+    ow.test.assert(metrics.ops_search, 4, "partial and empty searches count as requests")
+    ow.test.assert(metrics.ops_errors, 1, "structured search failure is counted once")
+
+  }
+
+  // Check real backend activity, including mounted queries and failed operations.
+  exports.testWikiUsage = function() {
+    var root = createTestDir(), child = createTestDir(), wiki, writer
+    try {
+      writePage(root, "first.md", "# First\nquartzmarker\n\n[[second]]")
+      writePage(root, "second.md", "# Second\nsecondary text")
+      writePage(child, "mounted.md", "# Mounted\nquartzmarker")
+      var usage = new MiniAWikiUsage()
+      wiki = new MiniAWikiManager({ root: root, access: "rw", wikiretrievalv2: false, usegraph: true })
+      wiki.reindex()
+      wiki._setUsage(usage)
+      wiki.search("quartzmarker")
+      ow.test.assert(usage.snapshot("index").legacy_queries, 1, "legacy Lucene path counted")
+      ow.test.assert(usage.snapshot("graph").retrieval_lookups > 0, true, "legacy graph hints counted")
+      wiki.search("quartzmarker", { forceScan: true })
+      ow.test.assert(usage.snapshot("index").legacy_queries, 1, "forced scan bypasses Lucene")
+      ow.test.assert(usage.snapshot("index").scan_searches, 1, "forced scan counted")
+
+      writer = new MiniAWikiManager({ root: child, access: "rw", wikiretrievalv2: true })
+      ow.test.assert(writer.reindex().ok, true, "publish the mounted passage index")
+      writer.close()
+      writer = __
+      ow.test.assert(wiki.attach("docs", { root: child, wikiretrievalv2: true }).ok, true, "attach after binding the collector")
+      wiki.search("quartzmarker", { wiki: "docs" })
+      ow.test.assert(usage.snapshot("index").passage_queries > 0, true, "mounted V2 query credited to requesting session")
+      wiki.graph("stats")
+      wiki.graph("invalid")
+      wiki.ontology("query")
+      var metrics = usage.wikiSnapshot(true)
+      ow.test.assert(metrics.graph.ops_stats, 1, "direct graph operation counted")
+      ow.test.assert(metrics.graph.ops_errors, 1, "graph error counted")
+      ow.test.assert(metrics.ontology.ops_query, 1, "ontology query attempt counted")
+      ow.test.assert(metrics.ontology.ops_errors, 1, "disabled ontology request counted as failure")
+      ow.test.assert(new MiniAWikiUsage().snapshot("index").queries_total, 0, "another session starts at zero")
+      usage.reset()
+      ow.test.assert(usage.snapshot("index").queries_total, 0, "reset clears the shared collector")
+    } finally {
+      if (writer) writer.close()
+      if (wiki) wiki.close()
+      cleanupTestDir(root)
+      cleanupTestDir(child)
+    }
   }
 
   exports.testWikiConfigSharedMapping = function() {

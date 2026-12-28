@@ -6320,6 +6320,13 @@ function discoveryView(content, graphOnly, pane) {
         mcp_read_only: "The server rejected a write. Use a read-only goal and review the selected tools.",
         mcp_tool_error: "The tool reported an error. Check its inputs and server permissions."
       }
+      // A deadline keeps its saved evidence, so report progress and the way to continue.
+      if (issue === "deadline") {
+        var review = result.exploration?.consolidation
+        var canContinue = result.exploration?.canReprocess && saved.control && !graphOnly
+        tips.deadline = "Time limit reached" + (review ? " · " + review.cursor + " of " + review.total + " excerpts reviewed" : "") + ". " +
+          (canContinue ? "Use Reprocess saved evidence to continue with a new budget." : "Review the failed rounds below.")
+      }
       el("p", tips[issue] || "Exploration stopped · " + human(issue) + ". Review the failed rounds below.", output).className = "error"
     }
     if (result.reason === "no_safe_tools" && result.exploration) {

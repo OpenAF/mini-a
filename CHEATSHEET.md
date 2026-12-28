@@ -2505,7 +2505,7 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 | `wikiontologyadvisorseconds` | number | unset | Dream advisor model time budget in seconds (default 120) |
 | `wikiontologyingest` | boolean | unset | Refresh ontology after verified ingestion |
 | `wikiontologydream` | boolean | unset | Refresh ontology after offline Wiki Dream |
-| `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers |
+| `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers. Without `wikiroot`, reads local mounted wikis |
 | `wikidiscoverygaps` | string | unset | Investigation queue: off (default), review or auto |
 | `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |
 | `wikidiscoverydir` | string | unset | Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR). |

@@ -11,6 +11,100 @@ loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/wiki/mini-a-wiki-maintenance.js"))
 loadLib(__miniAPath("js/wiki/mini-a-graph-options.js"))
 
+// Keep wiki statistics with the requesting session across goals and mounted sources.
+function MiniAWikiUsage() {
+  this._counters = {}
+  Object.keys(MiniAWikiUsage.keys).forEach(function(group) {
+    var keys = MiniAWikiUsage.keys[group]
+    this._counters[group] = {}
+    keys.forEach(function(key) { this._counters[group][key] = $atomic(0, "long") }, this)
+  }, this)
+}
+
+MiniAWikiUsage.keys = {
+  wiki: ["ops_list", "ops_read", "ops_search", "ops_write", "ops_delete", "ops_lint", "ops_other", "ops_errors"],
+  graph: ["ops_build", "ops_query", "ops_neighbors", "ops_path", "ops_communities", "ops_surprise", "ops_stats",
+    "ops_export", "ops_falkor", "ops_retrieve", "ops_answer", "ops_cross", "ops_other", "ops_errors", "retrieval_lookups"],
+  ontology: ["ops_query", "ops_answer", "ops_comparison", "ops_reconcile", "ops_other", "ops_errors"],
+  index: ["legacy_queries", "passage_queries", "scan_searches"]
+}
+
+MiniAWikiUsage.wikiGroups = {
+  list: ["list", "tree", "browse", "navigate", "context", "mounts"],
+  read: ["read", "open"],
+  search: ["grep", "related", "retrieve", "search", "backlinks", "answer", "ontology"],
+  write: ["write", "move", "mv", "init", "reindex", "compact"],
+  delete: ["delete", "remove", "rm"],
+  lint: ["lint"]
+}
+
+// Count each request in one operation bucket, and count failures separately.
+MiniAWikiUsage.prototype.start = function(group, operation) {
+  var key = "ops_" + operation
+  if (group === "wiki") {
+    var groups = MiniAWikiUsage.wikiGroups
+    var category = Object.keys(groups).find(function(name) { return groups[name].includes(operation) })
+    key = "ops_" + (category || "other")
+  }
+  var counters = this._counters[group]
+  var counter = Object.prototype.hasOwnProperty.call(counters, key) && key !== "ops_errors" ? counters[key] : counters.ops_other
+  counter.inc()
+}
+
+// Record a backend lookup only when its retrieval path is reached.
+MiniAWikiUsage.prototype.increment = function(group, key) {
+  this._counters[group][key].inc()
+}
+
+// Recognize structured failures before presentation changes their type.
+MiniAWikiUsage.failed = function(result) {
+  return (isString(result) && result.indexOf("[ERROR]") === 0) ||
+    (isMap(result) && (result.ok === false || isString(result.error) && result.error.length > 0))
+}
+
+// Count returned failures and exceptions consistently while preserving the original result.
+MiniAWikiUsage.prototype.track = function(group, operation, run) {
+  this.start(group, operation)
+  var failed = true
+  try {
+    var result = run()
+    failed = MiniAWikiUsage.failed(result) || group === "wiki" && operation === "read" && !isObject(result)
+    return result
+  } finally {
+    if (failed) this.increment(group, "ops_errors")
+  }
+}
+
+// Build the totals from the same values exposed in the detail view.
+MiniAWikiUsage.prototype.snapshot = function(group) {
+  var result = {}
+  var total = 0
+  MiniAWikiUsage.keys[group].forEach(function(key) {
+    result[key] = this._counters[group][key].get()
+    if (key.indexOf("ops_") === 0 && key !== "ops_errors") total += result[key]
+  }, this)
+  if (group !== "index") result.ops_total = total
+  else result.queries_total = result.legacy_queries + result.passage_queries
+  return result
+}
+
+// Keep the Wiki view and its JSON export on the same metric schema.
+MiniAWikiUsage.prototype.wikiSnapshot = function(enabled) {
+  return merge(this.snapshot("wiki"), {
+    enabled: enabled,
+    index: this.snapshot("index"),
+    graph: this.snapshot("graph"),
+    ontology: this.snapshot("ontology")
+  })
+}
+
+// Reset counters in place because managers retain the session's collector.
+MiniAWikiUsage.prototype.reset = function() {
+  Object.keys(this._counters).forEach(function(group) {
+    Object.keys(this._counters[group]).forEach(function(key) { this._counters[group][key].set(0) }, this)
+  }, this)
+}
+
 // Preserve explicit boolean overrides when CLI values arrive as strings.
 function __miniAWikiAdaptiveMode(value) {
   if (isUnDef(value)) return "auto"
@@ -1186,7 +1280,7 @@ MiniAWikiManager.prototype._mountGraph = function(mount) {
 // (score 2.0, "cross_link"), and shared tag: (1.0) / alias: (1.5) / concept: (0.75) keys
 // via MiniAWikiGraph#docsForKeys. See mount fan-out prohibition on parallelizing this
 // mount loop — js/wiki/mini-a-wiki.js:800-807 below.
-MiniAWikiManager.prototype._crossWikiExpand = function(localPaths, opts) {
+MiniAWikiManager.prototype._crossWikiExpand = function(localPaths, opts, retrievalLookup) {
   var options = isObject(opts) ? opts : {}
   if (this._config.wikigraphcross === false) return []
   if (this._config.wikigraphmounts === false) return []
@@ -1195,6 +1289,7 @@ MiniAWikiManager.prototype._crossWikiExpand = function(localPaths, opts) {
   if (mounts.length === 0) return []
   var paths = (isArray(localPaths) ? localPaths : []).filter(function(p) { return isString(p) && !p.startsWith("@") })
   if (paths.length === 0) return []
+  if (retrievalLookup) this._recordUsage("graph", "retrieval_lookups")
 
   var joinCsv = isString(options.join) ? options.join : (isString(this._config.wikigraphcrossjoin) ? this._config.wikigraphcrossjoin : "link,tag,alias,concept")
   var joinKinds = {}
@@ -2024,6 +2119,17 @@ MiniAWikiManager.prototype.reindex = function(options) {
   }
 }
 
+// Share the collector with both existing and subsequently attached mounts.
+MiniAWikiManager.prototype._setUsage = function(usage) {
+  this._usage = usage
+  ;(this._mounts || []).forEach(function(mount) { mount.manager._setUsage(usage) })
+}
+
+// Standalone managers can run without a session collector.
+MiniAWikiManager.prototype._recordUsage = function(group, key) {
+  if (this._usage) this._usage.increment(group, key)
+}
+
 MiniAWikiManager.prototype._withGraphHints = function(hits, options) {
   if (!isArray(hits) || this._retrievalV2) return hits
   var opts = isObject(options) ? options : {}
@@ -2035,6 +2141,7 @@ MiniAWikiManager.prototype._withGraphHints = function(hits, options) {
   var combined = hits.slice()
   var primaryPaths = hits.map(function(h) { return h.path }).filter(function(p) { return isString(p) && !p.startsWith("@") })
   if (isObject(this._graph) && primaryPaths.length > 0) {
+    this._recordUsage("graph", "retrieval_lookups")
     var related = this._graph.relatedFor(primaryPaths, { cap: cap })
     if (isArray(related) && related.length > 0) {
       combined = combined.concat(related.map(function(r) {
@@ -2061,6 +2168,7 @@ MiniAWikiManager.prototype._withGraphHints = function(hits, options) {
       if (!isArray(localPaths) || localPaths.length === 0) return
       var graph = this._mountGraph(mount)
       if (!isObject(graph) || !isFunction(graph.relatedFor)) return
+      this._recordUsage("graph", "retrieval_lookups")
       var related = graph.relatedFor(localPaths, { cap: cap })
       if (!isArray(related)) return
       related.forEach(function(r) {
@@ -2076,7 +2184,7 @@ MiniAWikiManager.prototype._withGraphHints = function(hits, options) {
   // from hits already landed inside that mount) — this is what lets a query that only
   // text-matches locally still surface related pages in a mount it never lexically hit.
   if (opts.__wikiNoMounts !== true && this._config.wikigraphcross !== false && this._config.wikigraphmounts !== false && primaryPaths.length > 0) {
-    var cross = this._crossWikiExpand(primaryPaths, { cap: cap })
+    var cross = this._crossWikiExpand(primaryPaths, { cap: cap }, true)
     if (isArray(cross) && cross.length > 0) {
       combined = combined.concat(cross.map(function(r) {
         return {
@@ -2144,9 +2252,16 @@ MiniAWikiManager.prototype._graphLexicalCandidates = function(path, query, limit
   }
 }
 
+// Track graph operations independently of lookups made during retrieval.
 MiniAWikiManager.prototype.graph = function(op, params) {
-  this._maybeRefreshArtifactBundle()
   var action = isString(op) ? op.toLowerCase().trim() : (isObject(params) && isString(params.op) ? params.op.toLowerCase().trim() : "stats")
+  var run = this._graphOperation.bind(this, action, params)
+  return this._usage ? this._usage.track("graph", action, run) : run()
+}
+
+// Execute the graph request, including internal fan-out for catalog statistics.
+MiniAWikiManager.prototype._graphOperation = function(action, params, retrievalLookup) {
+  this._maybeRefreshArtifactBundle()
   var p = isObject(params) ? params : {}
   if (action === "settings" || action === "defaults") return this.graphBuildSettings(p, action === "defaults")
   if (this._catalog && ["build", "reconcile", "upgrade", "resume", "rollback", "embeddings", "report", "falkor"].indexOf(action) >= 0) return { ok: false, error: this._readOnlyError() }
@@ -2157,7 +2272,7 @@ MiniAWikiManager.prototype.graph = function(op, params) {
     var summary = { ok: true, scope: "mounts", available: 0, nodes: 0, edges: 0, communities: 0, provenance: { EXTRACTED: 0, INFERRED: 0, AMBIGUOUS: 0 }, mounts: [] }
     this._mounts.forEach(function(mount) {
       var stats
-      try { stats = mount.manager.graph("stats") }
+      try { stats = mount.manager._graphOperation("stats") }
       catch(e) { stats = { ok: false, error: __miniAErrMsg(e) } }
       summary.mounts.push(merge(stats, { name: mount.name }))
       if (stats.ok === false) return
@@ -2233,6 +2348,7 @@ MiniAWikiManager.prototype.graph = function(op, params) {
     var mountGraph = this._mountGraph(mres.mount)
     if (!isObject(mountGraph)) return { ok: false, error: "mount graph not available" }
     if (action === "neighbors") {
+      if (retrievalLookup) this._recordUsage("graph", "retrieval_lookups")
       var nres = mountGraph.neighbors("doc:" + mres.localPath)
       return nres.map(function(e) {
         var out = merge({}, e)
@@ -2248,7 +2364,10 @@ MiniAWikiManager.prototype.graph = function(op, params) {
     return rres
   }
   if (action === "query") return this._graph.query(isString(p.text) ? p.text : (isString(p.query) ? p.query : ""), p)
-  if (action === "neighbors") return this._graph.neighbors(isString(p.node) ? p.node : (isString(p.path) ? ("doc:" + p.path) : ""), p)
+  if (action === "neighbors") {
+    if (retrievalLookup) this._recordUsage("graph", "retrieval_lookups")
+    return this._graph.neighbors(isString(p.node) ? p.node : (isString(p.path) ? ("doc:" + p.path) : ""), p)
+  }
   if (action === "path") return this._graph.path(p.from || p.a || "", p.to || p.b || "", p)
   if (action === "communities") return this._graph.detectCommunities()
   if (action === "surprise") return this._graph.crossDocumentSurprise()
@@ -4564,13 +4683,13 @@ MiniAWikiManager.prototype.related = function(pathOrRef, options) {
   this._decorateEntries(out.backlinks)
   if (expired()) { out.outcome = "partial"; return out }
   try {
-    var neighbors = this.graph("neighbors", { path: path })
+    var neighbors = this._graphOperation("neighbors", { path: path }, true)
     if (isArray(neighbors)) out.graph = neighbors.slice(0, limit)
   } catch(e) { out.graphAvailable = false }
   if (expired()) { out.outcome = "partial"; return out }
   try {
     if (isObject(this._graph) && isArray(this._mounts) && this._mounts.length > 0) {
-      var cross = this._crossWikiExpand([path], { cap: limit })
+      var cross = this._crossWikiExpand([path], { cap: limit }, true)
       if (isArray(cross) && cross.length > 0) out.cross = this._decorateEntries(cross)
     }
   } catch(e) {}
@@ -4604,12 +4723,61 @@ MiniAWikiManager.prototype._rankRetrievalCandidates = function(results, query) {
 }
 
 // A host may bind a saved integration profile to one explicit primary root.
-MiniAWikiManager.prototype.wikiIntegration = function() {
+// A mount can take the read switches of its parent. Its own explicit values win.
+MiniAWikiManager.prototype.wikiIntegration = function(parent) {
   var cfg = this._config
   var settings = {}
   if (this._backendType !== "fs" || this._archiveRoot || this._catalog || cfg.__catalog || !this._backend.root) return settings
   var root = String(new java.io.File(this._backend.root).getCanonicalPath())
+  if (isMap(parent)) {
+    var inherited = {}
+    MiniAWikiManager.INTEGRATION_KEYS.forEach(function(k) {
+      if (isDef(cfg[k])) inherited[k] = cfg[k]
+      else if (["wikiontology", "wikiunifiedretrieval"].includes(k)) inherited[k] = parent[k]
+    })
+    cfg = inherited
+  }
   return MiniAWikiManager.integrationSettings(cfg, root)
+}
+
+// Find the wikis that can serve a read. Only a mounts-only catalog includes its mounts
+// by default. A real primary keeps its own scope unless the caller selects a mount.
+MiniAWikiManager.prototype.ontologyTargets = function(action, selector) {
+  var flag = action === "answer" ? "wikiunifiedretrieval" : "wikiontology"
+  var selection = this.resolveWikiSelection(isDef(selector) ? selector : this._catalog ? "*" : "primary")
+  if (!selection.ok) return selection
+  var targets = []
+  selection.targets.forEach(function(target) {
+    if (target.manager._catalog) return
+    var settings = target.manager.wikiIntegration(target.mounted ? this._config : __)
+    if (settings[flag]) targets.push({ name: target.name, mounted: target.mounted, manager: target.manager, settings: settings })
+  }, this)
+  return { ok: true, targets: targets }
+}
+
+// Check availability first, so an unavailable feature is not recorded as a failed call.
+MiniAWikiManager.prototype.supportsOntology = function(action) {
+  var found = this.ontologyTargets(action)
+  return found.ok && found.targets.length > 0
+}
+
+// Explain switches that were requested but cannot do anything on this wiki.
+MiniAWikiManager.prototype.integrationWarnings = function() {
+  var cfg = this._config
+  var requested = function(key) { return toBoolean(cfg[key]) === true }
+  var warnings = []
+  var idle = [["wikiontology", "query"], ["wikiunifiedretrieval", "answer"]].filter(function(row) {
+    return requested(row[0]) && !this.supportsOntology(row[1])
+  }, this).map(row => row[0])
+  if (idle.length) {
+    warnings.push(idle.join(", ") + " has no effect: no attached wiki is a local folder with it enabled. Set wikiroot or mount a local wiki folder.")
+  }
+  if (this._catalog) {
+    var writers = ["wikiontologyingest", "wikiontologydream"].filter(requested)
+    if (["review", "auto"].includes(cfg.wikidiscoverygaps)) writers.push("wikidiscoverygaps")
+    if (writers.length) warnings.push(writers.join(", ") + " has no effect on mounted wikis, which are read-only. Set wikiroot to the wiki to maintain.")
+  }
+  return warnings
 }
 
 // Capability flags shared by integration profiles, launch arguments and managers.
@@ -4658,10 +4826,22 @@ MiniAWikiManager.integrationSettings = function(cfg, root) {
 
 // Keep legacy reads free of new module loads, stores, telemetry and maintenance.
 MiniAWikiManager.prototype.ontology = function(action, params) {
-  var settings = this.wikiIntegration()
-  if (!settings[action === "answer" ? "wikiunifiedretrieval" : "wikiontology"]) return { ok: false, error: "disabled" }
-  loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
-  return MiniAWikiOntology.execute(this, settings, action, params || {})
+  var run = function() {
+    if (this._catalog || isMap(params) && isDef(params.wiki)) {
+      var selected = isMap(params) ? Object.assign({}, params) : {}
+      delete selected.wiki
+      var found = this.ontologyTargets(action, isMap(params) ? params.wiki : __)
+      if (!found.ok) return found
+      if (!found.targets.length) return { ok: false, error: "disabled" }
+      loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+      return MiniAWikiOntology.federate(found.targets, action, selected)
+    }
+    var settings = this.wikiIntegration()
+    if (!settings[action === "answer" ? "wikiunifiedretrieval" : "wikiontology"]) return { ok: false, error: "disabled" }
+    loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+    return MiniAWikiOntology.execute(this, settings, action, params || {})
+  }.bind(this)
+  return this._usage ? this._usage.track("ontology", action, run) : run()
 }
 
 // Repeat the bounded page refresh until nothing is pending. Every pass saves its own
@@ -4719,10 +4899,14 @@ MiniAWikiManager.prototype.enrichOntology = function(trigger, result, options) {
 
 // Only agent goals can request a comparison across explicitly named local sources.
 MiniAWikiManager.prototype.agentAnswer = function(goal) {
-  if (this.wikiIntegration().wikiunifiedretrieval) {
+  if (this.supportsOntology("answer")) {
     loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
     var comparison = MiniAWikiOntology.comparison(this, goal)
-    if (comparison) return comparison
+    if (comparison) {
+      this._recordUsage("ontology", "ops_comparison")
+      if (MiniAWikiUsage.failed(comparison)) this._recordUsage("ontology", "ops_errors")
+      return comparison
+    }
 
     // Keep trailing presentation instructions out of lexical scoring for a single question.
     // The full goal still reaches the agent and multiple questions retain their original scope.
@@ -4734,8 +4918,9 @@ MiniAWikiManager.prototype.agentAnswer = function(goal) {
 
 // The agent and trusted MCP share one bounded, read-only answer path.
 MiniAWikiManager.prototype.answer = function(question, options) {
-  return this.ontology("answer", { question: question, applicability: options && options.applicability,
-    reasoning: options && options.reasoning })
+  var params = { question: question, applicability: options && options.applicability, reasoning: options && options.reasoning }
+  if (options && isDef(options.wiki)) params.wiki = options.wiki
+  return this.ontology("answer", params)
 }
 
 // Only the operator's rank workflow can consult a decision provider. Keep all
@@ -5447,6 +5632,7 @@ MiniAWikiManager.prototype.search = function(query, options) {
   if (!this._retrievalV2 && !forceScan && !opts.regex && !caseSens && searchIn !== "body" && scopedPath.length === 0 && useIndex) {
     try {
       var luceneQuery = q.replace(/(&&|\|\||[+\-!(){}\[\]^"~*?:\\/])/g, "\\$1")
+      this._recordUsage("index", "legacy_queries")
       var luceneHits = searchIdx.query(luceneQuery, limit)
       // A completed indexed query is authoritative even when it has no hits.
       // Only unavailable/failed queries enter the explicit fallback below.
@@ -5493,6 +5679,7 @@ MiniAWikiManager.prototype.search = function(query, options) {
     }
   }
 
+  this._recordUsage("index", "scan_searches")
   pages = pages.length > 0 ? pages : this.list("")
   pages = pages.filter(function(p) { return !self._isSearchExcludedPath(p) })
 
@@ -6350,6 +6537,7 @@ MiniAWikiManager.prototype.attach = function(name, config) {
   try {
     cfg.fileallow = this._config.fileallow
     var manager = new MiniAWikiManager(cfg, this._logFn, this._auditFn)
+    if (this._usage) manager._setUsage(this._usage)
     var count   = manager._safeListPages("").length
     this._mounts = this._mounts.filter(function(m) {
       if (m.name !== name) return true
