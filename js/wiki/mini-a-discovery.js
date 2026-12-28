@@ -3304,10 +3304,37 @@ var MiniADiscovery = (function() {
     if (predicate === "returns" && !/\breturn(?:ed|s|ing)?\b/i.test(item.quote)) return "implicit-predicate"
   }
 
-  // Move the existing 700-unit window only if the question has better
-  // literal support later in the passage. Keep CLI flags case-sensitive.
-  function repositoryRankExcerpt(text, question, focus) {
-    var width = 700
+  // Reward implementation evidence inside the released slice. A declaration
+  // or branch must match the question before generic code syntax earns credit.
+  function repositoryCodeCue(sample, question, terms) {
+    var best = 0
+    var loops = /\b(?:loop|iterate|iteration|iterating|stop|terminate|retry|retries)\b/i.test(question)
+    var result = /\b(?:return\w*|output|format|result|value|default|set|enabled)\b/i.test(question)
+    var escapes = /\b(?:escape\w*|character|stringif\w*)\b/i.test(question)
+    var literal = /carriage[- ]return/i.test(question) ? "\\r" : /new[- ]?line/i.test(question) ? "\\n" :
+      /\btab\b/i.test(question) ? "\\t" : /backslash/i.test(question) ? "\\\\" : ""
+    sample.split("\n").forEach(function(line) {
+      if (/^\s*(?:\/\/|#|\*)/.test(line)) return
+      var cue = 0
+      if (loops && /\b(?:for|while|break|continue|range)\b/.test(line)) cue = 4
+      if (result && /\breturn\b|[:=]\s*["'`\d]|\w+\s*=(?!=)/.test(line)) cue = 3
+      if (/\b(?:func|function|class|def|case)\s+\w+|\w+\s*\(/.test(line)) cue = Math.max(cue, 1)
+      if (escapes && literal && line.includes(literal)) best = Math.max(best, 10)
+      if (!cue) return
+      var folded = line.toLowerCase()
+      var matches = 0
+      terms.forEach(function(weight, key) {
+        if (key.length >= 3 && folded.includes(key.toLowerCase())) matches++
+      })
+      if (matches) best = Math.max(best, cue + Math.min(matches, 3))
+    })
+    return best
+  }
+
+  // Keep the 9,800-unit total excerpt allowance across expanded pools.
+  // Preview and release both use the same count and contiguous UTF-16 slice.
+  function repositoryRankExcerpt(text, question, focus, count, adaptive) {
+    var width = adaptive === true && count > 14 ? Math.floor(9800 / Math.min(18, count)) : 700
     var best = 0
     if (focus === true && text.length > width) {
       var terms = new Map()
@@ -3336,6 +3363,7 @@ var MiniADiscovery = (function() {
           var whole = !/[\w-]/.test(haystack.charAt(at - 1)) && !/[\w-]/.test(haystack.charAt(at + key.length))
           score += weight * (whole ? 1 : 0.4) * (at >= 80 && at < width - 160 ? 1.15 : 1)
         })
+        if (adaptive === true) score += repositoryCodeCue(sample, question, terms)
         if (score > bestScore) {
           bestScore = score
           best = offset
@@ -3348,10 +3376,10 @@ var MiniADiscovery = (function() {
 
   // Only release explicitly supplied, current public excerpts. The provider
   // receives numbered text and paths, never a lookup capability or credentials.
-  function repositoryRankInput(item, focus) {
+  function repositoryRankInput(item, focus, adaptive) {
     requireSafe(isMap(item) && isString(item.question) && item.question.trim().length &&
       item.question.length <= 2048 && isArray(item.candidates) &&
-      item.candidates.length > 0 && item.candidates.length <= 14, "invalid_query")
+      item.candidates.length > 0 && item.candidates.length <= (adaptive === true ? 18 : 14), "invalid_query")
     var seen = new Set()
     var candidates = item.candidates.map(function(row, i) {
       var p = row?.passage
@@ -3361,7 +3389,7 @@ var MiniADiscovery = (function() {
         row.content.length && p.charEnd === p.charStart + row.content.length &&
         !seen.has(p.passageId), "invalid_evidence")
       seen.add(p.passageId)
-      var excerpt = repositoryRankExcerpt(row.content, item.question, focus)
+      var excerpt = repositoryRankExcerpt(row.content, item.question, focus, item.candidates.length, adaptive)
       return [i, row.path, excerpt]
     })
     return { question: item.question, candidates: candidates }
@@ -3375,7 +3403,7 @@ var MiniADiscovery = (function() {
   // Resolve cross-file matches against the operator's own excerpt list.
   // Local line overlap is a review hint, not a claim of behavioral equivalence.
   function repositoryEquivalents(item, ranking) {
-    var input = repositoryRankInput(item, ranking?.focused)
+    var input = repositoryRankInput(item, ranking?.focused, ranking?.adaptive)
     requireSafe(isMap(ranking) && ranking.question === sha256(item.question) &&
       isArray(ranking.order) && ranking.order.length <= 5, "invalid_query")
     var keys = item.candidates.map(row => repositoryRankKey(item.question, row.passage))
@@ -3462,12 +3490,15 @@ var MiniADiscovery = (function() {
         "source-code synonyms likely to match the relevant passage in terms. Do not answer, invent identifiers or add prose."
     } else if (grant.operation === "rank") {
       requireSafe(items.length === 1, "context_limit")
-      input = items.map(item => repositoryRankInput(item, grant.focus))
+      input = items.map(item => repositoryRankInput(item, grant.focus, grant.adaptive))
       instruction = 'Rerank public repository excerpts [zero-based index, path, text]. Return JSON ' +
         '{"rows":[{"order":[2,0],"matches":[[2,0,"shared answer fragment"]]}]}. ' +
-        "Select at most five distinct indices in descending order of direct answer evidence. " +
+        (grant.adaptive === true ?
+          "Select zero to five distinct indices in descending order of direct answer evidence. Never list more than five, even for duplicates. " :
+          "Select at most five distinct indices in descending order of direct answer evidence. ") +
         "Prefer the exact API, subsystem, language and behavior in the question. For code questions favor " +
         "implementation over examples and tests. For usage questions prefer explicit instructions. " +
+        (grant.coverage === true ? "If the question requests several facts, include the best direct passage for each distinct part before adding corroborating evidence. " : "") +
         "A nearby passage may contain the actual answer. Do not select unrelated text or answer the question. " +
         "Use an empty order if unsupported. For equivalent answers on distinct pages give both indices and " +
         "one verbatim shared answer fragment of 8 to 120 characters. Otherwise use an empty matches array."
@@ -3510,6 +3541,8 @@ var MiniADiscovery = (function() {
       if (grant.operation === "rank") {
         var vote = repositoryRankResult(items[i], input[i], row)
         if (grant.focus === true) vote.focused = true
+        if (grant.adaptive === true) vote.adaptive = true
+        if (grant.coverage === true) vote.coverage = true
         return vote
       }
       if (grant.operation === "review") {

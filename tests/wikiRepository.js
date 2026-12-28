@@ -38,6 +38,60 @@ function captureRepo() {
 }
 
 try {
+  // Exercise strong and ambiguous pools using current, question-bound keys.
+  var pin = { generation: "g1" }
+  var request = { query: "How does amber configure transfer timeout?", stages: [] }
+  var hits = []
+  var keys = []
+  for (var n = 0; n < 18; n++) {
+    var pathName = "docs/" + n
+    var passageId = "r" + n
+    hits.push({ path: pathName, wiki: "primary", snapshot: pin, repositoryRank: n, scoreComponents: {},
+      text: "unrelated " + n, page: { metadata: { repository_source: "amber/" + n } },
+      record: { wikiId: "wiki", revision: "v1", passageId: passageId } })
+    keys.push(sha256(JSON.stringify([request.query, "wiki", pin.generation, pathName, "v1", passageId])))
+  }
+  var ambiguous = MiniAWikiRetrievalV2.repositoryAmbiguous
+  checkRepo(ambiguous(hits, request.query), "weak candidate expansion")
+  checkRepo(!ambiguous(hits.slice(0, 14), request.query), "no candidates to expand")
+  var addsEvidence = MiniAWikiRetrievalV2.repositoryExpansionAddsEvidence
+  checkRepo(!addsEvidence(hits, request.query), "ambiguity alone does not justify auto expansion")
+  hits[14].text = "transfer timeout"
+  checkRepo(addsEvidence(hits, request.query), "additional relevant source")
+  hits[0].text = "transfer timeout"
+  checkRepo(!addsEvidence(hits, request.query), "duplicate excerpt")
+  hits[14].text = "unrelated 14"
+  hits[0].text = "configure transfer timeout"
+  checkRepo(!ambiguous(hits, request.query), "clear leader retains original pool")
+  var order = MiniAWikiRetrievalV2.prototype._repositoryOrder
+  var voteRow = { question: sha256(request.query), order: [keys[8], keys[7], keys[6]] }
+  var ordered = hits.slice()
+  order(ordered, request, voteRow, true)
+  checkRepo(ordered[0] === hits[8] && ordered[4] === hits[2], "keep three independent lexical anchors")
+  hits[8].text = hits[12].text = "transfer timeout = 30 seconds"
+  ordered = hits.slice()
+  order(ordered, request, voteRow, true)
+  checkRepo(ordered[2] === hits[12] && request.stages.includes("repository-corroboration"), "literal cross-page evidence")
+  var shared = MiniAWikiRetrievalV2.repositorySharedAnswer
+  checkRepo(!shared(hits[8], hits[8], request.query), "no self-corroboration")
+  hits[12].snapshot = { generation: "g2" }
+  checkRepo(!shared(hits[8], hits[12], request.query), "isolate snapshots")
+  hits[12].snapshot = pin
+  hits[12].page.metadata.repository_source = "other/file"
+  checkRepo(!shared(hits[8], hits[12], request.query), "isolate projects")
+  hits[12].page.metadata.repository_source = "amber/file"
+  checkRepo(!shared(hits[8], hits[12], request.query, "invented answer"), "reject fabricated match")
+  hits[12].text = "Here the transfer timeout = 30 seconds."
+  var fragment = "timeout = 30 seconds"
+  voteRow.equivalent = [{ first: keys[8], second: keys[12], fragment: fragment, textHash: sha256(fragment) }]
+  ordered = hits.slice()
+  order(ordered, request, voteRow, true)
+  checkRepo(ordered[2] === hits[12], "verified shared fragment")
+  voteRow.equivalent[0].textHash = "invalid"
+  ordered = hits.slice()
+  order(ordered, request, voteRow, true)
+  checkRepo(ordered[2] === hits[0], "reject changed fragment hash")
+
   // An enclosing function should span multiple passages but stop before its sibling.
   var body = "func ReadBuffer() {\n" + "  consume()\n".repeat(300) + "}\n"
   var spans = MiniAWikiRetrievalV2.repositoryScopes(body + "func Close() {}", "go")
@@ -122,16 +176,39 @@ try {
     // using an opaque vote. A different question must invalidate that vote.
     var neighborPath = "source/amber/neighbor.md"
     manager.write(neighborPath, { title: "Protocol", repository_source: "amber/protocol.md" },
-      "# Protocol\n\nFluxAnchor\n\n" + "The fallback is thirty seconds. ".repeat(120))
+      "# Protocol\n\nFluxAnchor:\n\n" + "The fallback is thirty seconds. ".repeat(120))
     var probe = "amber FluxAnchor"
     var config = { repositorySearch: true, repositoryNeighbors: true, wiki: "primary",
       chunks: 14, maxBytes: 64000, tokens: 16000, maxQueries: 8, maxCandidates: 24 }
+    // A heading or colon can introduce evidence without repeating its identifier.
+    var scoped = Object.assign({}, config, { repositoryNeighbors: false })
+    var pool = manager.retrieve(probe, scoped)
+    checkRepo(pool.sources[0].routes.includes("repository-selection"), "page selection route")
+    var continuation = pool.evidence.find(e => e.scoreComponents.selectionRank && e.content.includes("thirty"))
+    checkRepo(!!continuation && continuation.path === neighborPath, "scoped continuation")
+    checkRepo(pool.budget.used.queries <= 2 && pool.budget.used.candidates <= 24, "selection budget")
+    checkRepo(pool.evidence.every(e => e.path.includes("/amber/")), "same project")
+    ;[{ maxCandidates: 23 }, { maxQueries: 1 }, { repositorySelection: false }, { repositoryLexical: false }].forEach(function(limit) {
+      var limited = manager.retrieve(probe, Object.assign({}, scoped, limit))
+      checkRepo(!limited.sources[0].routes.includes("repository-selection"), "respect selection limits")
+    })
+    var independent = manager.retrieve(probe, Object.assign({}, scoped, { maxCandidates: 32, repositoryCoverage: true }))
+    checkRepo(independent.sources[0].routes.includes("repository-pages"), "independent page probe")
+    checkRepo(independent.budget.used.queries <= 8 && independent.budget.used.candidates <= 32, "independent page probe budget")
+    checkRepo(independent.evidence.every(e => e.path.includes("/amber/")), "independent page project scope")
+    var previous = manager.retrieve(probe, Object.assign({}, scoped, { maxCandidates: 32, repositoryCoverage: false }))
+    checkRepo(!previous.sources[0].routes.includes("repository-pages"), "independent page probe opt-out")
     var collected = manager.retrieve(probe, config)
+    checkRepo(!collected.sources[0].routes.includes("repository-selection"), "explicit neighbors take precedence")
     var adjacent = collected.evidence.find(e => e.scoreComponents.neighbor && e.content.includes("thirty"))
     checkRepo(!!adjacent && adjacent.path === neighborPath, "neighbor lookup")
     checkRepo(collected.budget.used.queries <= 8 && collected.budget.used.candidates <= 24, "neighbor budget")
     var p = adjacent.passage
     var vote = sha256(JSON.stringify([probe, p.wikiId, p.generation, p.page, p.revision, p.passageId]))
+    scoped.repositoryRanking = { question: sha256(probe), order: [vote] }
+    scoped.chunks = 1
+    var selected = manager.retrieve(probe, scoped)
+    checkRepo(selected.stages.includes("repository-rerank") && selected.evidence[0].passage.passageId === p.passageId, "selection vote replay")
     config.repositoryRanking = { question: sha256(probe), order: [vote] }
     config.chunks = 1
     var replay = manager.retrieve(probe, config)
@@ -139,9 +216,31 @@ try {
     config.repositoryBlocks = true
     var replayBlocks = manager.retrieve(probe, config)
     checkRepo(replayBlocks.evidence[0].passage.passageId === p.passageId, "blocks preserve bound neighbor vote")
+    // A lower-ranked semantic vote can cover a second clause independently.
+    var twoPart = "Which setting starts the listener and what triggers failover?"
+    var candidates = ["Start the listener with ListenPort", "Start the listener on boot",
+      "ListenPort starts the listener on 8000", "Listener startup sequence",
+      "A loss of heartbeat triggers failover", "The primary listener starts on launch"]
+      .map(function(text, index) {
+        return { wiki: "primary", page: { metadata: { repository_source: "amber/reference" } },
+          text: text, path: "reference-" + index, repositoryRank: index,
+          record: { wikiId: "wiki", revision: "r", passageId: String(index) },
+          snapshot: { generation: "g" }, scoreComponents: {} }
+      })
+    var expected = candidates[4]
+    var order = [0, 5, 3].map(function(index) {
+      return sha256(JSON.stringify([twoPart, "wiki", "g", candidates[index].path, "r", String(index)]))
+    })
+    var pipeline = { query: twoPart, stages: [] }
+    MiniAWikiRetrievalV2.prototype._repositoryOrder(candidates, pipeline,
+      { question: sha256(twoPart), order: order }, true, true)
+    checkRepo(candidates.slice(0, 3).map(hit => hit.record.passageId).join(",") === "0,5,3", "third semantic vote protected")
+    checkRepo(candidates.slice(0, 5).includes(expected) && pipeline.stages.includes("repository-coverage"), "second clause evidence retained")
+
     checkRepo(!manager.retrieve(probe + " changed", config).stages.includes("repository-rerank"), "question binding")
     manager.write(neighborPath, { title: "Protocol", repository_source: "amber/protocol.md" }, "# Protocol\n\nFluxAnchor changed")
     checkRepo(!manager.retrieve(probe, config).stages.includes("repository-rerank"), "revision binding")
+    checkRepo(!manager.retrieve(probe, scoped).stages.includes("repository-rerank"), "selection invalidates stale votes")
     manager.delete(neighborPath)
     // Inspect live postings rather than statistics that can include tombstones.
     function countRule(field, key) {
@@ -228,9 +327,9 @@ try {
     checkRepo(lexical.evidence[0].content.includes(definition), "prefer acronym expansion")
     checkRepo(lexical.evidence.every(e => e.path.startsWith("source/amber/")), "retain project filter")
     checkRepo(lexical.budget.used.queries <= 8 && lexical.budget.used.candidates <= 16, "lexical limits")
-    checkRepo(!flags.sources[0].routes.includes("repository-lexical"), "lexical default unchanged")
+    checkRepo(flags.sources[0].routes.includes("repository-lexical"), "lexical enabled by default")
     checkRepo(!manager.retrieve("prose:startup", lexicalOpts).sources[0].routes.includes("repository-lexical"), "no syntax rewrite")
-    checkRepo(!manager.retrieve(lexicalQuery, { repositoryLexical: true }).sources[0].routes.includes("repository-lexical"),
+    checkRepo(!manager.retrieve(lexicalQuery, { repositorySearch: false, repositoryLexical: true }).sources[0].routes.includes("repository-lexical"),
       "requires repository search")
     manager.delete(definitionPath)
     checkRepo(!manager.retrieve(lexicalQuery, lexicalOpts).evidence.some(e => e.path === definitionPath), "definition retired")
@@ -261,6 +360,7 @@ try {
     }
     manager.write(rulePath, ruleMeta, "# Startup\n\nUse --quiet to silence output.")
     manager.delete(rulePath)
+    checkRepo(!manager.retrieve(probe, scoped).stages.includes("repository-rerank"), "selection invalidates stale votes")
     manager.delete(neighborPath)
     checkRepo(countRule("repoOption", "--quiet") === 0, "removed postings")
 

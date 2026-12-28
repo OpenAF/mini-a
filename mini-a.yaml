@@ -1284,13 +1284,25 @@ help:
     example  : "true"
     mandatory: false
   - name     : wikirepositorysearch
-    desc     : "Enable V2 repository passage retrieval and project filtering on indexed repository wikis"
+    desc     : "Use repository scoring and project filtering (automatic for repository-only V2 passage indexes)"
     mandatory: false
   - name     : wikirepositorystructured
     desc     : "Score structured options and conditions during repository search (default true)"
     mandatory: false
   - name     : wikirepositorylexical
-    desc     : "Boost source filenames, API members, phrases and definitions during repository search"
+    desc     : "Boost source filenames, API members, phrases and definitions during repository search (default true)"
+    mandatory: false
+  - name     : wikirepositoryselection
+    desc     : "Select additional answer passages within leading repository pages (default true)"
+    mandatory: false
+  - name     : wikirepositorycoverage
+    desc     : "Diversify repository pages and preserve distinct evidence during reranking (default false)"
+    mandatory: false
+  - name     : wikirepositoryadaptive
+    desc     : "Repository reranking profile: auto (default), true for adaptive or false for fixed"
+    mandatory: false
+  - name     : wikirepositorydecision
+    desc     : "Rank assistance with numeric signals (off, flags, arbitrate, hierarchy). Includes preview calls. Defaults to hierarchy with usedecide=true, otherwise off"
     mandatory: false
   - name     : wikirepositoryblocks
     desc     : "Score nearby source lines and use the best block when clipping repository evidence"
@@ -1299,7 +1311,7 @@ help:
     desc     : "Include bounded adjacent passages in primary repository retrieval"
     mandatory: false
   - name     : wikirepositoryretrieve
-    desc     : "One-shot repository retrieval for goal (local, pool, plan or rank). Requires usewiki=true and wikirepositorysearch=true"
+    desc     : "One-shot repository retrieval for goal (local, pool, plan or rank). Requires usewiki=true and wikiroot"
     mandatory: false
   - name     : wikirepositoryplan
     desc     : "One-shot question-bound repository plan row in JSON"
@@ -1311,7 +1323,7 @@ help:
     desc     : "Configured model role for one-shot plan or rank (main or lc)"
     mandatory: false
   - name     : wikirepositoryfocus
-    desc     : "Preview and rank focused windows instead of prefixes (default false)"
+    desc     : "Preview and rank focused windows instead of prefixes (default true)"
     mandatory: false
   - name     : wikirepositoryrelease
     desc     : "Approve the exact public preview digest for one-shot plan or rank"
@@ -2099,6 +2111,10 @@ jobs:
         wikirepositorysearch: wikirepositorysearch
         wikirepositorystructured: wikirepositorystructured
         wikirepositorylexical: wikirepositorylexical
+        wikirepositoryselection: wikirepositoryselection
+        wikirepositorycoverage: wikirepositorycoverage
+        wikirepositoryadaptive: wikirepositoryadaptive
+        wikirepositorydecision: wikirepositorydecision
         wikirepositoryblocks: wikirepositoryblocks
         wikirepositoryneighbors: wikirepositoryneighbors
         wikirepositoryretrieve: wikirepositoryretrieve
@@ -2460,6 +2476,10 @@ jobs:
       wikirepositorysearch: toBoolean.isBoolean.default(__)
       wikirepositorystructured: toBoolean.isBoolean.default(__)
       wikirepositorylexical: toBoolean.isBoolean.default(__)
+      wikirepositoryselection: toBoolean.isBoolean.default(__)
+      wikirepositorycoverage: toBoolean.isBoolean.default(__)
+      wikirepositoryadaptive: default(__)
+      wikirepositorydecision: isString.default(__)
       wikirepositoryblocks: toBoolean.isBoolean.default(__)
       wikirepositoryneighbors: toBoolean.isBoolean.default(__)
       wikirepositoryretrieve: isString.default(__)

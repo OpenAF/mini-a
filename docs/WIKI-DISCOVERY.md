@@ -1003,7 +1003,13 @@ across passage boundaries and labels common technical topics locally. Declaratio
 detection uses patterns and brace depth. It can miss multiline signatures,
 nested languages and unusual formatting. Search labels are never evidence.
 
-For local search use `wiki.retrieve(question, { repositorySearch: true })`.
+Use `wiki.retrieve(question)` on a primary V2 wiki whose live passages
+all carry the repository projection. Mini-A checks each published generation
+automatically. Mixed, mounted and partially upgraded indexes keep their
+ordinary defaults, as do requests with saved Discovery hints. Use
+`wikirepositorysearch=true` to opt in explicitly or
+`wikirepositorysearch=false` to force ordinary retrieval. Per-request
+library settings override manager defaults, including explicit false.
 Mention one repository name to scope a question to that repository. Multiple
 names leave the search open. This option targets repository wikis. It takes
 precedence over saved-run hints when projection fields are present.
@@ -1018,15 +1024,12 @@ can be reused for each step.
 
 ```sh
 repo=(ojob mini-a.yaml usewiki=true wikiroot=./knowledge wikiretrievalv2=true
-  wikirepositorysearch=true wikirepositorystructured=true
-  wikirepositorylexical=true wikirepositoryblocks=true
-  wikirepositoryneighbors=true
   'goal=In ntwire, where are the server configuration options?')
 
 "${repo[@]}" wikirepositoryretrieve=local
 ```
 
-The five scoring switches also apply as defaults to normal agent wiki
+The repository switches also apply as defaults to normal agent wiki
 `retrieve` calls and to passage lookup in `wikiunifiedretrieval=true`
 answers. Omit `wikirepositoryretrieve` to run a regular agent goal.
 Ordinary wiki search, explicit Lucene syntax and ontology claims retain
@@ -1035,9 +1038,12 @@ separate planning and ranking calls described below.
 
 | CLI switch | Library option | Default |
 |---|---|---|
-| `wikirepositorysearch` | `repositorySearch` | Off. Required to use repository scoring. |
+| `wikirepositorysearch` | `repositorySearch` | Automatic for primary repository-only passage indexes. |
 | `wikirepositorystructured` | `repositoryStructured` | On when repository fields are available. |
-| `wikirepositorylexical` | `repositoryLexical` | Off. Adds phrase, source and definition scoring. |
+| `wikirepositorylexical` | `repositoryLexical` | On with repository search. Adds phrase, source and definition scoring. |
+| `wikirepositoryselection` | `repositorySelection` | On with lexical scoring. Probe leading pages for supporting passages. |
+| `wikirepositorycoverage` | `repositoryCoverage` | Find distinct source pages and preserve complementary evidence during reranking. Defaults to false. |
+| `wikirepositoryadaptive` | `repositoryAdaptive` | `auto` (default), `true` for the adaptive profile or `false` for fixed ranking. |
 | `wikirepositoryblocks` | `repositoryBlocks` | Off. Scores nearby lines. |
 | `wikirepositoryneighbors` | `repositoryNeighbors` | Off. Includes adjacent passages. |
 
@@ -1045,8 +1051,81 @@ The one-shot command reads the primary wiki in read-only mode. It uses
 32 candidates, 16 queries and a five-second local limit per search. Set
 `usewikigraph=true` to request graph expansion with an existing graph.
 `wikirepositoryretrieve=local` returns up to five passages within 12,000 bytes
-and 3,000 estimated tokens. `wikirepositoryretrieve=pool` returns up to 14
-within 64,000 bytes and 16,000 tokens. Both work without model credentials.
+and 3,000 estimated tokens. `wikirepositoryretrieve=pool` normally returns
+up to 14 passages within 64,000 bytes and 16,000 estimated tokens.
+Both operations work without credentials.
+
+##### Automatic repository reranking
+
+Omit `wikirepositoryadaptive` or set it to `auto` (also `automatic`) to
+choose locally. With repository selection active, Mini-A checks whether
+the first passage covers less than 65% of focus terms or another top-three
+passage matches at least as many. For these ambiguous results it checks
+positions 15–18 for a distinct passage matching at least two relevant terms
+on a new page or in a combination absent from the earlier hits on that page.
+When both checks pass the pool can expand to 18 within the same budgets.
+Look for `repository-expanded` in `stages`. Auto uses adaptive ranking only
+when more than 14 passages are actually returned. Other previews retain
+the standard focus and ranking behavior.
+
+Set `wikirepositoryadaptive=true` to use adaptive ranking even on a short
+pool and widen on ambiguity alone. Set it to `false` to keep the 14-passage
+ceiling and standard ranking. Disabling repository selection or explicitly
+requesting neighbors prevents widening. Use the same setting for pool,
+rank and local replay. In auto mode replay follows the approved vote's
+`adaptive` marker. The default local heuristic requires no model.
+Always review a new preview before authorizing a changed payload.
+
+For library calls, the one-shot manager method `repositoryRetrieve` has the
+same default. To request automatic widening with lower-level `retrieve`,
+pass `repositoryAdaptive: "auto"`, `chunks: 18` and `maxInspected: 18`.
+Set `adaptive` on a rank grant only after reviewing the actual expanded
+pool. Pass `repositoryAdaptive: "auto"` again when replaying the vote.
+
+##### Repository page and passage coverage
+
+Set `wikirepositorycoverage=true` to search up to three additional pages by source path,
+heading and API symbols. It searches the published passage index, keeps
+the project filter, and uses the existing candidate and query budgets.
+It requires repository lexical scoring and passage selection. Hierarchy
+and explicit neighbor searches use their own candidate allocations.
+
+When an approved reranking vote uses this profile, retrieval protects the
+leading three semantic picks and can use a spare slot for a different
+clause of a compound question. Evidence must pass the same generation,
+revision and access checks as other passages. Set `wikirepositorycoverage=false`
+to use the previous selection profile. Existing one-shot votes without
+a coverage marker replay under that earlier profile.
+
+##### Decision-assisted repository ranking
+
+For `wikirepositoryretrieve=rank`, set `usedecide=true` to enable the full
+profile with `modeldec` or `OAF_DECIDE_MODEL`. An explicit
+`wikirepositorydecision` selects a profile without needing `usedecide=true`.
+An explicit `usedecide=false` disables all decision calls.
+
+| Profile | Behavior |
+| --- | --- |
+| `off` | Local automatic width and normal ranking. Default unless `usedecide=true`. |
+| `flags` | On ambiguous evidence, choose a fixed or wider candidate pool and its corresponding ranking profile. |
+| `arbitrate` | Also compare disagreeing lexical and semantic leaders. Only promote the lexical leader if it matches more terms. |
+| `hierarchy` | Also assess sufficiency and optionally probe up to four additional passages within leading pages before reranking. A full pool is preserved. A probe must retain all original passages in order. |
+
+Explicit `wikirepositoryadaptive=true` or `false` bypasses width and
+sufficiency decisions. Search, lexical scoring, selection, blocks, focus and
+neighbor overrides are preserved. The extra search has its own 32-candidate,
+16-query, five-second budget. The reranker still sees at most 18 passages.
+Local retrieval, pool, plan and vote replay do not consult the decision model.
+
+**Preview can incur decision calls.** The decision provider receives passage
+counts, term coverage and ranking positions, never the question, paths or
+passage text. Allow at most two routing calls per preview and three calls
+per approved rank including arbitration, each bounded to three seconds.
+Missing configuration, errors or confidence below 0.65 retain the local
+choice for that step. Inspect `decisions` for choices, fallbacks, timings and available usage counts.
+Approval rechecks the payload. If routing changes the payload, review the
+new digest. Replay the returned vote with the same options to reproduce
+the selected hierarchy and arbitration without network inference.
 
 ##### Optional one-shot model planning and ranking
 
@@ -1055,7 +1134,7 @@ Use only with public questions and excerpts. Choose
 `OAF_LC_MODEL`. The operator must explicitly set `wikiaccess=rw` for model
 assistance. The command still opens the wiki read-only. Each approved
 operation can incur one provider request. Without `wikirepositoryrelease`
-the command returns a local preview and digest without invoking the model.
+the command returns a preview and digest without invoking the planning or ranking model. Decision assistance is separate as described above.
 
 ```sh
 provider=(wikiaccess=rw wikirepositorymodel=main)
@@ -1070,15 +1149,15 @@ the command with its returned `release` digest. Use the resulting
 "${repo[@]}" "${provider[@]}" wikirepositoryretrieve=plan \
   wikirepositoryrelease="$PLAN_DIGEST"
 
-rank=(wikirepositoryretrieve=rank wikirepositoryfocus=true
+rank=(wikirepositoryretrieve=rank
   "wikirepositoryplan=$PLAN_ROW_JSON")
 "${repo[@]}" "${provider[@]}" "${rank[@]}"
 ```
 
 Planning is optional. Omit `wikirepositoryplan` to rank a local pool.
 Review **all** paths and text slices before releasing the rank preview.
-`wikirepositoryfocus=true` selects question-focused windows instead of
-the default prefixes. The preview can contain private text, so protect
+The CLI previews question-focused windows by default. Set
+`wikirepositoryfocus=false` to preview and rank prefixes. The preview can contain private text, so protect
 terminal logs. A changed question, model recipient, focus setting or
 candidate payload requires a new digest. Do not automate consent by piping
 unreviewed digests into the next call.
@@ -1103,16 +1182,17 @@ votes cannot supply new evidence.
 
 In JavaScript, use the case-sensitive options below on
 `MiniAWikiManager.retrieve`. The corresponding CLI options are listed
-[above](#use-repository-retrieval-from-mini-ayaml). Ingesting a repository
-does not by itself enable the retrieval options.
+[above](#use-repository-retrieval-from-mini-ayaml). Block scoring and neighboring passages
+remain opt-in.
 
 | Where | Option | Default and purpose |
 |---|---|---|
 | Ingest job | `ingestrepository=true` | Off. Keep code, source language and repository provenance. |
 | Wiki manager | `wikiretrievalv2: true` | Normally on. Requires a V2 serving index with repository fields. |
-| Both retrieval calls | `repositorySearch: true` | Off. Use repository fields and named project filtering. |
+| Both retrieval calls | `repositorySearch: true` | Automatic for primary repository-only indexes. Use repository fields and named project filtering. |
 | Both retrieval calls | `repositoryStructured: true` | Automatic with repository search and indexed options. Set false for a control. |
-| Both retrieval calls | `repositoryLexical: true` | Off. Use extra literal scoring for names, definitions and phrases. |
+| Both retrieval calls | `repositoryLexical: true` | On with repository search. Use extra literal scoring for names, definitions and phrases. |
+| Both retrieval calls | `repositorySelection: true` | Automatic with lexical scoring and sufficient budget. Explicit neighbors take precedence. |
 | Both retrieval calls | `repositoryBlocks: true` | Off. Score nearby lines and use them when clipping. |
 | Both retrieval calls | `repositoryNeighbors: true` | Off. Reserve bounded adjacent passage lookups on the primary wiki. |
 | Both retrieval calls | `repositoryPlan` | Optional question-bound plan from a separate model call. |
@@ -1151,6 +1231,23 @@ actually ran. If the repository route is missing, verify V2 availability,
 ingestion metadata and the index generation. Rebuild an older index once
 with write access. Lexical scoring itself uses existing repository fields.
 
+With repository lexical scoring enabled, the primary wiki can spend one
+additional query and reserve four candidate slots for text within the pages
+of the first 16 lexical hits. This requires at least 24 available candidate
+slots and a spare query after planning. It excludes the first ten hits from
+the second search, scores phrases in the passage body and checks for
+examples following short introductions. A request for documentation examples
+restricts the extra search to documentation. The first ten ordered results
+retain their positions during this promotion. Explicit block scoring and
+authorized model reranking can then change the order.
+
+Look for `repository-selection` in `sources[].routes` and `selectionRank`
+in evidence score components. Set `wikirepositoryselection=false` or
+`repositorySelection: false` on both passes to restore the previous behavior.
+Explicit `repositoryNeighbors: true` uses the adjacent lookup instead.
+The extra search stays local. Review the current preview before authorizing
+a ranking call because the selected excerpts can change.
+
 With `repositoryLexical: true`, the strongest matching phrase per field
 adds weight to source paths and headings, code and enclosing symbols.
 Scoring also favors an exact filename, a distinctive filename stem and
@@ -1160,7 +1257,7 @@ can match body text as well as scope the search. Parenthesized expansions
 get priority, but multiple pages may define the same acronym. Inspect
 `evidence[].scoreComponents.repositorySource` for a nonzero source adjustment.
 The option is independent of `repositoryBlocks` and `repositoryStructured`.
-Leave `repositoryLexical` off to retain the original scoring.
+Set `repositoryLexical: false` to retain the original scoring.
 
 #### Add an optional model plan
 
@@ -1308,20 +1405,33 @@ var answer = wiki.retrieve(question, Object.assign({}, options, {
 print(stringify(answer, __, ""))
 ```
 
-Rank accepts one question and up to 14 candidates. By default the provider receives
-numbered paths and the first 700 UTF-16 units of each excerpt, subject to the
+Rank accepts one question and up to 14 candidates by default. To use the
+experimental profile in the library, set `repositoryAdaptive: true` on both
+retrieval calls, `chunks: 18` and `maxInspected: 18` on pool retrieval, and
+`adaptive: true` and `focus: true` on the authorized rank grant. The
+adaptive grant accepts up to 18 candidates. The library sends numbered
+paths and prefix excerpts unless focus is enabled. Excerpts are capped at
+700 UTF-16 units each. Above 14 candidates the cap becomes 9,800 divided by
+the number of candidates, rounded down. The request remains subject to the
 15,600-byte message limit. Reduce the list if it exceeds the limit. Use the
 original local search when no candidates are approved or inference fails.
 An empty order, stale vote or missing selection leaves the local order intact.
-A valid vote promotes up to three passages ahead of the original two anchors.
+By default, the first three votes lead, followed by two lexical anchors.
+With adaptive ranking the first two model choices lead, then a corroborating
+passage when available, followed by the original lexical leaders. Overlapping
+choices occupy a single slot. The `repository-corroboration` stage indicates
+a literal fragment or a question-specific shared line on distinct pages of
+the same project and snapshot. Check the returned citations, since output
+limits and permission checks can still exclude a match.
 Normal permission, revision, deduplication and output limits still apply.
 Inspect `stages` for `repository-neighbors` and `repository-rerank`.
 
 For long passages, a trusted caller can set `focus: true` on the rank grant.
 This selects a contiguous window of up to 700 UTF-16 units using literal
-question terms, with extra weight for flags and identifiers. The window can
+question terms and extra weight for flags and identifiers. Adaptive focus
+also considers control flow, assignments and escape sequences. The window can
 include text beyond the prefix. Preview the actual slice with
-`MiniADiscovery.repositoryRankExcerpt(row.content, question, true)` and
+`MiniADiscovery.repositoryRankExcerpt(row.content, question, true, approvedEvidence.length, grant.adaptive)` and
 authorize its release to the selected recipient before ranking. The message
 limit and citation boundaries stay the same.
 

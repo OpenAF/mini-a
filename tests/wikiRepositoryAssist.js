@@ -85,6 +85,13 @@ try {
   if (selected.length > 700 || !longText.includes(selected) || !selected.includes("--retryLimit")) throw new Error("missing flag window")
   if (excerpt("a".repeat(699) + "😀", probe, false).length !== 699) throw new Error("split emoji")
   if (excerpt(longText, "unknown", true) !== longText.substring(0, 700)) throw new Error("unsupported window shift")
+  // Prefer code behavior over an equally matching prose introduction.
+  var codeText = "key processing\n" + "padding ".repeat(120) + "for (const char *ptr = key; *ptr; ptr++)"
+  var focused = excerpt(codeText, "How does the key processing loop terminate?", true, 18, true)
+  if (focused.length > 544 || !focused.includes("ptr++")) throw new Error("missed loop window")
+  var escaped = "padding ".repeat(120) + "case '\\r':"
+  if (!excerpt(escaped, "Which carriage-return escape?", true, 18, true).includes("case")) throw new Error("missed escape branch")
+  if (excerpt("a".repeat(543) + "😀", probe, false, 18, true).length !== 543) throw new Error("expanded split emoji")
   print("PASS repository model assistance")
 } finally {
   MiniADiscoveryExploration.goalModels = models

@@ -68,7 +68,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "pluginacquisition", "pluginop", "pluginman", "pluginsource",
     "pluginout", "plugintarget", "pluginformat", "pluginspec",
     "pluginexclude", "plugindryrun", "pluginid",
-    "wikirepositorysearch", "wikirepositorystructured", "wikirepositorylexical", "wikirepositoryblocks", "wikirepositoryneighbors", "wikirepositoryretrieve", "wikirepositoryplan", "wikirepositoryranking", "wikirepositorymodel", "wikirepositoryfocus", "wikirepositoryrelease",
+    "wikirepositorysearch", "wikirepositorystructured", "wikirepositorylexical", "wikirepositoryselection", "wikirepositorycoverage", "wikirepositoryadaptive", "wikirepositorydecision", "wikirepositoryblocks", "wikirepositoryneighbors", "wikirepositoryretrieve", "wikirepositoryplan", "wikirepositoryranking", "wikirepositorymodel", "wikirepositoryfocus", "wikirepositoryrelease",
     "wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps",
     "dreamwikimode", "dreamwikipolicy", "dreamwikillm", "dreammaxsteps", "dreammemorymode", "dreamwikidryrun", "dreamwikiapproval", "dreamwikireorg", "dreamwikiinstructions",
     "dreamwikiminpages", "dreamwikimaxdepth", "dreamwikilintresultlimit", "dreamwikisurgical", "wikilintresultlimit", "dreamreport",

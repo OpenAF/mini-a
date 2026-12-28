@@ -813,11 +813,11 @@ for affected neighbors. Search reserves bounded passage candidates for named pro
 and code identifiers. Project hints affect ranking only. They never grant access.
 
 For one-shot [CLI retrieval and optional model reranking](WIKI-DISCOVERY.md#use-repository-retrieval-from-mini-ayaml),
-set `usewiki=true wikirepositorysearch=true wikirepositoryretrieve=local`.
+set `usewiki=true wikirepositoryretrieve=local`.
 For the full local scoring profile, use the [repository retrieval options](WIKI-DISCOVERY.md#enable-repository-scoring)
-on `wiki.retrieve`. Set `repositorySearch`, `repositoryLexical`,
-`repositoryBlocks` and `repositoryNeighbors` to `true`. Structured scoring
-is automatic on a compatible repository index. Use the same options for
+on `wiki.retrieve`. Repository-only V2 indexes automatically use repository,
+structured and lexical scoring for primary passage retrieval. Set
+`repositoryBlocks` and `repositoryNeighbors` to `true` for additional context. Use the same options for
 collection and final retrieval. Model planning and excerpt ranking require
 separate calls and authorization.
 

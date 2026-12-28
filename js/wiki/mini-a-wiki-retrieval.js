@@ -2427,6 +2427,114 @@ MiniAWikiRetrievalV2.prototype._repositoryQuery = function(snapshot, analyzer, q
   return scoped.build()
 }
 
+// Pick a passage from a distinct page using source context and API symbols.
+// Use body overlap to choose evidence within that page.
+MiniAWikiRetrievalV2.prototype._repositoryPageQuery = function(pin, analyzer, question, plan, excluded) {
+  var L = Packages.org.apache.lucene
+  var occur = L.search.BooleanClause.Occur
+  var qb = new L.util.QueryBuilder(analyzer)
+  var terms = MiniAWikiRetrievalV2.focusTerms(question).slice(0, 24)
+  var projects = (question.toLowerCase().match(/[a-z0-9][a-z0-9_-]*/g) || []).slice(0, 40)
+    .filter(term => pin.reader.docFreq(new L.index.Term("repository", term)) > 0)
+  projects = Array.from(new Set(projects))
+  var splits = new Set(MiniAWikiRetrievalV2.repositoryWords(projects.join(" ")).split(/\s+/))
+  terms = terms.filter(term => !splits.has(term))
+  if (!terms.length) return
+  var page = new L.search.BooleanQuery.Builder()
+  var query = new L.search.BooleanQuery.Builder()
+
+  // Treat generated terms as secondary hints within the literal project scope.
+  function add(builder, field, content, weight) {
+    var clause = content.length && qb.createBooleanQuery(field, content)
+    if (clause) builder.add(new L.search.BoostQuery(clause, java.lang.Float.valueOf(weight)), occur.SHOULD)
+  }
+
+  var words = terms.join(" ")
+  var names = MiniAWikiRetrievalV2.repositoryWords(plan?.symbols || "")
+  add(page, "repoContext", words, 3)
+  add(page, "repoSymbols", words, 3)
+  add(page, "title", words, 1)
+  add(page, "heading", words, 1)
+  add(page, "repoContext", names, 0.6)
+  add(page, "repoSymbols", names, 0.6)
+  var pageMatches = page.build()
+  if (!pageMatches.clauses().size()) return
+  query.add(pageMatches, occur.MUST)
+  add(query, "repoBody", words, 1.5)
+  add(query, "repoBody", MiniAWikiRetrievalV2.repositoryWords(plan?.terms || ""), 0.8)
+  query.add(new L.search.TermQuery(new L.index.Term("repoProjection", "1")), occur.FILTER)
+  if (projects.length === 1) query.add(new L.search.TermQuery(new L.index.Term("repository", projects[0])), occur.FILTER)
+  excluded.forEach(function(path) {
+    query.add(new L.search.TermQuery(new L.index.Term("page", path)), occur.MUST_NOT)
+  })
+  return query.build()
+}
+
+// Look for answer text inside leading source pages, independent of title,
+// symbol and path boosts. Only the original question can supply search terms.
+MiniAWikiRetrievalV2.prototype._repositorySelection = function(pin, analyzer, question, anchors) {
+  var L = Packages.org.apache.lucene
+  var occur = L.search.BooleanClause.Occur
+  var builder = new L.search.BooleanQuery.Builder()
+  var pages = new L.search.BooleanQuery.Builder()
+  var qb = new L.util.QueryBuilder(analyzer)
+  var paths = new Set()
+
+  // Use literal terms for scope and exclusions, even for unusual file names.
+  function exact(field, value) {
+    return new L.search.TermQuery(new L.index.Term(field, value))
+  }
+
+  anchors.forEach(function(hit, index) {
+    var record = hit.record
+    paths.add(record.path)
+    if (index < 10) builder.add(exact("id", record.passageId), occur.MUST_NOT)
+
+    // Short introductions often leave the example in the next passage.
+    if (index >= 2 || hit.text.length > 360 || !/(?:^#|:\s*$|\b(?:example|command|usage|run)\b)/im.test(hit.text)) return
+    var page = this.lookupPage(pin, record.path)
+    if (!page || page.revision !== record.revision || !page.metadata.repository_source || page.metadata.source_language) return
+    var position = page.passageIds.indexOf(record.passageId)
+    var next = page.passageIds[position + 1]
+    if (position >= 0 && next) builder.add(new L.search.BoostQuery(exact("id", next), java.lang.Float.valueOf(40)), occur.SHOULD)
+  }, this)
+  paths.forEach(path => pages.add(exact("page", path), occur.SHOULD))
+  builder.add(pages.build(), occur.FILTER)
+  builder.add(exact("repoProjection", "1"), occur.FILTER)
+  builder.setMinimumNumberShouldMatch(1)
+
+  // A usage example often competes with the declarations it illustrates.
+  if (/\b(?:example|tutorial|guide|instructions|walkthrough)\b/i.test(question)) {
+    builder.add(exact("sourceKind", "doc"), occur.FILTER)
+  }
+
+  // Favor nearby terms and common implementation spellings over scattered
+  // keyword matches. Never interpret user text as Lucene query syntax.
+  var terms = MiniAWikiRetrievalV2.focusTerms(question)
+    .slice(0, 24)
+    .filter(term => !pin.reader.docFreq(new L.index.Term("repository", term)))
+  var literal = qb.createBooleanQuery("repoBody", terms.join(" "))
+  if (literal) builder.add(literal, occur.SHOULD)
+  terms.slice(1, 13).forEach(function(term, index) {
+    var pair = qb.createPhraseQuery("repoBody", terms[index] + " " + term)
+    if (pair instanceof L.search.PhraseQuery) builder.add(new L.search.BoostQuery(pair, java.lang.Float.valueOf(2)), occur.SHOULD)
+  })
+
+  var alternatives = [
+    [/\b(?:fallback|unavailable|unspecified|omitted|missing|otherwise)\b/i, "otherwise fallback default"],
+    [/\b(?:no|none|never)\b.*\bmatch|\bmatch\w*\s+no\b/i, "unmatched default fallback"],
+    [/\b(?:extract|archive|compress|restore)\w*\b/i, "tar unzip archive"],
+    [/\b(?:escape|escaped|escaping|stringif\w*)\b/i, "case escape stringify append"],
+    [/\b(?:store|supply|configure)\b.*\b(?:secret|credential|token|password)\b/i, "environment variable export"]
+  ]
+  alternatives.forEach(function(rule) {
+    if (!rule[0].test(question)) return
+    var hint = qb.createBooleanQuery("repoBody", rule[1])
+    if (hint) builder.add(new L.search.BoostQuery(hint, java.lang.Float.valueOf(1.5)), occur.SHOULD)
+  })
+  return builder.build()
+}
+
 MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansionBudget, request) {
   var L = Packages.org.apache.lucene, analyzer = this._analyzer(snapshot.analysis.lexical, snapshot.analysis.options)
   try {
@@ -2448,7 +2556,7 @@ MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansi
     var plan = request?.options?.repositoryPlan
     if (!repoSearch || !isMap(plan) || plan.question !== sha256(query) ||
         ![plan.terms, plan.symbols].every(v => isString(v) && v.length <= 256 && /^[a-zA-Z0-9_. -]*$/.test(v))) plan = __
-    var lexical = repoSearch && request.options.repositoryLexical === true && !request.clauseRetry
+    var lexical = repoSearch && request.options.repositoryLexical !== false && !request.clauseRetry
     var structured = repoSearch && request.options.repositoryStructured !== false && snapshot.reader.getDocCount("repoOption") > 0
     if (repoSearch) {
       routes = ["repository-passages"]
@@ -2657,6 +2765,16 @@ MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansi
     if (repoSearch && request.primary && request.options.repositoryNeighbors === true && primaryLimit >= 16) {
       primaryLimit -= Math.min(4, Math.max(0, remainingAttempts - (plan ? 1 : 0)))
     }
+    // Reserve four candidate slots for a single page-scoped probe. Keep the
+    // same candidate universe in the wide pass and in subsequent vote replay.
+    var selectPassages = lexical && request.primary && !supplemental.length && request.options.repositorySelection !== false &&
+      request.options.repositoryNeighbors !== true && primaryLimit >= 24 && remainingAttempts > (plan ? 1 : 0)
+    if (selectPassages) primaryLimit -= 4
+    var pageSlots = selectPassages && finalLimit >= 28 && request.options.repositoryCoverage === true &&
+      request.options.repositoryHierarchy !== true ? Math.min(3, remainingAttempts - (plan ? 2 : 1)) : 0
+    if (pageSlots > 0) primaryLimit -= pageSlots
+    // Reserve room for four page-local probes on the same pinned reader.
+    if (selectPassages && request.options.repositoryHierarchy === true && primaryLimit >= 24) primaryLimit -= 4
     hits = snapshot.searcher.search(typedQuery(combined), balanced ? Math.min(4, primaryLimit) : primaryLimit)
     var planned = new Map()
     if (plan && hits.scoreDocs.length && remainingAttempts > 0 && !request.clauseRetry) {
@@ -2701,6 +2819,81 @@ MiniAWikiRetrievalV2.prototype._query = function(snapshot, query, limit, expansi
         seen[key] = hit
       }
       out.push(hit)
+    }
+    // Each additional candidate goes through the same page, permission,
+    // applicability and revision checks in _collect as a direct lexical hit.
+    if (selectPassages && out.length) {
+      checkDeadline()
+      // Optional phrase expansion must not consume the primary results on
+      // an analyzer clause limit or trigger a second full candidate scan.
+      var selected
+      try {
+        var additional = this._repositorySelection(snapshot, analyzer, query, out.slice(0, 16))
+        checkDeadline()
+        charge()
+        selected = snapshot.searcher.search(typedQuery(additional), 4).scoreDocs
+        routes.push("repository-selection")
+      } catch (selectionError) {
+        if (!/TooMany(?:Nested)?Clauses|too many (?:nested |boolean )?clauses/i.test(__miniAErrMsg(selectionError))) throw selectionError
+        selected = []
+        routes.push("clause-limit-fallback")
+      }
+      var existing = new Map(out.map(hit => [hit.record.passageId, hit]))
+      for (var j = 0; j < selected.length; j++) {
+        checkDeadline()
+        var candidate = this.manager._luceneStoredDoc(snapshot.searcher, selected[j].doc)
+        var passageId = String(candidate.get("id"))
+        var match = existing.get(passageId)
+        if (match) {
+          request.used.candidates++
+        } else {
+          var passage = this.lookupPassage(snapshot, passageId)
+          var bodyText = String(candidate.get("text") || "")
+          if (!passage || passage.passageId !== passageId || passage.path !== String(candidate.get("page")) ||
+              String(candidate.get("recordType")) !== "passage" || passage.textHash !== sha1(bodyText)) {
+            throw new Error("generation-index-text-mismatch")
+          }
+          match = { record: passage, nativeScore: Number(selected[j].score), text: bodyText,
+            sourceRank: out.length + 1, repositoryRank: out.length }
+          out.push(match)
+        }
+        match.selectionRank = j + 1
+      }
+    }
+    // Diversify across pages beyond the strongest lexical anchors. All
+    // extra hits follow the normal catalogue and authorization path.
+    if (pageSlots > 0 && out.length) {
+      var excluded = new Set(out.slice(0, 8).map(hit => hit.record.path))
+      var probes = 0
+      while (probes < pageSlots && remainingAttempts > 0) {
+        checkDeadline()
+        var pageQuery = this._repositoryPageQuery(snapshot, analyzer, query, plan, excluded)
+        if (!pageQuery) break
+        probes++
+        charge()
+        var found = snapshot.searcher.search(typedQuery(pageQuery), 1).scoreDocs
+        if (!found.length) break
+        var item = this.manager._luceneStoredDoc(snapshot.searcher, found[0].doc)
+        var path = String(item.get("page"))
+        var id = String(item.get("id"))
+        var record = this.lookupPassage(snapshot, id)
+        var text = String(item.get("text") || "")
+        if (!record || record.passageId !== id || record.path !== path ||
+            String(item.get("recordType")) !== "passage" || record.textHash !== sha1(text)) {
+          throw new Error("generation-index-text-mismatch")
+        }
+        excluded.add(path)
+        var prior = out.find(hit => hit.record.passageId === id)
+        if (prior) {
+          request.used.candidates++
+        } else {
+          prior = { record: record, text: text, nativeScore: Number(found[0].score),
+            sourceRank: out.length + 1, repositoryRank: out.length }
+          out.push(prior)
+        }
+        prior.repositoryPageRank = probes
+      }
+      if (probes) routes.push("repository-pages")
     }
     // Charge duplicate slots as well, even though each stored passage is loaded only once.
     if (supplemental.length) request.used.candidates += primaryCount + supplemental.length - out.length
@@ -2801,6 +2994,7 @@ MiniAWikiRetrievalV2.prototype._rank = function(hit, query) {
     var rank = hit.repositoryRank
     var position = isDef(hit.intentRank) ? hit.intentRank : rank
     components.repositoryRank = rank + 1
+    if (isDef(hit.selectionRank)) components.selectionRank = hit.selectionRank
     components.intentRank = position + 1
     hit.rankScore = (rank < 2 ? 200 : 0) + 120 / (2 + rank) + 180 / (2 + position)
     if (hit.repositoryLexical) {
@@ -3065,7 +3259,25 @@ MiniAWikiRetrievalV2.prototype._discoveryScores = function(runId, query, snapsho
   return scores
 }
 
-MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, present) {
+// Both fields are written once per passage. Count live documents when
+// incremental updates leave deleted postings in the pinned Lucene reader.
+MiniAWikiRetrievalV2.repositoryOnly = function(pin) {
+  if (isDef(pin.repositoryOnly)) return pin.repositoryOnly
+  var L = Packages.org.apache.lucene
+
+  // Term statistics alone include deletions until the next merge.
+  function count(field, value) {
+    var term = new L.index.Term(field, value)
+    if (!pin.reader.hasDeletions()) return pin.reader.docFreq(term)
+    return pin.searcher.count(new L.search.TermQuery(term))
+  }
+
+  var projected = count("repoProjection", "1")
+  pin.repositoryOnly = projected > 0 && projected === count("recordType", "passage")
+  return pin.repositoryOnly
+}
+
+MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, present, retrieving) {
   var started = Number(java.lang.System.nanoTime())
   var opts = {}, evaluationTime = new Date().getTime()
   if (isMap(options)) Object.keys(options).forEach(function(k) { opts[k] = options[k] })
@@ -3108,6 +3320,19 @@ MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, 
         pin = measure("pin", function() { return engine.acquire(deadline) }); pins.push({ engine: engine, snapshot: pin }); vector[target.name] = pin.generation
         if (pin.recoveredPointer) source.recoveredPointer = true
         if (target.manager._artifactStatus) source.artifact = clone(target.manager._artifactStatus)
+        // Resolve against the actual generation, including predecessor recovery.
+        // Leave ordinary search, mounted selections and explicit query routes alone.
+        var resolveRepository = function(snapshot) {
+          if (!retrieving) return
+          if (isUnDef(options.repositorySearch)) {
+            opts.repositorySearch = selection.targets.length === 1 && engine === self &&
+              !opts.discoveryRun && !MiniAWikiRetrievalV2.explicitQuery(query) &&
+              MiniAWikiRetrievalV2.repositoryOnly(snapshot)
+          }
+          if (opts.repositorySearch === true) delete opts.__answerPassages
+          else if (isDef(options.__answerPassages)) opts.__answerPassages = options.__answerPassages
+        }
+        resolveRepository(pin)
         var allocation = Math.max(1, Math.floor(remaining / (selection.targets.length - i)))
         // Leave capacity for graph visits and required table or warning context.
         if (opts.__answerPassages === true) allocation = Math.min(allocation, 16)
@@ -3131,6 +3356,7 @@ MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, 
           engine.release(pin); pins.pop()
           pin = measure("pin", function(){ return engine.acquire(deadline,true) })
           pins.push({ engine: engine, snapshot: pin }); vector[target.name] = pin.generation
+          resolveRepository(pin)
           found = measure("search", function() { return engine._query(pin, query, allocation, selection.targets.length > 1 || opts.__baseOnly ? 0 : Math.max(0, budget.maxQueries - used.queries), queryRequest) })
           source.recoveredPointer = true
         }
@@ -3198,7 +3424,7 @@ MiniAWikiRetrievalV2.prototype._collect = function(query, options, materialize, 
     var complete = sources.every(function(s) { return s.status === "searched" })
     var out = { ok: true, query: query, effectiveMode: "passage-v2", outcome: complete ? candidates.length ? "hits" : "zero" : "partial", generations: vector, sources: sources, stages: stages, timings: { unit: "milliseconds", clock: "monotonic-System.nanoTime", measured: timings }, stopReasons: stopReasons.filter(function(r,i,a) { return a.indexOf(r) === i }), budget: { limits: budget, used: used } }
     if (sources.length && sources.every(function(source) { return source.status === "invalid-query" })) { out.ok = false; out.error = "invalid-query" }
-    var result = materialize(candidates, out, deadline, measure)
+    var result = materialize(candidates, out, deadline, measure, opts)
     if (isFunction(present)) result = present(result, measure)
     // Public diagnostics may be omitted to preserve evidence under a small cap.
     // Keep the actual measured work independently for private accounting.
@@ -3584,13 +3810,22 @@ MiniAWikiRetrievalV2.prototype._repositoryBlocks = function(ordered, out, deadli
 
 // Look one passage either side of the leading hits in the pinned generation.
 // Keep the original ranking when there is no budget for another stored lookup.
-MiniAWikiRetrievalV2.prototype._repositoryNeighbors = function(ordered, out, deadline) {
+MiniAWikiRetrievalV2.prototype._repositoryNeighbors = function(ordered, out, deadline, hierarchy) {
   var used = out.budget.used
   var limits = out.budget.limits
   var additions = []
   var seen = new Set(ordered.map(hit => hit.record.passageId))
   var L = Packages.org.apache.lucene
   var first = ordered.slice(0, 2)
+  if (hierarchy) {
+    // Rank pages by their strongest hit, then visit one seed per page.
+    var paths = new Set()
+    first = ordered.filter(function(hit) {
+      if (paths.has(hit.path) || paths.size >= 4) return false
+      paths.add(hit.path)
+      return true
+    })
+  }
   var probes = 0
 
   // Keep the search on the same live page. No full page reads or cross-wiki joins.
@@ -3603,6 +3838,13 @@ MiniAWikiRetrievalV2.prototype._repositoryNeighbors = function(ordered, out, dea
     var engine = hit.engine
     var pin = hit.snapshot
     var adjacent = [ids[index + 1], ids[index - 1]]
+    if (hierarchy) {
+      // Skip passages already retrieved, including runs of adjacent matches.
+      adjacent = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
+        .map(delta => ids[index + delta])
+        .filter(id => id && !seen.has(id))
+        .slice(0, 2)
+    }
     adjacent.forEach(function(id) {
       if (!id || seen.has(id) || Date.now() >= deadline || used.queries >= limits.maxQueries ||
           used.candidates >= limits.maxCandidates || probes >= 4) return
@@ -3625,18 +3867,99 @@ MiniAWikiRetrievalV2.prototype._repositoryNeighbors = function(ordered, out, dea
       var neighbor = engine._rank({ record: record, text: text, nativeScore: 0, page: hit.page,
         sourceRank: ordered.length + additions.length + 1, engine: engine, snapshot: pin,
         wiki: hit.wiki, path: hit.path }, out.query)
-      neighbor.scoreComponents.neighbor = record.charStart < hit.record.charStart ? -1 : 1
+      neighbor.scoreComponents.neighbor = ids.indexOf(id) - index
       additions.push(neighbor)
     })
   })
   if (!additions.length) return
   out.stages.push("repository-neighbors")
-  additions.forEach((hit, i) => ordered.splice(8 + i, 0, hit))
+  if (hierarchy) {
+    var terms = MiniAWikiRetrievalV2.focusTerms(out.query).slice(0, 24)
+    // Keep the first fourteen and fill the remaining slots by term support.
+    var support = hit => terms.filter(term => hit.text.toLowerCase().includes(term)).length
+    additions.sort((a, b) => support(b) - support(a))
+  }
+  additions.forEach((hit, i) => ordered.splice((hierarchy ? 14 : 8) + i, 0, hit))
+}
+
+// Widen only an ambiguous repository pool. Evidence comes from the same
+// authorized, ranked candidates, with no second read or broader wiki scope.
+MiniAWikiRetrievalV2.repositoryAmbiguous = function(ordered, question) {
+  if (ordered.length <= 14) return false
+  var leading = ordered.slice(0, 3)
+  var terms = MiniAWikiRetrievalV2.focusTerms(question).slice(0, 24)
+  var project = String(leading[0].page.metadata.repository_source || "").split("/")[0].toLowerCase()
+  terms = terms.filter(term => term.length >= 3 && term !== project)
+  if (!terms.length) return false
+
+  // A close runner-up in another passage or poor body coverage justifies
+  // spending more of the existing evidence budget.
+  var scores = leading.map(function(hit) {
+    var body = hit.text.toLowerCase()
+    return terms.filter(term => body.includes(term)).length
+  })
+  return scores[0] < terms.length * 0.65 || scores.slice(1).some(value => value >= scores[0])
+}
+
+// An ambiguous question alone does not justify shortening every excerpt.
+// Require a new source with multiple relevant terms, or a new combination
+// of terms on an existing page. Ignore repeated samples and project names.
+MiniAWikiRetrievalV2.repositoryExpansionAddsEvidence = function(ordered, question) {
+  var project = String(ordered[0]?.page?.metadata?.repository_source || "").split("/")[0]
+  var excluded = new Set(MiniAWikiRetrievalV2.focusTerms(project))
+  var terms = MiniAWikiRetrievalV2.focusTerms(question)
+    .slice(0, 24)
+    .filter(term => term.length >= 3 && !excluded.has(term) &&
+      !/^(?:option|command|example|function|configuration|default|current|after|before|beside|instead|through|value)$/.test(term))
+  if (terms.length < 2) return false
+
+  // Keep the comparison bounded to the maximum model pool.
+  function matches(hit) {
+    var text = hit.text.toLowerCase()
+    return terms.filter(term => text.includes(term))
+  }
+
+  var leaders = ordered.slice(0, 14)
+  var coverage = leaders.map(matches)
+  return ordered.slice(14, 18).some(function(hit) {
+    if (isUnDef(hit.repositoryRank) || leaders.some(other => other.text.trim() === hit.text.trim())) return false
+    var found = matches(hit)
+    if (found.length < 2) return false
+    return !leaders.some((other, i) => other.path === hit.path && found.every(term => coverage[i].includes(term)))
+  })
+}
+
+// Revalidate literal corroboration on the current reader. Never trust a
+// provider's proposed path, citation, or equivalence across projects.
+MiniAWikiRetrievalV2.repositorySharedAnswer = function(a, b, question, fragment) {
+  if (!a || !b || a.path === b.path || a.snapshot !== b.snapshot ||
+      a.record.wikiId !== b.record.wikiId || !a.page.metadata.repository_source ||
+      !b.page.metadata.repository_source) return false
+  // Prefer a declared project name and fall back to the source root.
+  function project(hit) {
+    var meta = hit.page.metadata
+    return isString(meta.repository_name) ? meta.repository_name : String(meta.repository_source).split("/")[0]
+  }
+  if (project(a) !== project(b)) return false
+  if (isString(fragment)) {
+    return fragment.length >= 8 && fragment.length <= 120 && /[a-z0-9]/i.test(fragment) &&
+      a.text.includes(fragment) && b.text.includes(fragment)
+  }
+
+  // Require a substantive shared line and a question-specific identifier.
+  var terms = MiniAWikiRetrievalV2.focusTerms(question).filter(term => term.length >= 3 &&
+    term !== project(a).toLowerCase() && !/^(?:option|command|default|function|configuration|example|return)$/.test(term))
+  var lines = new Set(b.text.split("\n").map(line => line.trim()))
+  return a.text.split("\n").some(function(value) {
+    var line = value.trim()
+    return line.length >= 16 && line.length <= 240 && !/^(?:#|\/\/|\*|<!--)/.test(line) &&
+      lines.has(line) && terms.some(term => line.toLowerCase().includes(term))
+  })
 }
 
 // Match opaque votes against current candidates only. A changed revision,
 // generation, project, query or permission cannot resurrect old evidence.
-MiniAWikiRetrievalV2.prototype._repositoryOrder = function(ordered, out, ranking) {
+MiniAWikiRetrievalV2.prototype._repositoryOrder = function(ordered, out, ranking, adaptive, coverage) {
   if (!isMap(ranking) || !isArray(ranking.order) || !ranking.order.length || ranking.order.length > 5 ||
       ranking.question !== sha256(out.query) || new Set(ranking.order).size !== ranking.order.length) return
   var current = new Map()
@@ -3650,15 +3973,66 @@ MiniAWikiRetrievalV2.prototype._repositoryOrder = function(ordered, out, ranking
   if (!ranking.order.every(key => current.has(key))) return
   var winners = ranking.order.map(key => current.get(key))
 
-  // Reserve two lexical anchors while allowing new evidence to lead.
-  var anchors = ordered.slice(0, 2)
-  var first = winners.slice(0, 3)
+  // Keep the leading model votes and two lexical anchors. If a vote
+  // already belongs to the top five it need not evict another strong hit.
+  var anchors = ordered.slice(0, adaptive === true ? 5 : 2)
+  var first = winners.slice(0, adaptive === true ? 2 : 3)
+  var leader = winners[0]
+  var shared
+  if (adaptive === true && isArray(ranking.equivalent)) {
+    ranking.equivalent.slice(0, 4).some(function(pair) {
+      if (!isMap(pair) || pair.first !== ranking.order[0] || !isString(pair.fragment) ||
+          pair.fragment.length > 120 || sha256(pair.fragment) !== pair.textHash) return false
+      var other = current.get(pair.second)
+      if (!MiniAWikiRetrievalV2.repositorySharedAnswer(leader, other, out.query, pair.fragment)) return false
+      shared = other
+      return true
+    })
+  }
+  if (adaptive === true && !shared) {
+    shared = ordered.slice(0, 18).find(hit => isDef(hit.repositoryRank) &&
+      MiniAWikiRetrievalV2.repositorySharedAnswer(leader, hit, out.query))
+  }
+  if (shared) {
+    out.stages.push("repository-corroboration")
+    if (!first.includes(shared)) first.push(shared)
+  }
+  if (coverage) {
+    // Reserve room for the first three semantic votes before lexical anchors.
+    // Allocate spare slots to passages that cover a missing question clause.
+    winners.slice(0, 3).forEach(function(hit) {
+      if (!first.includes(hit)) first.push(hit)
+    })
+    var aspects = out.query.split(/(?:[?;]|\band\s+(?=(?:how|when|where|why|which|what|under|can|does|do|is|are)\b))/i)
+      .map(clause => MiniAWikiRetrievalV2.focusTerms(clause).slice(0, 16))
+      .filter(terms => terms.length >= 2)
+    if (aspects.length > 1 && first.length < 5) {
+      var support = function(hit, terms) {
+        var body = hit.text.toLowerCase()
+        return terms.filter(term => body.includes(term)).length / terms.length
+      }
+      var gain = function(hit) {
+        return aspects.reduce(function(total, terms) {
+          var best = Math.max.apply(null, first.map(prior => support(prior, terms)))
+          return total + Math.max(0, support(hit, terms) - best)
+        }, 0)
+      }
+      var choices = winners.concat(ordered.slice(0, 18)).filter(hit => !first.includes(hit))
+      var next = choices.reduce((best, hit) => !best || gain(hit) > gain(best) ? hit : best, __)
+      if (next && gain(next) >= 0.25) first.push(next)
+    }
+    out.stages.push("repository-coverage")
+  }
   anchors.concat(winners).forEach(function(hit) {
     if (!first.includes(hit)) first.push(hit)
   })
   winners.forEach(function(hit, index) {
     hit.scoreComponents.passageRank = index + 1
   })
+  if (isString(ranking.lexicalFirst) && current.get(ranking.lexicalFirst) === ordered[0] && first.includes(ordered[0])) {
+    first.unshift(first.splice(first.indexOf(ordered[0]), 1)[0])
+    out.stages.push("repository-arbitration")
+  }
   first.forEach(function(hit, index) {
     ordered.splice(ordered.indexOf(hit), 1)
     ordered.splice(index, 0, hit)
@@ -3668,7 +4042,7 @@ MiniAWikiRetrievalV2.prototype._repositoryOrder = function(ordered, out, ranking
 
 MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
   var opts = isMap(options) ? options : {}, self = this, limit = Math.min(64, Math.max(1, Number(opts.chunks || opts.wikicontextchunks || opts.maxInspected) || 5)), tokenLimit = Number(opts.tokens || opts.wikicontexttokens) > 0 ? Number(opts.tokens || opts.wikicontexttokens) : 4000
-  return this._collect(query, opts, function(candidates, out, deadline, measure) {
+  return this._collect(query, opts, function(candidates, out, deadline, measure, opts) {
     var evidence = [], citations = [], perPage = {}, seenText = {}, tokens = 0, bytes = 0, stop = [], windows = {}, inspectedBodies = {}, requestBodies = {}, requestContexts = {}, selectedSupport = {}
     var clip = function(record, window, query, chars) {
       if (out.stages.indexOf("cite") < 0) out.stages.push("cite")
@@ -3716,9 +4090,41 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
       // Ranking is a local replay. Network access is confined to the separate
       // operator-authorized Discovery call, outside the retrieval snapshot.
       if (opts.repositorySearch === true && out.sources.length === 1 && ordered.some(hit => isDef(hit.repositoryRank))) {
+        // Keep ten anchors and offer distinct answer passages to the reranker.
+        var selected = ordered.filter(hit => isDef(hit.selectionRank))
+          .sort((a, b) => a.selectionRank - b.selectionRank)
+        var pages = ordered.filter(hit => isDef(hit.repositoryPageRank))
+          .sort((a, b) => a.repositoryPageRank - b.repositoryPageRank)
+        selected = selected.slice(0, 1).concat(pages, selected.slice(1))
+        var slot = 10
+        selected.forEach(function(hit) {
+          var index = ordered.indexOf(hit)
+          if (index < slot) return
+          ordered.splice(index, 1)
+          ordered.splice(slot++, 0, hit)
+        })
         if (opts.repositoryNeighbors === true) self._repositoryNeighbors(ordered, out, deadline)
+        if (opts.repositoryHierarchy === true && opts.repositoryNeighbors !== true &&
+            out.sources[0].routes.includes("repository-selection")) {
+          out.stages.push("repository-hierarchy")
+          self._repositoryNeighbors(ordered, out, deadline, true)
+        }
         if (opts.repositoryBlocks === true) self._repositoryBlocks(ordered, out, deadline)
-        self._repositoryOrder(ordered, out, opts.repositoryRanking)
+        // The signed-off ranking carries the resolved mode, including on
+        // five-result replay where the wider pool is no longer materialized.
+        var adaptiveVote = opts.repositoryAdaptive === "auto" ? opts.repositoryRanking?.adaptive === true : opts.repositoryAdaptive
+        self._repositoryOrder(ordered, out, opts.repositoryRanking, adaptiveVote, opts.repositoryCoverage === true)
+      }
+      // Explicit chunk limits remain upper bounds, including on vote replay.
+      if ((opts.repositoryAdaptive === true || opts.repositoryAdaptive === "auto") && limit > 14) {
+        if (out.sources.length === 1 && out.sources[0].routes?.includes("repository-selection") &&
+            MiniAWikiRetrievalV2.repositoryAmbiguous(ordered, query) &&
+            (opts.repositoryAdaptive === true || MiniAWikiRetrievalV2.repositoryExpansionAddsEvidence(ordered, query))) {
+          limit = Math.min(limit, 18)
+          out.stages.push("repository-expanded")
+        } else {
+          limit = 14
+        }
       }
       ordered.forEach(function(hit) {
         if (evidence.length >= limit || new Date().getTime() >= deadline || !self._authorised(hit)) return
@@ -3848,7 +4254,7 @@ MiniAWikiRetrievalV2.prototype.retrieve = function(query, options, present) {
     if (stop.indexOf("structural-context-budget-or-unavailable")>=0) out.outcome="partial"
     if (out.truncated && (out.outcome === "zero" || !evidence.length)) out.outcome = "partial"
     return measure("envelopePacking", function() { return self._packEvidence(out, windows, query, tokenLimit, clip) })
-  }, present)
+  }, present, true)
 }
 
 MiniAWikiRetrievalV2.prototype._packEvidence = function(out, windows, query, tokenLimit, clip) {

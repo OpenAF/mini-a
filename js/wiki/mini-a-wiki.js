@@ -11,6 +11,15 @@ loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/wiki/mini-a-wiki-maintenance.js"))
 loadLib(__miniAPath("js/wiki/mini-a-graph-options.js"))
 
+// Preserve explicit boolean overrides when CLI values arrive as strings.
+function __miniAWikiAdaptiveMode(value) {
+  if (isUnDef(value)) return "auto"
+  var mode = String(value).trim().toLowerCase()
+  if (mode === "auto" || mode === "automatic") return "auto"
+  if (mode === "true" || mode === "false") return mode === "true"
+  throw new Error("Expected wikirepositoryadaptive=auto, true or false")
+}
+
 // Shared argument mapping. Entry points retain explicit access and model policies.
 function __miniAWikiConfigFromArgs(args, overrides) {
   args = isMap(args) ? args : {}
@@ -37,10 +46,11 @@ function __miniAWikiConfigFromArgs(args, overrides) {
   ].forEach(function(key) { cfg[key] = args[key] })
   // Keep one-shot model release data out of reusable wiki managers.
   var repository = {}
-  ;["Search", "Structured", "Lexical", "Blocks", "Neighbors"].forEach(function(suffix) {
+  ;["Search", "Structured", "Lexical", "Selection", "Coverage", "Blocks", "Neighbors"].forEach(function(suffix) {
     var value = args["wikirepository" + suffix.toLowerCase()]
     if (isDef(value)) repository["repository" + suffix] = toBoolean(value) === true
   })
+  if (isDef(args.wikirepositoryadaptive)) repository.repositoryAdaptive = __miniAWikiAdaptiveMode(args.wikirepositoryadaptive)
   if (Object.keys(repository).length) cfg.repositoryOptions = repository
   cfg.wikigraphfalkor = { host: args.wikigraphfalkorhost, port: args.wikigraphfalkorport, graph: args.wikigraphfalkorgraph, user: args.wikigraphfalkoruser, pass: args.wikigraphfalkorpass }
   if (backend === "s3" || backend === "s3fs") {
@@ -4687,13 +4697,118 @@ MiniAWikiManager.prototype.answer = function(question, options) {
     reasoning: options && options.reasoning })
 }
 
+// Only the operator's rank workflow can consult a decision provider. Keep all
+// query text, paths, identifiers and passages local to this routing step.
+function __miniAWikiRepositoryAdvisor(args) {
+  var mode = args.wikirepositorydecision || (toBoolean(args.usedecide) === true ? "hierarchy" : "off")
+  if (!["off", "flags", "arbitrate", "hierarchy"].includes(mode)) throw new Error("Invalid wikirepositorydecision")
+  if (mode === "off" || (isDef(args.usedecide) && !toBoolean(args.usedecide))) return
+  if (typeof MiniADecision !== "function") loadLib(__miniAPath("js/core/mini-a-decision.js"))
+  var client = new MiniADecision({ modeldec: args.modeldec })
+  if (!client.isConfigured()) return
+  var events = []
+
+  // Invalid, late and uncertain replies leave the deterministic choice intact.
+  function choose(stage, state, instructions, criteria) {
+    var event = { stage: stage, choice: "fallback" }
+    events.push(event)
+    var started = Date.now()
+    try {
+      var questions = { route: { type: "choice", instructions: instructions, criteria: criteria } }
+      MiniADecision.validateConsultation({ state: state, questions: questions })
+      var result = client.bounded(3000).decide(state, questions)
+      event.usage = __miniAReportedUsage(result.stats)
+      var answer = result.response.answers.route
+      if (answer.type === "choice" && isString(answer.value) &&
+          Object.keys(criteria).includes(answer.value) && isNumber(answer.selectedProbability) &&
+          answer.selectedProbability >= 0.65 && answer.selectedProbability <= 1 && Date.now() - started <= 3000) {
+        event.choice = answer.value
+        event.probability = answer.selectedProbability
+        return answer.value
+      }
+    } catch (failure) {
+      event.error = MiniADecision.sanitize(failure).code
+    } finally {
+      event.duration_ms = Date.now() - started
+    }
+  }
+
+  return { mode: mode, events: events, choose: choose }
+}
+
+// Compare literal term support without sending text to the decision model.
+function __miniAWikiRepositorySignals(question, pool) {
+  var terms = MiniAWikiRetrievalV2.focusTerms(question).slice(0, 24)
+  var counts = pool.evidence.map(function(hit) {
+    var text = hit.content.toLowerCase()
+    return terms.filter(term => text.includes(term)).length
+  })
+  return { terms: terms.length, matches: counts, pages: new Set(pool.evidence.map(hit => hit.path)).size }
+}
+
+// Resolve the automatic width after releasing the reader. A second bounded
+// pass can search within leading pages when the initial evidence is weak.
+MiniAWikiManager.prototype.repositoryDecisionPool = function(question, plan, advisor, initial) {
+  var pool = initial || this.repositoryRetrieve(question, true, plan)
+  var options = this._config.repositoryOptions || {}
+  if (!advisor || __miniAWikiAdaptiveMode(options.repositoryAdaptive) !== "auto" ||
+      !pool.sources[0]?.routes?.includes("repository-selection") || pool.evidence.length < 14) return pool
+  var state = __miniAWikiRepositorySignals(question, pool)
+  var best = Math.max.apply(null, state.matches)
+  if (!state.terms || (state.matches[0] === best && best >= state.terms * 0.8 && state.matches[1] < best)) return pool
+  state.expanded = pool.evidence.length > 14
+  var width = advisor.choose("width", state, "Choose the pool width for passage reranking. Matches count distinct question terms in each passage.",
+    { fixed: "Clear leading evidence. Preserve long excerpts for 14 candidates.",
+      wide: "Weak coverage or competing matches. Consider up to 18 candidates." })
+  if (!width) return pool
+  // Never displace a full pool just to admit nearby passages.
+  if (advisor.mode === "hierarchy" && pool.evidence.length < 18 && options.repositoryNeighbors !== true &&
+      advisor.choose("sufficiency", state, "Is a second search inside leading pages justified?",
+        { enough: "Strong coverage with clear support in the retrieved passages.",
+          probe: "Missing terms or fragmented support. Search nearby passages on the strongest pages." }) === "probe") {
+    var expanded = this.repositoryRetrieve(question, true, plan, __, "hierarchy")
+    // A changed generation, reduced search budget or repacking can drop an
+    // earlier hit. Only accept a strict extension of the original evidence.
+    if (expanded.evidence.length > pool.evidence.length && pool.evidence.every(function(hit, index) {
+      var candidate = expanded.evidence[index]
+      return candidate.passage.generation === hit.passage.generation &&
+        candidate.passage.passageId === hit.passage.passageId && candidate.revision === hit.revision &&
+        candidate.content === hit.content
+    })) return expanded
+    return pool
+  }
+  if ((width === "wide") === state.expanded) return pool
+  return this.repositoryRetrieve(question, true, plan, __, width)
+}
+
+// Arbitrate only a disagreement between two current, query-bound references.
+// Retain both candidates and the original model order for audit and replay.
+function __miniAWikiRepositoryArbitrate(question, pool, vote, advisor) {
+  if (!advisor || advisor.mode === "flags" || vote?.question !== sha256(question) || !vote.order?.length) return
+  var keys = pool.evidence.map(function(hit) {
+    var p = hit.passage
+    return sha256(JSON.stringify([question, p.wikiId, p.generation, p.page, p.revision, p.passageId]))
+  })
+  var index = keys.indexOf(vote.order[0])
+  if (index <= 0 || !vote.order.every(key => keys.includes(key))) return
+  var state = __miniAWikiRepositorySignals(question, pool)
+  state.modelRank = index + 1
+  state.samePage = pool.evidence[0].path === pool.evidence[index].path
+  state.lexicalMatches = state.matches[0]
+  state.modelMatches = state.matches[index]
+  var choice = advisor.choose("arbitration", state, "Choose the strongest first result. The semantic reranker reviewed actual excerpts. Lexical matches measure term overlap only.",
+    { semantic: "Prefer the semantic judgment unless substantially contradicted.",
+      lexical: "The lexical leader has much stronger coverage and the model choice has weak support." })
+  if (choice === "lexical" && state.lexicalMatches > state.modelMatches) vote.lexicalFirst = keys[0]
+}
+
 // Expose public-input inference only at the one-shot operator boundary. Never
 // accept model release parameters from a wiki tool or a stored wiki page.
 function __miniAWikiRepositoryCommand(args) {
   var mode = args.wikirepositoryretrieve
   var question = args.goal
-  if (args.usewiki !== true || args.wikirepositorysearch !== true || !isString(args.wikiroot) || !args.wikiroot.trim()) {
-    throw new Error("Repository retrieval requires usewiki=true, wikirepositorysearch=true and wikiroot")
+  if (args.usewiki !== true || args.wikirepositorysearch === false || !isString(args.wikiroot) || !args.wikiroot.trim()) {
+    throw new Error("Repository retrieval requires usewiki=true, wikiroot and repository search enabled")
   }
   if (!["local", "pool", "plan", "rank"].includes(mode)) throw new Error("Expected local, pool, plan or rank")
   if (!isString(question) || !question.trim() || question.length > 2048) throw new Error("Invalid repository question")
@@ -4726,27 +4841,39 @@ function __miniAWikiRepositoryCommand(args) {
     var operator = { access: "rw", discoveryOptions: function() { return args } }
     var model = MiniADiscoveryExploration.goalModels(operator).find(m => m.role === role)
     if (!model) throw new Error("Configured repository model unavailable")
-    var focus = args.wikirepositoryfocus === true
+    var focus = mode === "rank" && args.wikirepositoryfocus !== false
     var preview = { operation: mode, role: role, recipient: model.recipient, model: model.model, question: question }
     var items = [question]
     if (mode === "rank") {
-      var pool = wiki.repositoryRetrieve(question, true, plan)
+      var advisor = __miniAWikiRepositoryAdvisor(args)
+      var pool = wiki.repositoryDecisionPool(question, plan, advisor)
+      if (pool.stages.includes("repository-hierarchy")) preview.hierarchy = true
       if (!pool.sources[0].routes.includes("repository-passages") || !pool.evidence.length) {
         throw new Error("No repository passages available for ranking")
       }
       preview.focus = focus
+      if (toBoolean(args.wikirepositorycoverage) === true) preview.coverage = true
+      // Bind approval to the resolved payload. Auto cannot grant model access.
+      var profile = __miniAWikiAdaptiveMode(args.wikirepositoryadaptive)
+      if (profile === true || (profile === "auto" && pool.evidence.length > 14)) preview.adaptive = true
       preview.candidates = pool.evidence.map(function(e) {
         return { path: e.path, revision: e.revision, passage: e.passage,
-          excerpt: MiniADiscovery.repositoryRankExcerpt(e.content, question, focus) }
+          excerpt: MiniADiscovery.repositoryRankExcerpt(e.content, question, focus, pool.evidence.length, preview.adaptive) }
       })
       items = [{ question: question, candidates: pool.evidence }]
     }
     var digest = sha256(JSON.stringify(preview))
-    if (isUnDef(args.wikirepositoryrelease)) return { preview: preview, release: digest }
+    if (isUnDef(args.wikirepositoryrelease)) return { preview: preview, release: digest, decisions: advisor?.events }
     if (args.wikirepositoryrelease !== digest) throw new Error("Repository release mismatch. Review a new preview.")
-    var grant = { operation: mode, recipient: model.recipient, focus: focus, publicRelease: true }
+    var grant = { operation: mode, recipient: model.recipient, focus: focus, coverage: preview.coverage, adaptive: preview.adaptive, publicRelease: true }
     var response = MiniADiscovery.repositoryAssist(operator, grant, items)
-    if (mode === "rank") response.result = wiki.repositoryRetrieve(question, false, plan, response.rows[0])
+    if (mode === "rank") {
+      var vote = response.rows[0]
+      if (preview.hierarchy) vote.hierarchy = true
+      __miniAWikiRepositoryArbitrate(question, pool, vote, advisor)
+      response.result = wiki.repositoryRetrieve(question, false, plan, vote)
+      if (advisor) response.decisions = advisor.events
+    }
     return response
   } finally {
     wiki.close()
@@ -4755,12 +4882,19 @@ function __miniAWikiRepositoryCommand(args) {
 
 // Run the same primary-wiki search for preview, local replay and model ranking.
 // The wide pass and final pass each enforce their own retrieval budgets.
-MiniAWikiManager.prototype.repositoryRetrieve = function(question, wide, plan, ranking) {
+MiniAWikiManager.prototype.repositoryRetrieve = function(question, wide, plan, ranking, strategy) {
+  // A wider preview changes the model payload and can reduce ranking precision.
+  var adaptive = __miniAWikiAdaptiveMode(this._config.repositoryOptions?.repositoryAdaptive)
+  var hierarchy = adaptive === "auto" && (strategy === "hierarchy" || ranking?.hierarchy === true)
+  var limit = wide ? (adaptive === false || strategy === "fixed" ? 14 : 18) : 5
   return this.retrieve(question, {
     wiki: "primary", repositoryPlan: plan, repositoryRanking: ranking,
     maxCandidates: 32, maxQueries: 16, maxMillis: 5000,
     expandGraph: !!this._graph, maxGraphExpansion: 5, maxGraphEdges: 128,
-    chunks: wide ? 14 : 5, maxInspected: wide ? 14 : 5,
+    repositoryAdaptive: wide && (hierarchy || strategy === "wide") ? false : adaptive,
+    repositoryCoverage: ranking?.coverage === true ? this._config.repositoryOptions?.repositoryCoverage !== false :
+      !ranking && this._config.repositoryOptions?.repositoryCoverage === true,
+    repositoryHierarchy: hierarchy, chunks: limit, maxInspected: limit,
     maxBytes: wide ? 64000 : 12000, tokens: wide ? 16000 : 3000
   })
 }
@@ -4769,7 +4903,6 @@ MiniAWikiManager.prototype.retrieve = function(query, options) {
   // Explicit per-request values, including false, take priority over CLI defaults.
   if (this._config.repositoryOptions) {
     options = Object.assign({}, this._config.repositoryOptions, options)
-    if (options.repositorySearch === true) delete options.__answerPassages
   }
   var retrievalEngine = this._retrievalEngineFor(options)
   if (retrievalEngine) return retrievalEngine.retrieve(query, options)

@@ -1194,7 +1194,7 @@ The following `wikisearch*` options configure direct `MiniAWikiManager` instance
 
 A brand-new wiki bootstraps three pages: `AGENTS.md` (contribution rules, schema, ingestion workflow, writing style), `index.md` (catalog with summaries and section links), and `log.md` (append-only journal). Folders become browsable sub-wikis when they contain a local `index.md`.
 
-**Repository retrieval** — Use `ojob mini-a.yaml usewiki=true wikiroot=./knowledge wikirepositorysearch=true wikirepositorylexical=true wikirepositoryblocks=true wikirepositoryneighbors=true wikirepositoryretrieve=local goal="Where is the server configured?"` for a model-free primary-wiki lookup. See the [complete CLI options and model release workflow](docs/WIKI-DISCOVERY.md#use-repository-retrieval-from-mini-ayaml).
+**Repository retrieval** — Use `ojob mini-a.yaml usewiki=true wikiroot=./knowledge wikirepositoryretrieve=local goal="Where is the server configured?"` for a model-free primary-wiki lookup. See the [complete CLI options and model release workflow](docs/WIKI-DISCOVERY.md#use-repository-retrieval-from-mini-ayaml).
 
 **Recommended trusted wiki ops sequence:** `context` → `search` → `read` (with `section=` for long pages) → `write`/`lint`. `context` supplies a compact overview; use it once to orient before search. `search` returns metadata by default; add `contextLines>0` for snippets. Use `nativeScore` for engine relevance and `rankScore` for final ranking when available. The compatibility `score` is engine relevance on direct lexical adapters and final ranking on knowledge-ranked/v2 results; it is not a probability. Scan fallback never supplies native lexical relevance. `wiki op="retrieve" query="..."` returns a bounded cited evidence packet. `wikiretrievalv2=true` (the default) uses the shared passage engine when V2 artifacts exist; unpublished wikis retain legacy retrieval with a warning until an explicit writable reindex. Published but incompatible or corrupt artifacts remain errors. V2 runs with explicit scope, generation and budget reporting; V2 automatically tries bounded graph hints when `wikigraphsearchhints=true` and lexical coverage is weak; `expandGraph=true` requests expansion explicitly and `expandGraph=false` disables it. Expansion requires a current enabled graph and follows local or cross-wiki links/shared keys within the selected federation using source-revision validation. Cross traversal honours `wikigraphcross*`; `wikigraphcrossdepth=2` adds at most one local hop after an explicit cross link. `maxGraphExpansion` (default 5, maximum 10) and `maxGraphEdges` (default 256, maximum 4096) share the request budgets; zero disables candidate expansion or traversal. Legacy graph expansion remains explicit and bounded. `list withMeta=true` returns page metadata. Mounted reads use `@name/path.md`; writes target the primary wiki. Restricted MCP exposes only bounded search/read with opaque references, not this trusted structural sequence. See [retrieval contracts and limits](docs/WIKI-RETRIEVAL-V2.md).
 
@@ -5496,16 +5496,20 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | --- | --- | --- | --- |
 | `dreamwikipolicy` | string | unset | Wiki writes under Dream (preserve or manage, default manage). |
 | `wikilintresultlimit` | number | `0` | Default maximum lint issues returned to an agent (0 returns all; dream reorg defaults to 25). |
-| `wikirepositorysearch` | boolean | unset | Enable V2 repository passage retrieval and project filtering on indexed repository wikis |
+| `wikirepositorysearch` | boolean | unset | Use repository scoring and project filtering (automatic for repository-only V2 passage indexes) |
 | `wikirepositorystructured` | boolean | unset | Score structured options and conditions during repository search (default true) |
-| `wikirepositorylexical` | boolean | unset | Boost source filenames, API members, phrases and definitions during repository search |
+| `wikirepositorylexical` | boolean | unset | Boost source filenames, API members, phrases and definitions during repository search (default true) |
+| `wikirepositoryselection` | boolean | unset | Select additional answer passages within leading repository pages (default true) |
+| `wikirepositorycoverage` | boolean | false | Search additional repository pages and preserve complementary evidence during reranking. Enable with `wikirepositorycoverage=true`. |
+| `wikirepositoryadaptive` | string or boolean | auto | Repository reranking profile: auto (default), true for adaptive or false for fixed |
+| `wikirepositorydecision` | string | hierarchy with `usedecide=true`, otherwise off | One-shot rank assistance using numeric signals. Choose `off`, `flags`, `arbitrate` or `hierarchy`. May contact the decision provider during preview. See [repository decisions](docs/WIKI-DISCOVERY.md#decision-assisted-repository-ranking). |
 | `wikirepositoryblocks` | boolean | unset | Score nearby source lines and use the best block when clipping repository evidence |
 | `wikirepositoryneighbors` | boolean | unset | Include bounded adjacent passages in primary repository retrieval |
-| `wikirepositoryretrieve` | string | unset | One-shot repository retrieval for goal (local, pool, plan or rank). Requires usewiki=true and wikirepositorysearch=true |
+| `wikirepositoryretrieve` | string | unset | One-shot repository retrieval for goal (local, pool, plan or rank). Requires usewiki=true and wikiroot |
 | `wikirepositoryplan` | string | unset | One-shot question-bound repository plan row in JSON |
 | `wikirepositoryranking` | string | unset | One-shot question-bound repository ranking row in JSON for local replay |
 | `wikirepositorymodel` | string | unset | Configured model role for one-shot plan or rank (main or lc) |
-| `wikirepositoryfocus` | boolean | unset | Preview and rank focused windows instead of prefixes (default false) |
+| `wikirepositoryfocus` | boolean | unset | Preview and rank focused windows instead of prefixes (default true) |
 | `wikirepositoryrelease` | string | unset | Approve the exact public preview digest for one-shot plan or rank |
 | `wikiretrievalv2` | boolean | unset | Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning until explicitly reindexed; false forces legacy. |
 | `wikitarget` | string | unset | Initial read-only mount selected by wikiman (otherwise the primary). |
