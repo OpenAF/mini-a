@@ -85,8 +85,9 @@ per-reader ACL inside Markdown. An applicability filter omits external runs.
   its environment. As an administrator open Pages, choose **Ask** and select
   **Inspect evidence**. In Ontology choose **Wiki-wide** or **Discovery run**.
   The latter retains historical snapshots and corrections. **Update from pages**
-  refreshes the derived index on writable Wikis. Discovery → Investigations
-  shows pending decisions. Studio never starts the online tick.
+  refreshes the derived index on writable Wikis. Expand **Investigations** in
+  **Discovery** to review pending decisions or run one confirmed online
+  maintenance batch under the configured policy.
 * In **Ontology → Wiki-wide → Ontology sources**, select wiki pages, up to eight
   Discovery runs, or both. **Preview sources** reports counts, conflicts, and
   unavailable runs. **Save sources** stores the selection in
@@ -709,8 +710,13 @@ sessions additionally requires `MINIA_DISCOVERY_CAPTURE=true`, writable access
 and the existing capture allowlist and offline review. Free-form questions
 are never sent to an investigation endpoint.
 
-Read `ontology.gaps`. Submit the returned item ID and queue revision with
-`decision` set to `approved`, `deferred` or `dismissed` using `ontology.review`.
+In Studio, open **Discovery → Investigations**. In review mode, approve an
+item, then choose **Run online maintenance** and confirm. Studio refreshes the
+queue after the batch. Browser-forwarded MCP credentials are outside the
+maintenance grant.
+
+From WikiOps, read `ontology.gaps`. Submit the returned item ID and queue revision
+with `decision` set to `approved`, `deferred` or `dismissed` using `ontology.review`.
 A changed revision requires a fresh review. For a separately authorized job use
 
 ```sh

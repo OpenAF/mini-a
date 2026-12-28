@@ -116,6 +116,14 @@ jobs:
     <style>
     :root{color-scheme:dark;--bg:#070c19;--panel:#10192be8;--line:#ffffff16;--muted:#99abc5;--text:#ecf3ff;--accent:#8de5df}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,-apple-system,sans-serif;overflow:hidden}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}header{position:absolute;top:30px;left:32px;pointer-events:none}h1{font-size:27px;font-weight:500;letter-spacing:-1px;margin:7px 0}small,.muted{color:var(--muted)}.eyebrow{text-transform:uppercase;letter-spacing:3px;font-size:10px;color:var(--accent)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;backdrop-filter:blur(18px);box-shadow:0 16px 55px #0004}.left{position:absolute;top:140px;left:24px;width:260px;max-height:calc(100dvh - 230px);overflow:auto;padding:18px}.right{position:absolute;right:24px;top:30px;width:300px;max-height:calc(100dvh - 115px);overflow:auto;padding:22px}h2{font-size:19px;font-weight:500;margin:12px 0;overflow-wrap:anywhere}h3{font-size:11px;text-transform:uppercase;letter-spacing:2px;color:var(--muted);margin:24px 0 12px}input[type=search],select{width:100%;border:1px solid #ffffff22;border-radius:10px;background:#070d1d;color:var(--text);padding:11px;font:inherit}button{background:#ffffff08;color:var(--text);border:1px solid #ffffff1c;border-radius:9px;padding:9px 12px;cursor:pointer;font:inherit}button:hover{background:#ffffff18;border-color:#8de5df88}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.4;cursor:default}.row{display:flex;align-items:center;gap:8px;margin:9px 0}.row span:last-child{margin-left:auto;color:var(--muted);font-size:12px}.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}.result{width:100%;text-align:left;margin-top:5px;overflow-wrap:anywhere}.result small{display:block;margin-top:4px}.controls{position:absolute;bottom:25px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:8px;white-space:nowrap}.footer{position:absolute;bottom:31px;left:30px;font-size:11px;color:var(--muted);pointer-events:none}.badge{display:inline-block;padding:5px 8px;border-radius:6px;background:#ffffff0b;color:var(--accent);font-size:11px}#properties{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:12px;color:#b6c6dc}#tip{position:absolute;pointer-events:none;padding:8px 12px;background:#17233a;border:1px solid #ffffff30;border-radius:8px;display:none;max-width:300px}.empty{line-height:1.8;color:var(--muted)}#notice{position:absolute;top:48%;left:35%;max-width:30%;text-align:center;color:var(--muted)}.help{line-height:1.9;font-size:12px;color:var(--muted)}input[type=checkbox]{accent-color:var(--accent)}.disclosure-toggle{cursor:pointer;color:var(--muted);min-height:44px;padding:12px 0;touch-action:manipulation}.disclosure-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:3px}@media(pointer:coarse){button,select,input[type=search]{min-height:44px}input[type=checkbox]{width:22px;height:22px}.row{min-height:44px}}@media(max-width:1000px){.right{width:245px}.left{width:210px}.footer{display:none}}@media(max-width:700px){header{top:15px;left:18px}h1{font-size:21px}.left{top:102px;left:12px;width:180px;max-height:40dvh;padding:12px}.right{top:auto;bottom:85px;right:12px;width:210px;max-height:32dvh;padding:14px}.controls{bottom:15px;gap:3px}.controls button{padding:8px}#notice{left:40%;max-width:50%}}
     .disclosure-toggle{display:flex;width:100%;gap:8px;align-items:center;text-align:left;background:transparent;border:0;font:inherit}.disclosure-toggle::before{content:"▸"}.disclosure[data-open=true]>.disclosure-toggle::before{content:"▾"}.disclosure:not([data-open=true])>:not(.disclosure-toggle){display:none!important}
+    #graph-export-status{position:absolute;bottom:calc(25px + 4rem);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:8px 12px;text-align:center;pointer-events:none}
+    #graph-export-status:empty{display:none}
+    .graph-copy-preview{width:max-content;max-width:min(44rem,calc(100% - 2rem));max-height:calc(100dvh - 2rem);padding:16px;background:var(--panel);color:var(--text)}
+    .graph-copy-preview::backdrop{background:#0008}
+    .graph-copy-preview p{margin:0 0 12px}
+    .graph-copy-preview img{display:block;max-width:100%;max-height:65dvh;object-fit:contain;margin:0 auto;-webkit-touch-callout:default}
+    .graph-copy-preview div{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px}
+    .graph-copy-preview a{color:inherit;text-decoration:underline}
     .panel-switches{display:none}
     @media(prefers-color-scheme:light){
       :root{color-scheme:light;--bg:#f2f6f3;--panel:#ffffffed;--line:#afc2b7;--muted:#425d50;--text:#182d24;--accent:#176444}
@@ -139,7 +147,13 @@ jobs:
     <aside id="graph-filters" class="panel left" aria-label="Graph filters"><input id="search" type="search" placeholder="Find a page or concept…" aria-label="Search nodes"><div id="results"></div><h3>Node types</h3><div id="types"></div><h3>Relationships</h3><select id="relation" aria-label="Relationship type"><option value="">All relationships</option></select><label class="row"><input id="focus" type="checkbox"> Neighborhood only</label><label class="row"><input id="labels" type="checkbox" checked> Show labels</label><div class="disclosure"><button type="button" class="disclosure-toggle" id="explore-summary" aria-expanded="false">How to explore</button><p class="help">Scroll or pinch to zoom. Drag to pan. Select a node to explore its relationships.<br><b>/</b> Search · <b>Esc</b> Clear<br><b>+</b> / <b>−</b> Zoom · <b>F</b> Fit</p></div></aside>
     <aside id="graph-details" class="panel right" aria-label="Selected node"><div class="eyebrow">Node details</div><div id="detail"><h2>Explore connections</h2><p class="empty">Select a page or concept to see its relationships.</p><h3>Most connected</h3><div id="hubs"></div></div></aside>
     <div id="notice"></div><div id="tip"></div><div class="footer" id="source"></div>
-    <nav class="panel controls" aria-label="Graph controls"><button id="back" title="Previous node" disabled>← Back</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="motion" aria-pressed="false">Pause</button><button id="random">Discover</button><button id="save" title="Save graph image">PNG ↓</button></nav>
+    <nav class="panel controls" aria-label="Graph controls"><button id="back" title="Previous node" disabled>← Back</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="motion" aria-pressed="false">Pause</button><button id="random">Discover</button><button id="save" title="Save graph image">PNG ↓</button><button id="copy-png" title="Copy graph image to the clipboard">Copy PNG</button></nav>
+    <div id="graph-export-status" class="panel" role="status"></div>
+    <dialog id="graph-copy-preview" class="panel graph-copy-preview" aria-label="Copy PNG">
+      <p>Touch and hold or right-click the image, then choose Copy.</p>
+      <img alt="PNG ready to copy">
+      <div><a download="wiki-constellation.png">Download PNG</a><button type="button" id="close-graph-copy-preview">Close</button></div>
+    </dialog>
     <script id="graph-data" type="application/json">__WIKI_GRAPH_DATA__</script>
     <script>
     (function() {
@@ -328,7 +342,72 @@ jobs:
       $('motion').onclick=function(){paused=!paused;if(!paused)tick=0;motion();dirty=true;};motion();
       $('random').onclick=function(){if(visible.length)select(visible[Math.floor(Math.random()*visible.length)]);};
       $('back').onclick=function(){var n=byId.get(history.pop());if(n)select(n,false);$('back').disabled=!history.length;};
-      $('save').onclick=function(){draw(performance.now());canvas.toBlob(function(blob){if(!blob)return;var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='wiki-constellation.png';a.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);});};
+      // Capture the current view for either PNG action.
+      function graphPng() {
+        draw(performance.now())
+        return new Promise(function(resolve, reject) {
+          canvas.toBlob(function(blob) {
+            if (blob) resolve(blob)
+            else reject(new Error('PNG encoding failed'))
+          }, 'image/png')
+        })
+      }
+
+      // Keep native image actions available in sandboxed and HTTP views.
+      function showGraphCopyPreview(blob, button) {
+        var dialog = $('graph-copy-preview')
+        var image = dialog.querySelector('img')
+        var download = dialog.querySelector('a')
+        var url = URL.createObjectURL(blob)
+        image.src = url
+        download.href = url
+        dialog.addEventListener('close', function() {
+          image.removeAttribute('src')
+          download.removeAttribute('href')
+          URL.revokeObjectURL(url)
+          button.focus()
+        }, { once: true })
+        dialog.showModal()
+        $('close-graph-copy-preview').focus()
+      }
+
+      // Start clipboard access during the click and resolve the image when encoding finishes.
+      async function exportGraphPng(button, copy) {
+        if (button.disabled) return
+        var status = $('graph-export-status')
+        button.disabled = true
+        status.textContent = ''
+        try {
+          if (copy) {
+            var png = Promise.resolve().then(graphPng)
+            if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+              try {
+                await Promise.all([png, navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])])
+                status.textContent = 'PNG copied to the clipboard.'
+                return
+              } catch (_) {
+                // Open the same rendered PNG if the browser blocks clipboard access.
+              }
+            }
+            showGraphCopyPreview(await png, button)
+          } else {
+            var url = URL.createObjectURL(await graphPng())
+            var link = document.createElement('a')
+            link.href = url
+            link.download = 'wiki-constellation.png'
+            link.click()
+            setTimeout(function() { URL.revokeObjectURL(url) }, 1000)
+          }
+        } catch (error) {
+          status.textContent = 'PNG export failed. Try again.'
+        } finally {
+          button.disabled = false
+        }
+      }
+
+      $('save').onclick = function() { exportGraphPng(this, false) }
+      $('copy-png').onclick = function() { exportGraphPng(this, true) }
+      $('close-graph-copy-preview').onclick = function() { $('graph-copy-preview').close() }
       document.onkeydown=function(e){if(/INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement.tagName))return;if(e.key==='/'){e.preventDefault();showPanel('filters');$('search').focus();}else if(e.key==='+'||e.key==='=')$('plus').click();else if(e.key==='-')$('minus').click();else if(e.key.toLowerCase()==='f')fit();else if(e.key==='Escape'){selected=null;query='';$('search').value='';$('focus').checked=neighborhood=false;refresh();$('detail').replaceChildren();var p=document.createElement('p');p.className='empty';p.textContent='Select a node to explore its connections.';$('detail').appendChild(p);try{window.history.replaceState(null,'',location.pathname+location.search);}catch(err){}}};
       window.onresize=function(){resize();fit();};resize();refresh();fit();
       try{var linked=byId.get(decodeURIComponent(location.hash.slice(1)));if(linked)select(linked);}catch(e){}

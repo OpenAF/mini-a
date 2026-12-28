@@ -3410,6 +3410,8 @@ async function graphView(content) {
     var frame = el("iframe", undefined, viewer)
     frame.title = "Wiki graph with search, filters and node details"
     frame.setAttribute("sandbox", "allow-scripts allow-downloads")
+    // Delegate clipboard writes to the graph's opaque origin.
+    frame.setAttribute("allow", "clipboard-write *")
     status.id = "graph-ready-status"
     status.textContent = "Loading graph viewer…"
     frame.src = graphFrameBlob
@@ -6036,6 +6038,21 @@ function discoveryView(content, graphOnly, pane) {
       fields.calls = field(action === "policy" ? main : tuning, "Maximum calls")
       fields.calls.placeholder = "Profile limit"
     }
+    // Keep local scheduling separate from the model and MCP call budget.
+    if (["preview", "start", "resume", "refresh"].includes(action)) {
+      ;[
+        ["wikiBatchRounds", "Local rounds per pass", 1000, 5000],
+        ["wikiCheckpointRounds", "Local rounds per checkpoint", 32, 64]
+      ].forEach(function(setting) {
+        var input = field(tuning, setting[1])
+        input.type = "number"
+        input.min = 1
+        input.max = setting[3]
+        input.step = 1
+        input.placeholder = "Default " + setting[2] + " · max " + setting[3]
+        fields[setting[0]] = input
+      })
+    }
     if (action === "resume") {
       var selected = saved.runs.find(item => item.runId === run.value)
       if (selected?.extend) {
@@ -6528,7 +6545,7 @@ function discoveryView(content, graphOnly, pane) {
       }
       Object.keys(reprocess ? {} : fields).forEach(function(key) {
         var value = fields[key].value
-        if (key === "introduction" && task === "preview") return
+        if (task === "preview" && ["introduction", "wikiBatchRounds", "wikiCheckpointRounds"].includes(key)) return
         if (key === "goal" && fields.defer?.value === "Defer") return
         if (key === "layer") {
           if (value !== "all") params.layer = value
@@ -6537,7 +6554,7 @@ function discoveryView(content, graphOnly, pane) {
         } else if (key === "defer") {
           if (value === "Defer") params.defer = true
         } else if (key === "incremental") params[key] = value !== "Full"
-        else if (value.length) params[key] = ["calls", "asOf"].includes(key) ? Number(value) : value
+        else if (value.length) params[key] = ["calls", "asOf", "wikiBatchRounds", "wikiCheckpointRounds"].includes(key) ? Number(value) : value
       })
       if (graphOnly && (params.workflow || params.instanceOf)) throw new Error("Use Discovery for workflow and membership queries.")
       if (task === "query" && !params.workflow && !params.instanceOf) params.view = "ontology"

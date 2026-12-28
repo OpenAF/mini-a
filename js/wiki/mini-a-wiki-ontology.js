@@ -2109,9 +2109,10 @@ var MiniAWikiOntology = (function() {
     var conflicts = ctx.wm.knowledgeConflictCandidates({ limit: 32 }, ctx.pin)
     ;(conflicts.candidates || []).forEach(c => offer(c.claimKey, c.kind, c))
     var revision = sha256(JSON.stringify([data.snapshot, scope, rows]))
+    var next = rows.find(r => r.state === "approved" || mode === "auto" && r.state === "pending")
     if (action === "gaps") {
       return { ok: true, mode: mode, revision: revision, runId: grant && grant.runId,
-        calls: grant ? grant.calls : 0, items: rows.slice(0, 100), more: rows.length > 100 }
+        calls: grant ? grant.calls : 0, ready: !!(grant && grant.calls && next), items: rows.slice(0, 100), more: rows.length > 100 }
     }
     var selected
     if (action === "review") {
@@ -2124,7 +2125,8 @@ var MiniAWikiOntology = (function() {
     } else {
       // Only a dedicated, authorized maintenance tick can dispatch. Reserve before releasing the writer.
       check(action === "investigate" && grant && grant.calls, "maintenance_denied")
-      selected = rows.filter(r => r.state === "approved" || mode === "auto" && r.state === "pending")[0]
+      check(isUnDef(p.revision) || p.revision === revision, "revision_conflict")
+      selected = next
       if (!selected) return { ok: true, reason: "no_work", calls: 0 }
       decisions[selected.id] = "reserved"
       ctx.job = { investigation: true, scope: grant.scope, runId: grant.runId, goal: selected.topic,
@@ -2993,7 +2995,7 @@ var MiniAWikiOntology = (function() {
       var selectionFields = ["runId", "snapshot", "asOf", "all", "selected", "entities", "tentative", "disputed", "mappings"]
       var fields = { mergeCandidates: ["runId", "asOf", "snapshot"], mergePreview: selectionFields,
         mergeApply: selectionFields.concat("token"), mergeHistory: [], mergeUndo: ["id", "revision"],
-        reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: [], investigate: [], review: ["id", "revision", "decision"],
+        reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: [], investigate: ["revision"], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],

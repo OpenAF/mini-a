@@ -65,19 +65,25 @@ function showWikiAnswer(parent, result) {
   technical(result, parent, "Citations and retrieval details")
 }
 
-// Review changes local decisions only. A separate authorized tick performs the investigation.
+// Review the queue and explicitly authorize one maintenance batch.
 function investigationQueue(parent) {
-  var box = el("section", undefined, parent)
-  box.className = "card"
+  var box = el("disclosure", undefined, parent)
+  box.classList.add("card")
+  withIcon(el("disclosure-toggle", "Investigations", box), "search")
+  box.open = true
   var title = row(box)
-  withIcon(el("h4", "Investigations", title), "search")
+  var run = button(title, "Run online maintenance", () => update(undefined, true), "play")
   var refresh = button(title, "Refresh queue", () => update(), "refresh")
+  var feedback = el("p", "", box)
+  feedback.setAttribute("role", "status")
   var items = el("div", undefined, box)
   var token = StudioApi.token
   var session = StudioApi.mcpSession
   var wiki = currentWiki
   var version = navigationVersion
   var busy = false
+  var queue
+  run.disabled = true
 
   // Keep the queue bound to its original session and generation.
   function active() {
@@ -85,25 +91,47 @@ function investigationQueue(parent) {
       token === StudioApi.token && session === StudioApi.mcpSession
   }
 
-  async function update(change) {
-    if (busy || !active()) return
+  // Keep the command tied to the queue shown when the operator confirms it.
+  async function update(change, investigate) {
+    if (busy || !active() || investigate && (wiki.access !== "rw" || !queue?.ready)) return
     busy = true
-    refresh.disabled = true
-    items.textContent = change ? "Saving decision…" : "Checking evidence…"
+    refresh.disabled = run.disabled = true
     try {
+      if (investigate && (!await askConfirmation("Run online maintenance for " + wiki.name + " using " + queue.runId +
+        "? Studio will investigate one eligible item with up to " + queue.calls +
+        " calls. The run can contact approved sources or use its configured model.") || !active())) return
+      feedback.className = ""
+      feedback.textContent = investigate ? "Running online maintenance…" : change ? "Saving decision…" : "Checking evidence…"
+      var outcome
+      if (investigate) {
+        outcome = await StudioApi.wiki("knowledge/investigate", "POST", { params: { revision: queue.revision }, confirm: true })
+        if (!active()) return
+        feedback.textContent = maintenanceResult(outcome)
+        if (!outcome.ok || outcome.uncertain || outcome.incompleteReason) feedback.className = "error"
+      }
       if (change) {
         var saved = await StudioApi.wiki("knowledge/review", "POST", { params: change, confirm: true })
         if (!active()) return
-        if (!saved.ok) throw new Error("review")
+        if (!saved.ok) throw new Error(saved.error)
       }
       var data = await knowledgeRead("gaps", {})
       if (!active()) return
-      if (!data.ok) throw new Error("queue")
+      if (!data.ok) throw new Error(data.error)
+      queue = data
+      if (!investigate) feedback.textContent = change ? "Decision saved." : ""
       items.replaceChildren()
-      if (!data.items.length) return el("p", "No unresolved investigations.", items)
-      var note = data.calls ? "Run " + data.runId + " · Up to " + data.calls + " reads per maintenance job." :
+      var note = data.calls ? "Run " + data.runId + " · Up to " + data.calls +
+        (data.calls === 1 ? " call" : " calls") + " per batch." :
         "Online investigation is unavailable. Configure an approved maintenance run to enable it."
+      if (data.maintenanceUnavailable === "browser_credentials") {
+        note = "Online maintenance requires a host connection without browser-forwarded MCP credentials."
+      }
       el("p", (data.mode === "auto" ? "Automatic · " : "Review first · ") + note, items).className = "muted"
+      if (!data.items.length) el("p", "No unresolved investigations.", items)
+      else if (data.calls && wiki.access === "rw" && !data.ready) {
+        el("p", data.mode === "review" ? "Approve an investigation to run online maintenance." :
+          "No investigations are ready for online maintenance.", items)
+      }
       data.items.forEach(function(item) {
         var actions = row(items)
         el("strong", item.claim ? item.topic.replace(/ (\w+)$/, (match, key) => " · " + ontologyRelation(key)) : item.topic, actions)
@@ -117,12 +145,42 @@ function investigationQueue(parent) {
       })
       if (data.more) el("p", "Showing the first 100 investigations.", items)
     } catch (error) {
-      if (active()) items.textContent = "The queue is unavailable or changed. Check access and refresh."
+      if (!active()) return
+      queue = undefined
+      feedback.className = "error"
+      feedback.textContent = error.message === "revision_conflict" ? "The queue changed. Refresh it and review the current decisions." :
+        outcome ? feedback.textContent + " The queue could not be refreshed. Use Refresh queue." :
+        investigate ? "Studio could not confirm the maintenance result. Refresh the queue before retrying." :
+        "Could not update the queue. Check access and refresh."
     } finally {
       busy = false
       refresh.disabled = false
+      run.hidden = wiki.access !== "rw"
+      run.disabled = !queue?.ready
     }
   }
+
+  // Explain declined batches and distinguish a partial run from a completed one.
+  function maintenanceResult(result) {
+    var reason = result.error || result.incompleteReason || result.reason
+    var messages = {
+      no_work: "No investigations are ready for online maintenance.",
+      not_due: "The minimum interval is still in effect. Try again later.",
+      daily_budget: "The daily maintenance budget is exhausted. Try again after the budget window resets.",
+      active: "Another maintenance batch is active. Wait for it to finish.",
+      maintenance_busy: "The maintenance run is busy or unfinished. Check its status in Discovery.",
+      maintenance_denied: "Online maintenance is unavailable. Review the approved maintenance configuration.",
+      revision_conflict: "The queue changed. Review the refreshed queue before running maintenance again."
+    }
+    if (messages[reason]) return messages[reason]
+    if (!result.ok || result.uncertain) return "Studio could not confirm the maintenance result. Check the Discovery run before retrying."
+    if (result.incompleteReason || result.status !== "completed" || result.reason === "incomplete") {
+      return "Online maintenance is incomplete. Check the Discovery run for details."
+    }
+    return "Online maintenance completed. " + result.calls + (result.calls === 1 ? " call used." : " calls used.")
+  }
+
+  run.hidden = wiki.access !== "rw"
   update()
 }
 
@@ -460,6 +518,23 @@ function ontologyView(content, pane) {
     find.type = "search"
     var tentative = checkbox(panel, "Include tentative relationships", false)
     var connected = checkbox(panel, "Include relationships connected to selected entities", false)
+    var batchControls = row(panel)
+    var selectRelationships = button(batchControls, "Select matching relationships", function() {
+      matchingEdges().filter(eligible).forEach(e => picked.add(e.claim))
+      render()
+    })
+    var selectObjects = button(batchControls, "Select matching nodes", function() {
+      matchingNodes().forEach(n => concepts.add(n.id))
+      render()
+    })
+    var deselect = button(batchControls, "Deselect matching", function() {
+      matchingEdges().forEach(e => picked.delete(e.claim))
+      matchingNodes().forEach(function(n) {
+        concepts.delete(n.id)
+        mappings.delete(n.id)
+      })
+      render()
+    })
     var list = el("div", undefined, panel)
     list.className = "onto-merge-list"
     var nodes = new Map()
@@ -495,10 +570,35 @@ function ontologyView(content, pane) {
       return input
     }
 
-    // The filter mode uses the exact edges currently drawn in the explorer.
+    // Keep batch selection and the displayed list on the same search.
+    function matches(name) {
+      return name.toLowerCase().includes(find.value.trim().toLowerCase())
+    }
+
+    function nodeName(n) {
+      return n.source + " · " + n.value + " · " + typeNames[n.kind]
+    }
+
+    function edgeName(e) {
+      return mergeLabel(e) + " · " + displayStatus(e.state)
+    }
+
+    function matchingNodes() {
+      return Array.from(nodes.values()).filter(n => matches(nodeName(n)))
+    }
+
+    function matchingEdges() {
+      return sourceData.edges.filter(e => (mode.selectedIndex !== 2 || model.links.has(e.claim)) && matches(edgeName(e)))
+    }
+
+    // Apply the same eligibility rules to manual picks and automatic selections.
+    function eligible(e) {
+      return e.state === "documented" || tentative.checked && e.state === "candidate"
+    }
+
     function selectedEdges() {
       return sourceData.edges.filter(function(e) {
-        if (e.state !== "documented" && !(tentative.checked && e.state === "candidate")) return false
+        if (!eligible(e)) return false
         if (mode.selectedIndex === 1) return true
         if (mode.selectedIndex === 2) return model.links.has(e.claim)
         return picked.has(e.claim) || connected.checked && (concepts.has(e.subject.id) || concepts.has(e.object.id))
@@ -510,7 +610,6 @@ function ontologyView(content, pane) {
       review.replaceChildren()
       list.replaceChildren()
       disputed.clear()
-      var term = find.value.toLowerCase()
       inspector.querySelectorAll("[data-merge-id]").forEach(function(control) {
         var checked = picked.has(control.dataset.mergeId) || concepts.has(control.dataset.mergeId)
         control.textContent = checked ? "Remove from merge" : "Select for merge"
@@ -518,13 +617,16 @@ function ontologyView(content, pane) {
       })
       var ids = new Set(selectedEdges().map(e => e.claim))
       var custom = mode.selectedIndex === 0
+      var shownNodes = custom ? matchingNodes() : []
+      var shownEdges = matchingEdges()
+      batchControls.hidden = !custom
+      selectRelationships.disabled = !shownEdges.some(e => eligible(e) && !picked.has(e.claim))
+      selectObjects.disabled = !shownNodes.some(n => !concepts.has(n.id))
+      deselect.disabled = !shownEdges.some(e => picked.has(e.claim)) && !shownNodes.some(n => concepts.has(n.id))
       var total = picked.size + concepts.size
       mergeButton.textContent = "Merge into wiki-wide… (" + total + ")"
-      nodes.forEach(function(n) {
-        if (!custom) return
-        var name = n.source + " · " + n.value + " · " + typeNames[n.kind]
-        if (!name.toLowerCase().includes(term)) return
-        checkbox(list, name, concepts.has(n.id)).onchange = function() {
+      shownNodes.forEach(function(n) {
+        checkbox(list, nodeName(n), concepts.has(n.id)).onchange = function() {
           if (this.checked) concepts.add(n.id)
           else {
             concepts.delete(n.id)
@@ -545,11 +647,9 @@ function ontologyView(content, pane) {
           }
         }
       })
-      sourceData.edges.forEach(function(e) {
-        var name = mergeLabel(e) + " · " + displayStatus(e.state)
-        if (!name.toLowerCase().includes(term) || mode.selectedIndex === 2 && !model.links.has(e.claim)) return
-        var choice = checkbox(list, name, ids.has(e.claim))
-        choice.disabled = !custom || e.state !== "documented" && !(tentative.checked && e.state === "candidate") ||
+      shownEdges.forEach(function(e) {
+        var choice = checkbox(list, edgeName(e), ids.has(e.claim))
+        choice.disabled = !custom || !eligible(e) ||
           connected.checked && (concepts.has(e.subject.id) || concepts.has(e.object.id))
         choice.onchange = function() {
           if (choice.checked) picked.add(e.claim)
@@ -558,7 +658,8 @@ function ontologyView(content, pane) {
         }
       })
       if (!list.children.length) el("p", "No matching objects.", list)
-      status.textContent = ids.size + " relationships selected. Endpoints and required evidence are included automatically."
+      status.textContent = ids.size + " relationships" + (custom ? " and " + concepts.size + " explicit nodes" : "") +
+        " selected. Endpoints and required evidence are included automatically."
     }
 
     // Require a second preview after accepting a conflict.

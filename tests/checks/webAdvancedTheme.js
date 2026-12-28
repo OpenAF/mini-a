@@ -73,3 +73,47 @@ for (const fixedDark of [false, true]) {
   assert.equal(classes.has('markdown-body-dark'), fixedDark)
 }
 print('Automatic theme resume, page restoration and fixed host themes passed.')
+
+// Manual choices override automatic mode and remain in effect after a reload.
+let savedTheme
+const storage = {
+  getItem: () => savedTheme,
+  setItem: (key, value) => {
+    assert.equal(key, 'mini-a-web-theme')
+    savedTheme = value
+  }
+}
+context.window.localStorage = storage
+context.setWebTheme('light')
+assert.equal(context.getWebTheme(), 'light')
+assert.equal(classes.has('markdown-body-dark'), false)
+handlers.mediaChange()
+assert.equal(classes.has('markdown-body-dark'), false, 'manual light wins over a dark system')
+context.setWebTheme('dark')
+preference.matches = false
+handlers.mediaChange()
+assert.equal(classes.has('markdown-body-dark'), true, 'manual dark wins over a light system')
+
+const reloaded = isolated.create({
+  document: context.document,
+  getComputedStyle: context.getComputedStyle,
+  window: context.window
+})
+classes.delete('markdown-body-dark')
+isolated.run(source, reloaded)
+isolated.run(integration, reloaded)
+assert.equal(reloaded.getWebTheme(), 'dark')
+assert.equal(classes.has('markdown-body-dark'), true)
+reloaded.setWebTheme('system')
+assert.equal(savedTheme, 'system')
+assert.equal(classes.has('markdown-body-dark'), false, 'System works on a fixed-theme server')
+preference.matches = true
+handlers.mediaChange()
+assert.equal(classes.has('markdown-body-dark'), true)
+
+// Storage denial still allows switching for the current page.
+storage.setItem = () => { throw new Error('Storage unavailable') }
+reloaded.setWebTheme('light')
+assert.equal(reloaded.getWebTheme(), 'light')
+assert.equal(classes.has('markdown-body-dark'), false)
+print('Manual overrides, reload persistence, System on a fixed host and blocked storage passed.')

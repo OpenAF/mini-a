@@ -257,15 +257,23 @@ WikiStudioServer.prototype.dispatch = function(req) {
       if (this.assertIdle) this.assertIdle(w.id, !mutation)
       return familyRunner.execute(request, { confirm: body.confirm === true })
     }
-    // The Studio never dispatches an investigation. Reviews authorize the separate maintenance job.
+    // Run investigations through the same revision, approval and budget checks as WikiOps.
     if (p.length === 6 && p[4] === "knowledge" && req.method === "POST") {
       WikiStudio.authorize(role, "admin")
       this.registry.verify(w)
       var operation = p[5]
-      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "reconcile", "restart", "delete",
+      WikiStudio.assert(["answer", "query", "status", "gaps", "review", "investigate", "reconcile", "restart", "delete",
         "mergeCandidates", "mergePreview", "mergeApply", "mergeHistory", "mergeUndo",
         "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
+      if (operation === "investigate") {
+        WikiStudio.assert(body.confirm === true, 400, "confirmation_required", "Confirm the online investigation.")
+        WikiStudio.assert(isMap(body.params) && isString(body.params.revision) && /^[a-f0-9]{64}$/.test(body.params.revision),
+          400, "revision_required", "Refresh the investigation queue before running it.")
+        // Maintenance cannot inherit credentials forwarded by a browser session.
+        WikiStudio.assert(!this.discoveryMcpHeaders, 403, "maintenance_denied",
+          "Online maintenance requires a host-configured connection without browser-forwarded MCP credentials.")
+      }
       var runner = this.discoveryRunner(w)
       if (operation === "advise" || operation === "incremental") {
         WikiStudio.authorize(role, "admin", w)
@@ -275,7 +283,13 @@ WikiStudioServer.prototype.dispatch = function(req) {
       var writes = MiniAWikiOps.mutates(spec)
       if (writes) WikiStudio.authorize(role, "admin", w)
       if (this.assertIdle) this.assertIdle(w.id, !writes)
-      return runner.execute(spec, { confirm: body.confirm === true })
+      var result = runner.execute(spec, { confirm: body.confirm === true })
+      if (operation === "gaps" && result.ok && this.discoveryMcpHeaders) {
+        result.calls = 0
+        result.ready = false
+        result.maintenanceUnavailable = "browser_credentials"
+      }
+      return result
     }
     // Only administrators can view a managed draft. Keep storage and import bindings server-side.
     if (p.length === 6 && p[4] === "discovery" && p[5] === "profile" && req.method === "POST") {

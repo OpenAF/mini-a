@@ -898,8 +898,14 @@ through their environment. The directory is configured only at startup.
 6. In Studio, choose **New run** for a fresh ID or use the first draft.
    Enter an optional focus. Words matching page paths rank
    those pages first. Resume paused work with the same ID. Local extraction
-   checkpoints batches of up to 16 pages and pauses after 100 tasks per pass.
-   A changed selection or indexed revision requires a fresh investigation.
+   saves a checkpoint after up to 32 rounds and pauses after 1,000 rounds per
+   pass or when the time limit is reached with local work pending. In Studio,
+   open **Advanced options** when starting, resuming, or refreshing a run.
+   **Local rounds per pass** accepts 1–5,000 and **Local rounds per checkpoint**
+   accepts 1–64. The corresponding request parameters are `wikiBatchRounds`
+   and `wikiCheckpointRounds`. These settings apply to the current request
+   and can be changed when resuming an existing run. A changed selection or
+   indexed revision requires a fresh investigation.
 7. Open **Findings** or **Discovery query**. Leave the question empty to list
    claims. Inspect disputed alternatives, gaps and evidence. Studio can show
    the cited line or open the page. Wiki Manager lists page, revision, line

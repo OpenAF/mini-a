@@ -106,9 +106,8 @@
         }
     }
 
-    // Detect initial theme based on body classes or system preference
-    const initialDark = document.body.classList.contains('markdown-body-dark') || 
-                        (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    // Use the effective page theme for the initial Mermaid palette.
+    const initialDark = document.body.classList.contains('markdown-body-dark');
     mermaidLib.initialize({ 
         startOnLoad: false,
         securityLevel: 'strict',
@@ -154,11 +153,11 @@
         // Track the palette used by existing visuals.
         var previousDarkMode = document.body.classList.contains('markdown-body-dark')
 
-        // Determine current dark mode state
-        if (typeof __isDark === 'undefined') {
-            _isD = document.body.classList.contains('markdown-body-dark');
+        // A browser preference takes precedence over the server's initial theme.
+        if (typeof webThemeMode !== 'undefined') {
+            _isD = webThemeMode === 'dark' || (webThemeMode === 'system' && Boolean(themePreference && themePreference.matches))
         } else {
-            _isD = __isDark;
+            _isD = typeof __isDark === 'undefined' ? previousDarkMode : __isDark
         }
 
         if (_isD) {
@@ -3323,7 +3322,7 @@
 
         // Ensure syntax highlighting matches current theme
         try {
-            const isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark);
+            const isDark = document.body.classList.contains('markdown-body-dark');
             if (isDark) {
                 attachmentModalCode.classList.add('hljs_dark');
             } else {
@@ -3502,7 +3501,7 @@
             const cy = rect.height / 2;
             const action = btn.getAttribute('data-action');
 
-            if (action.startsWith('download-')) {
+            if (action.startsWith('download-') || action.startsWith('copy-')) {
                 exportMermaidDiagram(svg, originalViewBoxAttr, originalPreserveAspectRatio, action, btn, exportStatus, diagramZoom(), svg.getBoundingClientRect().width * diagramZoom());
             } else if (action === 'fullscreen') {
                 openMermaidFullscreen(svg, originalViewBoxAttr, originalPreserveAspectRatio);
@@ -3617,7 +3616,7 @@
 
       try {
         // Update theme based on current dark mode state
-        var isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark)
+        var isDark = document.body.classList.contains('markdown-body-dark')
         await window.mermaid.initialize({
           startOnLoad: false,
           theme: isDark ? 'dark' : 'default',
@@ -3687,7 +3686,7 @@
 
         try {
             // Update theme based on current dark mode state
-            const isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark);
+            const isDark = document.body.classList.contains('markdown-body-dark');
             await window.mermaid.initialize({
                 startOnLoad: false,
                 theme: isDark ? 'dark' : 'default',
@@ -4420,23 +4419,24 @@
       })
     }
 
-    // Save the chart's current live canvas, preserving its transparent background.
-    function downloadChartPng(container) {
+    // Export the current live canvas, preserving its transparent background.
+    async function exportChartPng(container, button, copy) {
       var chart = container.__chartInstance
-      if (!chart) return
+      if (!chart || button.disabled) return
       var status = container.__chartStatus
+      button.disabled = true
       status.textContent = ''
-      chart.canvas.toBlob(function(blob) {
-        if (!blob) {
-          status.textContent = 'PNG export failed. Try again.'
-          return
+      try {
+        if (copy) {
+          await copyPngToClipboard(() => canvasPngBlob(chart.canvas), 'chart.png', status)
+        } else {
+          downloadDiagramBlob(await canvasPngBlob(chart.canvas), 'chart.png')
         }
-        try {
-          downloadDiagramBlob(blob, 'chart.png')
-        } catch (error) {
-          status.textContent = 'PNG export failed. Try again.'
-        }
-      }, 'image/png')
+      } catch (error) {
+        status.textContent = 'PNG export failed. Try again.'
+      } finally {
+        button.disabled = false
+      }
     }
 
     // Share the diagram action styling while exposing only supported chart actions.
@@ -4458,7 +4458,7 @@
       group.className = 'mermaid-control-group'
       var actions = [
         ['zoom-out', 'Zoom out'], ['zoom-in', 'Zoom in'], ['reset', 'Reset view'],
-        ['download-png', 'Download PNG'],
+        ['download-png', 'Download PNG'], ['copy-png', 'Copy PNG'],
         fullscreen ? ['close', 'Close full screen'] : ['fullscreen', 'Open full screen']
       ]
       actions.forEach(function(action) {
@@ -4487,13 +4487,7 @@
           container.__chartViewport.scrollLeft = 0
           container.__chartViewport.scrollTop = 0
         }
-        if (action === 'download-png') {
-          try {
-            downloadChartPng(container)
-          } catch (error) {
-            container.__chartStatus.textContent = 'PNG export failed. Try again.'
-          }
-        }
+        if (action === 'download-png' || action === 'copy-png') return exportChartPng(container, button, action === 'copy-png')
         if (action === 'fullscreen') openChartFullscreen(container)
         if (action === 'close' && container.__chartDialog) container.__chartDialog.close()
       })
@@ -4639,7 +4633,7 @@
             chartResizeHandlerBound = true;
         }
 
-        const isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark);
+        const isDark = document.body.classList.contains('markdown-body-dark');
         configureChartDefaults(isDark);
 
         blocks.forEach((block) => {
@@ -4999,6 +4993,8 @@
             embedSnapshot: captureEmbedContext,
             openComposer,
             composerExpanded,
+            getTheme: getWebTheme,
+            setTheme: setWebTheme,
             renderMarkdown: renderConversationMarkdown,
             renderSvgBlocks,
             renderMermaidPreview,
@@ -5969,7 +5965,7 @@
     }
 
     function collectBrowserContext() {
-        const colorScheme = (document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark))
+        const colorScheme = (document.body.classList.contains('markdown-body-dark'))
             ? 'dark'
             : 'light';
         const promptStyles = (typeof window !== 'undefined' && promptInput) ? window.getComputedStyle(promptInput) : null;
@@ -6754,17 +6750,49 @@
 <script src="js/mdcodeclip.js"></script>
 <script>
     /* ========== DARK MODE INTEGRATION ========== */
+    var webThemeKey = 'mini-a-web-theme'
+    var webThemeMode
+    var themePreference
+    try {
+        var savedTheme = window.localStorage.getItem(webThemeKey)
+        if (['light', 'dark', 'system'].includes(savedTheme)) webThemeMode = savedTheme
+    } catch (_) {
+        // The server theme remains the default when browser storage is unavailable.
+    }
+
+    // Report the selected mode or the server's initial mode.
+    function getWebTheme() {
+        if (typeof webThemeMode !== 'undefined') return webThemeMode
+        if (typeof __isDark !== 'undefined') return 'system'
+        return document.body.classList.contains('markdown-body-dark') ? 'dark' : 'light'
+    }
+
+    // Apply the choice for this page even if the browser blocks storage.
+    function setWebTheme(mode) {
+        if (!['light', 'dark', 'system'].includes(mode)) return
+        webThemeMode = mode
+        if (mode === 'system') watchSystemTheme()
+        try {
+            window.localStorage.setItem(webThemeKey, mode)
+        } catch (_) {
+            // The current page can still switch themes.
+        }
+        __refreshDarkMode()
+    }
+
     document.addEventListener('DOMContentLoaded', __refreshDarkMode)
 
-    // OpenAF supplies __isDark only for automatic themes.
-    if (typeof __isDark !== 'undefined' && window.matchMedia) {
-        var themePreference = window.matchMedia('(prefers-color-scheme: dark)')
+    // Listen once for system changes, including when a fixed server theme is overridden.
+    function watchSystemTheme() {
+        if (themePreference || !window.matchMedia) return
+        themePreference = window.matchMedia('(prefers-color-scheme: dark)')
 
         // Safari can resume without delivering a color-scheme change event.
-        var syncSystemTheme = function() {
-            if (document.hidden) return
-            __isDark = themePreference.matches
-            if (_isD !== __isDark || document.body.classList.contains('markdown-body-dark') !== __isDark) {
+        function syncSystemTheme() {
+            if (document.hidden || getWebTheme() !== 'system') return
+            var dark = themePreference.matches
+            if (typeof __isDark !== 'undefined') __isDark = dark
+            if (_isD !== dark || document.body.classList.contains('markdown-body-dark') !== dark) {
                 __refreshDarkMode()
             }
         }
@@ -6777,5 +6805,7 @@
             themePreference.addListener(syncSystemTheme)
         }
     }
+    if (getWebTheme() === 'system') watchSystemTheme()
+    if (typeof webThemeMode !== 'undefined') __refreshDarkMode()
 </script>
 <script src="js/mdtablesort.js"></script>

@@ -3000,6 +3000,23 @@ window.MiniAAdvancedUI = function(bridge) {
     refreshCallFlow(snapshot.flowRevision)
   }
 
+  // Wiki appearance is a browser preference shared with the chat pane.
+  function wikiThemeControl() {
+    var label = el('label', undefined, 'advanced-wiki-theme')
+    var select = el('select')
+    for (var name of ['Light', 'Dark', 'System']) {
+      var option = el('option', name)
+      option.value = name.toLowerCase()
+      select.append(option)
+    }
+    select.value = bridge.getTheme()
+    select.addEventListener('change', function() {
+      bridge.setTheme(select.value)
+    })
+    label.append(document.createTextNode('Theme'), select)
+    return label
+  }
+
   function renderScreen(focusRequest = '') {
     refreshCallFlow = null
     screen.dataset.focusResult = focusRequest;
@@ -3018,6 +3035,7 @@ window.MiniAAdvancedUI = function(bridge) {
     activity.hidden = activeScreen !== 'activity'; screen.hidden = !activity.hidden;
     if (activeScreen === 'activity') { followActivity(); return; }
     screen.replaceChildren(el('h3', selected[1]), el('p', selected[2], 'advanced-screen-description'));
+    if (activeScreen === 'wiki' && bridge.getTheme) screen.append(wikiThemeControl())
     if (activeScreen === 'plugins') { pluginScreen(); return; }
     if (!snapshot) return;
     if (activeScreen === 'flow') {

@@ -388,6 +388,7 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
         subprocess.run(["ojob", "utils/wikiOps.yaml", "operation=wiki.reindex", "wikiaccess=rw",
                         "wikiroot=" + str(wiki), "confirm=true"], stdout=subprocess.DEVNULL, check=True)
     integrated = os.getenv("WIKI_INTEGRATED_TEST")
+    maintenance = integrated and os.getenv("WIKI_INVESTIGATION_TEST")
     if integrated:
         from wikiIntegratedCases import fixture, DOMAINS
         wiki = root/"wiki"
@@ -400,8 +401,14 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             server.trace.clear()
         if os.getenv("WIKI_IDENTITY_TEST"):
             (wiki/"Portal.md").write_text("Portal requires INV12\n")
+        if maintenance:
+            (root/"state").chmod(0o700)
+            policy = json.loads(profile.read_text())
+            policy.update(publish=False, maintenance=dict(runId="watch", historySeconds=3600,
+                online=dict(modes=["onlineDream"], calls=1, dailyCalls=1, seconds=20, intervalSeconds=60)))
+            profile.write_text(json.dumps(policy))
         env["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(wiki), wikiontology=True,
-            wikiunifiedretrieval=True, wikidiscoverygaps="review", runs=[]))
+            wikiunifiedretrieval=True, wikidiscoverygaps="review", runs=["watch"] if maintenance else []))
         subprocess.run(["oaf", "-c", 'load("js/wiki/mini-a-wiki.js");var w=new MiniAWikiManager('
                         '{root:JSON.parse(getEnv("MINIA_WIKI_INTEGRATION")).root,backend:"fs",access:"rw",skipBootstrap:true});'
                         'if(!w.reindex().ok || !w.ontology("reconcile").ok)throw "seed failed";w.close()'], env=env, check=True)
@@ -557,7 +564,11 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             assert all(m != "tools/call" for m, _ in server.trace)
         elif integrated:
             subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
-            assert len(advisor.requests) == (0 if os.getenv("WIKI_IDENTITY_TEST") or os.getenv("WIKI_MERGE_TEST") else 4) and not server.trace
+            assert len(advisor.requests) == (0 if maintenance or os.getenv("WIKI_IDENTITY_TEST") or os.getenv("WIKI_MERGE_TEST") else 4)
+            if maintenance:
+                assert sum(method == "tools/call" for method, _ in server.trace) == 1, server.trace
+            else:
+                assert not server.trace
         elif ontology:
             wikiStudioOntology.browser(base, env, server, manual)
         else:

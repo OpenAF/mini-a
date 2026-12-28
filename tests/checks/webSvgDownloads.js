@@ -47,7 +47,7 @@ assert.equal(menu.open, true, 'Safari blur leaves the action available for its p
 menu.listeners.focusout({ relatedTarget: body })
 assert.equal(menu.open, false)
 const toolbar = wrapper.children[1].children[1]
-const [smaller, larger, reset, button, png, png4x, fullscreen] = toolbar.children
+const [smaller, larger, reset, button, png, png4x, copySvg, copyPng, fullscreen] = toolbar.children
 for (const action of toolbar.children)
   assert.match(action.innerHTML, /class="diagram-action-icon"/)
 let fullscreenArgs
@@ -137,6 +137,43 @@ ctx.XMLSerializer = class {
   reset.listeners.click()
   await png.listeners.click()
   assert.deepEqual([canvas.width, canvas.height], [400, 200])
+  let copied
+  ctx.copyToClipboard = async text => { copied = text }
+  ctx.ClipboardItem = class {
+    constructor(items) { this.items = items }
+  }
+  ctx.navigator = { clipboard: { async write([item]) {
+    copied = await item.items['image/png']
+  } } }
+  const downloadCount = body.children.length
+  await copySvg.listeners.click()
+  assert.equal(copied, safe)
+  assert.match(wrapper.children.at(-1).textContent, /SVG source copied/)
+  const pendingCopy = copyPng.listeners.click()
+  assert.equal(copyPng.disabled, true)
+  await pendingCopy
+  assert.equal(copyPng.disabled, false)
+  assert.equal(copied.type, 'image/png')
+  assert.deepEqual([canvas.width, canvas.height], [400, 200])
+  assert.equal(body.children.length, downloadCount, 'Clipboard actions do not download files')
+  assert.match(wrapper.children.at(-1).textContent, /PNG copied/)
+
+  const previews = []
+  ctx.openImageCopyPreview = (image, name) => previews.push({ image, name })
+  ctx.navigator.clipboard.write = async () => { throw new Error('Permission denied') }
+  await copyPng.listeners.click()
+  assert.equal(previews[0].name, 'diagram.png')
+  assert.equal(previews[0].image.type, 'image/png')
+  assert.equal(wrapper.children.at(-1).textContent, '', 'Opening the preview does not report a copy')
+  ctx.navigator = {}
+  await copyPng.listeners.click()
+  assert.equal(previews.length, 2, 'HTTP can offer the same generated PNG for native copy')
+  failEncode = true
+  await copyPng.listeners.click()
+  assert.match(wrapper.children.at(-1).textContent, /Diagram export failed/)
+  assert.equal(previews.length, 2, 'An encoding failure cannot open a preview')
+  failEncode = false
+  assert.equal(copyPng.disabled, false)
   failLoad = true
   await png.listeners.click()
   assert.match(wrapper.children.at(-1).textContent, /Diagram export failed/)

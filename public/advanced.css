@@ -177,6 +177,7 @@ body.advanced-resizing[data-advanced-dock=top],body.advanced-resizing[data-advan
 :is(.advanced-shell,.advanced-dialog) button:focus-visible,:is(.advanced-shell,.advanced-dialog) input:focus-visible,:is(.advanced-shell,.advanced-dialog) textarea:focus-visible,:is(.advanced-shell,.advanced-dialog) select:focus-visible {outline:2px solid var(--advanced-accent);outline-offset:2px}
 .advanced-shell h3 {font-size:16px;color:var(--advanced-accent);font-weight:600;letter-spacing:.01em;margin:0 0 .5rem}
 .advanced-screen-description {color:var(--advanced-muted);line-height:1.55;margin:0 0 1rem}
+.advanced-wiki-theme {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin:0 0 1rem}
 :is(.advanced-shell,.advanced-dialog) input,:is(.advanced-shell,.advanced-dialog) textarea,:is(.advanced-shell,.advanced-dialog) select {background:var(--advanced-field);border-color:var(--advanced-control-border);border-radius:7px;padding:.55rem .65rem;color:var(--advanced-text)}
 :is(.advanced-shell,.advanced-dialog) input::placeholder,:is(.advanced-shell,.advanced-dialog) textarea::placeholder {color:var(--advanced-placeholder)}
 :is(.advanced-shell,.advanced-dialog) input[type=checkbox] {accent-color:var(--advanced-check)}

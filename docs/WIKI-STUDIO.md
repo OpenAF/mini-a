@@ -824,6 +824,12 @@ filtered results** or **Selected objects**. To build a selection as you browse,
 click a node or relationship in the tree or graph and use **Select for merge**
 in Evidence. Changing the run or snapshot clears that selection.
 
+In **Selected objects** mode, use **Search objects** and choose **Select matching
+relationships** or **Select matching nodes** to add the matching items as a
+batch. **Deselect matching** removes those explicit selections and any
+mappings for the removed nodes. Picks outside the search stay selected. Clear
+the search to act on the full list.
+
 * Relationships include both endpoints and required proof dependencies.
   Selecting a node alone creates a manual declaration. Enable connected
   relationships to include its immediate links. An explicit mapping adds a

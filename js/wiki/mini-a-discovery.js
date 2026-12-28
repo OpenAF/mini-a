@@ -2006,7 +2006,7 @@ var MiniADiscovery = (function() {
 
   // Reserve the worst-case child cost before exposing any task to the pool.
   // Distinct IDs cannot be used to parallelise the same transport endpoint.
-  function allocate(policy, state, byName, token, plan) {
+  function allocate(policy, state, byName, token, plan, localRounds, checkpointRounds) {
     var win = windowState(policy)
     var ledger = win.ledger
     requireSafe(!ledger.slot || ledger.slot.until <= now(), "source_busy")
@@ -2023,7 +2023,8 @@ var MiniADiscovery = (function() {
     if (!state.budget) state.budget = { workload: state.calls * 100, responseBytes: state.calls * 65536, rows: 0, received: 0, childTokens: 0, childCost: 0 }
     if (!state.traffic) state.traffic = { requests: 0, sent: 0, received: 0 }
     // Reserve a small local batch. Only model requests consume the external call budget.
-    while (state.cursor < state.queue.length && batch.length < 16) {
+    var localRemaining = localRounds - (state.rounds.length - (state.resumedAt || 0))
+    while (state.cursor < state.queue.length && batch.length < checkpointRounds && batch.length < localRemaining) {
       var next = state.queue[state.cursor]
       var local = byName[next]
       if (!local || !local.page) break
@@ -2046,7 +2047,7 @@ var MiniADiscovery = (function() {
       batch.push({ task: local, lease: genUUID(), name: next })
       state.cursor++
       state.execution.local++
-      if (local.scanSize || local.assist || state.cursor - (state.resumedAt || 0) >= 100) break
+      if (local.scanSize || local.assist) break
     }
     while (batch.length < width && (!batch.length || !batch[0].task.page)) {
       if (state.cursor >= state.queue.length || state.calls >= state.limit) break
@@ -2347,7 +2348,13 @@ var MiniADiscovery = (function() {
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "continueCoverage", "coverageWindows", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "value", "calls", "format", "incremental", "continueCoverage", "coverageWindows", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document", "wikiBatchRounds", "wikiCheckpointRounds"].indexOf(k) >= 0), "invalid_parameters")
+    // Local scheduling options apply only to this request, including resumes of older runs.
+    if (isDef(p.wikiBatchRounds) || isDef(p.wikiCheckpointRounds)) {
+      requireSafe(!trigger && ["start", "resume", "refresh"].includes(action), "invalid_parameters")
+    }
+    var localRounds = isDef(p.wikiBatchRounds) ? limit(p.wikiBatchRounds, 5000) : 1000
+    var checkpointRounds = isDef(p.wikiCheckpointRounds) ? limit(p.wikiCheckpointRounds, 64) : 32
     // Saved evidence is a separate refresh mode. Never fall back to a live inventory.
     if (isDef(p.reprocess)) {
       requireSafe(action === "refresh" && p.reprocess === true && !trigger && policy.exploration &&
@@ -2834,7 +2841,7 @@ var MiniADiscovery = (function() {
         var s = current()
         if (s.status !== "running" || s.reservation) return s
         var local = wikiRevision && byName[s.queue[s.cursor]]?.page
-        if (local && (now() >= s.deadline || s.rounds.length - (s.resumedAt || 0) >= 100)) {
+        if (local && (now() >= s.deadline || s.rounds.length - (s.resumedAt || 0) >= localRounds)) {
           s.status = "paused"
           s.reason = "wiki_batch"
           return save(path, s)
@@ -2877,7 +2884,7 @@ var MiniADiscovery = (function() {
           gaps(s)
           return save(path, s)
         }
-        batch = allocate(policy, s, byName, token, plan)
+        batch = allocate(policy, s, byName, token, plan, localRounds, checkpointRounds)
         return save(path, s)
       })
       if (!batch.length) {

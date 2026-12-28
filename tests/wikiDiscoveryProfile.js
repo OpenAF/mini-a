@@ -346,7 +346,7 @@
       var info = service.manage(cfg, { action: "get" })
       var draft = info.profile
       var ops = new MiniAWikiOps({ wikiroot: other, wikiaccess: "rw" })
-      var run = action => MiniADiscovery.execute(cfg, action, { runId: "batch" })
+      var run = (action, params) => MiniADiscovery.execute(cfg, action, Object.assign({ runId: "batch" }, params))
       io.mkdir(other + "/books")
       for (var i = 0; i < 102; i++) {
         io.writeFileString(other + "/books/Page" + i + ".md", "# Guide " + i + "\n\nBook" + i + " requires Review\n")
@@ -357,8 +357,13 @@
       equal(run("preview").error, "wiki_reindex_required")
       ops.execute(ops.spec("wiki.reindex", {}), { confirm: true })
       equal(run("preview").inventory[0].eligible, 101)
-      var paused = run("start")
+      equal(run("start", { wikiBatchRounds: 5001 }).error, "invalid_limit")
+      equal(run("start", { wikiCheckpointRounds: 65 }).error, "invalid_limit")
+      var automatic = run("start", { runId: "default-batch" })
+      equal([automatic.status, automatic.explored, automatic.calls], ["completed", 101, 0])
+      var paused = run("start", { wikiBatchRounds: 100, wikiCheckpointRounds: 33 })
       equal([paused.status, paused.explored, paused.remaining], ["paused", 100, 1])
+      equal(paused.reason, "wiki_batch")
       var file = draft.store + "/" + sha256(other + "/batch") + ".json"
       var state = JSON.parse(io.readFileString(file))
       state.status = "running"

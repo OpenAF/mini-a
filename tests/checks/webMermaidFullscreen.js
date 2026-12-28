@@ -46,7 +46,7 @@ assert.equal(svg.attrs.viewBox, '10 20 50 50', 'Inline view is untouched')
 assert.equal(controls.tag, 'div')
 assert.equal(controls.attrs.role, 'toolbar')
 assert.doesNotMatch(controls.innerHTML, /<summary/)
-assert.equal((controls.innerHTML.match(/class="diagram-action-icon"/g) || []).length, 7)
+assert.equal((controls.innerHTML.match(/class="diagram-action-icon"/g) || []).length, 9)
 assert.match(controls.innerHTML, /data-action="close"/)
 const inlineMenu = context.createMermaidActionMenu(false)
 assert.match(inlineMenu.innerHTML, /data-action="fullscreen"/)
@@ -87,6 +87,9 @@ const exportMermaid = context.exportMermaidDiagram
 let exportZoom
 context.exportMermaidDiagram = (...args) => { exportZoom = args.at(-2) }
 action('download-png')
+assert.equal(exportZoom, 1.5)
+exportZoom = undefined
+action('copy-png')
 assert.equal(exportZoom, 1.5)
 context.exportMermaidDiagram = exportMermaid
 action('reset')
@@ -160,6 +163,8 @@ print('Mermaid full-screen gesture and lifecycle checks passed.');
   for (const menu of [inlineMenu, controls]) {
     assert.match(menu.innerHTML, /data-action="download-svg"/)
     assert.match(menu.innerHTML, /data-action="download-png"/)
+    assert.match(menu.innerHTML, /data-action="copy-svg"/)
+    assert.match(menu.innerHTML, /data-action="copy-png"/)
   }
   context.openMermaidFullscreen(svg, '0 0 100 100', null, '<svg/>')
   const svgDialog = body.children.at(-1)

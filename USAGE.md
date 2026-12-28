@@ -5000,6 +5000,11 @@ in Live activity and in the command’s destination pane. Disable **Auto-follow*
 entries. Combine the text filter with **Activity event type** to narrow the stream.
 While auto-follow is off, **new events · Resume** counts arriving events (including
 filtered events) and resumes following the latest matching entry.
+
+In the **Wiki** pane, use **Theme** to choose **Light**, **Dark**, or **System**.
+The choice applies to both panes and is saved in this browser. **System** follows
+your device’s appearance.
+
 Drag the centered divider handle to resize the Advanced pane; its size is remembered.
 The handle supports touch and mouse dragging, or arrow keys when focused. On narrow
 screens the panes initially stack and the divider moves vertically. The
