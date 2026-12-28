@@ -4070,6 +4070,9 @@ async function sourcesView(content, onStaged) {
     var methods = ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"]
     if (studioSession.adapters.repositories?.length) methods.push("Git repository")
     var method = field(body, "Source method", methods)
+    if (studioSession.adapters.repositoryWarning) {
+      el("p", "Git repositories are unavailable. " + studioSession.adapters.repositoryWarning, body).className = "error"
+    }
     if (existing?.git && methods.includes("Git repository")) method.value = "Git repository"
     if (existing?.type === "s3") method.value = "S3 bucket"
     if (existing?.type === "s3browse") method.value = "oJob Browse API"

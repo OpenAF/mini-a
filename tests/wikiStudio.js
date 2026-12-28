@@ -17,6 +17,34 @@
   }
   var assert = function(actual, expected, note) { ow.test.assert(actual, expected, note) }
   function rejects(fn, code) { var error; try { fn() } catch(e) { error = e.code } assert(error, code, "Expected rejection: " + code) }
+  // An optional Git setting must not prevent administrators from signing in.
+  exports.testGitRepositoryConfiguration = function() { fixture(function(server) {
+    var original = WikiStudio.gitRepositories
+    var configured
+    WikiStudio.gitRepositories = function() {
+      return WikiStudio.parseGitRepositories(configured)
+    }
+    function session(role) {
+      return server.dispatch({ role: role, method: "GET", path: "/api/v1/session" })
+    }
+
+    try {
+      ;["https://github.com/org/repo", '["http://github.com/org/repo"]', '{"url":"x"}'].forEach(function(value) {
+        configured = value
+        var adapters = session("admin").adapters
+        assert(adapters.repositories, [], "Invalid setting offers no repositories")
+        assert(adapters.repositoryWarning.includes("STUDIO_GIT_REPOSITORIES"), true, "Warning names the setting")
+        assert(isUnDef(session("viewer").adapters.repositoryWarning), true, "Only administrators see the warning")
+        rejects(function() { WikiStudio.gitRepositories() }, "invalid_repository")
+      })
+      configured = '["https://github.com/org/repo"]'
+      var valid = session("admin").adapters
+      assert(valid.repositories, ["https://github.com/org/repo"], "Valid setting is offered")
+      assert(isUnDef(valid.repositoryWarning), true, "Valid setting has no warning")
+    } finally {
+      WikiStudio.gitRepositories = original
+    }
+  }) }
   function add(s, temp, access) { return s.registry.add({ id: "alpha", name: "Alpha", root: temp + "/wikis/existing", access: access || "rw" }) }
   // Count nested provider calls once and reject late reports from a previous server run.
   exports.testTokenUsage = function() { fixture(function(server) {

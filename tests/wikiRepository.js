@@ -366,6 +366,44 @@ try {
 
   })
   checkRepo(captureRepo().written.length === 0, "idempotent")
+
+  // A compiled file is not a failed source and must not block pruning.
+  io.mkdir(src + "/amber/bin")
+  io.writeFileBytes(src + "/amber/bin/tool", af.fromString2Bytes("\u007fELF\u0000\u0001binary"))
+  io.writeFileString(src + "/amber/bin/start", "#!/bin/sh\necho ready")
+  io.writeFileString(src + "/amber/old.py", "LIMIT = 1")
+  var compiled = captureRepo()
+  checkRepo(!compiled.failed.length && compiled.written.length === 2, "skip only the binary")
+  io.rm(src + "/amber/old.py")
+  compiled = captureRepo()
+  checkRepo(compiled.removed.length === 1 && !compiled.prune_blocked.length, "prune beside a binary")
+
+  // An ordinary word that is also a folder name must not hide other folders.
+  // Only a configured repository name restricts results.
+  ;[false, true].forEach(function(named) {
+    var scopeRoot = root + (named ? "/named" : "/folders")
+    io.mkdir(scopeRoot)
+    var scopes = new MiniAWikiManager({ root: scopeRoot, backend: "fs", access: "rw", skipBootstrap: true, wikiretrievalv2: true })
+    function add(path, folder, text) {
+      var meta = { title: folder, repository_source: folder + "/" + path }
+      if (named) meta.repository_name = folder
+      scopes.write(folder + "/" + path, meta, "# " + folder + "\n\n" + text)
+    }
+
+    try {
+      add("scheduler.md", "src", "The scheduler timeout is 90 seconds.")
+      for (var n = 0; n < 40; n++) add("case" + n + ".md", "test", "The scheduler fixture number " + n + " is unrelated.")
+      checkRepo(scopes.reindex().ok && scopes.search("scheduler").length > 0, "folder scope index")
+      ;["Which test covers the scheduler timeout?", "What is the scheduler timeout in test?"].forEach(function(question) {
+        var paths = scopes.retrieve(question, { chunks: 5, maxCandidates: 32, repositorySearch: true, repositoryCoverage: true })
+          .evidence.map(e => e.path)
+        checkRepo(paths.length > 0 && paths.includes("src/scheduler.md") === !named, "folder scope " + named + " " + JSON.stringify(paths))
+        if (named) checkRepo(paths.every(path => path.startsWith("test/")), "configured repository scope")
+      })
+    } finally {
+      scopes.close()
+    }
+  })
   print("PASS repository wiki: " + checks + " assertions")
 } finally {
   io.rm(root)

@@ -1195,7 +1195,7 @@ remain opt-in.
 |---|---|---|
 | Ingest job | `ingestrepository=true` | Off. Keep code, source language and repository provenance. |
 | Wiki manager | `wikiretrievalv2: true` | Normally on. Requires a V2 serving index with repository fields. |
-| Both retrieval calls | `repositorySearch: true` | Automatic for primary repository-only indexes. Use repository fields and named project filtering. |
+| Both retrieval calls | `repositorySearch: true` | Automatic for primary repository-only indexes. Use repository fields. A configured repository name filters results; a folder name only favors its pages. |
 | Both retrieval calls | `repositoryStructured: true` | Automatic with repository search and indexed options. Set false for a control. |
 | Both retrieval calls | `repositoryLexical: true` | On with repository search. Use extra literal scoring for names, definitions and phrases. |
 | Both retrieval calls | `repositorySelection: true` | Automatic with lexical scoring and sufficient budget. Explicit neighbors take precedence. |

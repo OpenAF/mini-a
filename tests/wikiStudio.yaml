@@ -3,6 +3,9 @@ include:
 ojob:
   logToConsole: false
 jobs:
+- name: Studio Git repository configuration
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testGitRepositoryConfiguration
 - name: Studio token usage
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testTokenUsage
@@ -113,6 +116,7 @@ jobs:
   exec: args.func = require("tests/wikiStudio.js").testAbsorption
 todo:
 - Studio full rebuild
+- Studio Git repository configuration
 - Studio token usage
 - Studio MCP captures
 - Studio workflow settings

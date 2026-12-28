@@ -153,6 +153,58 @@ def investigations(folder, gateway, mode):
     print(mode, "single dispatch, live link, revocation and no copied results passed", flush=True)
 
 
+def reservations(folder, gateway):
+    """A refusal keeps the decision. An operator can release an unresolved investigation."""
+    profile = setup(folder, gateway)
+    root = folder/"wiki"
+    (folder/"state").chmod(0o700)
+    gateway.names = ["lookup"]
+    policy = json.loads(profile.read_text())
+    policy.update(publish=False, calls=1, seconds=30, maintenance=dict(runId="test", historySeconds=3600,
+        dream=True, online=dict(modes=["onlineDream"], calls=1, dailyCalls=1, intervalSeconds=60, seconds=20)))
+    profile.write_text(json.dumps(policy))
+    (root/"Notes.md").write_text(fixture(DOMAINS[0])[0])
+    config = dict(root=str(root), wikiontology=True, wikiunifiedretrieval=True, wikidiscoverygaps="review", runs=["test"])
+    os.environ.update(MINIA_WIKI_INTEGRATION=json.dumps(config), MINIA_DISCOVERY_PROFILE=str(profile))
+    gaps = ["ontology.gaps"]
+    tick = ["ontology.investigate"]
+    started, _, _, pending = op(root, ["discovery.start", dict(runId="test", calls=1, defer=True)],
+        ["wiki.reindex"], ["ontology.reconcile"], gaps)
+    assert started["ok"] and pending["items"], (started, pending)
+
+    # The bound run is busy, so maintenance refuses before contacting a source.
+    checkpoint = next(p for p in (folder/"state").glob("*.json") if json.loads(p.read_text()).get("status") == "completed")
+    original = checkpoint.read_text()
+    checkpoint.write_text(json.dumps(dict(json.loads(original), publishPending=True)))
+    pending, = op(root, gaps)
+    item = pending["items"][0]["id"]
+    contacted = len(gateway.trace)
+    approved, refused, queue = op(root, ["ontology.review", dict(revision=pending["revision"], id=item, decision="approved")], tick, gaps)
+    assert approved["ok"] and refused["error"] == "maintenance_busy" and refused["dispatched"] is False, (approved, refused)
+    states = {row["id"]: row["state"] for row in queue["items"]}
+    assert states[item] == "approved" and "reserved" not in states.values(), queue
+    assert len(gateway.trace) == contacted
+
+    # Unconfirmed work stays quarantined, even when its evidence has changed.
+    file = root/".mini-a-wiki-state/ontology.json"
+    for name in (item, "0" * 64):
+        state = json.loads(file.read_text())
+        state["decisions"][name] = "reserved"
+        file.write_text(json.dumps(state))
+        queue, status = op(root, gaps, ["ontology.status"])
+        assert any(row["id"] == name and row["state"] == "reserved" for row in queue["items"]), queue
+        repeat, blocked, released = op(root,
+            ["ontology.review", dict(revision=queue["revision"], id=name, decision="approved")],
+            ["ontology.restart", dict(revision=status["local"]["revision"])],
+            ["ontology.review", dict(revision=queue["revision"], id=name, decision="deferred")])
+        assert repeat["error"] == blocked["error"] == "investigation_reserved", (repeat, blocked)
+        assert released["ok"] and released["state"] == "deferred", released
+    status, = op(root, ["ontology.status"])
+    restarted, = op(root, ["ontology.restart", dict(revision=status["local"]["revision"])])
+    assert restarted["ok"], restarted
+    print("Refused maintenance restored and unresolved reservations released", flush=True)
+
+
 if __name__ == "__main__":
     for key in list(os.environ):
         if key.startswith(("OAF_", "MINIA_DISCOVERY", "MINIA_WIKI_INTEGRATION")):
@@ -183,5 +235,9 @@ if __name__ == "__main__":
                 folder.mkdir()
                 gateway.trace = []
                 investigations(folder, gateway, mode)
+            folder = Path(work).resolve()/"reserved"
+            folder.mkdir()
+            gateway.trace = []
+            reservations(folder, gateway)
         finally:
             gateway.shutdown()

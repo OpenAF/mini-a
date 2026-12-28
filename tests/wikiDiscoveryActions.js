@@ -127,6 +127,21 @@ if (getEnv("NEGATIVE") === "yes") {
   values[key] = "A"
   agent._executeToolWithCache("ordinary", name, values)
   check(JSON.stringify(calls) === '[["lookupInvoice","A"]]', "normal permitted call")
+  // Expired or refreshed guidance must not outlive the evidence behind it.
+  ;["until", "snapshot"].forEach(function(field) {
+    advice(1)
+    var guards = agent._runtime.discoveryGuards
+    check(guards[tool.name], "guard registered")
+    guards[tool.name][field] = field === "until" ? now() - 1 : "superseded"
+    var count = calls.length
+    check(!execute(values).error && calls.length === count + 1, "released guard " + field)
+    check(!guards[tool.name], "guard removed " + field)
+    agent._policyRuntime = new MiniAPolicyRuntime({ deniedTools: [tool.name] })
+    check(execute(values).policy === "deny", "ordinary policy after release")
+    agent._policyRuntime = new MiniAPolicyRuntime({})
+  })
+  advice(1)
+  calls = calls.slice(0, 1)
   troubleshoot()
   var before = lists
   var path = getEnv("MINIA_DISCOVERY_PROFILE")

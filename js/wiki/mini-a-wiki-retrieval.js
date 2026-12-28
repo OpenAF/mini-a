@@ -1777,6 +1777,8 @@ MiniAWikiRetrievalV2.prototype.build = function(changes, options) {
         if (isString(meta.repository_source)) {
           var repository = (isString(meta.repository_name) ? meta.repository_name : meta.repository_source.split("/")[0]).toLowerCase()
           doc.add(new L.document.StringField("repository", repository, L.document.Field.Store.NO))
+          // Only a configured name identifies a project. A leading folder may be ordinary, such as docs.
+          if (isString(meta.repository_name)) doc.add(new L.document.StringField("repositoryNamed", repository, L.document.Field.Store.NO))
           doc.add(new L.document.StringField("sourceKind", meta.source_language ? "code" : "doc", L.document.Field.Store.NO))
           // Use the ordinary passage lifecycle for additions, changes and tombstones.
           while (firstScope < scopes.length && scopes[firstScope].start < passage.charEnd) openScopes.push(scopes[firstScope++])
@@ -2294,6 +2296,20 @@ MiniAWikiRetrievalV2.repositorySourceScore = function(metadata, text, query) {
   return score
 }
 
+// Limit results to a configured repository name. Folder names only favor their pages,
+// because words such as docs, test or scheduler often have their ordinary meaning.
+MiniAWikiRetrievalV2.prototype._repositoryScope = function(reader, builder, names) {
+  var L = Packages.org.apache.lucene
+  if (names.length !== 1) return
+  var named = new L.index.Term("repositoryNamed", names[0])
+  if (reader.docFreq(named) > 0) {
+    builder.add(new L.search.TermQuery(named), L.search.BooleanClause.Occur.FILTER)
+    return
+  }
+  var folder = new L.search.ConstantScoreQuery(new L.search.TermQuery(new L.index.Term("repository", names[0])))
+  builder.add(new L.search.BoostQuery(folder, java.lang.Float.valueOf(4)), L.search.BooleanClause.Occur.SHOULD)
+}
+
 // Build a literal, project-scoped BM25 query. Never parse generated search
 // terms as Lucene syntax or let them select a different project.
 MiniAWikiRetrievalV2.prototype._repositoryQuery = function(snapshot, analyzer, query, plan, structured, lexical) {
@@ -2421,9 +2437,7 @@ MiniAWikiRetrievalV2.prototype._repositoryQuery = function(snapshot, analyzer, q
   }
   var scoped = new L.search.BooleanQuery.Builder()
   scoped.add(body.build(), L.search.BooleanClause.Occur.MUST)
-  if (names.length === 1) {
-    scoped.add(new L.search.TermQuery(new L.index.Term("repository", names[0])), L.search.BooleanClause.Occur.FILTER)
-  }
+  this._repositoryScope(reader, scoped, names)
   return scoped.build()
 }
 
@@ -2463,7 +2477,7 @@ MiniAWikiRetrievalV2.prototype._repositoryPageQuery = function(pin, analyzer, qu
   add(query, "repoBody", words, 1.5)
   add(query, "repoBody", MiniAWikiRetrievalV2.repositoryWords(plan?.terms || ""), 0.8)
   query.add(new L.search.TermQuery(new L.index.Term("repoProjection", "1")), occur.FILTER)
-  if (projects.length === 1) query.add(new L.search.TermQuery(new L.index.Term("repository", projects[0])), occur.FILTER)
+  this._repositoryScope(pin.reader, query, projects)
   excluded.forEach(function(path) {
     query.add(new L.search.TermQuery(new L.index.Term("page", path)), occur.MUST_NOT)
   })

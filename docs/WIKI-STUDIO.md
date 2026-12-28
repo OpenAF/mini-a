@@ -453,7 +453,8 @@ Git must be installed. The server fetches one shallow revision into a temporary
 bare repository with redirects, prompts, global credentials and submodule
 checkout disabled. This uses Git's HTTPS transport and DNS settings separately
 from Studio's pinned webpage transport. Only configure destinations trusted
-for direct server access. The feature is off when the list is empty.
+for direct server access. The feature is off when the list is empty. If the
+value is invalid, administrators can still sign in and see a warning under **Add source**.
 
 Studio copies up to 2,000 supported regular files, applies exclusions and
 records the commit SHA. A transfer has a two-minute deadline and the Studio

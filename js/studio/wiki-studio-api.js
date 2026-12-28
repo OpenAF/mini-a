@@ -136,6 +136,17 @@ WikiStudioServer.prototype.dispatch = function(req) {
   if (read && p.length === 3 && p[2] === "token-usage" && this.tokenUsage) return this.tokenUsage.snapshot()
   if (read && p.length === 3 && p[2] === "session") {
     var models = WikiStudio.modelAvailability()
+    var repositories = []
+    var repositoryWarning
+    if (role === "admin") {
+      // This optional setting must not prevent sign-in.
+      try {
+        repositories = WikiStudio.gitRepositories()
+      } catch (e) {
+        if (e.code !== "invalid_repository") throw e
+        repositoryWarning = e.message
+      }
+    }
     var youtubeOAuth = role === "admin" && isFunction(WikiStudio.youtubeOAuth) ? WikiStudio.youtubeOAuth(c) : __
     return {
       role: role, version: 1, browseUri: c.browseUri || "/browse", models: models,
@@ -148,7 +159,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       },
       adapters: {
         upload: true, directory: (c.directories || []).map(d => ({ id: d.id })),
-        git: "allowlisted", repositories: role === "admin" ? WikiStudio.gitRepositories() : [],
+        git: "allowlisted", repositories: repositories, repositoryWarning: repositoryWarning,
         url: true, youtube: true, youtubeOAuth: youtubeOAuth, s3: true, s3browse: true
       },
       limits: { pageBytes: c.maxPageBytes }

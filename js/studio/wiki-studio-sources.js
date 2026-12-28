@@ -173,11 +173,20 @@ WikiStudioServer.prototype.migrateSources = function() {
 }
 // Web clients may choose only exact HTTPS repositories configured by the operator.
 WikiStudio.gitRepositories = function() {
-  var configured = getEnv("STUDIO_GIT_REPOSITORIES")
+  return WikiStudio.parseGitRepositories(getEnv("STUDIO_GIT_REPOSITORIES"))
+}
+
+// Validate the operator's JSON array. An unset value turns the feature off.
+WikiStudio.parseGitRepositories = function(configured) {
   if (!configured) return []
-  var repos = JSON.parse(configured)
+  var repos
+  try {
+    repos = JSON.parse(configured)
+  } catch (ignoreParse) {
+    // Report malformed JSON with the same message as an invalid URL.
+  }
   WikiStudio.assert(isArray(repos) && repos.every(url => isString(url) &&
-    /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/[a-z0-9_./-]+$/i.test(url) && !url.includes("..")), 400, "invalid_repository", "Check STUDIO_GIT_REPOSITORIES")
+    /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/[a-z0-9_./-]+$/i.test(url) && !url.includes("..")), 400, "invalid_repository", "STUDIO_GIT_REPOSITORIES must be a JSON array of HTTPS repository URLs. Correct it and restart Studio.")
   return repos
 }
 

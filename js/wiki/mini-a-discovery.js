@@ -2246,6 +2246,8 @@ var MiniADiscovery = (function() {
   // This entry point belongs to the local job and the narrowly scoped
   // search hook. It is intentionally absent from agent-facing WikiOps.
   function maintain(cfg, mode, signal) {
+    // Callers can safely retry refusals raised before this point.
+    var dispatched = false
     try {
       var policy = profile(cfg)
       var m = policy.maintenance
@@ -2326,6 +2328,7 @@ var MiniADiscovery = (function() {
       var params = { runId: m.runId, calls: o.calls, defer: true }
       if (signal && signal.investigation) params.goal = acquisition.focus(policy, signal.goal)
       if (exists) params.incremental = true
+      dispatched = true
       var result = run(cfg, policy, exists ? "refresh" : "start", params, reservation.until, mode)
       locked(policy, function() {
         var win = windowState(policy)
@@ -2340,7 +2343,7 @@ var MiniADiscovery = (function() {
       })
       return result
     } catch (e) {
-      return { ok: false, error: e.discoveryCode || "maintenance_failed" }
+      return { ok: false, error: e.discoveryCode || "maintenance_failed", dispatched: dispatched }
     } finally {
       closeIndex(cfg)
     }
@@ -3113,22 +3116,38 @@ var MiniADiscovery = (function() {
 
   // Called after ordinary policy and handoff checks, before cache or tool
   // access. Reject catalog changes rather than silently repairing a call.
+  // Guidance that expired or was refreshed no longer describes the tool. Release its
+  // guard so ordinary policy applies. Revoked access keeps the guard until it expires.
   function checkTask(agent, guard, connection, client, name, params) {
+    // Advice may have been reissued since, so remove only this guard.
+    function release() {
+      var guards = agent._runtime.discoveryGuards
+      if (guards[name] === guard) delete guards[name]
+      return true
+    }
+
+    // Compare saved evidence with the generation that produced the guidance.
+    function unchanged(fileallow) {
+      return guard.snapshot === sha256(JSON.stringify(taskSnapshot(agent, fileallow).state))
+    }
+
     try {
-      if (guard.connection !== connection || guard.until <= now()) return false
+      if (guard.until <= now()) return release()
+      if (guard.connection !== connection) return false
       var fileallow = (agent._sessionArgs || {}).fileallow
-      if (guard.snapshot !== sha256(JSON.stringify(taskSnapshot(agent, fileallow).state))) return false
+      if (!unchanged(fileallow)) return release()
       var catalog = agent._listMcpToolCatalog(client)
       if (!catalog || !isArray(catalog.tools) || catalog.tools.length > 4096 || catalog.nextCursor) return false
       var tools = catalog.tools.filter(t => t.name === name)
       if (tools.length !== 1 || sha256(JSON.stringify(tools[0].inputSchema)) !== guard.schema) return false
-      var current = taskSnapshot(agent, fileallow)
+      if (!unchanged(fileallow) || guard.until <= now()) return release()
       var checked = clone(params)
-      return guard.until > now() && guard.snapshot === sha256(JSON.stringify(current.state)) &&
-        MiniAIngestAdapter.mcpSchema().schemaValidate(tools[0].inputSchema, checked) === true &&
+      return MiniAIngestAdapter.mcpSchema().schemaValidate(tools[0].inputSchema, checked) === true &&
         JSON.stringify(checked) === JSON.stringify(params) &&
         agent._policyDecision(agent._policyToolOperation(name, params)).decision === "allow"
-    } catch (ignored) {
+    } catch (e) {
+      // A refresh in progress or changed source pages also retire the guidance.
+      if (["assist_unavailable", "document_changed", "wiki_refresh_required", "wiki_reindex_required"].includes(e.discoveryCode)) return release()
       return false
     }
   }

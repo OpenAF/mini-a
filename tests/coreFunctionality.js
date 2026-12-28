@@ -361,6 +361,10 @@
             var wikiStats = agent.getMetrics().wiki
             ow.test.assert(wikiStats.ops_read, 1, "Wiki read counts in both dispatch modes")
             ow.test.assert(wikiStats.graph.ops_retrieve, 1, "Graph retrieval counts in both dispatch modes")
+            var graphStats = agent.getMetrics().graph
+            ow.test.assert(graphStats.enabled, true, "Graph metrics report the enabled flag")
+            ow.test.assert(graphStats.ops_retrieve, 1, "Graph metrics keep operation counters")
+            ow.test.assert(isUnDef(agent.getMetrics().wiki.graph.enabled), true, "Wiki counters stay unchanged")
             ow.test.assert(wikiStats.ops_errors, 0, "Successful read creates no error")
           } finally { agent._stopAgentResources() }
         })

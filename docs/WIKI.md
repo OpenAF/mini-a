@@ -749,7 +749,10 @@ a local Markdown link. Fragments survive. The graph resolves the page once.
 External, ambiguous and unknown destinations stay unchanged. No HTTP request
 is made by the mapping. Authored landing pages remain protected.
 
-CSV ingestion expects comma-separated records with a unique, nonempty header.
+CSV ingestion expects comma-separated records with a header row. Blank column
+names become `column_1`, by position, and repeated names gain a suffix such as
+`name_2`. Short rows get empty fields, extra fields get generated columns, and the
+ingest log reports how many rows were uneven.
 Quoted commas, multi-line fields and leading zeroes survive conversion.
 Header-only files produce an empty array. A malformed record fails the source
 and leaves its previous page intact. Rehydrate the original input to repair
@@ -830,6 +833,12 @@ For a single repository root, add `ingestreponame=my-project`. Otherwise the fir
 component of each relative source path identifies its project. Keep the same root,
 layout and project names across refreshes.
 
+A question that names one configured `ingestreponame` searches only that repository.
+A name taken from a folder favors that folder without excluding others, because
+words such as `docs` or `test` can have their ordinary meaning. To limit searches
+to one repository in a collection, ingest each repository separately with its own
+`ingestreponame`. Reindex an existing wiki once to record its configured names.
+
 ```sh
 ojob mini-a-ingest.yaml ingestsource=./snapshots wikiroot=./knowledge \
   ingestrepository=true ingestsection=repos ingestmode=raw ingestmaxfilekb=4096 \
@@ -843,7 +852,8 @@ snapshot. Source refresh does not fetch updates to local Git checkouts.
 
 Repository mode is opt-in. It keeps Java, Go, JavaScript, TypeScript, Python,
 Ruby, Rust, C/C++, shell, Dockerfile and YAML sources in literal fences. It also
-accepts extensionless names under `bin/` as shell sources. YAML is preserved as
+accepts extensionless names under `bin/` as shell sources. Files with binary
+content are skipped and logged. YAML is preserved as
 code instead of converted to records. The default 512 KiB per-file limit still
 applies unless overridden. Each page retains its relative source and source hash.
 A new authored `index.md` becomes a searchable `source-index.md`, leaving folder

@@ -43,6 +43,20 @@ try {
   io.writeFileString(src + "/regions.csv", csv + '004,"broken')
   expect(ingest().failed.length === 1 && io.readFileString(path) === saved, "preserve previous page")
   io.writeFileString(src + "/regions.csv", csv)
+
+  // Common exports have an unnamed index, repeated headers or uneven rows.
+  var reader = new MiniAIngest({}, function() {})
+  function records(text) {
+    return JSON.stringify(reader._csvRecords(text, "sample.csv"))
+  }
+  expect(records(",name,v\n0,a,1\n") === '[{"column_1":"0","name":"a","v":"1"}]', "unnamed index column")
+  expect(records("name,name,name_2\na,b,c\n") === '[{"name":"a","name_3":"b","name_2":"c"}]', "repeated header")
+  expect(records("a,b\n1\n1,2,3\n") === '[{"a":"1","b":""},{"a":"1","b":"2","column_3":"3"}]', "uneven rows")
+  expect(records("__proto__,b\n1,2\n") === '[{"column_1":"1","b":"2"}]', "unsafe header")
+  io.writeFileString(src + "/export.csv", ",name,v\n0,Ada,1\n")
+  var exported = ingest()
+  expect(!exported.failed.length && io.readFileString(dir + "/export.md").includes('"name": "Ada"'), "default pandas export")
+  io.rm(src + "/export.csv")
   io.writeFileString(src + "/countries.json", '[{"code":"PT","name":"Portugal"}]')
   io.writeFileString(src + "/deployment.md", "# Deployment\n\n[Self](/docs/controllers/deployment/#rollout)")
   io.writeFileString(src + "/replicaset.md", "# ReplicaSet\n\n[Deployment](/docs/controllers/deployment/#rollout)")
@@ -57,7 +71,7 @@ try {
   expect(ingest().ok, "mixed ingestion")
   expect(io.readFileString(dir + "/replicaset.md").includes("(deployment.md#rollout)"), "fragment")
   expect(io.readFileString(dir + "/deployment.md").includes("(#rollout)"), "self reference")
-  var reader = new MiniAIngest({ ingesturlroots: { "/docs/": "" } }, function() {})
+  reader = new MiniAIngest({ ingesturlroots: { "/docs/": "" } }, function() {})
   var ambiguous = "[test](/docs/job/)"
   expect(reader._rewriteSourceLinks({}, { rel: "a.md" }, "a.md", ambiguous,
     { "job.md": "job.md", "job/index.md": "job/index.md" }, {}) === ambiguous, "ambiguous slug")

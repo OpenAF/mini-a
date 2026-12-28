@@ -2292,6 +2292,12 @@ var MiniAWikiOntology = (function() {
     if (grant) grant.topics.forEach(t => offer(t, "needs_evidence", t))
     var conflicts = ctx.wm.knowledgeConflictCandidates({ limit: 32 }, ctx.pin)
     ;(conflicts.candidates || []).forEach(c => offer(c.claimKey, c.kind, c))
+    // Evidence can change while an investigation is unresolved. Keep its reservation
+    // visible so that an operator can release it.
+    Object.keys(decisions).forEach(function(id) {
+      if (decisions[id] !== "reserved" || rows.some(r => r.id === id)) return
+      rows.unshift({ id: id, topic: "Unresolved investigation", reason: "evidence_changed", state: "reserved" })
+    })
     var revision = sha256(JSON.stringify([data.snapshot, scope, rows]))
     var next = rows.find(r => r.state === "approved" || mode === "auto" && r.state === "pending")
     if (action === "gaps") {
@@ -2302,8 +2308,10 @@ var MiniAWikiOntology = (function() {
     if (action === "review") {
       check(p.revision === revision, "revision_conflict")
       check(["approved", "dismissed", "deferred"].includes(p.decision), "invalid_decision")
-      selected = rows.filter(r => r.id === p.id && r.state !== "reserved")[0]
+      selected = rows.filter(r => r.id === p.id)[0]
       check(selected, "gap_missing")
+      // Deferring or dismissing releases a reservation. Approval could repeat its online work.
+      check(selected.state !== "reserved" || p.decision !== "approved", "investigation_reserved")
       if (p.decision === "approved") check(grant && grant.calls, "maintenance_denied")
       decisions[selected.id] = p.decision
     } else {
@@ -3283,14 +3291,14 @@ var MiniAWikiOntology = (function() {
       }
       if (!ctx.job) return result
       var outcome = MiniADiscovery.maintain(ctx.cfg, "onlineDream", ctx.job)
-      // A refused reservation performed no work. Keep ambiguous completions quarantined.
-      if (outcome.ok) {
+      // A refusal before dispatch performed no work. Keep ambiguous completions quarantined.
+      var refused = outcome.dispatched === false || ["not_due", "active", "daily_budget"].includes(outcome.reason)
+      if (outcome.ok || refused) {
         lock = __miniAWikiWriterLock(settings.root)
         try {
           var current = read(ctx.file, ctx.state.wiki)
           if (current.decisions[ctx.job.id] === "reserved") {
-            current.decisions[ctx.job.id] = ["not_due", "active", "daily_budget"].includes(outcome.reason) ?
-              ctx.job.previous : "investigated"
+            current.decisions[ctx.job.id] = refused ? ctx.job.previous : "investigated"
             __miniAWikiMaintenanceJson(ctx.file, current)
           }
         } finally {

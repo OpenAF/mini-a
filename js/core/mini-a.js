@@ -3544,7 +3544,7 @@ MiniA.prototype.getMetrics = function() {
             files_deleted_by_count: global.__mini_a_metrics.history_files_deleted_by_count.get()
         },
         wiki: wikiMetrics,
-        graph: merge({}, wikiMetrics.graph, {
+        graph: Object.assign({}, wikiMetrics.graph, {
             enabled: isObject(wikiConfig) && toBoolean(wikiConfig.usegraph) === true
         })
     }
@@ -16739,6 +16739,8 @@ MiniA.prototype._executeToolWithCache = function(connectionId, toolName, params,
   if (guard && !MiniADiscovery.checkTask(this, guard, connectionId, client, toolName, callParams)) {
     return { error: "Workflow guidance is no longer applicable. Recheck tool access, schema and arguments." }
   }
+  // An outdated guard releases itself during the check, restoring ordinary dispatch.
+  if (guard) guard = this._runtime.discoveryGuards[toolName]
 
   var result = this._invokeMcpTool(connectionId, client, toolInfo || { name: toolName }, callParams, callContext, {
     initialize: true,

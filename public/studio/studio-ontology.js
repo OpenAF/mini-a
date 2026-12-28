@@ -137,9 +137,11 @@ function investigationQueue(parent) {
         el("strong", item.claim ? item.topic.replace(/ (\w+)$/, (match, key) => " · " + ontologyRelation(key)) : item.topic, actions)
         el("span", human(item.reason) + " · " + human(item.state), actions).className = "muted"
         if (item.claim) button(actions, "Evidence", () => navigate("Ontology", true, undefined, "@wiki/" + item.claim), "ontology")
-        if (wiki.access !== "rw" || ["reserved", "investigated"].includes(item.state)) return
+        if (wiki.access !== "rw" || item.state === "investigated") return
+        var reserved = item.state === "reserved"
+        if (reserved) el("p", "The last run did not confirm a result. Check it in Discovery, then defer or dismiss to release this item.", items).className = "muted"
         ;[["Approve", "approved", "check"], ["Defer", "deferred", "clock"], ["Dismiss", "dismissed", "close"]].forEach(function(option) {
-          if (option[1] === item.state || !data.calls && option[1] === "approved") return
+          if (option[1] === item.state || (reserved || !data.calls) && option[1] === "approved") return
           button(actions, option[0], () => update({ id: item.id, revision: data.revision, decision: option[1] }), option[2])
         })
       })
@@ -1457,7 +1459,7 @@ function ontologyView(content, pane) {
       if (!active(ticket)) return
       var errors = {
         revision_conflict: "The ontology changed. Refresh before trying again.",
-        investigation_reserved: "An investigation is reserved. Resolve it before trying again.",
+        investigation_reserved: "An investigation is unresolved. Defer or dismiss it under Investigations on the Discovery page, then try again.",
         pending_writes: "Finish pending wiki writes before trying again."
       }
       feedback.textContent = errors[error.message] || "Operation unavailable. Refresh and check the wiki index and write access."

@@ -6487,7 +6487,7 @@ function MiniAInteractiveSession(args, adapter) {
     if (wikiUsage && toBoolean(sessionOptions.usewiki) === true) {
       if (!isMap(metrics)) metrics = {}
       metrics.wiki = wikiUsage.wikiSnapshot(true)
-      metrics.graph = merge({}, metrics.wiki.graph, {
+      metrics.graph = Object.assign({}, metrics.wiki.graph, {
         enabled: toBoolean(sessionOptions.usewikigraph) === true ||
           isString(sessionOptions.wikigraphfalkorhost) && sessionOptions.wikigraphfalkorhost.trim().length > 0
       })

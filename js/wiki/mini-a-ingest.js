@@ -239,6 +239,15 @@ MiniAIngest.prototype._sourceLanguage = function(rel) {
   if (/(^|\/)bin\/[\w-]+$/.test(rel)) return "sh"
 }
 
+// Detect compiled content before it becomes a source. Let the reader report unreadable files.
+MiniAIngest.prototype._binarySource = function(path) {
+  try {
+    return io.readFileString(this._fileAccess.assert(path)).includes("\u0000")
+  } catch(ignoreRead) {
+    return false
+  }
+}
+
 // _discover: lists candidate source documents under a resolved root.
 // Returns [{ id, path, rel, size }] ordered so README/docs come first.
 MiniAIngest.prototype._discover = function(resolved) {
@@ -307,6 +316,13 @@ MiniAIngest.prototype._discover = function(resolved) {
         var guidance = office && self._args.ingestofficerequiresparts === true ? ". Set Office extraction to auto to import larger Office files." : ""
         var detail = self._args.ingeststudiosource === true ? f.size + " bytes exceeds the " + limit * 1024 + " byte import limit" : Math.round(kb) + "KB > " + setting + "=" + limit
         skippedLarge.push(rel + " (" + detail + ")" + guidance)
+        return
+      }
+      if (language && self._binarySource(full)) {
+        // Compiled files can share a source location, such as bin/.
+        present[rel].ignored = true
+        present[rel].reason = "binary"
+        self._log("[ingest] Skipped binary source: " + rel)
         return
       }
       out.push({ id: rel, path: full, rel: rel, language: language, size: Number(f.size || 0), root: resolved.single ? __ : root })
@@ -2055,29 +2071,44 @@ MiniAIngest.prototype._readSource = function(src) {
 }
 
 // Parse the in-memory input directly. Keep fields as strings, including padded identifiers.
-MiniAIngest.prototype._csvRecords = function(raw) {
+// Name blank or repeated columns and pad uneven rows instead of losing the whole file.
+MiniAIngest.prototype._csvRecords = function(raw, label) {
   var parser = Packages.org.apache.commons.csv.CSVFormat.RFC4180.parse(new java.io.StringReader(raw.replace(/^\uFEFF/, "")))
   var rows = []
   var names = []
+  var headers = []
+  var used = new Set()
+  var uneven = 0
+
+  // Generated names must not take a name that the header uses elsewhere.
+  function addColumn(name) {
+    var blank = !name.trim() || /^(?:__proto__|constructor|prototype)$/.test(name)
+    var base = blank ? "column" : name
+    var suffix = blank ? names.length + 1 : 1
+    var column = blank ? base + "_" + suffix : name
+    while (used.has(column) || column !== name && headers.includes(column)) column = base + "_" + (++suffix)
+    used.add(column)
+    names.push(column)
+  }
+
   try {
     var it = parser.iterator()
     while (it.hasNext()) {
       var record = it.next()
       if (record.size() === 1 && String(record.get(0)) === "" && names.length !== 1) continue
       if (!names.length) {
-        for (var n = 0; n < record.size(); n++) {
-          var name = String(record.get(n))
-          if (!name.trim() || names.includes(name) || /^(?:__proto__|constructor|prototype)$/.test(name)) throw new Error("Invalid CSV header")
-          names.push(name)
-        }
+        for (var n = 0; n < record.size(); n++) headers.push(String(record.get(n)))
+        headers.forEach(addColumn)
         continue
       }
-      if (record.size() !== names.length) throw new Error("Invalid CSV width at record " + record.getRecordNumber())
+      if (record.size() !== headers.length) uneven++
+      while (names.length < record.size()) addColumn("")
       var row = {}
-      names.forEach(function(name, index) { row[name] = String(record.get(index)) })
+      names.forEach(function(name, index) { row[name] = index < record.size() ? String(record.get(index)) : "" })
       rows.push(row)
     }
     if (!names.length) throw new Error("Missing CSV header")
+    if (uneven) this._log("[ingest] " + uneven + " CSV row(s) in " + label + " do not match the header width; missing fields are empty and extra fields use generated columns.")
     return rows
   } finally {
     parser.close()
@@ -2096,7 +2127,7 @@ MiniAIngest.prototype._readOafpSource = function(src, raw, format) {
         // oafp can fall back to the original text on malformed JSON.
         if (format === "json" || format === "ndjson") JSON.parse(record)
         if (format === "csv") {
-          parsed.push(this._csvRecords(record))
+          parsed.push(this._csvRecords(record, String(src.rel || src.path)))
           src.csvDigest = sha256(record)
           return
         }
