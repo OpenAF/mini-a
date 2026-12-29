@@ -1,5 +1,6 @@
 """Offline, loopback-only benchmark. Use a fresh private work directory."""
 import concurrent.futures
+from contextlib import nullcontext
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import time
 import tempfile
 
 import wikiMcpSkills
+from nativeSkillsOAuth import issuer, bearer
 from wikiMcpSkills import server, tool, EXT, REPO
 
 
@@ -38,6 +40,7 @@ CONFIG = {
     "domain": ["skillsmcpdomains=true", 'skillsmcpdomainlist=[{"wiki":"primary","terms":["operations"]}]'],
 }
 CONFIG["hybrid"] = CONFIG["curated"] + CONFIG["domain"] + ["skillsmcpdirect=true"]
+BENCHMARK = dict(CONFIG, authenticated=["skillsmcpdirect=false"], direct=["skillsmcpdirect=true"])
 
 
 def measure(work, n, mode):
@@ -46,9 +49,15 @@ def measure(work, n, mode):
     if mode == "baseline":
         wikiMcpSkills.REPO = Path(os.environ["SKILLS_BASELINE"]).resolve()
         assert wikiMcpSkills.REPO != REPO
-    args = ["modern=true", *CONFIG[mode]]
+    stdio = mode == "hybrid-stdio"
+    config = "hybrid" if stdio else mode
+    args = ["modern=true", *BENCHMARK[config]]
+    authenticated = mode in ("authenticated", "direct")
+    direct = mode == "direct" or stdio
     start = time.monotonic()
-    with tempfile.TemporaryDirectory() as tmp, server(Path(tmp), "mcp-skills", "http", args, root=root, timeout=420) as rpc:
+    with (issuer() if authenticated else nullcontext()), tempfile.TemporaryDirectory() as tmp, server(
+            Path(tmp), "mcp-skills", "stdio" if stdio else "http", args, root=root, timeout=420,
+            headers=bearer() if authenticated else None) as rpc:
         memory = []
         stopped = threading.Event()
 
@@ -67,11 +76,13 @@ def measure(work, n, mode):
         tools = rpc("tools/list")
         native = rpc("skills/list") if EXT in caps["capabilities"].get("extensions", {}) else {}
         entries = native.get("skills", [])
-        assert len(entries) == dict(baseline=0, guide=1, curated=2, domain=2, hybrid=3)[mode], entries
+        assert len(entries) == dict(baseline=0, guide=1, curated=2, domain=2, hybrid=3, authenticated=1, direct=1)[config], entries
         assert len(tools["tools"]) == 7
         size = len(json.dumps([caps, tools, native], separators=(",", ":")).encode())
         samples = {}
         calls = []
+        direct_sizes = []
+        uri_for_replay = []
         resource_sizes = []
         # Keep the same ten identifiers when increasing the number of repetitions.
         rounds = int(os.environ.get("SKILLS_ROUNDS", "1"))
@@ -95,17 +106,31 @@ def measure(work, n, mode):
             correct = bool(hits and ranks and ranks[0]["name"] == hits[0]["name"] == key)
             if not correct:
                 return False, False
+            assert ("skillUri" in hits[0]) == ("skillUri" in ranks[0]) == direct
             ref = hits[0]["ref"]
             opened = timed("open", lambda: tool(rpc, "open", ref=ref))
             read = timed("read", lambda: tool(rpc, "read", ref=ref, section="Procedure"))
             calls.append(len(json.dumps([hits, ranks, opened, read])))
             if entries:
-                entry = next((e for e in entries if "metadata" in e["frontmatter"]), entries[0])
-                uri = entry["uri"]
+                if direct:
+                    uri = hits[0]["skillUri"]
+                    uri_for_replay.append(uri)
+                    assert uri == ranks[0]["skillUri"] and uri not in {e["uri"] for e in entries}
+                    manifest = timed("get", lambda: rpc("skills/get", {"uri": uri}))
+                    entry = manifest["skill"]
+                    assert entry["frontmatter"]["metadata"]["ref"] == ref
+                    assert manifest["ttlMs"] == 0 and manifest["cacheScope"] == "private"
+                else:
+                    entry = next((e for e in entries if "metadata" in e["frontmatter"]), entries[0])
+                    uri = entry["uri"]
                 response = timed("native", lambda: rpc("resources/read", {"uri": uri}))
                 data = response["contents"][0]["text"].encode()
                 item = next(resource for resource in entry["resources"] if resource["uri"] == uri)
                 assert item["size"] == len(data) and item["digest"] == "sha256:" + hashlib.sha256(data).hexdigest()
+                if direct:
+                    assert f"Check device {i}." in data.decode()
+                    assert response["ttlMs"] == 0 and response["cacheScope"] == "private"
+                    direct_sizes.append(len(json.dumps([hits, manifest, response], separators=(",", ":"))))
                 resource_sizes.append(len(data))
             return True, opened["name"] == key and f"device {i}." in read["body"]
 
@@ -113,9 +138,19 @@ def measure(work, n, mode):
         first = {k: v[0] for k, v in samples.items()}
         samples.clear()
         warm = [task(i) for i in ids]
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:
-            parallel = list(pool.map(task, ids))
+        # A single STDIO pipe has one owner. Parallel probes use the HTTP transport.
+        parallel = []
+        if not stdio:
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                parallel = list(pool.map(task, ids))
         irrelevant = tool(rpc, "recommend", task="unrelatedorchids")
+        if direct:
+            assert rpc("skills/list") == native
+            assert len(rpc("resources/list")["resources"]) == len(entries)
+        if direct and authenticated:
+            for method in ("skills/get", "resources/read"):
+                error = rpc(method, {"uri": uri_for_replay[0]}, request_headers=bearer("second"), failure=True)
+                assert error["code"] == -32602
         stopped.set()
         watcher.join()
         peak = max(memory)
@@ -123,26 +158,27 @@ def measure(work, n, mode):
         scores = [cold] + warm + parallel
         result = dict(n=n, mode=mode, index=index, startup=startup, rssKB=peak,
                       entries=len(entries), discovery=size, cold=first,
+                      directChars=round(sum(direct_sizes) / len(direct_sizes)) if direct_sizes else 0,
+                      replayDenials=2 if direct and authenticated else 0,
                       nativeBytes=max(resource_sizes, default=0),
                       catalogBytes=len(json.dumps(native, separators=(",", ":")).encode()) if entries else 0,
                       serial={k: percentiles(v[:len(ids)]) for k, v in samples.items()},
-                      parallel={k: percentiles(v[len(ids):]) for k, v in samples.items()},
+                      parallel={k: percentiles(v[len(ids):]) for k, v in samples.items()} if parallel else {},
                       latency={k: percentiles(v) for k, v in samples.items()},
                       hits=sum(x[0] for x in scores), successes=sum(x[1] for x in scores),
                       falseActivation=bool(irrelevant), meanChars=round(sum(calls) / len(calls)) if calls else 0)
         print(json.dumps(result), flush=True)
-        assert result["hits"] == result["successes"] == 1 + 20 * rounds and not irrelevant, result
+        assert result["hits"] == result["successes"] == 1 + (10 if stdio else 20) * rounds and not irrelevant, result
         assert size < 9000, result
         return result
 
 
 def compare(rows):
     """Report outliers even when the baseline runs last."""
-    baseline = rows.get("baseline")
-    if baseline is None:
-        return
     for mode, row in rows.items():
-        if mode == "baseline":
+        reference = "authenticated" if mode == "direct" else "baseline"
+        baseline = rows.get(reference)
+        if not baseline or mode in ("baseline", "authenticated", "hybrid-stdio"):
             continue
         for metric, pair in baseline["latency"].items():
             if row["latency"][metric][1] > 2 * pair[1] + 100:

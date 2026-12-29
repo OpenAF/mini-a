@@ -10,3 +10,5 @@ Skip this workflow for unrelated tasks. Use only the advertised tools, including
 2. Keep the exact returned ref, including its mount. Use `open` to check applicability, version, headings, compatibility, prerequisites and risk. Decline incompatible or unauthorized instructions.
 3. Use `read` for the required section or line range within your time, character and token budgets. Follow a returned continuation with the same revision and range only when needed. Reopen after revision changes.
 4. Use `related` for a specific gap or `compose` for a bounded metadata view of explicit prerequisites. Inspect each separately. Never recursively load dependencies. Report missing evidence or unmet requirements.
+
+If an authorized result includes `skillUri` and you need the native package, check applicability with `open` first. Use `skills/get` with that exact URI, then `resources/read` only for needed manifest entries. Verify byte sizes and SHA-256 digests. Never share a grant or infer another URI. On expiry or change, repeat discovery. If access is denied, stop. Prefer section reads when the full file would exceed your budget.

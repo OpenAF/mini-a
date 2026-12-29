@@ -382,6 +382,10 @@ On a supported OpenAF installation, add `modern=true` to advertise a native
 Use `skillsmcpskills=false` for tools only. Curated packages and approved domain
 guides require separate selections on the standard server. Publication makes
 a selected package available to every authorized client of that server.
+On a standard server with OpenAF's authenticated resolver and tool context,
+`skillsmcpdirect=true` can add a short-lived `skillUri` to an authorized
+search or recommendation. [Direct lookup](NATIVE-SKILLS.md#direct-lookup-on-openaf-t8)
+keeps the existing `ref` and leaves discovery lists unchanged.
 See the [comparison and test commands](NATIVE-SKILLS-BENCHMARK.md).
 
 ```bash

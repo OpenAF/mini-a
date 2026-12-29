@@ -26,7 +26,10 @@ help:
     desc     : Primary wiki-relative guide for domain entries with guide=true (reads skill_terms only)
     mandatory: false
   - name     : skillsmcpdirect
-    desc     : Request unlisted resources (default false). Unsupported on OpenAF t8, which retains virtual refs.
+    desc     : Opt into revision-bound skillUri results on supported modern STDIO or OAuth HTTP with verified tenant and sid claims (default false).
+    mandatory: false
+  - name     : skillsmcpdirectttl
+    desc     : Direct grant lifetime in seconds (1 to 900, default 300, capped by authentication expiry).
     mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
@@ -382,6 +385,15 @@ jobs:
 - name: Set Virtual MCP Skills
   exec: | #js
     args.skills = global.__miniAMcpWiki.skills
+
+    // Resolve the three static label templates once. The resolver rechecks the effective
+    // tool list on every access, including reads that need no tool descriptions.
+    if (global.__miniAMcpWiki.directResults && toBoolean(args.tplDesc)) {
+      args.description.serverInfo.title = $t(args.description.serverInfo.title, args)
+      args.fnsMeta.context.description = $t(args.fnsMeta.context.description, args)
+      args.fnsMeta.search.description = $t(args.fnsMeta.search.description, args)
+      args.tplDesc = false
+    }
 
 - name : Init
   check:

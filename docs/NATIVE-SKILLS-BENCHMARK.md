@@ -1,5 +1,213 @@
 # Native Skills measurements
 
+## Phase 4 with authenticated grants
+
+The [deployment guide](NATIVE-SKILLS.md#direct-lookup-on-openaf-t8) describes
+the trust boundary. These local runs use the OpenAF t8 resolver and issuing
+tool hook committed as `504b4ec9` and `02c28255`, a matching oJob-common and
+Mini-A based on `51a6dd1`. The installed runtime was left in place. The
+[raw offline results](../tests/results/native-skills/offline.jsonl) cover 32
+configurations on macOS. The [pre-change guide measurements](../tests/results/native-skills/guide-before.jsonl)
+use `51a6dd1` with the first resolver build, before the tool hook.
+
+### What the comparison measures
+
+Each server starts with the same physical fixture and existing lexical index.
+Index times come from the original fixture preparation described below. They
+were not retimed. Startup ends with the first successful server/discover.
+Peak RSS is sampled every 250 ms and can miss brief peaks. A cold operation
+is its first call in a fresh JVM, with OS caches intact. HTTP uses ten serial
+probes then ten probes with four workers, all targeting the same ten IDs.
+The independent session and tenant tests use distinct credentials. A single
+STDIO pipe has ten serial probes after the cold one. Timings are local,
+including transport, with other JVMs running. A ten-sample p95 is the maximum.
+
+The HTTP baseline runs the tools-only `e938d45` archive. Guide, curated and
+domain use the current server. HTTP hybrid requests all features without a
+verified identity and therefore serves three listed entries and virtual refs.
+Hybrid STDIO combines those three entries with working private grants. The two
+OAuth HTTP runs use the same local introspection service, no introspection
+cache and the same scope policy. Only `skillsmcpdirect` changes. OAuth suppresses
+custom listed packages in both cases.
+
+### Startup, index and memory
+
+Each server cell gives **startup ms / peak RSS MiB**. The first guide column
+is the earlier checkout. The other columns use the updated code.
+
+| Skills | Index ms | Guide before | Baseline | Guide | Curated | Domain | Hybrid HTTP | Hybrid STDIO | OAuth, grants off | OAuth direct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | 21711 | 3863 / 388 | 3669 / 392 | 4608 / 386 | 4867 / 389 | 2497 / 389 | 4699 / 396 | 2879 / 383 | 2709 / 529 | 2600 / 404 |
+| 1000 | 72403 | 3922 / 439 | 5591 / 387 | 5464 / 383 | 8825 / 392 | 5595 / 370 | 5529 / 373 | 4202 / 377 | 2602 / 548 | 2581 / 406 |
+| 10000 | 568458 | 4012 / 399 | 5591 / 395 | 2947 / 390 | 4761 / 541 | 4949 / 395 | 3070 / 391 | 2566 / 387 | 2569 / 552 | 2697 / 408 |
+| 100000 | 97153 | 4022 / 391 | 20107 / 532 | 2772 / 395 | 3178 / 375 | 3180 / 379 | 3470 / 397 | 2862 / 371 | 2850 / 519 | 3921 / 403 |
+
+### Offline retrieval and disclosure
+
+All 632 positive probes passed precision@1, recall@1, scripted activation and
+task completion. Every search and recommendation agreed on the exact identifier.
+All 32 unrelated queries returned no recommendation. The 128 direct probes
+also checked the unlisted URI, source ref, private zero-TTL hints, expected
+device number and manifest size and SHA-256. No grant appeared in discovery.
+All eight cross-session requests in the OAuth benchmark were denied. These
+fixtures test exact retrieval and delivery. They do not measure free-form
+semantic generalization.
+
+Each positive probe makes four tool calls (search, recommend, open, read).
+Listed modes add one native read, and direct modes instead add skills/get and
+resources/read. Negative probes use one recommend call. HTTP discovery stays
+at **6,878 bytes** with one 564-byte listed guide in both OAuth configurations,
+about 1,720 tokens using four ASCII bytes per token. The other HTTP modes retain
+the discovery sizes in the historical table. Hybrid STDIO uses 7,727 bytes.
+The new guide body is 1,700 bytes, retrieved only when requested. Returning a
+grant in both ranking results adds 234 characters across the four tool results.
+A client taking just search → get → native read sees 2,064–2,066 compact
+JSON characters (about 516–517 estimated tokens), excluding RPC envelopes.
+
+### Latency in milliseconds
+
+The OAuth comparison below gives **serial p50 / p95**. With grants off,
+the native read is the listed retrieval guide. With grants on, the native
+read is the exact hit. The same package is fetched again in the parallel
+phase. Detailed timings for all operations in all modes are in the raw rows.
+
+| Skills | Transport and grants | Search | Recommend | Open | Read | Get | Native read |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | OAuth, grants off | 208 / 217 | 209 / 221 | 197 / 207 | 199 / 208 | — | 115 / 117 |
+| 100 | OAuth, grants on | 132 / 156 | 131 / 150 | 121 / 127 | 123 / 136 | 118 / 130 | 119 / 135 |
+| 100 | Hybrid STDIO | 40 / 50 | 36 / 44 | 9 / 12 | 15 / 19 | 6 / 9 | 8 / 9 |
+| 1000 | OAuth, grants off | 207 / 219 | 209 / 216 | 197 / 212 | 199 / 208 | — | 116 / 122 |
+| 1000 | OAuth, grants on | 132 / 149 | 132 / 141 | 120 / 122 | 123 / 125 | 114 / 120 | 117 / 121 |
+| 1000 | Hybrid STDIO | 30 / 52 | 28 / 41 | 9 / 14 | 12 / 25 | 6 / 10 | 8 / 14 |
+| 10000 | OAuth, grants off | 226 / 321 | 220 / 321 | 207 / 305 | 209 / 303 | — | 116 / 121 |
+| 10000 | OAuth, grants on | 163 / 169 | 155 / 187 | 130 / 132 | 133 / 136 | 125 / 131 | 120 / 126 |
+| 10000 | Hybrid STDIO | 25 / 38 | 19 / 22 | 5 / 6 | 7 / 8 | 3 / 4 | 4 / 5 |
+| 100000 | OAuth, grants off | 319 / 345 | 325 / 344 | 295 / 319 | 298 / 332 | — | 117 / 123 |
+| 100000 | OAuth, grants on | 155 / 173 | 154 / 171 | 130 / 133 | 135 / 139 | 125 / 128 | 126 / 134 |
+| 100000 | Hybrid STDIO | 22 / 27 | 21 / 23 | 6 / 7 | 8 / 17 | 4 / 7 | 5 / 9 |
+
+Direct OAuth HTTP first calls and **four-worker p50 / p95** follow.
+
+| Skills | Sample | Search | Recommend | Open | Read | Get | Native read |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 | Cold | 315 | 147 | 137 | 147 | 133 | 134 |
+| 100 | Concurrent | 126 / 240 | 128 / 354 | 110 / 231 | 119 / 233 | 117 / 231 | 115 / 232 |
+| 1000 | Cold | 380 | 140 | 129 | 134 | 125 | 125 |
+| 1000 | Concurrent | 43 / 355 | 119 / 239 | 7 / 120 | 120 / 232 | 117 / 228 | 118 / 232 |
+| 10000 | Cold | 395 | 134 | 130 | 135 | 120 | 150 |
+| 10000 | Concurrent | 40 / 238 | 129 / 245 | 8 / 231 | 121 / 226 | 118 / 239 | 118 / 428 |
+| 100000 | Cold | 505 | 176 | 155 | 161 | 145 | 146 |
+| 100000 | Concurrent | 144 / 264 | 150 / 378 | 16 / 239 | 132 / 343 | 117 / 236 | 126 / 349 |
+
+The [first 1k comparison](../tests/results/native-skills/before-template-fix.jsonl)
+raised the existing search p95 alert. The combined serial and concurrent p95
+was 783 ms versus 323 ms with grants disabled, exceeding 2× baseline plus
+100 ms. Rebuilding templated tool descriptions on every authorization check
+added work even to open and read. Direct mode now resolves the three static
+label templates once. It still checks the current tool list, scopes and mount
+on every lookup. The regression test compares complete tool lists. The final
+1k search p95 was 242 ms versus 316 ms with grants disabled. None of the
+final pairs exceeded the existing latency, startup or RSS thresholds.
+The timing benefit includes template rendering savings. At 100k, direct
+startup took 3,921 ms versus 2,850 ms with grants off. One run cannot
+establish a distribution for startup or peak memory. A
+[reverse-order repeat](../tests/results/native-skills/reverse.jsonl) under
+heavier load saw 8,762 ms with direct grants and 10,037 ms without at 100k.
+The corresponding 1k startups were 9,031 and 9,069 ms. All 84 repeat probes
+passed. Startup differences did not reproduce consistently. The timings
+include JVM compilation and scheduling, so do not use them as service targets.
+
+### Separate model evaluation
+
+The [model run](../tests/results/native-skills/model.jsonl) used `ergo:cloud`
+from `OAF_MODEL`. Each mode used one decision batch with two relevant tasks
+and two vocabulary-matched distractors. The client removed grants before
+sending candidate metadata to the model. In direct mode it verified the
+selected package through get and read. Calls count recommend and all follow-up
+tool or native requests, excluding discovery and guide loading. Usage is
+provider-reported for the decision batch. There was no monetary price in
+the response.
+
+| Mode | Correct activations | False activations | Completed | Calls | Prompt | Completion | Total tokens | Model ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline | 2/2 | 0/2 | 4/4 | 8 | 702 | 165 | 867 | 2199 |
+| guide | 2/2 | 0/2 | 4/4 | 8 | 1066 | 129 | 1195 | 2508 |
+| direct | 2/2 | 0/2 | 4/4 | 10 | 1066 | 129 | 1195 | 2023 |
+
+These four examples test the client sequence. They do not show a model-quality
+improvement. The direct and guide prompts intentionally contain the same data.
+
+### Phase 4 regression coverage
+
+- Mini-A's aggregate suite on installed OpenAF t8 20261228 passed
+  **1,066/1,066 tests and 9,177 assertions** before and after the integration.
+  The two isolated runs produced identical pass names and result files.
+  After the second snapshot, the adapter explicitly selected secure UUIDs
+  (already the runtime default) and separated audit lines. The final
+  direct and ledger suites cover these edits. Aggregate tests alone do not
+  exercise the new OpenAF hook.
+- The updated OpenAF build passed 15/15 advanced MCP and 28/28 OAuth tests.
+  The combined MCP suite passed 38/40. The unsupported-version error code and
+  mirrored Mcp-Param header cases failed identically on the previous build.
+  The local build logged an oJob saved-file warning during repacking.
+  The resulting JAR successfully ran both Mini-A transports.
+- The standalone direct suite verified matching tool schemas, operation with
+  and without a prefix, the master switch, legacy calls on a modern server,
+  redacted audit events, malformed packages, edited references, deleted files,
+  symlinks, expiry, published V2 drift and mounted duplicate names. On OAuth
+  HTTP, separate sessions, tenants, subjects, missing session claims and
+  insufficient scope could not reuse another caller's URI. Concurrent tests
+  interleaved two authenticated sessions on one endpoint. A revoked token
+  received HTTP 401 on both native methods.
+- The ledger test exercised authorization before source reads, a replaced
+  manager, cleanup after exceptions and exhaustion of one audience's quota.
+  The restricted HTTP suite recorded zero successes in ten unauthenticated
+  attempts and one winner in a race for a single-use ref. A previously valid
+  direct URI was denied by both restricted profiles. The resolver-only build
+  and pre-Skills oJob-common retained virtual retrieval.
+- The independent Mini-A runner passed 66/69 before and after. The same
+  latency (repositoryOptions), parameterCoverage (wikirepositoryretrieve help)
+  and startupPreparation (_setUsage) checks failed. The 28 local skill runtime
+  tests, module paths, extracted bundle, wiki guides, approval, evidence,
+  virtual skill, transfer and publication tests passed. Testing both JARs
+  changes the ignored precompile markers. The bundle test passed after
+  regenerating the installed runtime's 93 listed artifacts. No deployment
+  or cross-replica grant sharing was tested.
+
+### Phase 4 reproduction
+
+Use the rebuilt OpenAF launcher for `WIKI_MCP_OJOB` with the needed oPacks.
+The default launcher is `ojob`. Run in an isolated checkout with free loopback
+ports. The large fixture generator and aggregate suite can each take minutes.
+The OAuth fixture uses a temporary local introspection listener. No external
+model runs unless the last optional command is invoked.
+
+```sh
+unset OAF_EMBED_MODEL OAF_MINI_A_WIKI_LEXICAL
+export PYTHONDONTWRITEBYTECODE=1
+work=$(mktemp -d)
+export SKILLS_BASELINE="$work/base"
+mkdir "$SKILLS_BASELINE"
+git archive e938d45 | tar -xf - -C "$SKILLS_BASELINE"
+export OAF_JARGS="-Xmx640m -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1"
+oaf -f tests/nativeSkillsGrants.js
+python3 tests/nativeSkillsDirect.py --require-direct
+python3 tests/nativeSkillsIsolation.py
+# Run these in each checkout for the independent and aggregate comparisons.
+oaf -f tests/run.js -- --all
+OAF_JARGS="-XX:ActiveProcessorCount=4 -Xmx4g" ojob tests/autoTestAll.yaml
+python3 tests/nativeSkillsBenchmark.py "$work/corpora" index
+python3 tests/nativeSkillsBenchmark.py "$work/corpora" authenticated direct
+python3 tests/nativeSkillsBenchmark.py "$work/corpora" baseline guide curated domain hybrid hybrid-stdio
+SIZES=100000,1000 python3 tests/nativeSkillsBenchmark.py "$work/corpora" direct authenticated
+# On the older resolver-only runtime use the fallback assertion.
+# WIKI_MCP_OJOB=/path/to/older/ojob python3 tests/nativeSkillsDirect.py --fallback
+# Optional model evaluation
+# python3 tests/nativeSkillsModel.py --direct
+```
+
+## Historical measurements before the direct resolver
+
 Measured locally on macOS with OpenAF 20261228 and loopback HTTP. The
 [deployment guide](NATIVE-SKILLS.md) covers publication, approval and t8 limitations.
 The baseline is a checkout archive of `e938d45` before native Skills integration.

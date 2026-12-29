@@ -36,9 +36,13 @@ MODERN = {
 
 
 @contextmanager
-def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None, timeout=25, headers=None):
+def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None, timeout=25,
+           headers=None, tool_prefix="kb-"):
     args = [str(REPO / "mcps" / (descriptor + ".yaml")), "wikiroot=" + str(root or work / "wiki"),
-            "label=Team Handbook", "wikiretrievalv2=false", "toolPrefix=kb-", *extra]
+            "label=Team Handbook", "wikiretrievalv2=false"]
+    if tool_prefix:
+        args.append("toolPrefix=" + tool_prefix)
+    args.extend(extra)
     if transport == "http":
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -55,7 +59,7 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                                    start_new_session=True)
         counter = count(1)
 
-        def rpc(method, params=None, modern=True, failure=False):
+        def rpc(method, params=None, modern=True, failure=False, request_headers=None):
             call_id = next(counter)
             params = dict(params or {})
             if modern:
@@ -66,7 +70,7 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/mcp", data=payload,
                     headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-                for key, value in (headers or {}).items():
+                for key, value in {**(headers or {}), **(request_headers or {})}.items():
                     req.add_header(key, value)
                 # Modern HTTP routing headers must mirror the JSON-RPC envelope.
                 if modern:
@@ -82,7 +86,10 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                         result = json.loads(wire)
                         assert result["id"] == call_id, method
                         break
-                    except urllib.error.URLError:
+                    except urllib.error.URLError as error:
+                        # During startup oJob returns a bare 401 until routes are registered.
+                        if isinstance(error, urllib.error.HTTPError) and error.headers.get("WWW-Authenticate"):
+                            raise
                         if process.poll() is not None or time.monotonic() >= deadline:
                             raise
                         time.sleep(0.1)
@@ -104,6 +111,8 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
             assert ("error" in result) is failure, result
             return result["error" if failure else "result"]
 
+        # Inspect a private child's stderr without moving the writer's file offset.
+        rpc.diagnostics = lambda: os.pread(diagnostics.fileno(), 1024 * 1024, 0)
         if transport == "http":
             rpc.port = port
         try:

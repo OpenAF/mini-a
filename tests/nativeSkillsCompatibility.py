@@ -17,11 +17,12 @@ with tempfile.TemporaryDirectory() as folder:
     for transport in ("stdio", "http"):
         for safe in (False, True):
             descriptor = "mcp-skills-safe" if safe else "mcp-skills"
-            opts = ["modern=true", "skillsmcpskills=true", 'skillsmcppublish=["wiki:device.md"]']
+            opts = ["modern=true", "skillsmcpskills=true", "skillsmcpdirect=true", 'skillsmcppublish=["wiki:device.md"]']
             with server(work, descriptor, transport, opts, timeout=100) as rpc:
                 assert EXT not in rpc("server/discover")["capabilities"].get("extensions", {})
                 assert len(rpc("tools/list")["tools"]) == (4 if safe else 7)
                 results = tool(rpc, "search", query="quartz")
+                assert "skill://" not in str(results)
                 if safe:
                     assert results["results"][0]["reference"]
                 else:

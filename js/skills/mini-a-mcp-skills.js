@@ -37,11 +37,6 @@ function __miniAMcpSkillsInit(args, options) {
     return info
   }
 
-  // t8 resolves skills/get only against its static catalog. Never mint dead URIs.
-  if (toBoolean(args.skillsmcpdirect) === true) {
-    printErrnl("[mcp-skills] Direct lookup requires an authorized OpenAF resolver. Use open/read with the returned ref.")
-  }
-
   // A fixed single file prevents adjacent wiki pages from entering the manifest.
   function singleGuide(raw, file) {
     var meta = mcp.parseSkillFrontmatter(af.fromString2Bytes(raw, "UTF-8"), file)
@@ -81,10 +76,21 @@ function __miniAMcpSkillsInit(args, options) {
     if (isDef(args.skillsmcppublish)) MiniANativeSkills.publish(global.__wikiManager, args, info, mcp)
     if (toBoolean(args.skillsmcpdomains) === true) MiniANativeSkills.domains(global.__wikiManager, args, info, mcp)
   }
+  // Resolver-only runtimes cannot bind the issuing tool to the authenticated caller.
+  if (toBoolean(args.skillsmcpdirect) === true) {
+    try {
+      if (mcp.supportsSkillResolver !== true || mcp.supportsSkillToolContext !== true)
+        throw new Error("Missing skill request binding")
+      loadLib(__miniAPath("js/skills/mini-a-native-skills.js"))
+      MiniANativeSkills.direct(global.__wikiManager, args, info)
+    } catch (error) {
+      printErrnl("[mcp-skills] Direct lookup needs authenticated OpenAF tool and resolver support and a valid TTL. Using virtual refs.")
+    }
+  }
   return info
 }
 
-// Catalog methods have no per-tool authorization context on t8.
+// Listed packages have no per-tool authorization context.
 function __miniAMcpPublicationAllowed(args) {
   return isUnDef(args.oauth) && isUnDef(args.authapiurl) &&
     ["TOOLS_INCLUDE", "TOOLS_EXCLUDE", "OAUTH_ISSUER", "OAUTH_RESOURCE", "OAUTH_TOOL_SCOPES", "OAUTH_RESOURCE_SCOPES", "AUTH_API_URL"]
@@ -102,11 +108,15 @@ function __miniAMcpSkillsContext(args) {
 }
 
 function __miniAMcpSkillsSearch(args) {
-  return __miniASkillSearch(global.__wikiManager, args, __miniAMcpSkillsLogFn())
+  var results = __miniASkillSearch(global.__wikiManager, args, __miniAMcpSkillsLogFn())
+  var state = global.__miniAMcpWiki
+  return state && state.directResults ? state.directResults(results, "search") : results
 }
 
 function __miniAMcpSkillsRecommend(args) {
-  return __miniASkillRecommend(global.__wikiManager, args, __miniAMcpSkillsLogFn())
+  var results = __miniASkillRecommend(global.__wikiManager, args, __miniAMcpSkillsLogFn())
+  var state = global.__miniAMcpWiki
+  return state && state.directResults ? state.directResults(results, "recommend") : results
 }
 
 function __miniAMcpSkillsOpen(args) {

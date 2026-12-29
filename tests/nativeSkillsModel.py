@@ -1,8 +1,9 @@
 """Opt-in model selection. Only send the synthetic standard-server fixture to OAF_MODEL."""
 import subprocess
+import sys
 
 from nativeSkills import Path, os, json, server, skill_text, tempfile, tool
-from nativeSkillsBenchmark import CONFIG, REPO
+from nativeSkillsBenchmark import BENCHMARK, CONFIG, REPO
 
 CASES = [
     ("Check a quartz unit for a faulty sensor", "quartz-check"),
@@ -13,14 +14,20 @@ CASES = [
 
 
 def evaluate(work, mode):
-    args = ["modern=true", *(CONFIG[mode] if mode != "baseline" else ["skillsmcpskills=false"])]
+    args = ["modern=true", *(BENCHMARK[mode] if mode != "baseline" else ["skillsmcpskills=false"])]
     with server(work, "mcp-skills", extra=args, timeout=120) as rpc:
         entries = [] if mode == "baseline" else rpc("skills/list")["skills"]
         guides = [skill_text(rpc, e, "SKILL.md") for e in entries if "metadata" not in e["frontmatter"]]
         catalog = [e["frontmatter"] for e in entries if "metadata" in e["frontmatter"]]
         tasks = [dict(task=q, candidates=tool(rpc, "recommend", task=q, limit=3)) for q, _ in CASES]
+        # Keep process-bound URIs in this client, including in hybrid mode.
+        public = [{**task, "candidates": [
+            {k: v for k, v in hit.items() if k not in ("skillUri", "skillUriExpiresAt")}
+            for hit in task["candidates"]]} for task in tasks]
+        if mode == "direct":
+            assert any("skillUri" in h for t in tasks for h in t["candidates"]), "Missing resolver support"
         packet = work / "packet.json"
-        packet.write_text(json.dumps(dict(guidance=guides, catalog=catalog, tasks=tasks)))
+        packet.write_text(json.dumps(dict(guidance=guides, catalog=catalog, tasks=public)))
         result = subprocess.run(["oaf", "-f", "tests/nativeSkillsModel.js"], cwd=REPO, capture_output=True,
                                 text=True, timeout=180, env=dict(os.environ, SKILLS_PACKET=str(packet)))
         lines = [line for line in result.stdout.splitlines() if line.startswith("DECISIONS ")]
@@ -37,8 +44,12 @@ def evaluate(work, mode):
                 continue
             hit = task["candidates"][index]
             opened = tool(rpc, "open", ref=hit["ref"])
-            body = tool(rpc, "read", ref=hit["ref"], section="Procedure")["body"]
-            stats["calls"] += 2
+            if mode == "direct":
+                body = skill_text(rpc, {"uri": hit["skillUri"]}, "SKILL.md")
+                stats["calls"] += 3
+            else:
+                body = tool(rpc, "read", ref=hit["ref"], section="Procedure")["body"]
+                stats["calls"] += 2
             stats["correct"] += int(opened["name"] == expected)
             stats["falseActivation"] += int(expected is None)
             stats["completed"] += int(expected is not None and f"verified-{expected}" in body)
@@ -56,5 +67,5 @@ if __name__ == "__main__":
                                  ("ledger", "ledger-audit", "Verify a ledger before billing")]:
             (work / "wiki" / (file + ".md")).write_text(
                 f"---\ntype: skill\nname: {name}\ndescription: {desc}\nrisk: low\n---\n# Procedure\nverified-{name}")
-        for mode in CONFIG:
+        for mode in (["baseline", "guide", "direct"] if "--direct" in sys.argv else CONFIG):
             evaluate(work, mode)

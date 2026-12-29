@@ -556,14 +556,14 @@ filesHash:
   docs/GRAPH-BUILDS.md: c8a1a8f0687d234ed324da12c52c3cd196bc3026
   docs/LEARN.md: 410830c26cc8d33b79ddebfc6abc38f706c71b02
   docs/MCPPROXY-FEATURE.md: 5a73fe4914c7657bcc22c251456c8287a36bd556
-  docs/NATIVE-SKILLS-BENCHMARK.md: 0a3d982db1a6f77f16821c5eaad2be09ae0e77cd
-  docs/NATIVE-SKILLS.md: 644f6baebdf7f94104ee2ad99040d5f471653946
+  docs/NATIVE-SKILLS-BENCHMARK.md: 9b6c484fb8335c01290760dc87c86f88f52de85b
+  docs/NATIVE-SKILLS.md: 095eac17715b85f5d1893172c98820a5fbf9ba0c
   docs/OPTIMIZATIONS.md: d8e28a77194c868c6cef46dcb427f889c67430a9
   docs/PATH-INPUT-AUDIT.md: c60344113509b557610fc0124490d1a747a1bb2e
   docs/REPLY-JSON.md: 9dd6747356eb044924928dd08737a01e162e5f5c
   docs/SKILLS-YAML-FORMAT.md: 7457c1d133dea0e6ba860826339b2e8f7a23db94
   docs/SUPERVISED.md: 30d6a276f66d4319d3c66f7ad066a2df54c088a8
-  docs/VIRTUAL-SKILLS.md: 062a3cdb8dccb2aceb23896c0572da9376a11556
+  docs/VIRTUAL-SKILLS.md: 25bf3066e7bb90f459ce35310363594204e47b49
   docs/WEB-EMBED.md: d14cacb3559afb9923d23b8d4a35b392830f68ec
   docs/WEB-HANDOFF.md: ff8989dd84858b06d9a30d4efceb6c7c361312dd
   docs/WHATS-NEW.md: 6e21b008dd72cfead25f6676782e4b39d5b0509b
@@ -719,8 +719,8 @@ filesHash:
   js/skills/.openaf_precompiled/mini-a-plugins_js.jar: 83f9851dbe4dba8ddfdd1865c21eb1e23901cadb
   js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar: bbce3f71bbaa8ea9e5150d12ca179bdcbcc1e47f
   js/skills/.openaf_precompiled/mini-a-skills_js.jar: ae512c6199bcdf44e61f129a777b5084bd12b5b3
-  js/skills/mini-a-mcp-skills.js: 3e7172182d5fe1cf904f579d6598a0bc6a0072d7
-  js/skills/mini-a-native-skills.js: 3b758840b7d5fd44675f9bc05b16e461d4a05555
+  js/skills/mini-a-mcp-skills.js: 20efc935e77377ea289e9f1cef64ec64d9dc52d2
+  js/skills/mini-a-native-skills.js: a66e14cb3f391567163de71fa3ed442fe9d30e74
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
   js/skills/mini-a-plugin-manager.js: 75f8731758fe933e424665622b5356bf07005cda
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
@@ -857,7 +857,7 @@ filesHash:
   mcps/.mcp-db.pid: a4c7c2d47edf29585404b1ea19320eaeaa36a421
   mcps/CREATING.md: 96bae262502f3fc47b4431a4234253f03cc3366a
   mcps/EXTERNAL-MCPS.md: 4b4e521f8a6034a11983b1078a2d0aa11195af97
-  mcps/README.md: dbf32bbea6712f927501e9979ac43df68b97764e
+  mcps/README.md: d31104f6b9d9d72f2b29d8e134940a44fc30c286
   mcps/mcp-a2a.yaml: 9601fe0562cf9b0ead111d9e2d2c00764192e86a
   mcps/mcp-aws-athena.yaml: 93d863b3c49f58194610367c2b73d6a2fe73e6b1
   mcps/mcp-ch.yaml: 4f9c7c4529904a68cfe59bdc402b418d5b43ff0c
@@ -883,7 +883,7 @@ filesHash:
   mcps/mcp-s3.yaml: ed029b4cb9c54e396c6d551abdc578e7e337abd7
   mcps/mcp-shell.yaml: cfadb9aa818a81045424bc9012892c5702c5b97e
   mcps/mcp-skills-safe.yaml: a3799bbfe0c7fa70646b6a9e65fdf00db0065c5f
-  mcps/mcp-skills.yaml: 669bd9715e64f8b6d558dee1d2cff3a4d1067d05
+  mcps/mcp-skills.yaml: 9d6bbb7a877447847c02564700e692b8066843f2
   mcps/mcp-ssh.yaml: 3a6003d57c345d0503654355c24865e1efc0debe
   mcps/mcp-telco.yaml: ec228f93cf7bfa9dfe73a2417d45370327463cdb
   mcps/mcp-time.yaml: 8df5af4746cfa16a7b4c6020d232adbc6d2f76c3
@@ -963,7 +963,7 @@ filesHash:
   skills/mini-a-shell/references/spill.md: eafa6eb155c4be7e44d2d162bf692aed5f921d8c
   skills/mini-a-skill-authoring/SKILL.md: 981ef8d1339c08a259d8c8390274c237028c6f59
   skills/mini-a-skill-authoring/references/formats.md: 1598f2b6c244334d305bcd9b57e87f5627260403
-  skills/mini-a-virtual-skills/SKILL.md: 3b8c07835dca69aa1483eea34bf16dd5ff13f896
+  skills/mini-a-virtual-skills/SKILL.md: c05dc78b38a18228dfd3e00af56cf9b59155b7a0
   skills/mini-a-visual-output/SKILL.md: f957347549231299265ad1265ecc93947ed3a77f
   skills/mini-a-visual-output/references/chartjs.md: 44e104f47cf3dd01f50e7a4a3054933ae002be3a
   skills/mini-a-visual-output/references/latex-math.md: 5521a67b4c74a9f23c2bac656a911217682157bc

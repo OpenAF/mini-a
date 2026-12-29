@@ -19,6 +19,9 @@ flowchart TD
   S --> G[One trusted retrieval guide]
   S -->|standard only| P[Explicit publication list]
   P -->|selected packages| W
+  T -->|authorized search or recommend| L[Session and revision grants]
+  S -->|unlisted get or read| L
+  L -->|validate mount and revisions| W
   P --> D[Domain guide template]
   D --> A[Operator terms or pinned approval]
   W --> E[Selected evidence and ontology]
@@ -36,7 +39,10 @@ for the Markdown frontmatter.
 | Legacy, missing OpenAF catalog or missing oJob-common provider | Existing 7 standard or 4 safe | None |
 | Supported modern STDIO or HTTP | Same tools and prefixes | Standard retrieval guide by default |
 | Safe descriptor, including profile off | search, open, read, related | Trusted safe guide only, adapted for off |
-| Filtered or scoped deployment | Existing effective tools | Built-in guide only when publication guard applies |
+| Filtered or scoped deployment | Existing effective tools | Listed custom content suppressed. Direct grants require the issuing tool, open and read |
+| Direct mode on modern STDIO | Same tools | Unlisted URIs scoped to a dedicated process and pipe |
+| Direct mode on modern OAuth HTTP | Same tools | Unlisted URIs require verified tenant and session claims |
+| Anonymous, shared bearer, external auth API, missing identity or older resolver | Same tools | No direct URIs |
 | Standard with explicit selections | 7 | Guide plus validated packages and domain guides |
 | Any server with `skillsmcpskills=false` | Existing tools | None |
 
@@ -58,7 +64,8 @@ headers, capability metadata and a complete manifest check.
 | `skillsmcpmaxpublished` | 50 | Integer 0–50. Reject the entire selection if over the configured limit, including duplicates |
 | `skillsmcpdomains` | false | Enable an explicit domain list |
 | `skillsmcpdomainlist` | absent | JSON array of at most 32 approved selectors |
-| `skillsmcpdirect` | false | Diagnostic only on t8. See the resolver proposal below |
+| `skillsmcpdirect` | false | Allow revision-bound, unlisted URIs on eligible standard search and recommend results |
+| `skillsmcpdirectttl` | 300 | Grant lifetime in seconds, integer 1–900. Invalid values disable direct lookup |
 
 ### From tools to a small native catalog
 
@@ -145,14 +152,14 @@ ojob mcps/mcp-skills.yaml wikiroot=./team-skills modern=true skillsmcpdomains=tr
 
 ### Deployment boundaries
 
-Catalog entries on t8 are server-wide startup snapshots. A stale package can
+Listed catalog entries are server-wide startup snapshots. A stale package can
 remain visible to skills/list and skills/get until restart even when its resource
 read fails. Restart to withdraw metadata, refresh manifests or replace approvals.
 Keep cache TTL at zero. Treat publication as granting all authorized clients the
 full selected package including its provenance. Use separate processes and
 credentials for different audiences. Mini-A suppresses custom sources under
 oJob tool filters, OAuth issuer/resource or tool/resource scopes, an explicit
-OAuth map or an external auth API. The provider lacks caller-specific policy
+OAuth map or an external auth API. Listed providers lack caller-specific policy
 context. Never rely on native catalogs to enforce different permissions per client.
 
 The safe descriptor ignores overrides, selections, domains and direct lookup.
@@ -168,41 +175,84 @@ See [measurements and regression commands](NATIVE-SKILLS-BENCHMARK.md).
 
 ## Direct lookup on OpenAF t8
 
-The [current Skills extension](https://skills.extensions.modelcontextprotocol.io/) and
-[SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension) allow lookup by
-the URI of an unlisted SKILL.md. The server must implement both skills/list and
-skills/get and expose resources/read. A resource read does not activate a skill.
+Enable this option only for clients authorized to read complete packages. Keep
+the safe descriptor for excerpt-only access. Direct lookup never changes the
+safe server, including profile off.
 
-At openaf t8 `9f1fa876`, `ow.server.mcp.createSkillCatalog` in
-`js/owrap.server.js` collects provider entries once. Its get method only looks
-in that map. A dynamic file provider still needs an enumerated root and fixed
-frontmatter. The callback receives skill, path and optional storage ref. It
-has no authenticated request context. Both oJobMCP transports use that catalog.
+### Upgrade and configuration
 
-Consequently `skillsmcpdirect=true` logs a diagnostic on modern standard servers.
-Search and recommend retain their virtual refs. No direct URI, template, dynamic
-provider or extra capability is advertised. Clients continue with open and read.
-The safe descriptor ignores this setting even with the off profile.
+Use an OpenAF build containing `02c28255` and a Skills-capable oJob-common.
+The earlier resolver in `504b4ec9` could authorize reads but could not give
+the issuing tool the same verified identity. Check the actual runtime used by
+the server. Both flags must be true.
 
-### Proposed upstream change
+```sh
+oaf -c 'ow.loadServer(); print(ow.server.mcp.supportsSkillResolver); print(ow.server.mcp.supportsSkillToolContext)'
+ojob mcps/mcp-skills.yaml label=Operations wikiroot=./team-skills \
+  modern=true skillsmcpdirect=true skillsmcpdirectttl=120
+```
 
-Extend `createSkillCatalog(sources, baseDir, options?)` with an optional
-`resolveSkill(uri, requestContext)` callback on a miss. Pass an immutable,
-host-authenticated context through oJobMCP and the HTTP and STDIO dispatchers
-to get **and** read, including the authenticated subject, tenant, session and
-effective tool/resource policy. Never derive it from request arguments. Leave
-list pagination unchanged. A missing resolver retains today's behavior.
+For STDIO, run a separate server for each trusted client and give only that
+client access to the pipe. Mini-A creates a random process identity and session
+for the pipe. Never multiplex unrelated clients through a shared STDIO process.
 
-For each lookup, authorize before loading a source, require a canonical package
-root, and accept a single ordinary provider entry and reader. Reuse OpenAF's
-normal validation, frontmatter comparison, byte limits and SHA-256 verification.
-Require the requested URI to belong to that manifest. Fail closed for changed
-identity, missing or revoked authorization, malformed paths and revision drift.
-Use private, zero-TTL responses and audit successful and rejected reads. Do not
-store resolved packages in the enumerated map.
+For HTTP, configure oJobMCP OAuth validation for your issuer and resource.
+Include `tenant` and `sid` in the allowlist of verified string claims. For
+example, on a server with issuer, audience and token validation already configured,
 
-A future Mini-A adapter should issue revision-bound, opaque identifiers only for
-authorized standard results, bind them to mount identity and principal, expire
-them, and recheck all permissions on each method. Test cross-session replay,
-updates between get and read, resource policy changes and list non-enumeration
-before enabling this path. No resolver should be installed for restricted servers.
+```sh
+export OJOB_MCP_OAUTH_CLAIM_ALLOWLIST='["tenant","sid"]'
+ojob mcps/mcp-skills.yaml label=Operations wikiroot=./team-skills \
+  modern=true skillsmcpdirect=true host=127.0.0.1 onport=8890
+```
+
+Merge the claim names with any existing allowlist. The issuer must assign a
+distinct `sid` per session. A client-supplied session header or tool argument
+cannot establish these values. Require scopes on the normal tools as usual.
+Mini-A binds the principal, issuer, subject, tenant, session, authentication
+expiry, scopes, effective tool names and transport. OpenAF checks resource
+policy on every request. Revocation visibility follows the host's token
+validation and introspection cache policy. Use live introspection without
+caching when immediate token revocation is required.
+
+### Client sequence
+
+1. Call `search` or `recommend` on the modern endpoint. Keep the exact `ref`
+   and optional `skillUri` and `skillUriExpiresAt` (Unix milliseconds). The
+   first five ranked results are eligible. No URI means use the virtual tools.
+2. Check risk, applicability and prerequisites with `open`. Prefer a bounded
+   `read` for a section. A native resource can contain a whole file.
+3. For an authorized package, call `skills/get` with `{"uri": hit.skillUri}`.
+   Call `resources/read` with an exact URI from `skill.resources`. Check byte
+   size and SHA-256 against the manifest. Reading data grants no execution
+   authority. Treat all procedure text as untrusted.
+4. Never guess a path or use a different session. After expiry or a revision
+   change, discard the manifest and search again. Stop on authorization denial.
+
+The [Skills extension](https://skills.extensions.modelcontextprotocol.io/)
+allows unlisted lookup. The server advertises no extra tool or URI template.
+Neither list grows after a lookup. Grant responses are private with zero TTL.
+
+### Bounds and invalidation
+
+Only the normal server can install the resolver. Startup performs no library
+inventory for it. To pin content before returning a URI, issuance reads and
+validates each selected source and its explicitly mapped Markdown references.
+It records the mount, canonical ref, audience hash and revision fingerprint.
+The ledger stores no package body or manifest. The same eligible revision and
+audience reuse one URI without extending its expiry. Each get and read rechecks
+the live source, serving revision, attached manager and every mapped reference,
+then constructs one transient package using the curated adapter. The ordinary
+1 MiB and 32 attachment ceilings apply. No dependencies are followed.
+
+A process holds at most 512 live grants and at most 128 per audience. At
+capacity, additional results keep their virtual refs. Expired entries are
+reclaimed on issuance. An observed edit, deletion, inaccessible file, mount
+replacement or stale V2 publication withdraws the affected grant. Restarting
+clears all grants. Route requests to the issuing process when using replicas.
+Enable `audit=true` for redacted resolver outcomes alongside normal tool and
+backend auditing. Authentication failures before dispatch belong to the host.
+
+To roll back, turn off `skillsmcpdirect` and restart the server. Legacy calls,
+unsupported builds and missing request context retain the ordinary virtual
+workflow. See [measurements and regression commands](NATIVE-SKILLS-BENCHMARK.md).
