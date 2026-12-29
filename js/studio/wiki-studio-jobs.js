@@ -105,6 +105,10 @@ WikiStudioServer.prototype.startJobs = function() {
             try {
               var args = new java.util.ArrayList(); args.add(String(getOpenAFPath()) + "/ojob"); args.add(c.base + "/mini-a-wiki-studio-worker.yaml"); args.add("studiohome=" + c.home); args.add("jobid=" + j.id)
               var builder = new java.lang.ProcessBuilder(args).directory(new java.io.File(c.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
+              // The worker must recheck the listener's allowlist, including parameter overrides.
+              if (["wiki.folderMove", "wiki.selectionMove"].includes(j.operation) && j.params.updateGitDestinations?.length) {
+                builder.environment().put("STUDIO_GIT_REPOSITORIES", JSON.stringify(WikiStudio.gitRepositories(c)))
+              }
               self.tokenUsage.attach(builder)
               MiniADiscoveryProfile.exportTo(builder)
               child = builder.start()

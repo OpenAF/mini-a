@@ -805,6 +805,15 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 
 /* Keep skill instructions, paths and reviews readable on a narrow screen. */
 .skill-workspace { min-width: 0; overflow-wrap: anywhere; }
+/* Keep the Pages move controls reachable while reviewing long file lists. */
+dialog.skill-workspace[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(94vw, 46rem);
+  max-height: 94dvh;
+}
+.skill-move-content { overflow-y: auto; min-height: 0; }
+dialog.skill-workspace > .row { margin-bottom: 0; }
 .skill-workspace textarea { width: 100%; max-width: 100%; min-height: 9rem; font-family: monospace; }
 .skill-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow: auto; }
 .skill-workspace .row { flex-wrap: wrap; }

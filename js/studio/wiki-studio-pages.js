@@ -193,7 +193,11 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       var writing = MiniASkillLibrary.writes.includes(action)
       WikiStudio.assert((writing || MiniASkillLibrary.reads.includes(action)) &&
         (req.method === "POST" || read && !writing), 400, "invalid_operation", "Invalid skill operation")
-      WikiStudio.authorize(role, ["guideReview", "guidePreview", "guides", "installed", "importPreview", "importApply", "export"].includes(action) ? "admin" :
+      // Changing saved destinations has the same permissions as editing Git selections.
+      if (["movePreview", "moveBatch"].includes(action) && isDef((read ? q : body).updateGitDestinations)) {
+        WikiStudio.authorize(role, "admin", writing ? w : __)
+      }
+      WikiStudio.authorize(role, ["guideReview", "guidePreview", "guides", "installed", "gitUpdates", "importPreview", "importApply", "export"].includes(action) ? "admin" :
         writing ? "editor" : "viewer", writing ? w : __)
       if (writing) {
         WikiStudio.assert(!WikiStudio.pending(w.root).length, 423, "recovery_pending", "Recover pending operations first")
@@ -202,8 +206,17 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       return self.manager(w, writing, function(wm) {
         var result
         try {
-          result = MiniASkillLibrary.run(wm, action, read ? q : body, { studio: true, wikilocalskillroots: self.config.wikilocalskillroots })
+          result = MiniASkillLibrary.run(wm, action, read ? q : body, {
+            studio: true, wikilocalskillroots: self.config.wikilocalskillroots, gitConfig: self.config,
+            directory: function(id, folder) {
+              var root = self.importDirectory(w, id).path
+              var selected = isDef(folder) && folder !== "" ? WikiStudio.safeFile(root, folder, false) : root
+              WikiStudio.assert(!WikiStudio.inside(self.config.home, selected) && !WikiStudio.inside(selected, self.config.home), 403, "source_overlap", "Choose a folder outside Studio storage")
+              return selected
+            }
+          })
         } catch(e) {
+          if (e.status && e.code) throw e
           var error = String(e.message || e)
           WikiStudio.fail(/changed|already exists/.test(error) ? 409 : 422, "skill_error", error)
         }

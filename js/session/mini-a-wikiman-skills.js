@@ -59,6 +59,14 @@ MiniAWikiMan.prototype.skillEdit = function(doc, copy) {
   }
 }
 
+// The folder covers descendants, with search and pagination applied inside it.
+MiniAWikiMan.prototype.skillFolder = function(folders) {
+  if (!folders.length) return ""
+  var index = this.choose("Skill folder", ["All folders"].concat(folders, "Back"))
+  if (index < 0 || index > folders.length) throw new Error("cancelled")
+  return index ? folders[index - 1] : ""
+}
+
 // Browse one bounded page at a time and preserve exact mount-qualified references.
 MiniAWikiMan.prototype.skillBrowse = function() {
   var p = { query: this.input("Search (blank lists all)", ""), limit: 15, offset: 0 }
@@ -68,9 +76,15 @@ MiniAWikiMan.prototype.skillBrowse = function() {
     if (!labels.length) this.show("No matching skills.")
     if (p.offset) labels.push("Previous")
     if (p.offset + p.limit < data.total) labels.push("Next")
+    if (data.folders.length) labels.push("Filter by folder")
     labels.push("Back")
-    var index = this.choose("Skills · " + data.total, labels)
+    var index = this.choose("Skills · " + (p.folder || "All folders") + " · " + data.total, labels)
     if (index < 0 || index === labels.length - 1) return
+    if (labels[index] === "Filter by folder") {
+      p.folder = this.skillFolder(data.folders)
+      p.offset = 0
+      continue
+    }
     if (!data.items[index]) {
       p.offset += labels[index] === "Next" ? p.limit : -p.limit
       continue
@@ -103,7 +117,7 @@ MiniAWikiMan.prototype.skills = function() {
     var actions = ["Browse and search", "Validate library", "Try a task", "Export skills"]
     var runner = this.runner()
     var blocked = runner.unavailable(runner.spec("skills.save"))
-    if (!blocked) actions.push("Create skill", "Convert page to skill", "Import skills", "Domain guides")
+    if (!blocked) actions.push("Create skill", "Convert page to skill", "Import skills", "Domain guides", "Move skills")
     else this.show(blocked)
     actions.push("Back")
     var op = actions[this.choose("Virtual skills", actions)]
@@ -112,14 +126,16 @@ MiniAWikiMan.prototype.skills = function() {
       if (op === "Browse and search") this.skillBrowse()
       if (op === "Export skills") this.skillExport()
       if (op === "Import skills") this.skillImport()
+      if (op === "Move skills") this.skillMove()
       if (op === "Domain guides") this.skillGuides()
       if (op === "Try a task") this.skillTry()
       if (op === "Create skill") this.skillEdit()
       if (op === "Convert page to skill") this.skillEdit(this.skillRequest("inspect", { path: this.input("Existing wiki page") }))
       if (op === "Validate library") {
+        var folder = this.skillFolder(this.skillRequest("list", { limit: 1 }).folders)
         var offset = 0
         do {
-          var result = this.skillRequest("validate", { offset: offset })
+          var result = this.skillRequest("validate", { folder: folder, offset: offset })
           this.show({ total: result.total, issues: result.issues, findings: result.items.filter(item => item.status !== "Ready") })
           offset += result.items.length
         } while (offset < result.total && this.yes("Next page?"))
@@ -141,19 +157,45 @@ MiniAWikiMan.prototype.skillSelection = function(items, label) {
   return items.filter((item, index) => numbers.includes(String(index + 1)))
 }
 
+// Configure new skill and copy paths without relocating existing skills.
+MiniAWikiMan.prototype.skillDestination = function(current) {
+  var destination = this.input("Wiki destination folder for new skills and copies", current?.destination || "skills")
+  var layouts = ["Preserve source hierarchy", "Flatten hierarchy"]
+  if (current?.preserveHierarchy === false) layouts.reverse()
+  var index = this.choose("Skill layout", layouts.concat("Back"))
+  if (index < 0 || index >= layouts.length) throw new Error("cancelled")
+  return __miniASkillImportLayout({ destination: destination, preserveHierarchy: layouts[index] === "Preserve source hierarchy" })
+}
+
 // Keep the approved source selector, re-read it and verify the review revision on apply.
 MiniAWikiMan.prototype.skillImport = function() {
-  var pick = this.choose("Import skills", ["File, directory or ZIP", "Installed skills", "Back"])
-  if (pick < 0 || pick === 2) return
+  var pick = this.choose("Import skills", ["File or ZIP", "Installed skills", "Local directory / checkout", "Git repository", "Local directory / checkout · skill folders only", "Back"])
+  if (pick < 0 || pick === 5) return
   var p = {}
   if (pick === 1) {
     var entries = this.skillRequest("installed").items
     if (!entries.length) return this.show("Set wikilocalskillroots to a JSON array of approved skill directories.")
     p.installed = this.skillSelection(entries, item => item.name + " · directory " + item.root).map(item => item.id)
     if (!p.installed.length) return
-  } else p.source = this.input("Local path")
+  } else if (pick === 3) {
+    p.git = this.gitSelection("skills")
+    if (p.git.batch) return this.gitBatch("skills", p.git.batch)
+  } else {
+    if (pick === 4) p.ignoreNonSkills = true
+    if (pick === 2 || pick === 4) p.checkout = this.input("Local directory or checkout folder")
+    else p.source = this.input("Local file or ZIP")
+  }
+  if (!p.git) Object.assign(p, this.skillDestination())
+  var reviewed = this.reviewSkillImport(p)
+  if (reviewed && this.yes(reviewed.matching ? "Record this matching revision for future update checks?" : "Apply these reviewed changes?")) {
+    this.show(this.skillRequest("importApply", p, true))
+  }
+}
+
+// Collect conflict decisions without writing until the user confirms the complete review.
+MiniAWikiMan.prototype.reviewSkillImport = function(p) {
   var plan = this.skillRequest("importPreview", p)
-  this.show({ skills: plan.items.length, unsupported: plan.unsupported })
+  this.show({ skills: plan.items.length, layout: plan.layout, unsupported: plan.unsupported })
   if (plan.unsupported.length) {
     if (!this.yes("Exclude unsupported files?")) return
     p.skipUnsupported = true
@@ -179,21 +221,60 @@ MiniAWikiMan.prototype.skillImport = function() {
     if (choice < 0 || choice >= options.length) return
     p.choices.push(options[choice].toLowerCase().split(" ")[0])
   }
-  if (p.choices.some(c => c !== "skip") && this.yes("Apply these reviewed changes?")) this.show(this.skillRequest("importApply", p, true))
+  var matching = plan.git && plan.items.length > 0 && plan.items.every(item => item.status === "identical")
+  if (matching || p.choices.some(c => c !== "skip")) {
+    return { matching: matching, request: p }
+  }
+}
+
+// Search across all matching pages, excluding mounts for local moves.
+MiniAWikiMan.prototype.skillPaths = function(localOnly) {
+  var query = this.input("Search (blank lists all)", "")
+  var folder = this.skillFolder(this.skillRequest("list", { limit: 1 }).folders)
+  var items = []
+  do {
+    var page = this.skillRequest("list", { query: query, folder: folder, limit: 100, offset: items.length })
+    items = items.concat(page.items)
+  } while (items.length < page.total && page.items.length)
+  if (localOnly) items = items.filter(item => !item.path.startsWith("@"))
+  if (!items.length) this.show(localOnly ? "No matching skills in the primary wiki." : "No matching skills.")
+  return this.skillSelection(items, item => item.name + " · " + item.path).map(item => item.path)
+}
+
+// Pages and Skills use the same named selection picker and opt-in default.
+MiniAWikiMan.prototype.skillMoveDestinations = function(request) {
+  var saved = this.skillRequest("gitSelections").items
+  if (saved.length && this.yes("Update saved Git destinations for future skills and copies?")) {
+    request.updateGitDestinations = this.skillSelection(saved, function(item) {
+      return item.name + " · " + (item.destination || "skills") + " · " + item.repository + " · " + item.ref +
+        " · " + (item.folder || "/") + (item.preserveHierarchy ? " · Preserve source hierarchy" : "")
+    }).map(item => item.name)
+  }
+}
+
+// Review every destination and affected reference before one batch confirmation.
+MiniAWikiMan.prototype.skillMove = function() {
+  var paths = this.skillPaths(true)
+  if (!paths.length) return
+  var request = { paths: paths, destination: this.input("Destination wiki folder (existing or new)") }
+  this.skillMoveDestinations(request)
+  var preview = this.skillRequest("movePreview", request)
+  this.show({ skills: preview.skills, supportingFiles: preview.resources, destination: preview.destination })
+  preview.entries.forEach(entry => this.show(entry.from + " → " + entry.to))
+  this.show({ updatedReferences: preview.updatedPages })
+  if (preview.removedFolders.length) this.show({ emptyFoldersToRemove: preview.removedFolders })
+  preview.gitDestinations.forEach(item => this.show("Git · " + item.name + " · " + item.from + " → " + item.to))
+  var extra = preview.gitDestinations.length ? " and change the listed Git destinations" : ""
+  if (!this.yes("Move selected skills and supporting files to " + preview.destination + ", update references" + extra + "?")) return
+  request.expectedRevision = preview.revision
+  var result = this.skillRequest("moveBatch", request, true)
+  this.show({ moved: result.skills, supportingFiles: result.resources, destination: result.destination,
+    removedFolders: result.removedFolders.length, updatedGitSelections: result.gitDestinations.map(item => item.name) })
 }
 
 // A download never installs the exported skills.
 MiniAWikiMan.prototype.skillExport = function(path) {
-  var paths = [path]
-  if (!path) {
-    var query = this.input("Search (blank lists all)", "")
-    var items = []
-    do {
-      var page = this.skillRequest("list", { query: query, limit: 100, offset: items.length })
-      items = items.concat(page.items)
-    } while (items.length < page.total && page.items.length)
-    paths = this.skillSelection(items, item => item.name + " · " + item.path).map(item => item.path)
-  }
+  var paths = path ? [path] : this.skillPaths(false)
   if (!paths.length) return
   var pick = this.choose("Export format", ["Markdown folders", "Self-contained YAML", "Back"])
   if (pick < 0 || pick === 2) return

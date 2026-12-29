@@ -4,6 +4,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-outbound.js"))
+loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ingest-sources.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ingest-asciidoc.js"))
 loadLib(__miniAPath("js/wiki/mini-a-source-links.js"))
@@ -11,13 +12,6 @@ loadLib(__miniAPath("js/wiki/mini-a-source-links.js"))
 // Allow common text snippets alongside documents in uploads and ZIP archives.
 WikiStudio.isSourceFile = function(path) {
   return __miniASourceFile(path, true)
-}
-
-// Apply the same per-file policy to every snapshot and to worker revalidation.
-WikiStudio.sourceByteLimit = function(config, path, allowZip) {
-  if (allowZip && /\.zip$/i.test(path)) return 20971520
-  if (__miniAIsOfficeDocument(path)) return config.maxOfficeSourceBytes || config.maxSourceBytes || 134217728
-  return config.maxSourceBytes || 8388608
 }
 
 // Inventory source bytes before extraction, using their original paths.
@@ -105,112 +99,36 @@ WikiStudioServer.prototype.migrateSources = function() {
     return report
   })
 }
-// Web clients may choose only exact HTTPS repositories configured by the operator.
-WikiStudio.gitRepositories = function() {
-  return WikiStudio.parseGitRepositories(getEnv("STUDIO_GIT_REPOSITORIES"))
-}
-
-// Validate the operator's JSON array. An unset value turns the feature off.
-WikiStudio.parseGitRepositories = function(configured) {
-  if (!configured) return []
-  var repos
-  try {
-    repos = JSON.parse(configured)
-  } catch (ignoreParse) {
-    // Report malformed JSON with the same message as an invalid URL.
-  }
-  WikiStudio.assert(isArray(repos) && repos.every(url => isString(url) &&
-    /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?\/[a-z0-9_./-]+$/i.test(url) && !url.includes("..")), 400, "invalid_repository", "STUDIO_GIT_REPOSITORIES must be a JSON array of HTTPS repository URLs. Correct it and restart Studio.")
-  return repos
-}
-
-// Fetch one revision into a disposable bare repository. Never execute a checkout or follow submodules.
+// Keep successful snapshots for source registration and remove incomplete uploads.
 WikiStudio.gitSnapshot = function(config, body, skip) {
-  var url = body.repository
-  var ref = body.ref || "HEAD"
-  var local = config.localGit === url && isString(url) && url.startsWith("/")
-  WikiStudio.assert(local || WikiStudio.gitRepositories().includes(url), 403, "source_not_allowed", "Choose a configured repository")
-  WikiStudio.assert(isString(ref) && /^[a-z0-9][a-z0-9_.\/-]{0,199}$/i.test(ref) && !ref.includes(".."), 400, "invalid_reference", "Choose a branch, tag or commit")
   var revision = WikiStudio.id()
-  var dest = config.home + "/sources/uploads/" + revision + "/files"
-  var temp = String(java.nio.file.Files.createTempDirectory("mini-a-git-"))
-  var deadline = now() + 120000
-  var maximum = config.maxBatchBytes || 268435456
-  var output = new java.io.File(temp, "out")
-  var files = java.nio.file.Files
-
-  // Check the completed pack too, including a fetch faster than the polling interval.
-  function checkPack() {
-    var pack = new java.io.File(temp, "objects/pack").listFiles()
-    if (pack) WikiStudio.assert(Array.from(pack).reduce((n, f) => n + Number(f.length()), 0) <= maximum,
-      413, "source_limit", "Git pack exceeds the staging limit")
-  }
-
-  // Keep the environment independent of the server's credentials and Git settings.
-  function git(args, limit) {
-    var pb = new java.lang.ProcessBuilder(["git", "-c", "http.followRedirects=false", "-c", "gc.auto=0", "-c", "fetch.unpackLimit=1"].concat(args).map(value => String(value)))
-    pb.directory(new java.io.File(temp))
-    var env = pb.environment()
-    env.clear()
-    env.put("PATH", String(getEnv("PATH")))
-    env.put("HOME", temp)
-    env.put("GIT_CONFIG_NOSYSTEM", "1")
-    env.put("GIT_TERMINAL_PROMPT", "0")
-    env.put("GIT_ALLOW_PROTOCOL", local ? "file" : "https")
-    pb.redirectOutput(output)
-    pb.redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
-    var proc = pb.start()
-    try {
-      while (!proc.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-        WikiStudio.assert(now() < deadline && output.length() <= limit, 413, "source_limit", "Git transfer exceeded limits")
-        checkPack()
-      }
-      if (args[0] === "fetch") checkPack()
-      WikiStudio.assert(proc.exitValue() === 0 && output.length() <= limit && now() <= deadline,
-        400, "git_failed", "Check the Git repository, reference and staging limits")
-    } finally {
-      if (proc.isAlive()) {
-        proc.descendants().forEach(child => child.destroyForcibly())
-        proc.destroyForcibly()
-      }
-    }
-  }
-
+  var stage = config.home + "/sources/uploads/" + revision
   try {
-    git(["init", "--bare", "--template=", "."], 4096)
-    git(["fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", url, ref], 4096)
-    git(["rev-parse", "--verify", "FETCH_HEAD^{commit}"], 128)
-    var commit = io.readFileString(String(output)).trim()
-    WikiStudio.assert(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit), 400, "git_failed", "Invalid Git commit")
-    git(["ls-tree", "-rlz", commit], 4194304)
-    var entries = io.readFileString(String(output)).split("\u0000")
-    var count = 0
-    var total = 0
-    WikiStudio.privateDir(dest)
-    entries.forEach(function(entry) {
-      var m = /^100(?:644|755) blob ([a-f0-9]+) +(\d+)\t(.+)$/.exec(entry)
-      if (!m || !WikiStudio.isSourceFile(m[3]) || /(^|\/)(\.|AGENTS\.md$)/i.test(m[3]) || skip(m[3])) return
-      if (config.acceptFile && !config.acceptFile(m[3])) return
-      total += Number(m[2])
-      WikiStudio.assert(++count <= 2000 && total <= maximum && Number(m[2]) <= WikiStudio.sourceByteLimit(config, m[3]),
-        413, "source_limit", "Git selection exceeds the staging limit")
-      var path = WikiStudio.safeFile(dest, m[3], false)
-      files.createDirectories(WikiStudio.path(path).getParent())
-      git(["cat-file", "blob", m[1]], Number(m[2]))
-      files.copy(output.toPath(), WikiStudio.path(path))
-    })
-    WikiStudio.assert(count > 0, 400, "empty_source", "No supported files at this revision")
-    return { revision: revision, git: { repository: local ? __ : url, ref: ref, commit: commit } }
+    var files = []
+    var git = WikiStudio.copyGitContent(config, body, stage + "/files", skip, files)
+    WikiStudio.atomic(stage + "/git-tree.json", { git: git, files: files, excludeRegex: body.excludeRegex || [] })
+    return { revision: revision, git: git }
   } catch (error) {
-    if (io.fileExists(dest)) io.rm(dest)
+    if (io.fileExists(stage)) io.rm(stage)
     throw error
-  } finally {
-    io.rm(temp)
   }
+}
+
+// Resolve a configured checkout again on every use, including skill preview and apply.
+WikiStudioServer.prototype.importDirectory = function(w, id) {
+  var selected = (this.config.directories || []).find(dir => dir.id === id)
+  WikiStudio.assert(selected, 403, "source_not_allowed", "Choose a configured source directory")
+  var overlaps = function(root) {
+    return WikiStudio.inside(selected.path, root) || WikiStudio.inside(root, selected.path)
+  }
+  WikiStudio.assert(!overlaps(w.root), 400, "source_overlap", "Source and wiki cannot contain each other")
+  WikiStudio.assert(!this.registry.list().some(wiki => overlaps(wiki.root)), 400, "use_absorption", "Use Absorb for registered wikis")
+  WikiStudio.assert(WikiStudio.identity(selected.path) === selected.identity, 409, "source_changed", "Source directory identity changed; restart after review")
+  return selected
 }
 
 WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigin) {
-  WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "google", "filename", "adhoc", "remote", "excludeRegex", "format", "repository", "ref"])
+  WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "google", "filename", "adhoc", "remote", "excludeRegex", "format", "repository", "ref", "folder", "commit", "expectedRevision"])
   WikiStudio.name(body.id)
 
   if (Object.prototype.hasOwnProperty.call(body, "google")) {
@@ -280,11 +198,7 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
     body={id:body.id,name:body.name,type:"upload",uploadId:webUpload,adhoc:adhoc}
   }
   if(body.type==="directory"||body.type==="git") {
-    var selected=(this.config.directories||[]).filter(function(d){return d.id===body.directoryId})[0]
-    WikiStudio.assert(selected,403,"source_not_allowed","Select an operator-allowlisted source directory ID")
-    WikiStudio.assert(!WikiStudio.inside(selected.path,w.root)&&!WikiStudio.inside(w.root,selected.path),400,"source_overlap","Source and wiki cannot contain each other")
-    WikiStudio.assert(!this.registry.list().some(function(registered){return WikiStudio.inside(selected.path,registered.root)||WikiStudio.inside(registered.root,selected.path)}),400,"use_absorption","Use the saved-plan Absorb workflow for registered wikis")
-    WikiStudio.assert(WikiStudio.identity(selected.path)===selected.identity,409,"source_changed","Source directory identity changed; restart after review")
+    var selected = this.importDirectory(w, body.directoryId)
     var uploadId=WikiStudio.id(),stage=this.config.home+"/sources/uploads/"+uploadId+"/files"
     WikiStudio.privateDir(stage)
     var count = 0, total = 0, config = this.config, maxBatchBytes = config.maxBatchBytes || 268435456
@@ -321,6 +235,12 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
   return WikiStudio.sourceLock(this.config.home, w.id, body.id, function() {
     return WikiStudio.lock(self.config.home, "upload-" + body.uploadId, function() {
       var existing = self.sourceGet(w, body.id)
+      // A batch preview may only replace the library revision selected during the check.
+      if (snapshot && Object.prototype.hasOwnProperty.call(body, "expectedRevision") &&
+          (existing ? existing.revision : null) !== body.expectedRevision) {
+        io.rm(dir)
+        WikiStudio.fail(409, "source_changed", "Source ID already exists or its revision changed. Check for updates again.")
+      }
       // A staged MCP update can only replace the revision the operator reviewed.
       if (mcpSource) WikiStudio.assert((existing ? existing.revision : null) === mcpSource.expectedRevision,
         409, "source_changed", "Source revision changed. Reopen the source library before staging.")

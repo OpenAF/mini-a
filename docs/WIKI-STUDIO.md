@@ -445,10 +445,18 @@ or delete the source. CLI and scheduled imports do not use browser authorization
 
 ### Git repository revisions
 
-Set `STUDIO_GIT_REPOSITORIES` to a JSON array of exact, trusted HTTPS URLs
-before starting Studio, for example `["https://git.example.org/team/docs.git"]`.
-Administrators can then select **Git repository** and specify a branch,
-tag or commit. The API accepts `type: "repository"`, `repository` and `ref`.
+Set `STUDIO_GIT_REPOSITORIES` to a JSON array of exact, trusted HTTPS URLs or pass `studiogitrepositories` when starting either interface. An explicit parameter takes precedence over the environment. Pass `studiogitrepositories='[]'` to disable Git imports for that launch. The parameter also accepts the spelling `STUDIO_GIT_REPOSITORIES`.
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' studiogitrepositories='["https://git.example.org/team/docs.git"]'
+mini-a wikiman=true wikiroot=/data/wikis/team wikiaccess=rw studiogitrepositories='["https://git.example.org/team/docs.git"]'
+```
+
+In Studio, choose **Import → Add source → Git repository** for content or **Skills → Import skills → Git repository** for skills. Browse branches and tags, then browse the folders at that revision. You can also enter a ref and relative folder directly. Leave the folder blank to import from the repository root.
+
+WikiMan offers the same selection under **Ingestion & absorption → Ingest sources** and **Skills → Import skills**. Both interfaces resolve the selected tree to a commit. File paths in the import are relative to the selected folder.
+
+For automation, Studio's source creation API accepts `type: "repository"`, `repository`, `ref`, optional `folder` and optional expected `commit`. Administrators can POST `{ "repository": "…" }` to `/api/v1/wikis/<id>/git/refs`, then POST the repository and ref to `git/folders` to get the folder list and commit.
 Git must be installed. The server fetches one shallow revision into a temporary
 bare repository with redirects, prompts, global credentials and submodule
 checkout disabled. This uses Git's HTTPS transport and DNS settings separately
@@ -460,6 +468,49 @@ Studio copies up to 2,000 supported regular files, applies exclusions and
 records the commit SHA. A transfer has a two-minute deadline and the Studio
 batch limit applies to staged files. Discovery citations include the commit
 and relative path. A later branch update requires another snapshot.
+
+#### Save a selection and check for updates
+
+1. Choose a repository, branch or tag, and folder. Open **Save named selection**, enter a name and choose **Save selection**. In WikiMan choose **Save named selection** in the Git import menu. The name follows the ref on subsequent visits.
+2. Reopen **Git repository** and pick the name under **Saved selections** or **Repository or saved selection**. Studio and WikiMan share names for the same local wiki. The current repository allowlist applies each time.
+3. Choose **Check for updates** to compare the current commit with the last successful import of that repository, ref and folder. Content and skills have separate histories. The report lists added, modified and removed paths. A supporting file change also identifies its skill. For an existing Studio content source, use **Source library → Check for updates** to keep its source ID.
+4. Proceed with **Prepare revision** for content or **Preview import** for skills. In WikiMan choose **Use selection**. If the ref moves, check again. Content uses the usual preview and prune controls, and skills use their existing conflict choices.
+
+**Check all for updates** is available in both Git import pickers and in Studio’s **Source library**. The content picker compares documents and the skills picker compares skills and their supporting files. Each checks all saved names currently allowed for the wiki. Results show which selections changed, are up to date, have no previous import, or failed to load. A failed check leaves the other results available.
+
+In Studio expand any result to inspect the paths, then choose **Review** for the selection you want to import. Matching library sources keep their source IDs and exclusions. If several sources match, choose the destination by ID. In WikiMan choose a result, then **Back to results** to inspect another or **Use selection** to continue. Each re-import uses its own preview and confirmation for the reviewed commit.
+
+#### Review and re-import multiple changes
+
+For skills, set **Wiki destination folder** and **Skill layout** in the Git
+importer before saving the name. New imports default to **Preserve source
+hierarchy**, which keeps grouping folders relative to the selected Git folder.
+Choose **Flatten hierarchy** to omit those groups. **Check all for updates**
+uses each saved layout independently, including older flat selections.
+New skills and copies go under that destination. Existing skills update
+where they are. [Examples and folder filters](VIRTUAL-SKILLS.md#organize-imported-skills-by-folder)
+
+To run skill checks from a terminal or scheduler, see [Ingest skills and check for updates with oJobs](VIRTUAL-SKILLS.md#ingest-skills-and-check-for-updates-with-ojobs). The jobs use the same local wiki and Git import history as Studio and WikiMan.
+
+1. Choose **Check all for updates** in the content or skill importer. In Studio tick the changed names or use **Select all changed**, then choose **Review selected changes**. In WikiMan choose **Review selected changes** and enter comma-separated numbers or `*` for all changed selections.
+2. Review each pinned revision. For content, Studio asks before staging revisions in the source library and runs a preview for each. Check the destination folders and re-run any preview whose settings you edit. WikiMan asks for destination, layout and index policy per selection. For skills choose which additions to include and whether to skip, copy or replace conflicts.
+3. In Studio clear **Re-import** on any selection to leave it out, then choose **Re-import reviewed selections**. In WikiMan review the ready list. Confirm the batch to start sequential imports. Each result is reported separately. A failed or skipped import can be reviewed again without repeating successful imports. Cancelling after staging keeps the prepared Studio source revisions.
+
+**Ignore non-skill folders** limits Git skill browsing, checks and imports to folders with a recognized template (`SKILL.md`, `skill.md`, `SKILL.yaml`, `SKILL.yml` or `SKILL.json`). Collection folders containing those templates remain browsable. Supporting files below a template, including nested examples and scripts, still go through skill validation. Standalone files outside those folders are excluded. In WikiMan choose the filter before checking or browsing. For browser folder uploads, Studio skips unrelated files before uploading. For local checkouts use the same checkbox in Studio or **Local directory / checkout · skill folders only** in WikiMan.
+
+#### Manage saved selections
+
+To manage a name in Studio, choose it under **Saved selections** and open **Manage saved selection**. Edit the repository, ref or folder above and choose **Save selection changes**, or choose **Rename selection** or **Delete selection**. In WikiMan, choose the saved name and then **Edit selection**, **Rename selection** or **Delete selection**. Both interfaces ask for confirmation before deleting. Renaming keeps the same update history. Editing uses the history for the newly selected repository, ref and folder. Deleting a name keeps imported pages, skills and their history.
+
+Under `/api/v1/wikis/<id>/`, use `GET git/selections` to list names and `POST git/selections` with `{ "name": "Team docs", "selection": { "repository": "…", "ref": "refs/heads/main", "folder": "docs" } }` to save one. For update reports, send the selection to `POST git/updates` for content or wrap it in `{ "git": … }` for `POST skills/gitUpdates`. The report includes both commit IDs and the file and skill changes. A null previous commit indicates a first comparison.
+
+For an edit or rename, send `PUT git/selections` with `expected` set to the full saved entry from the list, the desired `name`, and the desired `selection`. To delete, send `DELETE git/selections` with the full `expected` entry and its name as `confirmation`. A stale entry or a name collision returns HTTP 409.
+
+For skill layouts, include `"destination":"skills/engineering","preserveHierarchy":true`
+inside `selection`. Pass the same values inside `git` for skill preview and apply.
+The defaults are `skills` and `false`. Content imports keep their own destination settings.
+
+The first check labels the current inventory when there is no recorded import. Studio can also compare an older retained content source whose current revision is marked ingested. For Git skills that already match the wiki, **Record matching revision** establishes a baseline after verification. Skipped new or changed skills stay pending. Checking alone never removes wiki pages or advances a baseline.
 
 Apply snapshots the destination first and uses a stable namespaced
 `ingestsourceid`. The engine retains conflicts, receipts, journals and incremental
@@ -704,6 +755,19 @@ For the installed skill picker, set `wikilocalskillroots` at Studio startup to a
 JSON array of dedicated directories. The default list is empty. See the
 [Studio and WikiMan guide](VIRTUAL-SKILLS.md#manage-skills-in-wiki-studio-and-wikiman)
 for the import review, duplicate handling, recovery and local formats.
+
+To [move skills between folders](VIRTUAL-SKILLS.md#move-skills-between-folders),
+select skills across pages or use **Select all matching → Move selected**.
+Choose an existing wiki folder or enter a new path. Administrators can also
+open **Update saved Git destinations** and check the selections that should
+use this folder for new skills and copies. Unchecked selections retain their
+current destinations. Editors can move skills in a writable local wiki.
+
+Click **Preview move** to review supporting files, references, saved Git
+changes and empty directories before **Apply move → Confirm**. Mini-A removes
+empty subfolders and the old skill folder if empty. The parent collection
+and folders containing files such as `index.md` stay in place. Re-imports
+update matching skills in place and preserve each saved hierarchy setting.
 
 ### Test a wiki in Mini-A Web
 
@@ -1073,12 +1137,21 @@ The Pages explorer works like a file manager:
 
 Select a folder in **Pages** to use **Move/rename folder** or **Delete folder**.
 These administrator actions support registered local writable filesystem wikis.
-The preview lists the source, destination, page/file/folder counts and surviving
-pages with incoming links. Every nested file, attachment and empty directory is
-included. Review the preview, and type the exact source path for deletion.
+Moving or renaming a folder containing a virtual `skill.md` opens the
+[skill move review](VIRTUAL-SKILLS.md#move-skills-between-folders). This also
+works for drag and drop and marked items. The skill and its declared resources
+move together. Unrelated files stay behind. Review the exact paths, updated
+references and empty directories, optionally update saved Git destinations,
+then choose **Apply move**. A rename keeps the skill name and ID.
 
-A move requires an existing destination parent and an unused destination name;
-folders are never merged or overwritten, and no redirect pages are created.
+Moving a parent collection and deleting any folder include all nested files,
+attachments and empty directories. The preview identifies affected skills and
+incoming links. Moves update nested skill metadata. A folder operation that
+would separate a resource from its skill is blocked. Select the whole skill folder.
+To delete, review the entire contents and type the exact source path.
+
+An ordinary folder move requires an existing destination parent and an unused destination name.
+Folders are never merged or overwritten, and no redirect pages are created.
 Moves rewrite internal links, incoming links, relative attachment references and
 ingestion ownership. Deletion preserves links in surviving Markdown so **Lint**
 can report them. Root paths, protected engine state, symlinks, mounts and

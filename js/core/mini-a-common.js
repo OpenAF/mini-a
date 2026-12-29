@@ -447,6 +447,21 @@ function __miniANormalizeChoiceIndex(value, maxExclusive) {
   return idx
 }
 
+// Template priority shared by local discovery, Git folder browsing and skill transfer.
+var __miniASkillTemplateNames = ["SKILL.yaml", "SKILL.yml", "SKILL.json", "SKILL.md", "skill.md"]
+
+// Saved selections and live imports use the same wiki-relative destination.
+function __miniASkillImportLayout(value) {
+  var destination = isDef(value.destination) ? value.destination : "skills"
+  var preserve = isDef(value.preserveHierarchy) ? value.preserveHierarchy : false
+  if (!isBoolean(preserve)) throw new Error("preserveHierarchy must be a boolean")
+  if (!isString(destination) || destination.length > 480 || /[\\%:\x00-\x1f\x7f?#]/.test(destination) ||
+      destination.split("/").some(part => !part.length || part !== part.trim() || /^[.@]|\.md$|^(?:__proto__|constructor)$/i.test(part))) {
+    throw new Error("Use a relative wiki destination folder such as skills/engineering")
+  }
+  return { destination: destination, preserveHierarchy: preserve }
+}
+
 /**
  * Resolves the canonical path to a SKILL.md template within a folder.
  * Returns the path string if found, or undefined if not found.
@@ -455,7 +470,7 @@ function __miniANormalizeChoiceIndex(value, maxExclusive) {
  * @param {string[]} [candidates] - Filenames to try (default: ["SKILL.md", "skill.md"]).
  */
 function __miniAResolveSkillTemplateFromFolder(folderPath, candidates) {
-  candidates = candidates || ["SKILL.yaml", "SKILL.yml", "SKILL.json", "SKILL.md", "skill.md"]
+  candidates = candidates || __miniASkillTemplateNames
   if (!isString(folderPath) || folderPath.trim().length === 0) return __
   for (var i = 0; i < candidates.length; i++) {
     try {

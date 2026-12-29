@@ -216,17 +216,132 @@ file or migration is needed. Check search readiness separately with **Try a task
    Edit the name or stable ID separately and review any affected dependencies.
    Deleting a skill retains its supporting pages.
 
-Mounts stay read-only. Existing skill pages keep their original locations.
+Mounts stay read-only. Re-imports update matching skills in their current locations.
 After a revision conflict, reload and merge the new content before saving.
 Stop other writers during structural changes and batch imports.
 
+### Move skills between folders
+
+Use the batch move for one or more skills when their supporting files should
+travel with them. The single-page rename command still changes only the page path.
+
+- **Wiki Studio** — Open **Skills**, filter or search, then check individual
+  skills or use **Select all matching** across pages. Choose **Move selected**,
+  then enter a wiki-relative destination or use **Choose folder**.
+  Administrators can open **Update saved Git destinations** and check the
+  selections to redirect. Click **Preview move** to review file paths, pages
+  with updated references, empty folders to remove and saved destinations.
+  Choose **Apply move → Confirm** or go back to keep the selection.
+- **WikiMan** — Choose **Skills → Move skills**. Search or leave the
+  query blank, choose a source folder or **All folders**, then enter numbers
+  separated by commas or `*`. Enter the destination. If saved Git selections
+  are available, choose **Yes** to update destinations, then enter selection
+  numbers or `*` for all listed selections. Choose **No** to leave them alone.
+  Review the changes and confirm once. Use `/back` at a text prompt to cancel.
+- **Pages** — In Studio choose **Move/rename folder**, **Rename / move…**
+  or **Move to…** on the folder containing the virtual `skill.md`. In WikiMan
+  use **Pages & structure → Move/rename folder** or mark folders in
+  **Browse & organize**. You can move ordinary items in the same selection.
+  A rename uses the exact destination path you enter. The skill name and ID
+  stay unchanged. Choose which saved Git selections should follow the new
+  parent folder. A move to the wiki root leaves saved destinations unchanged.
+- **oJobs** — [Preview and apply the same batch with WikiOps](#move-a-batch-with-wikiops).
+
+Selecting a **parent collection** moves its entire tree and updates nested
+skill references. **Delete folder** removes everything under the selected
+folder, including unrelated files. Review the affected skills, supporting
+files and incoming links before confirming. Deletion leaves incoming links
+for lint to report. These recursive operations keep saved Git destinations.
+Mini-A blocks folder operations that would split a skill from its declared
+resources. Select the whole skill folder instead.
+
+For example, moving `skills/engineering/prototype/skill.md` to `teams/platform`
+creates `teams/platform/prototype/skill.md`. Its `LOGIC.md` and nested supporting
+pages follow it. The destination is a parent folder. Mini-A derives each child
+folder from the skill name, lowercasing it and replacing runs of characters
+outside `a-z`, digits, `_` and `-` with a hyphen. The skill name and ID stay the
+same. Mini-A removes empty directories inside the old skill folder, then
+removes the skill folder itself if empty. For a move from `A/my-skill` to
+`B/my-skill`, the collection `A` stays in place. A remaining `index.md`,
+hidden file, nested skill or unrelated page keeps its containing directories.
+
+The move updates `skill_files`, local wiki and Markdown links, explicit
+`wiki:` and `$wiki:` references, and path-based prerequisites and relationships
+such as `supersedes`. Check code examples, external callers, other wikis and
+revision-pinned guides separately. Re-review guides that use moved paths.
+
+By default, the move leaves all saved Git destinations unchanged. Choose
+selections explicitly to use the new parent for **new skills and copies**.
+This applies to the whole saved selection, even if you moved just one skill.
+The repository, ref, source folder, hierarchy setting and update history stay
+the same. Matching skills update at their current paths during individual
+and batch re-imports, including skills you left behind.
+
+Use a writable local primary wiki. Resolve existing targets, duplicate names,
+shared or missing resources and source-managed pages before retrying. Deselect
+skills already in the destination. The move takes a verified snapshot and
+refreshes the wiki indexes once. If interrupted after writes begin, stop other
+users and use **Pages & structure → Restore pending folder snapshot** with
+the reported recovery ID. Recovery restores the entire wiki, including its
+saved Git selections, to its pre-move state.
+
 ### Import and export local skills
 
-In Studio choose **Import skills** and select browser files, a folder, a ZIP
-or installed skills on the server. In WikiMan enter a local file, directory or
-ZIP path, or select entries from approved directories. Enter `*` in WikiMan to select all new skills. Use a folder or archive
-to preserve relative paths. Each skill directory uses Mini-A's normal template
+For the command line, see [Ingest skills and check for updates with oJobs](#ingest-skills-and-check-for-updates-with-ojobs).
+
+Open **Import skills** in Studio or WikiMan. Both support installed skills and the following checkout sources.
+
+- **Git repository** reads committed content. Set `STUDIO_GIT_REPOSITORIES` or pass `studiogitrepositories` as a JSON array of exact HTTPS URLs when launching either interface. The parameter overrides the environment. Select the repository, branch or tag, then the folder containing one skill or a collection. The repository root is also available. Studio accepts a typed ref or commit and folder. If the branch changes after preview, preview again.
+- **Local directory / checkout** reads the working files, including uncommitted changes. In Studio, configure e.g. `studiosourcedirs='[{"id":"team","path":"/data/team-checkout"}]'`, select **team**, and optionally enter a relative folder such as `skills/review`. WikiMan prompts for the directory itself and applies `fileallow`. This method works without Git.
+
+Studio also accepts browser files, folders and ZIP uploads. WikiMan accepts local files and ZIPs. Enter `*` in WikiMan to select all new skills. Each skill directory uses Mini-A's normal template
 precedence (`SKILL.yaml`, `SKILL.yml`, `SKILL.json`, `SKILL.md`, `skill.md`).
+
+For a mixed repository, checkout or Studio folder upload, enable **Ignore non-skill folders** to import only directories containing a recognized skill template and their resources. In WikiMan choose **Local directory / checkout · skill folders only** for a local folder. Leave filtering off to include standalone skills.
+
+After **Check all for updates**, choose multiple changed names and **Review selected changes**. WikiMan accepts comma-separated numbers or `*`. Review each skill and its supporting-file changes, then confirm the batch once. [Batch review and re-import](WIKI-STUDIO.md#review-and-re-import-multiple-changes)
+
+#### Organize imported skills by folder
+
+The **source folder** selects what to read. The **wiki destination folder**
+is a relative path in the writable wiki, such as `skills/engineering`. You
+can use a new path. Omit leading and trailing slashes.
+
+| Selected source contains | Destination | Layout | New skill page |
+| --- | --- | --- | --- |
+| `engineering/prototype/SKILL.md` | `skills` | Flatten hierarchy | `skills/prototype/skill.md` |
+| `engineering/prototype/SKILL.md` | `skills` | Preserve source hierarchy (Studio and WikiMan default) | `skills/engineering/prototype/skill.md` |
+| `prototype/SKILL.md` | `skills/engineering` | Either | `skills/engineering/prototype/skill.md` |
+
+New imports in Studio and WikiMan default to **Preserve source hierarchy**.
+Saved Git selections keep their existing layout, including older flat selections.
+Preserve keeps the grouping folders **below** the selected source. The last
+directory uses the skill's portable name. Supporting files such as `LOGIC.md`
+and `agents/openai.yaml` stay with their skill in both layouts. For a ZIP,
+the archive root is the source. A browser folder upload starts inside the
+chosen folder.
+
+- **Studio** — Set **Wiki destination folder** by typing a path or choosing
+  a folder. Select **Skill layout** before previewing. For Git, save the
+  selection or use **Manage saved selection → Save selection changes**.
+- **WikiMan** — For Git choose **Set skill destination**, then save a named
+  selection or accept the prompt to remember changes to a saved name.
+  Other sources prompt for the destination and layout before preview.
+- **Batch updates** — Each saved selection supplies its own settings for new
+  skills and copies. Existing matches by name or ID update at their current
+  paths. Changing the destination does not move pages or reset Git history.
+  If two names point to the same Git source with different layouts, choose
+  one of them per batch.
+  Review the proposed paths before applying. Folders share a single library,
+  so duplicate identities still require conflict review.
+
+In Studio select **Skill folder** to narrow browsing, validation and
+**Select all matching** to that folder and its descendants. In WikiMan use
+**Browse and search → Filter by folder**, or choose a folder when validating
+or exporting. Choose **All folders** to clear the filter. A full reference
+such as `$wiki:skills/engineering/prototype/skill.md` works from any folder.
+
+Choose **Save named selection** to reuse a Git repository, ref and folder in either interface for the same local wiki. To edit, rename or delete a saved name, open **Manage saved selection** in Studio or choose the name in WikiMan. **Check all for updates** compares all saved selections for this wiki and lets you pick a result for review. **Check for updates** lists changed files and affected skill names since the last successful skill import. After reviewing the list, open the import preview for page and resource diffs. **Record matching revision** is available when every skill already matches. See [saved selections and update checks](WIKI-STUDIO.md#save-a-selection-and-check-for-updates).
 
 Review the proposed pages and resource changes. Identical skills are skipped.
 For a changed skill, inspect the diff and choose **Skip**, **Replace** or
@@ -275,11 +390,289 @@ ojob utils/wikiOps.yaml wikiroot=/data/wikis/main operation=skills.try \
 
 Studio exposes `/api/v1/wikis/{id}/skills/{action}`. Read actions include
 `summary`, `list`, `inspect`, `validate` and `installed`. Use POST for `try`,
-`preview`, `save`, `move`, `delete`, `importPreview`, `importApply` and `export`.
+`preview`, `save`, `move`, `movePreview`, `moveBatch`, `delete`, `gitUpdates`,
+`importPreview`, `importApply` and `export`.
 The corresponding WikiOps IDs start with `skills.`. Mutations require write
 access and WikiOps confirmation. A save uses the inspected `expectedRevision`
 or null for a new page. Batch apply carries the preview revision and one
 choice per skill. Avoid putting private instructions on a shell command line.
+
+### Ingest skills and check for updates with oJobs
+
+Run these Bash examples from the Mini-A package directory. Set
+`wiki=/data/wikis/main` to your own local wiki path and keep it the same
+for every step. Skill imports use
+`skills.importPreview` and `skills.importApply` so that templates, supporting
+files and update history stay together. Reserve `ingest.run` for wiki content.
+These operations need no model or running Studio server.
+
+#### Preview and import a local collection
+
+```bash
+wiki=/data/wikis/main
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.importPreview \
+  params='{"checkout":"/data/team-checkout","ignoreNonSkills":true}'
+```
+
+Read `items` in order, including each destination, status and available diff. Copy the
+top-level `revision` from this preview. For example, if the preview contains
+two new skills and you want only the first one, run
+
+```bash
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.importApply \
+  wikiaccess=rw confirm=true \
+  params='{"checkout":"/data/team-checkout","ignoreNonSkills":true,"revision":"PASTE_PREVIEW_REVISION","choices":["add","skip"]}'
+```
+
+Supply one choice per item, in preview order. Keep the source and filter
+unchanged. If `unsupported` lists files, review them and fix the source or
+explicitly add `"skipUnsupported":true` to the apply request to exclude them.
+
+| Preview status | Choices |
+| --- | --- |
+| `new` | `add` or `skip` |
+| `changed` | `replace`, `copy` to the suggested name, or `skip` |
+| `protected` | `copy` or `skip` |
+| `identical` | `skip` |
+
+`checkout` reads working files, including uncommitted edits. Repeat its preview
+to check local changes. For Git update history, start with a `git` source.
+
+#### Choose a destination and browse with WikiOps
+
+Pass `destination` and `"preserveHierarchy":true` in both preview and apply
+to match the interactive default. Existing oJobs that omit the setting
+and have no saved layout continue to flatten the hierarchy. A
+changed layout requires a fresh preview. Filter `skills.list` or
+`skills.validate` with `folder`. The response lists available `folders`.
+
+```bash
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.importPreview \
+  params='{"checkout":"/data/team-checkout/skills","destination":"teams/platform","preserveHierarchy":true,"ignoreNonSkills":true}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.list \
+  params='{"folder":"skills/engineering","query":"prototype"}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.validate \
+  params='{"folder":"skills/engineering"}'
+```
+
+For Git, save the layout **inside** `git` to reuse it across WikiOps, Studio
+and WikiMan. This example reads `skills/engineering` from the repository and
+places new skills under the same path in the wiki.
+
+```bash
+export STUDIO_GIT_REPOSITORIES='["https://github.com/mattpocock/skills.git"]'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.saveGitSelection \
+  wikiaccess=rw confirm=true \
+  params='{"name":"Engineering","git":{"repository":"https://github.com/mattpocock/skills.git","ref":"refs/heads/main","folder":"skills/engineering","destination":"skills/engineering","preserveHierarchy":true}}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.gitSelections
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.gitUpdates \
+  params='{"selectionName":"Engineering","ignoreNonSkills":true}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.importPreview \
+  params='{"selectionName":"Engineering","ignoreNonSkills":true,"commit":"CHECKED_COMMIT"}'
+```
+
+Replace `CHECKED_COMMIT` with the full reported commit. For
+`skills.importApply`, keep the same parameters, add `revision` and `choices`,
+and pass `wikiaccess=rw confirm=true`. To edit a saved selection with
+`skills.saveGitSelection`, include its entire current entry as `expected`
+along with the desired `name` and `git` object. A stale edit is rejected.
+
+#### Move a batch with WikiOps
+
+Use `skills.list` to obtain the exact page paths and `skills.gitSelections`
+to look up saved names in the configured repository allowlist. This example
+updates the **Engineering** selection created above. Pass multiple names in
+`updateGitDestinations` to change them together, or omit the field from both
+commands to move just the skills. Previewing makes no changes.
+
+```bash
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.movePreview \
+  params='{"paths":["skills/engineering/prototype/skill.md","skills/engineering/diagnosing-bugs/skill.md"],"destination":"teams/platform","updateGitDestinations":["Engineering"]}'
+```
+
+Check `entries` for every source and destination, `incomingLinks` for other
+pages pointing at them and `updatedPages` for rewritten content. Check
+`removedFolders` and the old and new destinations in `gitDestinations`.
+Copy the returned `revision` into `expectedRevision` in the following command.
+
+```bash
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.moveBatch \
+  wikiaccess=rw confirm=true \
+  params='{"paths":["skills/engineering/prototype/skill.md","skills/engineering/diagnosing-bugs/skill.md"],"destination":"teams/platform","updateGitDestinations":["Engineering"],"expectedRevision":"REVIEWED_REVISION"}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.gitSelections
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.validate \
+  params='{"folder":"teams/platform"}'
+```
+
+You can also use the Pages operations to rename a skill folder. Here `to`
+is the complete new path. The selected Git destination becomes `teams/platform`.
+Use the revision from this specific preview.
+
+```bash
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=wiki.folderPreview \
+  params='{"from":"skills/engineering/prototype","to":"teams/platform/design","updateGitDestinations":["Engineering"]}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=wiki.folderMove \
+  wikiaccess=rw confirm=true \
+  params='{"from":"skills/engineering/prototype","to":"teams/platform/design","updateGitDestinations":["Engineering"],"expectedRevision":"REVIEWED_REVISION"}'
+```
+
+For several folders use `wiki.selectionPreview` and `wiki.selectionMove` with
+`"items":["skills/engineering/prototype","skills/engineering/diagnosing-bugs"]`
+and `"to":"teams/platform"` for an existing destination parent. Review
+`affectedSkills` for recursive moves and deletions. To preview a folder
+deletion omit `to` and `updateGitDestinations`.
+
+If the selected skills, saved Git settings, destination or wiki content
+change, run the preview again.
+For an interrupted move with a pending snapshot, the oJob equivalent of
+WikiMan recovery is `operation=wiki.folderRestore` with
+`params='{"id":"RECOVERY_ID"}'`, `wikiaccess=rw` and `confirm=true`.
+
+#### Check Git selections in batch
+
+Install Git on the oJob host. Allow the exact trusted HTTPS URLs used by the
+selections. Set the environment variable below or pass
+`studiogitrepositories='["https://git.example.org/team/skills.git"]'` to
+`ojob`. The parameter takes precedence. For a single check, run
+
+```bash
+export STUDIO_GIT_REPOSITORIES='["https://git.example.org/team/skills.git"]'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.gitUpdates \
+  params='{"git":{"repository":"https://git.example.org/team/skills.git","ref":"refs/heads/main","folder":"skills"},"ignoreNonSkills":true}'
+```
+
+WikiOps checks one repository, ref and folder per call. For the equivalent
+of **Check all for updates**, use the following loop with Bash and `jq`.
+Keep the JSON files in a private working directory outside the wiki. Start
+with a snapshot of the [saved selections](WIKI-STUDIO.md#save-a-selection-and-check-for-updates)
+from Studio or WikiMan. If you have no saved selections, create the temporary
+directory and use the sample JSON below instead of the `jq` command.
+
+```bash
+batch_dir=$(mktemp -d)
+echo "$batch_dir"
+jq '[.[] | {name, selectionName: .name, ignoreNonSkills: true}]' \
+  "$wiki/.mini-a-wiki-git/selections.json" > "$batch_dir/sources.json"
+```
+
+The generated list resolves each `selectionName` at execution time, including
+its saved destination and layout. The job must allow each repository.
+Alternatively, supply explicit sources in `$batch_dir/sources.json` as below.
+Use `refs/tags/v1` for a tag
+and an empty `folder` for the repository root. Set `ignoreNonSkills` to
+`false` to include standalone skills.
+
+```json
+[
+  {
+    "name": "Reviews",
+    "git": {"repository":"https://git.example.org/team/skills.git","ref":"refs/heads/main","folder":"skills","destination":"skills/reviews","preserveHierarchy":true},
+    "ignoreNonSkills": true
+  },
+  {
+    "name": "Operations",
+    "git": {"repository":"https://git.example.org/team/skills.git","ref":"refs/heads/main","folder":"ops"},
+    "ignoreNonSkills": true
+  }
+]
+```
+
+Define the helper once in the same shell. It labels each result, continues
+after a failed selection and returns a nonzero status if any call fails.
+
+```bash
+run_skill_batch() (
+  set -o pipefail
+  operation=$1
+  requests=$2
+  shift 2
+  jq -ce '.[]' "$requests" | (
+    failed=0
+    while IFS= read -r entry; do
+      jq -r '"=== " + .name + " ==="' <<< "$entry" || exit 1
+      params=$(jq -c 'del(.name)' <<< "$entry") || exit 1
+      ojob utils/wikiOps.yaml wikiroot="$wiki" operation="$operation" \
+        params="$params" "$@" </dev/null || failed=1
+    done
+    exit "$failed"
+  )
+)
+
+run_skill_batch skills.gitUpdates "$batch_dir/sources.json"
+```
+
+For recurring reports, schedule the check with the same wiki and allowlist.
+Refresh the snapshot to pick up saved selection edits. Checks leave the
+import history unchanged. A successful check can still report changes.
+
+- A null `previous` means there is no recorded skill import for this selection.
+- Read `files` and `skills` for additions, modifications and removals. A change
+  to a supporting file also identifies the affected skill.
+- Empty lists with a baseline mean no relevant changes, even if the branch
+  moved. An `ignored` result has no matching skill folders or pending removals.
+- Investigate any `warning` before selecting that source for import.
+
+#### Review and re-import selected Git revisions
+
+1. Copy the desired entries from `sources.json` into `review.json` in the
+   same directory. Keep the enclosing array. For saved names, add the checked
+   commit beside `selectionName`, for example
+   `{"name":"Engineering","selectionName":"Engineering","ignoreNonSkills":true,"commit":"CHECKED_COMMIT"}`.
+   For explicit sources add the full checked commit inside `git`. Include first
+   imports you want to make. Keep one entry per repository, ref and folder.
+2. Preview the selected entries together.
+
+```bash
+run_skill_batch skills.importPreview "$batch_dir/review.json"
+```
+
+3. Review the diffs. Copy only approved entries into `approved.json`. Add
+   the **preview revision** and **choices** beside `selectionName` or `git` on each entry.
+   The Git commit identifies the source tree. The preview revision also
+   checks the destination pages. For example, after reviewing one changed
+   skill and one new skill in separate selections, the file could contain
+
+```json
+[
+  {
+    "name": "Reviews",
+    "git": {
+      "repository": "https://git.example.org/team/skills.git",
+      "ref": "refs/heads/main", "folder": "skills", "commit": "CHECKED_COMMIT_A",
+      "destination": "skills/reviews", "preserveHierarchy": true
+    },
+    "ignoreNonSkills": true,
+    "revision": "PREVIEW_REVISION_A",
+    "choices": ["replace"]
+  },
+  {
+    "name": "Operations",
+    "git": {
+      "repository": "https://git.example.org/team/skills.git",
+      "ref": "refs/heads/main", "folder": "ops", "commit": "CHECKED_COMMIT_B"
+    },
+    "ignoreNonSkills": true,
+    "revision": "PREVIEW_REVISION_B",
+    "choices": ["add"]
+  }
+]
+```
+
+4. Replace the placeholders, confirm the approved batch, then check the
+   original unpinned sources again and validate the library.
+
+```bash
+run_skill_batch skills.importApply "$batch_dir/approved.json" wikiaccess=rw confirm=true
+run_skill_batch skills.gitUpdates "$batch_dir/sources.json"
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=skills.validate
+```
+
+Each apply commits independently. Review `written`, any `gitTrackingWarning`
+and the validation report's `issues` count.
+If a ref or destination changed, check and preview the affected selection
+again before retrying it. Skipped changes stay pending. When all skills
+already match, applying all `skip` choices records the matching Git revision.
+Upstream removals do not automatically delete wiki pages.
 
 ## Relationships
 

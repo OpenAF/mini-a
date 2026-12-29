@@ -17,6 +17,24 @@ function execute(action, params, reject) {
 
 try {
   check(execute("summary").kind === "Empty wiki", "empty")
+  // WikiOps saves the same selections as Studio and enforces the same edit guard.
+  var repository = "https://git.example.test/team.git"
+  runner.args.studiogitrepositories = [repository]
+  var git = { repository: repository, ref: "main", folder: "collection", destination: "teams/ops", preserveHierarchy: true }
+  var save = { name: "Team", git: git }
+  check(runner.execute(runner.spec("skills.saveGitSelection", save)).ok === false, "save needs confirmation")
+  execute("saveGitSelection", save)
+  var saved = execute("gitSelections").items[0]
+  check(saved.destination === git.destination && saved.preserveHierarchy, "remember layout")
+  var flat = Object.assign({}, git, { destination: "teams/other", preserveHierarchy: false })
+  execute("saveGitSelection", { expected: saved, name: "Team", git: flat })
+  execute("saveGitSelection", { expected: saved, name: "Team", git: git }, true)
+  check(execute("gitSelections").items[0].destination === flat.destination, "stale edit kept new destination")
+  execute("importPreview", { selectionName: "Missing" }, true)
+  execute("saveGitSelection", { name: "Invalid", git: Object.assign({}, git, { destination: "../outside" }) }, true)
+  runner.args.studiogitrepositories = []
+  check(!execute("gitSelections").items.length, "saved names respect current allowlist")
+  execute("gitUpdates", { selectionName: "Team" }, true)
   var p = { path: "skills/change/skill.md", expectedRevision: null, yaml: "# Keep me\nversion: 1", body: "# Procedure\nReview {{args}}", fields: { name: "change", description: "Review changes", tags: ["code"] } }
   execute("save", p)
   execute("save", p, true)

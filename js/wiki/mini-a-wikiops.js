@@ -21,6 +21,10 @@ MiniAWikiOps.settings = function(args) {
   Object.keys(args).forEach(function(k) {
     if (/^(wiki|dream|ingest|absorb)/.test(k) || ["fileallow", "usewiki", "usewikigraph", "s3artifactbundle", "model", "modellc", "modeldec", "pricing", "policy", "policyfile", "_inheritedPolicies", "usedecide", "secpass", "libs", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches", "editor", "mcp", "plugins", "pluginsroot", "pluginsroots", "homedir", "agentDir"].indexOf(k) >= 0) out[k] = args[k]
   })
+  // Keep the operator's Git allowlist separate from the import request.
+  var repositories = isDef(args.studiogitrepositories) ? args.studiogitrepositories :
+    isDef(args.STUDIO_GIT_REPOSITORIES) ? args.STUDIO_GIT_REPOSITORIES : args.studio_git_repositories
+  if (isDef(repositories)) out.studiogitrepositories = repositories
   delete out.wikiman
   delete out.wikimanager
   out.usewiki = true
@@ -96,6 +100,8 @@ MiniAWikiOps.catalog = (function() {
   MiniASkillLibrary.reads.concat(MiniASkillLibrary.writes).forEach(function(action) {
     add("skills." + action, "Skills", "Skills · " + action, MiniASkillLibrary.writes.includes(action))
   })
+  add("skills.gitSelections", "Skills", "List saved Git selections", false)
+  add("skills.saveGitSelection", "Skills", "Save a Git selection", true)
   add("wiki.context", "Inspect", "Context and statistics", false)
   add("wiki.indexstats", "Inspect", "On-disk index statistics", false, [], { top: 10 })
   add("wiki.list", "Inspect", "List pages", false, [path], { limit: 100, offset: 0, withMeta: true })
@@ -519,6 +525,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       var ingest = new MiniAIngest(a, this.log)
       if (family && !a.wikitarget) ingest.family = family
       ingest._officeCancelled = self.isCancelled
+      ingest._gitSnapshot = self.ingestGitSnapshot
       ingest._remoteConnectionOptions = self.ingestRemoteConnectionOptions
       // A V2 manager references its engine and cannot be deep-merged into Dream args.
       // Preview/recovery borrow only the reader; resolve configuration independently.
@@ -539,7 +546,26 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       wm._config.family = family
       if (wm._graph && group === "graph" && wm._access === "rw") wm._graph._cfg.family = family
     }
-    if (group === "skills") return MiniASkillLibrary.run(wm, action, p, a)
+    if (group === "skills") {
+      // Resolve names through the same local registry and repository allowlist used by WikiMan.
+      if (action === "gitSelections" || action === "saveGitSelection" || isDef(p.selectionName)) {
+        if (wm._backendType !== "fs" || wm._catalog || wm._archiveRoot || a.wikitarget) throw new Error("Choose a local primary wiki")
+        loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
+        var root = new MiniAFileAccess(a.fileallow).assert(wm._backend.root)
+        if (action === "gitSelections") return { items: WikiStudio.gitSelections(root, a) }
+        if (action === "saveGitSelection") {
+          if (!isMap(p.git)) throw new Error("Provide name and git selection")
+          var entry = Object.assign({}, p.git, { name: p.name })
+          return { items: WikiStudio.changeGitSelection(root, p.expected, entry, a) }
+        }
+        if (!["gitUpdates", "importPreview", "importApply"].includes(action) || isDef(p.git)) throw new Error("Choose one Git source")
+        var saved = WikiStudio.gitSelections(root, a).find(item => item.name === p.selectionName)
+        if (!saved) throw new Error("Unknown or unavailable Git selection")
+        p.git = WikiStudio.gitSelectionValues(saved, a)
+        if (isDef(p.commit)) p.git.commit = p.commit
+      }
+      return MiniASkillLibrary.run(wm, action, p, a)
+    }
     if (group === "ontology") return wm.ontology(action, p)
     if (id === "wiki.answer") return wm.answer(p.question, p)
     if (group === "graph") {
@@ -622,12 +648,18 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
         ? reviewed[p.contentfile] : io.readFileString(new MiniAFileAccess(this.args.fileallow).assert(p.contentfile))
       return wm.write(p.path, content)
     }
-    if (action === "folderPreview") return wm.previewFolder(p.from, p.to || null)
-    if (action === "folderMove") return wm.moveFolder(p.from, p.to, p)
+    // Only the launcher's repository allowlist can authorize saved destination changes.
+    if (["folderPreview", "folderMove", "selectionPreview", "selectionMove"].includes(action)) {
+      var moveOptions = { expectedRevision: p.expectedRevision, updateGitDestinations: p.updateGitDestinations, gitConfig: a }
+      if (action === "folderPreview") return wm.previewFolder(p.from, p.to || null, moveOptions)
+      if (action === "folderMove") return wm.moveFolder(p.from, p.to, moveOptions)
+      var destination = String(p.to || "")
+      var selected = MiniAWikiOps.items(p.items)
+      if (action === "selectionPreview") return wm.previewSelection(selected, toBoolean(p["delete"]) === true ? null : destination, moveOptions)
+      return wm.moveSelection(selected, destination, moveOptions)
+    }
     if (action === "folderDelete") return wm.deleteFolder(p.from, p)
     if (action === "folderCreate") return wm.createFolder(p.path)
-    if (action === "selectionPreview") return wm.previewSelection(MiniAWikiOps.items(p.items), toBoolean(p["delete"]) === true ? null : String(p.to || ""))
-    if (action === "selectionMove") return wm.moveSelection(MiniAWikiOps.items(p.items), String(p.to || ""), p)
     if (action === "selectionDelete") return wm.deleteSelection(MiniAWikiOps.items(p.items), p)
     if (action === "folderRestore") return wm.restoreFolder(p.id)
     if (action === "move") return wm.move(p.from, p.to, p)

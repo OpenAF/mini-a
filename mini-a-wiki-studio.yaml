@@ -32,6 +32,10 @@ help:
     desc     : "JSON or SLON array of existing dedicated parent directories allowed to contain wiki roots (default: []). Use canonical paths outside Studio home. System and hidden directories are rejected."
     example  : '["/data/wikis"]'
     mandatory: false
+  - name     : studiogitrepositories
+    desc     : "JSON array of trusted HTTPS Git repositories. Overrides STUDIO_GIT_REPOSITORIES, including [] to disable Git imports."
+    example  : '["https://git.example.org/team/docs.git"]'
+    mandatory: false
   - name     : studiosourcedirs
     desc     : 'JSON or SLON array of allowlisted local source directories for directory/Git checkout intake, each with id and path (default: []; maximum 50). Use existing dedicated visible directories outside Studio home.'
     example  : '[{"id":"docs","path":"/data/sources/docs"}]'

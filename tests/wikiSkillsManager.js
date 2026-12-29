@@ -43,18 +43,31 @@ try {
   manager.skillImport()
   check(manager.skillRequest("summary").count === 0, "Cancelled source picker")
 
+  // Accept the first layout for a fresh import and for an explicitly flat selection.
+  answers = ["skills", 0]
+  check(manager.skillDestination().preserveHierarchy, "Preserve by default")
+  answers = ["skills", 0]
+  check(!manager.skillDestination({ preserveHierarchy: false }).preserveHierarchy, "Keep saved flat layout")
+
   // Select all installed and all new skills, then decline or accept a single confirmation.
-  answers = [1, "*", "*", 0]
+  answers = [1, "*", "team/engineering", 0, "*", 0]
   manager.skillImport()
   check(manager.skillRequest("summary").count === 0, "Cancelled import")
-  answers = [1, "*", "*", 1]
+  answers = [1, "*", "team/engineering", 0, "*", 1]
   manager.skillImport()
   check(manager.skillRequest("summary").count === 2, "Batch import")
-  answers = [1, "*"]
+  answers = [1, "*", "team/engineering", 0]
   manager.skillImport()
   check(manager.skillRequest("summary").count === 2, "Identical import")
   manager.ui.choose = nextAnswer
-  answers = ["", "*", 0, output]
+  answers = ["", 0, "*", "teams/review", 0]
+  manager.skillMove()
+  check(manager.skillRequest("list", { folder: "team/engineering" }).total === 2, "Cancelled move")
+  answers = ["", 0, "1,2", "teams/review", 1]
+  manager.skillMove()
+  check(manager.skillRequest("list", { folder: "teams/review" }).total === 2, "Batch move")
+  check(io.fileExists(root + "/teams/review/one/demo.sh.md"), "Moved supporting page")
+  answers = ["", 0, "*", 0, output]
   manager.skillExport()
   var review = manager.skillRequest("importPreview", { source: output })
   check(review.items.length === 2 && review.items.every(item => item.status === "identical"), "Batch export")
@@ -74,6 +87,18 @@ try {
   answers = [0, "devices", "skills/three/skill.md", 0, 0, 1, "review", "Reviewer", 1]
   manager.skillGuides()
   check(manager.skillRequest("guides").items[0].status === "approved", "Reviewed guide")
+
+  // The Pages folder operation must use the same reviewed changes as the Skills menu.
+  var repo = "https://git.example.test/team/docs.git"
+  manager.args.studiogitrepositories = [repo]
+  manager.skillRequest("saveGitSelection", { name: "Team", git: { repository: repo, ref: "main", folder: "src" } }, true)
+  answers = ["teams/review/one", "teams/release/one", 1, "1", 0]
+  manager.runOperation("wiki.folderMove", false)
+  check(io.fileExists(root + "/teams/review/one/skill.md") && !manager.skillRequest("gitSelections").items[0].destination, "Cancel Pages move")
+  answers = ["teams/review/one", "teams/release/one", 1, "1", 1]
+  manager.runOperation("wiki.folderMove", false)
+  check(!io.fileExists(root + "/teams/review/one") && io.fileExists(root + "/teams/release/one/demo.sh.md"), "Pages skill move")
+  check(manager.skillRequest("gitSelections").items[0].destination === "teams/release", "Pages Git destination")
   print("PASS WikiMan skill selection, cancellation, round trip and guided creation")
 } finally {
   io.rm(home)

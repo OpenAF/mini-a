@@ -19,6 +19,11 @@
   function rejects(fn, code) { var error; try { fn() } catch(e) { error = e.code } assert(error, code, "Expected rejection: " + code) }
   // An optional Git setting must not prevent administrators from signing in.
   exports.testGitRepositoryConfiguration = function() { fixture(function(server) {
+    var url = "https://git.example.test/team/docs.git"
+    assert(WikiStudio.gitRepositories({ studiogitrepositories: [url] }), [url], "Parsed launch array")
+    assert(WikiStudio.gitRepositories({ studiogitrepositories: "[" + url + "," + url + "/extra]" }), [url, url + "/extra"], "Console launch array")
+    assert(WikiStudio.gitRepositories({ studiogitrepositories: "[]" }), [], "Empty override")
+    rejects(function() { WikiStudio.gitRepositories({ studiogitrepositories: "[" + url + ",file:///tmp/x]" }) }, "invalid_repository")
     var original = WikiStudio.gitRepositories
     var configured
     WikiStudio.gitRepositories = function() {
@@ -400,7 +405,7 @@
     var disabled = s.wikiRoute({ method: "GET", query: { q: "kafka", mode: "graph" } }, s.registry.get("alpha"), ["search"], "admin")
     assert(disabled.coverage.graph.warning.indexOf("disabled") >= 0, true, "Disabled graph is explained")
   }) }
-  exports.testAuth = function() { fixture(function(s) {
+  exports.testAuth = function() { fixture(function(s, t) {
     rejects(function() { s.auth({ host: "127.0.0.1:18891" }, "GET") }, "unauthorized")
     var h = { host: "127.0.0.1:18891", authorization: "Bearer " + s.config.token }
     assert(s.auth(h, "GET"), "admin", "Bearer auth")
@@ -408,6 +413,13 @@
     rejects(function() { s.auth(merge(h, { host: "evil.invalid" }), "GET") }, "invalid_host")
     rejects(function() { WikiStudio.authorize("viewer", "editor") }, "forbidden")
     rejects(function() { WikiStudio.authorize("admin", "editor", {access:"ro"}) }, "read_only")
+    // Editors can move pages, but only administrators can manage saved Git selections.
+    var w = add(s, t)
+    ;["movePreview", "moveBatch"].forEach(function(action) {
+      rejects(function() {
+        s.wikiRoute({ method: "POST", body: { updateGitDestinations: ["Engineering"] } }, w, ["skills", action], "editor")
+      }, "forbidden")
+    })
   }) }
   // Exercise startup with the Docker volume path on hosts with and without /data.
   exports.testAllowrootConfig = function() {

@@ -108,6 +108,9 @@ var wikiStudioConfig = function(args, base) {
     400, "invalid_config", "studiomaxstagebytes must be a positive safe integer")
   var c = { wikilocalskillroots: args.wikilocalskillroots, maxSourceBytes: maxSourceBytes, maxOfficeSourceBytes: maxOfficeSourceBytes, maxBatchBytes: maxBatchBytes, maxStageBytes: maxStageBytes, home: home, roots: roots, host: listener.host, origin: listener.origin, port: listener.port, token: listener.token, openBrowser: !(args.openbrowser === false || String(args.openbrowser) === "false"), graphNonce: WikiStudio.id(), maxPageBytes: 1048576, maxBodyBytes: 2097152, workers: 2, base: __miniAPath(".", base) }
 
+  // Only launch settings may override the environment's repository list.
+  c.studiogitrepositories = isDef(args.studiogitrepositories) ? args.studiogitrepositories :
+    isDef(args.STUDIO_GIT_REPOSITORIES) ? args.STUDIO_GIT_REPOSITORIES : args.studio_git_repositories
   c.browseUri = browseUri
 
   // Apply the same snapshot quota to the listener and every worker.

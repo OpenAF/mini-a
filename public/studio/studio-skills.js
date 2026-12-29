@@ -1,3 +1,133 @@
+// Share selection controls and the exact review with the Pages folder workflows.
+function studioSkillMoveGit(git, picks, action, active, invalidate) {
+  if (studioSession.role === "admin") {
+    action(git, "Update saved Git destinations", async function() {
+      var saved = await StudioApi.request(wikiPath("git/selections"))
+      if (!active() || !git.isConnected) return
+      git.replaceChildren()
+      if (!saved.items.length) {
+        el("p", "No saved Git selections are available for this wiki.", git)
+        return
+      }
+      el("h4", "Update saved Git destinations", git)
+      el("p", "Choose which selections should use the new folder for future skills and copies. Leave all unchecked to keep current destinations.", git)
+      saved.items.forEach(function(item) {
+        var option = check(git, item.name + " · " + (item.destination || "skills"))
+        el("small", item.repository + " · " + item.ref + " · " + (item.folder || "/") +
+          (item.preserveHierarchy ? " · Preserve source hierarchy" : ""), git)
+        option.onchange = function() {
+          if (option.checked) picks.add(item.name)
+          else picks.delete(item.name)
+          invalidate()
+        }
+      })
+    }, "", "folder")
+  }
+}
+
+// List every actual write, including the skill resources and any other marked items.
+function studioSkillMovePreview(output, preview) {
+  el("h4", studioCount(preview.skills, "skill") + " · " + studioCount(preview.resources, "supporting file"), output)
+  var entries = el("ul", undefined, output)
+  preview.entries.forEach(item => el("li", item.from + " → " + item.to, entries))
+  el("h4", "Pages with updated references (" + preview.updatedPages.length + ")", output)
+  var references = el("ul", undefined, output)
+  preview.updatedPages.forEach(path => el("li", path, references))
+  if (preview.removedFolders.length) {
+    el("h4", "Empty folders to remove", output)
+    var folders = el("ul", undefined, output)
+    preview.removedFolders.forEach(path => el("li", path, folders))
+  }
+  if (preview.gitDestinations.length) {
+    el("h4", "Saved Git destinations", output)
+    var changes = el("ul", undefined, output)
+    preview.gitDestinations.forEach(item => el("li", item.name + " · " + item.from + " → " + item.to, changes))
+  }
+}
+
+// Pages reviews the same skill mappings, while the existing Pages worker owns the snapshot and publication.
+async function studioPageSkillMove(route, body, first, active) {
+  if (!active()) return null
+  var previous = document.activeElement
+  var dialog = el("dialog", undefined, document.body)
+  dialog.className = "skill-workspace"
+  dialog.setAttribute("aria-label", "Move skill folders")
+  el("h3", "Move skill folders", dialog)
+  var details = el("div", undefined, dialog)
+  details.className = "skill-move-content"
+  details.tabIndex = 0
+  el("p", "Each skill moves with its supporting files. Unrelated files in skill folders stay in place. Other marked items move normally.", details)
+  var picks = new Set()
+  var git = el("div", undefined, details)
+  var output = el("section", undefined, details)
+  var status = el("p", "", dialog)
+  status.setAttribute("role", "status")
+  var controls = row(dialog)
+  var request = body
+  var preview = first
+  var busy = false
+
+  // Changing the selected Git destinations invalidates the displayed revision.
+  function show() {
+    output.replaceChildren()
+    if (preview) studioSkillMovePreview(output, preview)
+    status.textContent = preview ? "A verified snapshot will be created before the move." : "Preview the updated destinations before applying."
+    apply.disabled = !preview
+    review.hidden = !!preview
+  }
+
+  // Keep the dialog open on a rejected preview so selections can be corrected.
+  function action(parent, title, fn, reason, icon) {
+    var control = button(parent, title, async function() {
+      if (busy || !active()) return
+      busy = true
+      git.inert = true
+      control.disabled = true
+      try {
+        await fn()
+      } catch (error) {
+        status.textContent = error.message
+      } finally {
+        busy = false
+        git.inert = false
+        control.disabled = false
+      }
+    }, icon)
+    return control
+  }
+
+  button(controls, "Cancel", () => dialog.close("cancel"), "cross")
+  var review = action(controls, "Preview move", async function() {
+    request = { ...body }
+    if (picks.size) request.updateGitDestinations = Array.from(picks)
+    status.textContent = "Checking files and references…"
+    var updated = await StudioApi.wiki(route + "/preview", "POST", request)
+    if (!active() || !dialog.open) return
+    if (!updated.skills) throw new Error("The skill folders changed. Cancel and select them again.")
+    preview = updated
+    show()
+  }, "", "play")
+  var apply = button(controls, "Apply move", function() {
+    if (!busy && preview && active()) dialog.close("apply")
+  }, "folder")
+  apply.classList.add("primary")
+  if (first.skillDestination) {
+    studioSkillMoveGit(git, picks, action, active, function() {
+      preview = null
+      show()
+    })
+  }
+  show()
+  var result = new Promise(resolve => dialog.addEventListener("close", function() {
+    var accepted = dialog.returnValue === "apply" && active() && preview
+    dialog.remove()
+    previous?.focus()
+    resolve(accepted ? { ...request, expectedRevision: preview.revision } : null)
+  }, { once: true }))
+  dialog.showModal()
+  return result
+}
+
 // Bind every request to the original wiki and discard late results after navigation.
 async function studioSkills(content, path) {
   var version = navigationVersion
@@ -158,7 +288,7 @@ async function studioSkills(content, path) {
     var impacts = doc.dependents.concat(doc.backlinks.map(item => item.path))
     el("p", "Referenced by " + (impacts.join(", ") || "no other pages"), host)
     var box = disclosure(host, "Rename / move or delete")
-    el("p", "Moving changes the path. Edit the skill name separately. Supporting pages are retained.", box)
+    el("p", "Rename / move changes only this page’s path. Use Move selected in the skills list to move supporting files too.", box)
     var to = field(box, "Destination", undefined, target)
     action(box, "Rename / move", async function() {
       if (!(await askConfirmation("Move " + target + " to " + to.value + "?"))) return
@@ -174,22 +304,82 @@ async function studioSkills(content, path) {
     }, reason)
   }
 
+  // Keep the wiki destination separate from the source directory in every importer.
+  function layoutFields(parent) {
+    var box = el("section", undefined, parent)
+    var fields = row(box)
+    var destination = field(fields, "Wiki destination folder", null, "skills")
+    button(fields, "Choose folder…", async function() {
+      var picked = await pickFolder("Skill destination", [], "New skills and copies will be created here.", {
+        accept: "Import here", allowRoot: false
+      })
+      if (isFolderPath(picked) && active() && destination.isConnected) {
+        destination.value = picked
+        destination.dispatchEvent(new Event("input", { bubbles: true }))
+      }
+    }, "folder")
+    var layout = field(fields, "Skill layout", ["Preserve source hierarchy", "Flatten hierarchy"])
+    el("p", "New skills and copies use this folder. Existing skills update in place. Preserve keeps the grouping folders below the source.", box).className = "muted"
+    return {
+      read: function() {
+        return { destination: destination.value.trim(), preserveHierarchy: layout.selectedIndex === 0 }
+      },
+      load: function(entry) {
+        destination.value = entry.destination || "skills"
+        layout.selectedIndex = entry.preserveHierarchy ? 0 : 1
+      }
+    }
+  }
+
   // Import selected files as bytes. The server verifies format, paths and source revisions.
   async function importSkills() {
-    var installed = await call("installed", {}, true)
     host.replaceChildren()
     action(host, "Back to skills", browse, "", "back")
     el("h3", "Import skills", host)
-    var source = field(host, "Source", ["Files or ZIP", "Folder", "Installed skills"])
+    var methods = ["Files or ZIP", "Folder", "Installed skills", "Local directory / checkout"]
+    if (studioSession.adapters.repositories?.length) methods.push("Git repository")
+    var source = field(host, "Source", methods)
     var picker = el("div", undefined, host)
+    var placement = el("div", undefined, host)
+    var layout
     var review = el("div", undefined, host)
     var selectedLocal = []
     var input
+    var gitSelection
+    var directory
+    var subfolder
+    var ignoreNonSkills
 
-    function chooseSource() {
+    async function chooseSource() {
       picker.replaceChildren()
+      placement.replaceChildren()
+      layout = source.value === "Git repository" ? null : layoutFields(placement)
       review.replaceChildren()
-      if (source.selectedIndex === 2) {
+      ignoreNonSkills = null
+      if (source.value === "Git repository") {
+        gitSelection = studioGitPicker(picker, "skills", { reviewBatch: reviewSelected, layoutFields: layoutFields })
+      } else if (source.value === "Local directory / checkout") {
+        var dirs = (studioSession.adapters.directory || []).map(dir => dir.id)
+        directory = null
+        if (!dirs.length) {
+          el("p", "Configure studiosourcedirs on the server to import from a local directory or checkout.", picker)
+          return
+        }
+        directory = field(picker, "Configured server directory", dirs)
+        subfolder = field(picker, "Skill subfolder (blank for root)")
+        ignoreNonSkills = check(picker, "Ignore non-skill folders")
+      } else if (source.selectedIndex === 2) {
+        selectedLocal = []
+        el("p", "Loading installed skills…", picker)
+        var installed
+        try {
+          installed = await call("installed", {}, true)
+        } catch (error) {
+          if (active() && source.selectedIndex === 2) picker.textContent = error.message || String(error)
+          return
+        }
+        if (!active() || source.selectedIndex !== 2) return
+        picker.replaceChildren()
         if (!installed.items.length) el("p", "Start Studio with wikilocalskillroots set to a JSON array of approved skill directories.", picker)
         selectedLocal = installed.items.map(function(item) {
           return { item: item, control: check(picker, item.name + " · directory " + item.root) }
@@ -199,11 +389,15 @@ async function studioSkills(content, path) {
         input = field(picker, "Browser upload")
         input.type = "file"
         input.multiple = true
-        if (source.selectedIndex === 1) input.setAttribute("webkitdirectory", "")
+        if (source.selectedIndex === 1) {
+          input.setAttribute("webkitdirectory", "")
+          ignoreNonSkills = check(picker, "Ignore non-skill folders")
+        }
       }
     }
     source.onchange = chooseSource
-    picker.onchange = () => review.replaceChildren()
+    picker.oninput = picker.onchange = () => review.replaceChildren()
+    placement.oninput = placement.onchange = () => review.replaceChildren()
     chooseSource()
 
     async function upload(file) {
@@ -213,52 +407,106 @@ async function studioSkills(content, path) {
       return { name: file.webkitRelativePath || file.name, data: btoa(data) }
     }
 
+    // Keep unrelated folders on the user's machine, before enforcing the upload limit.
+    function skillFolderFiles(files) {
+      var templates = studioSession.adapters.skillTemplates
+      var roots = new Set()
+      files.forEach(function(file) {
+        var path = file.webkitRelativePath
+        if (templates.includes(file.name)) roots.add(path.slice(0, -file.name.length))
+      })
+      if (!roots.size) throw new Error("No skill folders found. Choose another folder or include standalone skills.")
+      return files.filter(function(file) {
+        var path = file.webkitRelativePath
+        for (var i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+          if (roots.has(path.slice(0, i + 1))) return true
+        }
+        return false
+      })
+    }
+
+    // Each selection has its own conflict choices and verification token.
+    async function reviewSelected(items) {
+      if (busy || !active()) return
+      await studioGitBatch(host, items, function(detail, item) {
+        return reviewPlan(detail, { git: item.git }, true)
+      }, importSkills)
+    }
+
+    async function reviewPlan(review, request, batch) {
+      var plan = await call("importPreview", request)
+      if (plan.git) el("p", plan.git.ref + " · " + (plan.git.folder || "Repository root") + " · " + plan.git.commit.slice(0, 12), review)
+      el("p", "Destination for new skills and copies · " + plan.layout.destination +
+        (plan.layout.preserveHierarchy ? " · Preserve source hierarchy" : " · Flatten hierarchy"), review)
+      var skip
+      if (plan.unsupported.length) {
+        el("p", "Unsupported files · " + plan.unsupported.join(", "), review).className = "error"
+        skip = check(review, "Exclude these files and continue")
+      }
+      el("h4", studioCount(plan.items.length, "skill") + " to review", review)
+      var choices = plan.items.map(function(item) {
+        var card = el("section", undefined, review)
+        el("strong", item.name + " · " + item.status, card)
+        el("p", item.source + " → " + item.path, card)
+        item.changes.forEach(function(change) {
+          var title = change.status + " · " + change.path
+          if (change.diff) el("pre", change.diff, disclosure(card, title))
+          else el("p", title, card)
+        })
+        if (item.status === "identical") return null
+        if (item.status !== "new") el("small", "Copy destination · " + item.copyPath, card)
+        return field(card, "Action for " + item.name, item.status === "new" ? ["Add", "Skip"] :
+          ["Skip", "Copy as " + item.copy].concat(item.status === "changed" ? ["Replace"] : []))
+      })
+      var matching = plan.git && plan.items.length > 0 && plan.items.every(item => item.status === "identical")
+      function prepare() {
+        request.choices = choices.map(choice => choice ? choice.value.toLowerCase().split(" ")[0] : "skip")
+        request.revision = plan.revision
+        request.skipUnsupported = !!skip?.checked
+        if (!matching && !request.choices.some(c => c !== "skip")) return null
+        if (skip && !skip.checked) throw new Error("Review unsupported files and confirm their exclusion.")
+        return async function() {
+          var result = await call("importApply", request)
+          return result.gitTrackingWarning || (matching ? "Matching revision recorded" : "Imported " + studioCount(result.written.length, "page"))
+        }
+      }
+      if (batch) return prepare
+      if (choices.some(Boolean) || matching) action(review, matching ? "Record matching revision" : "Import selected", async function() {
+        var apply = prepare()
+        if (!apply) throw new Error("Select at least one skill.")
+        if (!(await askConfirmation(matching ? "Use this matching Git revision for future update checks?" : "Apply the reviewed changes to " + currentWiki.name + "?"))) return
+        if (!active() || !review.isConnected) return
+        message(await apply())
+        await browse()
+      })
+    }
+
     var preview = action(host, "Preview import", async function() {
       source.disabled = true
       picker.inert = true
+      placement.inert = true
       review.replaceChildren()
       try {
         var request
-        if (source.selectedIndex === 2) {
+        if (source.value === "Git repository") {
+          request = { git: gitSelection() }
+        } else if (source.value === "Local directory / checkout") {
+          if (!directory) throw new Error("Configure studiosourcedirs and restart Studio.")
+          request = { directoryId: directory.value, folder: subfolder.value, ignoreNonSkills: ignoreNonSkills.checked }
+        } else if (source.selectedIndex === 2) {
           request = { installed: selectedLocal.filter(entry => entry.control.checked).map(entry => entry.item.id) }
         } else {
           var files = Array.from(input.files)
+          if (ignoreNonSkills?.checked) files = skillFolderFiles(files)
           if (files.reduce((sum, file) => sum + file.size, 0) > 20971520) throw new Error("Choose a batch of at most 20 MiB.")
-          request = { files: await Promise.all(files.map(upload)) }
+          request = { files: await Promise.all(files.map(upload)), browserFolder: source.value === "Folder", ignoreNonSkills: ignoreNonSkills?.checked }
         }
-        var plan = await call("importPreview", request)
-        var skip
-        if (plan.unsupported.length) {
-          el("p", "Unsupported files · " + plan.unsupported.join(", "), review).className = "error"
-          skip = check(review, "Exclude these files and continue")
-        }
-        el("h4", studioCount(plan.items.length, "skill") + " to review", review)
-        var choices = plan.items.map(function(item) {
-          var card = el("section", undefined, review)
-          el("strong", item.name + " · " + item.status, card)
-          el("p", item.source + " → " + item.path, card)
-          item.changes.forEach(function(change) {
-            var title = change.status + " · " + change.path
-            if (change.diff) el("pre", change.diff, disclosure(card, title))
-            else el("p", title, card)
-          })
-          if (item.status === "identical") return null
-          return field(card, "Action for " + item.name, item.status === "new" ? ["Add", "Skip"] :
-            ["Skip", "Copy as " + item.copy].concat(item.status === "changed" ? ["Replace"] : []))
-        })
-        if (choices.some(Boolean)) action(review, "Import selected", async function() {
-          request.choices = choices.map(choice => choice ? choice.value.toLowerCase().split(" ")[0] : "skip")
-          request.revision = plan.revision
-          request.skipUnsupported = !!skip?.checked
-          if (!request.choices.some(c => c !== "skip")) throw new Error("Select at least one skill.")
-          if (!(await askConfirmation("Apply the reviewed changes to " + currentWiki.name + "?"))) return
-          var result = await call("importApply", request)
-          message("Imported " + studioCount(result.written.length, "page"))
-          await browse()
-        })
+        if (layout) Object.assign(request, layout.read())
+        await reviewPlan(review, request, false)
       } finally {
         source.disabled = false
         picker.inert = false
+        placement.inert = false
       }
     })
     host.insertBefore(preview, review)
@@ -287,6 +535,73 @@ async function studioSkills(content, path) {
     } while (offset < page.total && page.items.length)
     selected = new Set(paths)
     await browse()
+  }
+
+  // Bind confirmation to the reviewed selection and destination across pages.
+  function moveSelected() {
+    var paths = Array.from(selected)
+    if (!paths.length) throw new Error("Select at least one skill.")
+    if (paths.some(path => path.startsWith("@"))) throw new Error("Select skills from the writable primary wiki only.")
+    host.replaceChildren()
+    action(host, "Back to skills", browse, "", "back")
+    el("h3", "Move " + studioCount(paths.length, "skill"), host)
+    el("p", "Choose a wiki folder or enter a new one. Each skill keeps its declared supporting files. Other files stay in place.", host)
+    var fields = row(host)
+    var destination = field(fields, "Destination folder", null, "")
+    destination.placeholder = "skills/engineering"
+    action(fields, "Choose folder", async function() {
+      var picked = await pickFolder("Skill destination", [], "Each skill will have its own folder here.", {
+        accept: "Use folder", allowRoot: false
+      })
+      if (isFolderPath(picked) && active()) {
+        destination.value = picked
+        output.replaceChildren()
+      }
+    }, "", "folder")
+    // Load only operator-approved selections on request. Default to keeping every saved layout.
+    var picks = new Set()
+    var git = el("div", undefined, host)
+    studioSkillMoveGit(git, picks, action, active, () => output.replaceChildren())
+    var output = el("section", undefined, host)
+    output.setAttribute("aria-live", "polite")
+    destination.oninput = () => output.replaceChildren()
+    action(fields, "Preview move", async function() {
+      var request = { paths: paths, destination: destination.value }
+      if (picks.size) request.updateGitDestinations = Array.from(picks)
+      function current() {
+        var names = request.updateGitDestinations || []
+        return active() && destination.value === request.destination && names.length === picks.size && names.every(name => picks.has(name))
+      }
+      output.replaceChildren()
+      el("p", "Checking files and references…", output)
+      var preview
+      try {
+        preview = await call("movePreview", request)
+      } finally {
+        output.replaceChildren()
+      }
+      if (!current()) return
+      studioSkillMovePreview(output, preview)
+      action(output, "Apply move", async function() {
+        var extra = picks.size ? " and change " + studioCount(picks.size, "saved Git destination") : ""
+        if (!(await askConfirmation("Move " + studioCount(preview.skills, "skill") + " to " + request.destination + ", update references" + extra + "?"))) return
+        if (!current()) return
+        destination.disabled = true
+        git.inert = true
+        try {
+          var result = await call("moveBatch", { ...request, expectedRevision: preview.revision })
+          selected.clear()
+          filters = { folder: result.destination, offset: 0, limit: 25 }
+          await browse()
+          message("Moved " + studioCount(result.skills, "skill") + " to " + result.destination +
+            (result.gitDestinations.length ? " · Updated " + studioCount(result.gitDestinations.length, "saved Git destination") : ""))
+        } finally {
+          destination.disabled = false
+          git.inert = false
+        }
+      }, reason, "folder")
+    })
+    destination.focus()
   }
 
   function exportsFor(parent, paths) {
@@ -445,14 +760,18 @@ async function studioSkills(content, path) {
     if (validating) el("p", data.issues + " of " + data.total + " matching skills have warnings or errors.", host)
     if (!data.summary.count) el("p", "Create a skill or convert an existing page from Pages.", host)
     var search = row(host)
+    var folder = field(search, "Skill folder", ["All folders"].concat(data.folders))
+    folder.options[0].value = ""
+    folder.value = filters.folder || ""
     var query = field(search, "Search skills", undefined, filters.query || "")
     var tag = field(search, "Tag", ["All tags"].concat(data.tags), filters.tag || "All tags")
     var status = field(search, "Status", ["All statuses", "Ready", "Warning", "Invalid"], filters.status || "All statuses")
     var find = action(search, "Search", function() {
-      filters = { query: query.value, tag: tag.selectedIndex ? tag.value : "", status: status.selectedIndex ? status.value : "", offset: 0, limit: 25 }
+      filters = { folder: folder.value, query: query.value, tag: tag.selectedIndex ? tag.value : "", status: status.selectedIndex ? status.value : "", offset: 0, limit: 25 }
       selected.clear()
       return browse()
     })
+    folder.onchange = () => find.click()
     query.onkeydown = function(event) {
       if (event.key === "Enter") find.click()
     }
@@ -466,6 +785,7 @@ async function studioSkills(content, path) {
         return browse()
       })
       count = el("span", selected.size + " selected", batch)
+      action(batch, "Move selected", moveSelected, reason, "folder")
       exportsFor(batch)
     }
     data.items.forEach(function(item) {

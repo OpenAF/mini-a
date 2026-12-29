@@ -2086,7 +2086,9 @@ MiniAWikiManager.prototype.recoverServing = function() {
 }
 
 MiniAWikiManager.prototype.reindex = function(options) {
-  if (this._legacyRetrievalV2) {
+  // Structural edits can refresh the current index without enabling a new retrieval mode.
+  if (options && options.preserveRetrievalMode) this._refreshRetrievalMode()
+  if (this._legacyRetrievalV2 && !(options && options.preserveRetrievalMode)) {
     var initial = this._legacyRetrievalV2.build(__, options)
     // A failed first build leaves legacy retrieval active unless publication
     // actually completed. Read-only attempts never change the effective mode.

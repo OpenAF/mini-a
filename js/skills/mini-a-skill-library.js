@@ -4,8 +4,8 @@ loadLib(__miniAPath("js/skills/mini-a-skills.js"))
 
 var MiniASkillLibrary = (function() {
   var api = {}
-  api.reads = ["guides", "guidePreview", "summary", "list", "inspect", "validate", "preview", "try", "installed", "importPreview", "export"]
-  api.writes = ["guideReview", "save", "move", "delete", "importApply"]
+  api.reads = ["guides", "guidePreview", "summary", "list", "inspect", "validate", "preview", "try", "installed", "movePreview", "gitUpdates", "importPreview", "export"]
+  api.writes = ["guideReview", "save", "move", "moveBatch", "delete", "importApply"]
 
   // Reject ambiguous targets before the manager gets a path.
   function requireValue(ok, message) {
@@ -115,12 +115,13 @@ var MiniASkillLibrary = (function() {
   }
 
   // Replace only changed top-level fields. Refuse ambiguous YAML instead of losing data.
-  function render(yaml, body, changes) {
+  function render(yaml, body, changes, moving) {
     var newline = /\r\n/.test(yaml + body) ? "\r\n" : "\n"
     var original = split("---\n" + yaml + "\n---\n").meta
     var lines = yaml ? yaml.split(/\r?\n/) : []
     Object.keys(changes).forEach(function(key) {
-      requireValue(/^(name|description|tags|intent|intents|type|id|skill_files)$/.test(key), "Use advanced YAML for " + key)
+      var relationship = moving === true && /^(depends_on|dependsOn|dependencies|supersedes|related|uses|alternative)$/.test(key)
+      requireValue(relationship || /^(name|description|tags|intent|intents|type|id|skill_files)$/.test(key), "Use advanced YAML for " + key)
       var value = changes[key]
       if (JSON.stringify(value) === JSON.stringify(original[key])) return
       var pattern = new RegExp("^" + key + "\\s*:")
@@ -172,14 +173,24 @@ var MiniASkillLibrary = (function() {
   function list(wm, p, full) {
     var catalog = inventory(wm)
     var query = String(p.query || "").toLowerCase()
+    // Enumerate the whole library before filtering so the user can switch between branches.
+    var folders = new Set()
+    var folder = String(p.folder || "").replace(/\/+$/, "")
     var tags = []
     var offset = Math.max(0, Number(p.offset) || 0)
     var limit = Math.min(100, Math.max(1, Number(p.limit) || 25))
     var matched = 0
     var items = catalog.items.filter(function(item) {
+      var parent = item.path.split("/")
+      parent.pop()
+      while (parent.length) {
+        folders.add(parent.join("/"))
+        parent.pop()
+      }
       item.tags.forEach(function(tag) {
         if (tags.indexOf(tag) < 0) tags.push(tag)
       })
+      if (folder && !item.path.startsWith(folder + "/")) return false
       if (p.tag && !item.tags.includes(p.tag)) return false
       if (![item.name, item.path, item.description, item.tags.join(" ")].join(" ").toLowerCase().includes(query)) return false
       // Validate just the current page unless the filter requires a complete check.
@@ -195,7 +206,7 @@ var MiniASkillLibrary = (function() {
       item.status = item.errors.length ? "Invalid" : item.warnings.length ? "Warning" : "Ready"
       return !p.status || item.status === p.status
     })
-    return { summary: catalog.summary, tags: tags.sort(), total: items.length, offset: offset,
+    return { summary: catalog.summary, folders: Array.from(folders).sort(), tags: tags.sort(), total: items.length, offset: offset,
       items: items.slice(offset, offset + limit), issues: items.filter(item => item.status !== "Ready").length }
   }
 
@@ -308,11 +319,78 @@ var MiniASkillLibrary = (function() {
       return doc
     }
     if (["save", "move", "delete"].includes(action)) return mutate(wm, action, p)
-    if (["installed", "importPreview", "importApply", "export"].includes(action)) {
+    if (["installed", "gitUpdates", "importPreview", "importApply", "export", "movePreview", "moveBatch"].includes(action)) {
       loadLib(__miniAPath("js/skills/mini-a-skill-transfer.js"))
       return MiniASkillTransfer(wm, action, p, host || {})
     }
     throw new Error("Unknown skill operation " + action)
+  }
+
+  // Keep metadata separate from Markdown and skip fenced and inline code in the body.
+  api.rewriteTransferPage = function(wm, raw, path, next, mapping, refs, options, affected) {
+    var front = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(raw)
+    var header = front ? front[0] : ""
+    var changes = {}
+
+    // Explicit runtime references use wiki-root paths, including in prerequisites.
+    function reference(value) {
+      if (!isString(value)) return value
+      return value.replace(/(^|[\s("'[<])(\$?wiki:)([^\s"'<>?#\]]+?\.md)(?=$|[\s"'<>?#\]|),.;!])/g, function(full, before, prefix, source) {
+        if (!(source in mapping)) return full
+        refs[source] = true
+        return mapping[source] === null ? full : before + prefix + mapping[source]
+      })
+    }
+
+    // Relationship fields can also contain exact paths with spaces.
+    function relationship(value, allowPath) {
+      if (!isString(value)) return value
+      var token = value.trim()
+      var prefix = token.startsWith("wiki:") ? "wiki:" : ""
+      var target = token.slice(prefix.length)
+      if ((prefix || allowPath) && target in mapping) {
+        refs[target] = true
+        return mapping[target] === null ? value : prefix + mapping[target]
+      }
+      return value
+    }
+
+    // A recursive Pages operation may include skills inside an ordinary collection.
+    // Reject partial transfers so a resource cannot be left dangling or orphaned.
+    var selected = path in mapping
+    var portable = false
+    if (header && (selected || /skill_files|depends_on|dependsOn|dependencies|supersedes|related|uses|alternative/.test(header))) {
+      var meta = wm.parseFrontmatter(raw).meta
+      portable = selected && (meta.type === "skill-resource" || __miniASkillIsSkillMeta(meta))
+      if (selected && __miniASkillIsSkillMeta(meta)) {
+        affected.push({ path: path, to: mapping[path], resources: isArray(meta.skill_files) ? meta.skill_files.length : 0 })
+      }
+      if (isArray(meta.skill_files)) {
+        var files = meta.skill_files.map(function(file) {
+          if (!isMap(file) || !isString(file.path)) return file
+          var included = file.path in mapping
+          if (included && options.owners && options.owners[file.path]) {
+            requireValue(options.owners[file.path] === path, "Shared supporting page " + file.path + " declared by " + path)
+          }
+          requireValue(selected === included, "Select the complete skill folder for " + path + " and " + file.path)
+          if (!included || mapping[file.path] === null) return file
+          return Object.assign({}, file, { path: mapping[file.path] })
+        })
+        if (files.some((file, i) => file !== meta.skill_files[i])) changes.skill_files = files
+      }
+      ;["depends_on", "dependsOn", "dependencies", "supersedes", "related", "uses", "alternative"].forEach(function(key) {
+        var value = meta[key]
+        if (!isString(value) && !isArray(value)) return
+        var allowPath = !/^depend/.test(key)
+        var updated = isArray(value) ? value.map(item => relationship(item, allowPath)) : relationship(value, allowPath)
+        if (JSON.stringify(value) !== JSON.stringify(updated)) changes[key] = updated
+      })
+    }
+    var body = wm._rewriteFolderLinks(raw.slice(header.length), path, next, mapping, refs, {
+      rewriteText: reference, portable: portable, aliases: options.aliases
+    })
+    if (!Object.keys(changes).length) return header + body
+    return render(split(raw).yaml, body, changes, true)
   }
 
   api.inventory = inventory

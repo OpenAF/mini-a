@@ -27,11 +27,13 @@ MiniAWikiMan.menuLabel = function(label) {
     "Ontology Families": "🌳",
     "Ontology": "🔗",
     "Skills": "🧩", "Create skill": "✨", "Browse and search": "🔎", "Validate library": "🩺",
-    "Import skills": "📥", "Export skills": "📤", "Try a task": "🧪", "Convert page to skill": "📝",
+    "Import skills": "📥", "Export skills": "📤", "Move skills": "📂", "Try a task": "🧪", "Convert page to skill": "📝",
     "Discovery": "🧭", "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
     "Dream": "💤", "Ingestion & absorption": "📥", "Session": "⚙️", "Exit": "👋", "Back": "🔙",
     "Advanced options: off": "⚙️", "Advanced options: on": "⚙️", "Show last result details": "📋", "Show last command line": "💻", "No": "❌", "Yes": "✅", "fs": "📁", "s3": "☁️", "s3fs": "☁️", "es": "🔎", "http": "🌐",
     "Configured primary / federation overview": "📚", "Set up another primary": "✨",
+    "Local directory / checkout": "📂", "Git repository": "🌿", "File or ZIP": "📄", "Installed skills": "🧩",
+    "Save named selection": "💾", "Check for updates": "🔍", "Check all for updates": "🔍", "Edit selection": "✏️", "Rename selection": "🏷️", "Delete selection": "🗑️",
     "Import content file": "📥", "Open configured external editor": "✏️",
     "Existing file or JSON/SLON": "📄", "Build a source selection": "🛠️",
     "Switch wiki": "📚", "Adjust session settings": "⚙️", "Attach read-only mount": "🔗",
@@ -109,7 +111,7 @@ MiniAWikiMan.prototype.setup = function() {
   if (backend !== 4 && this.yes("Open this primary with write access?")) next.wikiaccess = "rw"
   next.usewikigraph = this.yes("Enable wiki graph operations?")
   // Keep model settings, but do not carry another connection's credentials or caches.
-  ;["model", "secpass", "libs", "editor"].forEach(function(k) { if (isDef(this.args[k])) next[k] = this.args[k] }, this)
+  ;["model", "secpass", "libs", "editor", "studiogitrepositories"].forEach(function(k) { if (isDef(this.args[k])) next[k] = this.args[k] }, this)
   var extra = this.input("Additional connection settings as JSON/SLON (use existing credential mechanisms)", "{}")
   next = MiniAWikiOps.settings(merge(next, MiniAWikiOps.parse(extra)))
   next.fileallow = this._fileallow
@@ -1084,6 +1086,266 @@ MiniAWikiMan.prototype.exportModel = function(runner) {
   return { ok: true, format: format, file: out, partial: result.partial }
 }
 
+// Browse the same repository, ref and folder inventory used by Wiki Studio.
+MiniAWikiMan.prototype.gitSelection = function(kind) {
+  loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
+  var config = { studiogitrepositories: this.args.studiogitrepositories }
+  var repos = WikiStudio.gitRepositories(config)
+  if (!repos.length) throw new Error("Set studiogitrepositories or STUDIO_GIT_REPOSITORIES to a JSON array of trusted HTTPS repository URLs.")
+  var self = this
+  function select(prompt, labels) {
+    var index = self.choose(prompt, labels.concat("Back"))
+    if (index < 0 || index >= labels.length) throw new Error("cancelled")
+    return index
+  }
+
+  var cfg = this.runner().targetConfig()
+  var local = (cfg.backend || "fs") === "fs" && !cfg.__catalog && !/\.(zip|okt)$/i.test(cfg.root)
+  var root = local ? this._fileAccess.assert(cfg.root) : __
+  // Browse one repository for either a new import or an edited selection.
+  function browse(repository) {
+    var refs = WikiStudio.readGit(config, { repository: repository }, "refs").refs
+    var pick = select("Branch or tag", ["Default branch (HEAD)"].concat(refs, "Enter a ref or commit"))
+    var ref = pick === 0 ? "HEAD" : pick <= refs.length ? refs[pick - 1] : self.input("Branch, tag or commit")
+    var draft = { repository: repository, ref: ref }
+    if (skillFoldersOnly) draft.ignoreNonSkills = true
+    var tree = WikiStudio.readGit(config, draft, "folders")
+    var folder = select("Repository folder · " + tree.commit.slice(0, 12), ["Repository root"].concat(tree.folders))
+    draft.folder = folder ? tree.folders[folder - 1] : ""
+    draft.commit = tree.commit
+    return draft
+  }
+
+  var skillFoldersOnly = false
+
+  // Check the moving ref, then pin the reviewed commit for the next import.
+  function check(item) {
+    var latest = WikiStudio.gitSelectionValues(item, config)
+    if (skillFoldersOnly) latest.ignoreNonSkills = true
+    return kind === "skills" ? self.skillRequest("gitUpdates", { git: latest }) : WikiStudio.gitContentUpdates(root, config, latest)
+  }
+
+  function showChanges(changes) {
+    self.show(changes.previous ? "Changes since " + changes.previous : "First import · no recorded baseline")
+    if (changes.ignored) return self.show("No skill folders found")
+    if (changes.warning) self.show(changes.warning)
+    if (!changes.warning && !changes.files.length && !changes.skills.length) self.show("No upstream changes")
+    changes.skills.forEach(item => self.show(item.status + " skill · " + item.name))
+    changes.files.forEach(item => self.show(item.status + " file · " + item.path))
+  }
+
+  // Check aliases once and isolate failures so every name gets a result.
+  function reviewAll(saved) {
+    var checked = new Map()
+    var results = saved.map(function(item, index) {
+      self.show("Checking " + (index + 1) + "/" + saved.length + " · " + item.name)
+      var key = JSON.stringify([item.repository, item.ref, item.folder])
+      if (checked.has(key)) return checked.get(key)
+      var result
+      try {
+        var report = check(item)
+        var status = !report.previous ? "First import" : report.files.length || report.skills.length ? "Changed" : "Up to date"
+        var counts = report.files.length + (report.files.length === 1 ? " file" : " files")
+        if (kind === "skills") counts += ", " + report.skills.length + (report.skills.length === 1 ? " skill" : " skills")
+        result = { report: report, label: (report.warning ? "Review warning" : status) + " · " + counts }
+      } catch (error) {
+        result = { error: String(error.message || error), label: "Check failed" }
+      }
+      checked.set(key, result)
+      return result
+    })
+    var rows = results.map((result, index) => ({ entry: saved[index], result: result }))
+      .filter(row => !row.result.report?.ignored)
+    if (!rows.length) return self.show("No skill folders found")
+    function destinationLabel(row) {
+      return kind === "skills" ? (row.entry.destination || "skills") + (row.entry.preserveHierarchy ? " (preserve)" : " (flat)") + " · " : ""
+    }
+    var labels = rows.map(row => destinationLabel(row) + row.result.label + " · " + row.entry.name)
+    var changed = rows.filter(function(row) {
+      var report = row.result.report
+      return report && report.previous && !report.warning && (report.files.length || report.skills.length)
+    })
+    if (changed.length && cfg.access === "rw") labels.push("Review selected changes")
+
+    // Keep the checked commit with every selection, including filtered skill reviews.
+    function pinned(row) {
+      var git = WikiStudio.gitSelectionValues(row.entry, config)
+      git.commit = row.result.report.commit
+      if (skillFoldersOnly) git.ignoreNonSkills = true
+      return git
+    }
+    while (true) {
+      var index = self.choose("Review saved Git selections · " + kind, labels.concat("Back"))
+      if (index < 0 || index >= labels.length) return
+      if (index === rows.length) {
+        var selected = self.skillSelection(changed, row => row.entry.name + " · " + destinationLabel(row) + row.result.label)
+        var unique = new Map()
+        var batch = []
+        selected.forEach(function(row) {
+          var prior = unique.get(row.result)
+          if (prior) {
+            if (kind === "skills" && (prior.destination !== row.entry.destination || prior.preserveHierarchy !== row.entry.preserveHierarchy)) {
+              throw new Error("Choose one destination for the same Git source. Select either " + prior.name + " or " + row.entry.name + ".")
+            }
+            return
+          }
+          unique.set(row.result, row.entry)
+          batch.push({ name: row.entry.name, git: pinned(row), report: row.result.report })
+        })
+        if (batch.length) return { batch: batch }
+        continue
+      }
+      var result = rows[index].result
+      self.show(rows[index].entry)
+      if (result.error) {
+        self.show(result.error)
+        continue
+      }
+      showChanges(result.report)
+      if (self.choose("Reviewed commit " + result.report.commit.slice(0, 12), ["Use selection", "Back to results"]) === 0) {
+        return pinned(rows[index])
+      }
+    }
+  }
+
+  var entry
+  var selection
+  while (true) {
+    if (!selection) {
+      var saved = local ? WikiStudio.gitSelections(root, config) : []
+      var choices = repos.concat(saved.map(item => "Saved · " + item.name))
+      if (saved.length) choices.unshift("Check all for updates")
+      if (kind === "skills") choices.push(skillFoldersOnly ? "Include standalone skills" : "Ignore non-skill folders")
+      var index = select("Repository or saved selection", choices)
+      if (kind === "skills" && index === choices.length - 1) {
+        skillFoldersOnly = !skillFoldersOnly
+        self.show(skillFoldersOnly ? "Only folders with a skill template will be included." : "Standalone skills included.")
+        continue
+      }
+      if (saved.length && index === 0) {
+        var reviewed = reviewAll(saved)
+        if (reviewed) return reviewed
+        continue
+      }
+      if (saved.length) index--
+      entry = saved[index - repos.length]
+      selection = entry ? WikiStudio.gitSelectionValues(entry, config) : browse(repos[index])
+      // Older saved selections omitted the flag for a flat layout.
+      if (kind === "skills") selection.preserveHierarchy = entry ? entry.preserveHierarchy === true : true
+    }
+    if (skillFoldersOnly) selection.ignoreNonSkills = true
+    if (!local) {
+      if (kind === "skills") Object.assign(selection, this.skillDestination(selection))
+      return selection
+    }
+    var actions = ["Use selection", "Check for updates"]
+    if (kind === "skills") actions.push("Set skill destination")
+    if (cfg.access === "rw") {
+      actions.push("Save named selection")
+      if (entry) actions.push("Edit selection", "Rename selection", "Delete selection")
+    }
+    this.show(entry ? Object.assign({ name: entry.name }, selection) : selection)
+    var action = actions[select("Git import", actions)]
+    if (action === "Use selection") return selection
+    if (action === "Set skill destination") {
+      var layout = this.skillDestination(selection)
+      Object.assign(selection, layout)
+      if (entry && cfg.access === "rw" && this.yes("Remember this destination and layout for " + entry.name + "?")) {
+        var updated = Object.assign({ name: entry.name }, WikiStudio.gitSelectionValues(selection, config))
+        WikiStudio.changeGitSelection(root, entry, updated, config)
+        entry = updated
+      }
+    } else if (action === "Save named selection") {
+      var name = this.input("Selection name").trim()
+      var created = Object.assign({ name: name }, WikiStudio.gitSelectionValues(selection, config))
+      WikiStudio.changeGitSelection(root, null, created, config)
+      entry = created
+      this.show("Selection saved")
+    } else if (action === "Rename selection" || action === "Edit selection") {
+      var rename = action === "Rename selection"
+      var draft = rename ? entry : Object.assign(browse(repos[select("Repository for " + entry.name, repos)]), __miniASkillImportLayout(entry))
+      var title = rename ? this.input("New name for " + entry.name, entry.name).trim() : entry.name
+      var replacement = Object.assign({ name: title }, WikiStudio.gitSelectionValues(draft, config))
+      if (!rename) {
+        this.show(replacement)
+        if (!this.yes("Save these changes to " + entry.name + "?")) continue
+      }
+      WikiStudio.changeGitSelection(root, entry, replacement, config)
+      entry = replacement
+      selection = draft
+      this.show(rename ? "Selection renamed" : "Selection updated")
+    } else if (action === "Delete selection") {
+      if (!this.yes("Delete saved selection “" + entry.name + "” from this wiki? Imported pages and import history are kept.")) continue
+      WikiStudio.changeGitSelection(root, entry, null, config)
+      selection = null
+      entry = null
+      this.show("Selection deleted")
+    } else {
+      var changes = check(selection)
+      showChanges(changes)
+      selection.commit = changes.commit
+    }
+  }
+}
+
+// Preview all selected revisions and collect per-skill choices before any writes.
+MiniAWikiMan.prototype.gitBatch = function(kind, items) {
+  var runner = this.runner()
+  var plans = []
+  var results = []
+  for (var item of items) {
+    this.show({ selection: item.name, git: item.git, files: item.report.files, skills: item.report.skills })
+    try {
+      if (kind === "skills") {
+        var reviewed = this.reviewSkillImport({ git: item.git })
+        if (reviewed) plans.push({ name: item.name, request: reviewed.request })
+        else results.push({ name: item.name, status: "skipped" })
+      } else {
+        var params = { source: item.git.repository, type: "repo", gitref: item.git.ref, gitfolder: item.git.folder,
+          gitcommit: item.git.commit, section: this.input("Destination section for " + item.name, ""),
+          layout: this.input("New-page layout: flat or source", "source"),
+          indexpolicy: this.input("Folder indexes: preserve or manage", "preserve"), dryrun: true }
+        var preview = this.record(runner, runner.spec("ingest.run", params), {})
+        if (!preview.ok) throw new Error(preview.error || "Preview failed")
+        params.dryrun = false
+        plans.push({ name: item.name, request: params })
+      }
+    } catch (error) {
+      if (error.message === "cancelled") throw error
+      results.push({ name: item.name, status: "preview failed", error: String(error.message || error) })
+    }
+  }
+  this.show({ ready: plans.map(plan => plan.name), excluded: results })
+  if (!plans.length || !this.yes("Re-import all reviewed Git selections into this wiki?")) return
+
+  // Each selection has its own verified revision and import receipt.
+  for (var plan of plans) {
+    try {
+      var result = kind === "skills" ? this.skillRequest("importApply", plan.request, true) :
+        this.record(runner, runner.spec("ingest.run", plan.request), { confirm: true })
+      if (result.ok === false) throw new Error(result.error || result.status || "Import failed")
+      var partial = result.skipped_model?.length || result.skipped_oversized?.length
+      results.push({ name: plan.name, status: partial ? "partial" : "completed", warning: result.gitTrackingWarning })
+    } catch (error) {
+      results.push({ name: plan.name, status: "failed", error: String(error.message || error) })
+    }
+  }
+  this.show({ selections: results })
+  return results
+}
+
+// A Pages move can include skills. Offer the same opt-in picker and review the revised plan.
+MiniAWikiMan.prototype.pageMovePreview = function(runner, id, params) {
+  var preview = runner.execute(runner.spec(id, params))
+  if (preview.ok && preview.skills && preview.skillDestination && isUnDef(params.updateGitDestinations)) {
+    this.show("Moving " + preview.skills + " skill(s) with " + preview.resources + " supporting file(s). Unrelated files in skill folders stay in place.")
+    this.skillMoveDestinations(params)
+    if (params.updateGitDestinations) preview = runner.execute(runner.spec(id, params))
+  }
+  this.show(preview)
+  return preview
+}
+
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (id === "discovery.guided" && !advanced) return this.reviewFindings(this.runner())
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
@@ -1109,11 +1371,30 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
         })
       }
     }
-  } else op.fields.forEach(function(field) {
-    if (id === "wiki.write" && field[0] === "contentfile") return
-    if (id === "absorb.plan" && field[0] === "spec") { params.spec = self.absorbSpec(); return }
-    params[field[0]] = field[3] === "boolean" ? self.yes(field[1] + "?") : self.input(field[1], field[2])
-  })
+  } else {
+    if (id === "ingest.run") {
+      var choice = self.choose("Import content from", ["Folder, URL or connection", "Git repository", "Back"])
+      if (choice < 0 || choice === 2) throw new Error("cancelled")
+      if (choice === 1) {
+        var git = self.gitSelection("content")
+        if (git.batch) return self.gitBatch("content", git.batch)
+        params.source = git.repository
+        params.type = "repo"
+        params.gitref = git.ref
+        params.gitfolder = git.folder
+        params.gitcommit = git.commit
+      }
+    }
+    op.fields.forEach(function(field) {
+      if (id === "ingest.run" && field[0] === "source" && params.gitref) return
+      if (id === "wiki.write" && field[0] === "contentfile") return
+      if (id === "absorb.plan" && field[0] === "spec") {
+        params.spec = self.absorbSpec()
+        return
+      }
+      params[field[0]] = field[3] === "boolean" ? self.yes(field[1] + "?") : self.input(field[1], field[2])
+    })
+  }
   if (id === "graph.build" || id === "graph.defaults" || id === "dream.graph") params = this.graphBuildControls(runner, id === "graph.defaults")
   // Offer short local controls without requiring advanced JSON.
   if (!advanced && id.indexOf("discovery.") === 0) {
@@ -1197,11 +1478,11 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
     if (result && result.ok === false || !this.yes("Apply this compaction preview?")) return
     if (!this.yes("Have all other readers and writers of this wiki stopped?")) return
     spec.params.dryRun = false; spec.params.offline = true; gates.confirm = true
-  } else if (id === "wiki.folderMove" || id === "wiki.folderDelete") {
-    var folderPreview = runner.execute(runner.spec("wiki.folderPreview", {from:params.from,to:params.to || ""}))
-    this.show(folderPreview)
+  } else if (id === "wiki.folderMove" || id === "wiki.folderDelete" || id === "wiki.selectionMove") {
+    var reviewId = id === "wiki.selectionMove" ? "wiki.selectionPreview" : "wiki.folderPreview"
+    var folderPreview = this.pageMovePreview(runner, reviewId, spec.params)
     if (!folderPreview.ok) return
-    if (!this.yes("Apply this recursive operation after creating a verified recovery snapshot?")) return
+    if (!this.yes("Apply this reviewed operation after creating a verified recovery snapshot?")) return
     spec.params.expectedRevision = folderPreview.revision
     if (id === "wiki.folderDelete") {
       spec.params.confirmation = this.input("Type the exact source folder path to delete")
@@ -1326,11 +1607,12 @@ MiniAWikiMan.prototype.organize = function() {
     var deleting = destination === null, single = items.length === 1 && kinds[items[0]] !== "folder"
     if (single) return deleting ? mutate("wiki.delete", { path: items[0] }) : mutate("wiki.move", { from: items[0], to: join(destination, base(items[0])) })
     if (selectionReason) throw new Error(selectionReason)
-    var preview = call("wiki.selectionPreview", { items: items, to: deleting ? "" : destination, "delete": deleting })
-    self.show(preview)
+    var review = { items: items, to: deleting ? "" : destination, "delete": deleting }
+    var preview = self.pageMovePreview(runner, "wiki.selectionPreview", review)
     if (!preview.ok) return null
     if (!self.yes((deleting ? "Delete" : "Move") + " these " + items.length + " items after creating a verified recovery snapshot?")) return null
     var params = { items: items, expectedRevision: preview.revision }
+    if (review.updateGitDestinations) params.updateGitDestinations = review.updateGitDestinations
     if (deleting) {
       params.confirmation = self.input('Type "' + preview.confirmation + '" to delete')
       if (params.confirmation !== preview.confirmation) { self.show("Confirmation did not match; nothing changed."); return null }

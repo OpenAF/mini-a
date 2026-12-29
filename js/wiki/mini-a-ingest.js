@@ -122,6 +122,22 @@ MiniAIngest.prototype._resolve = function(source) {
     }
   }
 
+  // WikiMan and explicit Git selections use the same immutable tree as Studio.
+  if (isDef(this._args.ingestgitref) || isDef(this._args.ingestgitfolder) || isDef(this._args.ingestgitcommit)) {
+    loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
+    var selection = { repository: s, ref: this._args.ingestgitref, folder: this._args.ingestgitfolder, commit: this._args.ingestgitcommit }
+    var stage = WikiStudio.canonical(io.createTempDir("mini_a_ingest_git_"))
+    try {
+      var files = []
+      var git = WikiStudio.copyGitContent({ studiogitrepositories: this._args.studiogitrepositories }, selection, stage, __, files)
+      if (this._fileAccess.enabled) this._fileAccess.roots = this._fileAccess.roots.concat(new MiniAFileAccess([stage]).roots)
+      return { ok: true, type: "repo", root: stage, cleanup: stage, git: git, gitFiles: files, ref: git.commit, origin: s + (git.folder ? "#/" + git.folder : "") }
+    } catch (error) {
+      io.rm(stage)
+      return { ok: false, error: String(error.message || error) }
+    }
+  }
+
   if (type === "url") return { ok: true, type: "url", urls: [s] }
 
   if (type === "repo" && /^https?:\/\//i.test(s)) {
@@ -1243,6 +1259,7 @@ MiniAIngest.prototype.run = function() {
         var savedSource = new java.io.File(e.scope.source)
         if (!savedSource.isAbsolute()) savedSource = new java.io.File(e.scope.cwd || ".", e.scope.source)
         var sameSource = /^(https?|s3):\/\//i.test(source) ? e.scope.source === source : String(savedSource.getCanonicalPath()) === String(new java.io.File(source).getCanonicalPath())
+        if (String(e.scope.gitFolder || "") !== String(a.ingestgitfolder || "")) return false
         var section = self._defaultSection({ origin: e.scope.origin, root: e.scope.origin, remote: e.scope.remote }, source)
         return sameSource && e.scope.section === section && String(e.scope.sourceid || "") === String(a.ingestsourceid || "")
       })
@@ -1262,6 +1279,7 @@ MiniAIngest.prototype.run = function() {
     this._log("[ingest] Discovering sources under " + (resolved.root || source) + "...")
     if (resolved.type === "url" && prune) { result.reason = "URL prune is unsupported: a URL is not a complete site inventory"; return result }
     if (generated && prune) { result.reason = "Prune requires a collection source"; return result }
+    if (resolved.git) result.git = resolved.git
     result.type = resolved.type
     var found = resolved.type === "url" ? { sources: resolved.urls.map(function(u) { return { id: u, rel: u, url: u } }), present: {}, complete: true, errors: [] } : this._discover(resolved)
     result.discovery = { complete: found.complete === true, errors: found.errors || [], present: found.present || {} }
@@ -1784,7 +1802,7 @@ MiniAIngest.prototype.run = function() {
       }
       manifest.version = global.__miniAWikiKnowledge.versions.manifest
       manifest.ingestGeneration = generation
-      var journal = { version: 3, destination: self._destinationIdentity(wm), checkpoints: {}, baseState: af.fromJson(baseline), scopeId: scope, scope: { source: source, cwd: String(new java.io.File(".").getCanonicalPath()), section: section, sourceid: String(a.ingestsourceid || ""), origin: origin, type: resolved.type, remote: resolved.remote }, allowEmptyPrune: toBoolean(a.ingestallowemptyprune) === true, generation: generation, phase: "prepared", baseFingerprint: self._stateFingerprint(af.fromJson(baseline)), operations: operations, state: manifest, chunksRemoved: removedChunks, derivatives: result.planned_derivatives_invalidated, migrations: result.planned_migrations, repairs: result.planned_repairs.filter(function(p) { return operations.some(function(op) { return op.kind === "write" && op.path === p }) }) }
+      var journal = { version: 3, destination: self._destinationIdentity(wm), checkpoints: {}, baseState: af.fromJson(baseline), scopeId: scope, scope: { source: source, gitFolder: a.ingestgitfolder, cwd: String(new java.io.File(".").getCanonicalPath()), section: section, sourceid: String(a.ingestsourceid || ""), origin: origin, type: resolved.type, remote: resolved.remote }, allowEmptyPrune: toBoolean(a.ingestallowemptyprune) === true, generation: generation, phase: "prepared", baseFingerprint: self._stateFingerprint(af.fromJson(baseline)), operations: operations, state: manifest, chunksRemoved: removedChunks, derivatives: result.planned_derivatives_invalidated, migrations: result.planned_migrations, repairs: result.planned_repairs.filter(function(p) { return operations.some(function(op) { return op.kind === "write" && op.path === p }) }) }
       self._atomicJson(journalPath, journal); self._applyJournal(wm, journal, journalPath, result)
     }
     var incomplete = result.failed.length || result.conflicts.length || result.deferred.length || result.prune_blocked.length
@@ -1799,7 +1817,7 @@ MiniAIngest.prototype.run = function() {
         var unchangedState = wm.knowledgeLoadState()
         if (unchangedState._corrupt) throw new Error("ingest-state-corrupt: ownership manifest unreadable")
         var maintenance = { version: 3, destination: self._destinationIdentity(wm), generation: String(java.util.UUID.randomUUID()),
-          scopeId: scope, scope: { source: source, cwd: String(new java.io.File(".").getCanonicalPath()), section: section, sourceid: String(a.ingestsourceid || ""), origin: origin, type: resolved.type },
+          scopeId: scope, scope: { source: source, gitFolder: a.ingestgitfolder, cwd: String(new java.io.File(".").getCanonicalPath()), section: section, sourceid: String(a.ingestsourceid || ""), origin: origin, type: resolved.type },
           phase: "complete", operations: [], state: unchangedState, checkpoints: completedCheckpoint }
         self._atomicJson(journalPath, maintenance)
         self._finishJournal(wm, maintenance, journalPath, result)
@@ -1823,6 +1841,14 @@ MiniAIngest.prototype.run = function() {
     result.status = incomplete ? result.written.length || result.removed.length ? "partial" : "blocked" : result.written.length || result.removed.length || migration || result.recovered || result.serving_recovered ? "complete" : "noop"
     // Only the verified, complete journal can supply new evidence.
     if (!dry && result.ok && isFunction(wm.enrichOntology)) wm.enrichOntology("ingest", result)
+
+    // Advance the upstream receipt while this writer still owns the successfully imported wiki.
+    var snapshot = resolved.git ? { git: resolved.git, files: resolved.gitFiles } : self._gitSnapshot
+    if (snapshot && snapshot.git.repository && wm._backendType === "fs" && !dry && result.ok &&
+        !(result.skipped_model || []).length && !(result.skipped_oversized || []).length &&
+        !(self._officeCancelled && self._officeCancelled())) {
+      WikiStudio.recordGitImport(wm._backend.root, "content", snapshot.git, snapshot.files, snapshot, result)
+    }
     return result
   } catch(e) {
     result.ok = false; result.sync_complete = false; result.error = __miniAErrMsg(e)
@@ -1851,7 +1877,7 @@ MiniAIngest.prototype.run = function() {
     try { if (channel) channel.close(); if (file) file.close() } catch(ignoreChannel) {}
     try { if (owns && wm) wm.close() } catch(ignoreClose) {}
     if (resolved && resolved.cleanup) {
-      if (resolved.remote && self._fileAccess.enabled) {
+      if ((resolved.remote || resolved.git) && self._fileAccess.enabled) {
         self._fileAccess.roots = self._fileAccess.roots.filter(function(root) { return String(root.path) !== resolved.root })
       }
       try { io.rm(resolved.cleanup) } catch(ignoreCleanup) {}

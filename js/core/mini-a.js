@@ -23123,6 +23123,18 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           provenance: { source: "tool", event: "tool-error", step: stepLabel, tool: toolName }
         })
         this._recordRejectedToolArgs(toolName, params, errorMessage, args)
+        // A user-only virtual skill cannot be made callable by retrying. Stop
+        // tool execution so a model does not repeat the same policy refusal.
+        var deniedSkillInvocation = errorMessage.indexOf("skill-model-invocation-disabled") >= 0 &&
+          (toolName === "skillwiki" || toolName === "skills" || toolName === "skill" ||
+            (toolName === "proxy-dispatch" && isMap(params) && /^(skillwiki|skills|skill)$/.test(String(params.tool || ""))))
+        if (deniedSkillInvocation) {
+          runtime.context.push(`[OBS ${stepLabel}] (policy) This skill disables model invocation. Do not retry its read or render operation; continue without the skill and provide the best available response.`)
+          this._triggerEarlyStop(runtime, {
+            signature: "skill-model-invocation-disabled:" + String(toolName) + ":" + sha1(String(errorMessage)).substring(0, 12),
+            reason: "model invocation denied for a user-only skill"
+          })
+        }
         var knownContracts = this._buildValidatedToolContracts(args)
         var effectiveToolName = toolName === "proxy-dispatch" && isMap(params) ? params.tool : toolName
         var knownContract = knownContracts.filter(function(contract) { return contract.tool === effectiveToolName })[0]

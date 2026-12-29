@@ -22,6 +22,8 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
     token = uuid.uuid4().hex
     env = {k: v for k, v in os.environ.items() if not k.startswith("OAF_")}
     env["STUDIO_TOKEN"] = token
+    repo = "https://git.example.test/team/skills.git"
+    env["STUDIO_GIT_REPOSITORIES"] = "[]"
     if os.getenv("SKILLS_LIVE"):
         env["OAF_MODEL"] = os.environ["OAF_MODEL"]
     with socket.socket() as sock:
@@ -30,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
     log = home / "log"
     proc = subprocess.Popen(["ojob", str(base / "mini-a-wiki-studio.yaml"), "openbrowser=false",
                              "onport=" + url.split(":")[-1], "studiohome=" + str(home / "state"),
+                             "studiogitrepositories=" + json.dumps([repo]),
                              "wikilocalskillroots=" + json.dumps([str(base / "skills")]),
                              "studioallowroots=" + json.dumps([str(root.parent)])],
                             env=env, cwd=home, stdout=log.open("w"), stderr=subprocess.STDOUT, start_new_session=True)
@@ -124,6 +127,7 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             page.get_by_role("button", name="changes · approved", exact=True).wait_for()
             click("Back to skills")
             click("Import skills")
+            expect(page.get_by_label("Skill layout")).to_have_value("Preserve source hierarchy")
             page.get_by_role("combobox", name="Source", exact=True).select_option(label="Installed skills")
             page.get_by_label("mini-a-files · directory 1").check()
             click("Preview import")
@@ -137,8 +141,40 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             with zipfile.ZipFile(downloaded.value.path()) as archive:
                 assert "review/SKILL.md" in archive.namelist()
                 assert "mini-a-files/references/names.md" in archive.namelist()
+            # Keep the selection through cancellation, then move both skills with their resources.
+            selection = dict(repository=repo, ref="refs/heads/main", folder="engineering")
+            api("wikis/demo/git/selections", dict(name="Engineering", selection=selection))
+            click("Move selected")
+            destination = page.get_by_label("Destination folder", exact=True)
+            destination.fill("teams/dev")
+            click("Update saved Git destinations")
+            page.get_by_label("Engineering · skills", exact=True).check()
+            click("Preview move")
+            click("Apply move")
+            click("Cancel")
+            assert (root / "skills/review/skill.md").is_file() and not (root / "teams").exists()
+            assert "destination" not in api("wikis/demo/git/selections")["items"][0]
+            destination.fill("teams/engineering")
+            expect(page.get_by_role("button", name="Apply move")).to_have_count(0)
+            click("Preview move")
+            page.get_by_role("button", name="Apply move").wait_for()
+            for theme, width in [("light", 1280), ("dark", 390)]:
+                page.emulate_media(color_scheme=theme)
+                page.set_viewport_size({"width": width, "height": 850})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if os.getenv("SKILLS_CAPTURE"):
+                    page.screenshot(path=os.environ["SKILLS_CAPTURE"] + "/move-" + theme + ".png", full_page=True)
+            click("Apply move")
+            click("Confirm")
+            expect(page.get_by_role("combobox", name="Skill folder", exact=True)).to_have_value("teams/engineering", timeout=30000)
+            assert api("wikis/demo/git/selections")["items"][0]["destination"] == "teams/engineering"
+            assert not (root / "skills/review").exists()
+            assert not (root / "skills/mini-a-files").exists()
+            assert (root / "teams/engineering/review/skill.md").is_file()
+            assert (root / "teams/engineering/mini-a-files/references/names.md").is_file()
             # Reopen the download as a browser upload. Both skills should be skipped.
             click("Import skills")
+            expect(page.get_by_label("Skill layout")).to_have_value("Preserve source hierarchy")
             page.get_by_label("Browser upload").set_input_files({
                 "name": "review.zip", "mimeType": "application/zip", "buffer": downloaded.value.path().read_bytes()
             })
@@ -164,6 +200,56 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             page.get_by_role("dialog").get_by_role("combobox", name="Test mode").select_option(label="Skills only")
             assert "skillwikiroot=" in preview.input_value() and "usewiki=false" in preview.input_value()
             click("Close")
+            # Explorer uses the Pages worker for both direct renames and marked moves.
+            page.set_viewport_size({"width": 1280, "height": 850})
+            click("Pages")
+
+            def open_folder(path):
+                page.locator(f'[role="treeitem"][data-path="{path}"] > .tree-label > span').last.click()
+
+            open_folder("teams")
+            open_folder("teams/engineering")
+            open_folder("teams/engineering/mini-a-files")
+            click("Move/rename folder")
+            page.get_by_role("dialog").get_by_role("textbox").fill("teams/tools/files")
+            click("Continue")
+            dialog = page.get_by_role("dialog", name="Move skill folders")
+            dialog.get_by_text("Empty folders to remove", exact=True).wait_for()
+            click("Update saved Git destinations")
+            dialog.get_by_label("Engineering · teams/engineering", exact=True).check()
+            click("Preview move")
+            dialog.get_by_text("Engineering · teams/engineering → teams/tools", exact=True).wait_for()
+            for theme, width in [("light", 1280), ("dark", 390)]:
+                page.emulate_media(color_scheme=theme)
+                page.set_viewport_size({"width": width, "height": 850})
+                assert dialog.evaluate("box => box.scrollWidth <= box.clientWidth")
+                if os.getenv("SKILLS_CAPTURE"):
+                    page.screenshot(path=os.environ["SKILLS_CAPTURE"] + "/pages-move-" + theme + ".png")
+            page.set_viewport_size({"width": 1280, "height": 850})
+            click("Apply move")
+            page.get_by_label("Select teams/tools/files", exact=True).wait_for(timeout=90000)
+            assert not (root / "teams/engineering/mini-a-files").exists()
+            assert "teams/tools/files/references/names.md" in (root / "teams/tools/files/skill.md").read_text()
+            assert api("wikis/demo/git/selections")["items"][0]["destination"] == "teams/tools"
+
+            page.get_by_label("Select teams/tools/files", exact=True).check()
+            page.get_by_label("Select teams/engineering/review", exact=True).check()
+            click("Move to…")
+            page.get_by_role("dialog").get_by_role("button", name="teams", exact=True).click()
+            click("Move here")
+            dialog.get_by_text("2 skills · 1 supporting file", exact=True).wait_for()
+            click("Apply move")
+            page.get_by_label("Select teams/files", exact=True).wait_for(timeout=90000)
+            assert (root / "teams/review/skill.md").exists()
+            assert not (root / "teams/tools/files").exists()
+            assert "teams/files/references/names.md" in (root / "teams/files/skill.md").read_text()
+            assert api("wikis/demo/git/selections")["items"][0]["destination"] == "teams/tools"
+            open_folder("teams/files")
+            click("Delete folder")
+            warning = page.get_by_role("dialog")
+            expect(warning).to_contain_text("This deletes 1 skill and 1 supporting file")
+            warning.get_by_role("button", name="Cancel").click()
+            assert (root / "teams/files/references/names.md").is_file()
             assert not errors, errors
             browser.close()
             print("PASS Studio skills browser checks")

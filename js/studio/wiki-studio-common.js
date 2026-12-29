@@ -308,3 +308,10 @@ WikiStudio.availableGraphOptions = function(options) {
   if (!actions.embeddings && out.reconcile === "hybrid") out.reconcile = "lexical"
   return out
 }
+
+// Apply the same per-file policy to every snapshot and to worker revalidation.
+WikiStudio.sourceByteLimit = function(config, path, allowZip) {
+  if (allowZip && /\.zip$/i.test(path)) return 20971520
+  if (__miniAIsOfficeDocument(path)) return config.maxOfficeSourceBytes || config.maxSourceBytes || 134217728
+  return config.maxSourceBytes || 8388608
+}

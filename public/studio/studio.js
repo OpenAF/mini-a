@@ -1414,8 +1414,7 @@ async function navigate(name, record = true, path, pane) {
   if (navigating || !(await mayLeave())) return;
   navigating=true;
   // Match the existing navigation lock so a click during the initial page load cannot be lost.
-  var waiting = currentWiki && (currentWiki.discovery || currentWiki.ontology || currentWiki.answers) ?
-    document.querySelectorAll("#wiki-nav button:enabled") : []
+  var waiting = document.querySelectorAll("#wiki-nav button:enabled")
   waiting.forEach(function(control) { control.disabled = true })
   try {
   dirty = false; editing = false; activePage = null; activeView = name;
@@ -1959,7 +1958,7 @@ function stagedGitLink(parent, cite) {
   if (!route) return
   var anchor = el("a", "View committed file", parent)
   anchor.href = git.repository.replace(/\.git\/?$/, "") + route + git.commit + "/" +
-    cite.path.split("/").map(encodeURIComponent).join("/") + (cite.kind === "lines" ? "#L" + cite.line : "")
+    (git.folder ? git.folder + "/" + cite.path : cite.path).split("/").map(encodeURIComponent).join("/") + (cite.kind === "lines" ? "#L" + cite.line : "")
   anchor.target = "_blank"
   anchor.rel = "noopener noreferrer"
 }
@@ -3240,6 +3239,40 @@ async function pagesView(content, requestedPath, pane) {
     if(currentWiki.id!==wikiId)return;
     state.marked.delete(path);if(activePage?.path===path){activePage=null;editor.replaceChildren();}state.selected="";await refresh();message("Deleted "+path);
   }
+  // Keep the Pages worker and activity history when a folder resolves to a virtual skill.
+  async function moveSkillFolders(route, body, preview, wikiId) {
+    var active = () => currentWiki?.id === wikiId && editor.isConnected
+    var reviewed = await studioPageSkillMove(route, body, preview, active)
+    if (!reviewed || !active()) return
+    var job = await queue(route + "/move", reviewed)
+    var finished = await job.finished
+    if (!active()) return
+    if (finished.status !== "completed") {
+      message("Skill move " + human(finished.status) + ". Open Activity for details and recovery snapshots.", true)
+      return
+    }
+    activePage = null
+    editing = false
+    state.marked.clear()
+    state.selected = ""
+    state.folder = body.destination
+    expandTo(state.folder)
+    editor.replaceChildren()
+    await refresh()
+    if (active()) message("Moved " + studioCount(preview.skills, "skill") + " with supporting files and updated references.")
+  }
+
+  // Show the skill impact of a recursive operation before asking for confirmation.
+  function folderSkillImpact(preview, deleting, parent) {
+    var skills = preview.affectedSkills || []
+    if (!skills.length) return ""
+    var files = skills.reduce((sum, item) => sum + item.resources, 0)
+    var list = el("ul", undefined, parent)
+    skills.forEach(item => el("li", "Skill · " + item.path + (deleting ? "" : " → " + item.to), list))
+    return "\n" + (deleting ? "This deletes " : "This moves ") + studioCount(skills.length, "skill") +
+      " and " + studioCount(files, "supporting file") + ". Saved Git destinations stay unchanged."
+  }
+
   // One page uses the page endpoints (any backend, no whole-wiki transaction). Several items or any folder
   // use one previewed, snapshotted selection job so links and indexes are rewritten once.
   async function transfer(list,destination,collection){
@@ -3251,10 +3284,11 @@ async function pagesView(content, requestedPath, pane) {
     if(!collection&&list.length===1){const only=list[0];await changeFolder(only,deleting,deleting?undefined:(destination?destination+"/":"")+only.slice(only.lastIndexOf("/")+1));return;}
     if(studioSession?.role!=="admin"){message("Moving or deleting several items or folders requires an administrator.",true);return;}
     const body={items:list,destination,collection},preview=await StudioApi.wiki("selection/preview","POST",body);
+    if (preview.skills) return moveSkillFolders("selection", body, preview, wikiId)
     activePage=null;editing=false;editor.replaceChildren();
     el("h4",deleting?"Delete preview":"Move preview",editor);
     const ul=el("ul",undefined,editor);for(const e of preview.entries)el("li",e.to===null?e.from+" ("+e.kind+")":e.from+" → "+e.to,ul);
-    const impact=preview.pages+" pages, "+preview.files+" files, "+preview.folders+" folders affected.\n"+preview.incomingLinks.length+" other pages link into the selection"+(deleting?" and keep dangling links for lint to report.":" and will be rewritten.")+"\nA verified recovery snapshot is created first.";
+    const impact=preview.pages+" pages, "+preview.files+" files, "+preview.folders+" folders affected.\n"+preview.incomingLinks.length+" other pages link into the selection"+(deleting?" and keep dangling links for lint to report.":" and will be rewritten.")+"\nA verified recovery snapshot is created first." + folderSkillImpact(preview, deleting, editor)
     el("p",impact,editor);for(const link of preview.incomingLinks)el("p",link.path+" → "+link.targets.join(", "),editor);
     if(!(await askConfirmation(impact+"\n"+(deleting?"Delete these items?":"Move these items?")))){editor.replaceChildren();return;}
     let confirmation="";
@@ -3344,8 +3378,11 @@ async function pagesView(content, requestedPath, pane) {
       const destination=deleting?null:preset||await askText("Move/rename folder — destination path",source);
       if(!deleting&&!destination)return;
       const preview=await StudioApi.wiki("folders/preview","POST",{source,destination});
-      const impact=source+(destination?" → "+destination:"")+"\n"+preview.pages+" pages, "+preview.files+" files, "+preview.folders+" folders (including empty folders).\n"+preview.incomingLinks.length+" surviving pages link into this folder.\nA verified recovery snapshot will be created before changes.";
-      const review=el("section",undefined,editor);el("h4","Folder operation preview",review);el("p",impact,review);
+      if (preview.skills) return moveSkillFolders("folders", { source, destination }, preview, wikiId)
+      var review = el("section", undefined, editor)
+      el("h4", "Folder operation preview", review)
+      const impact=source+(destination?" → "+destination:"")+"\n"+preview.pages+" pages, "+preview.files+" files, "+preview.folders+" folders (including empty folders).\n"+preview.incomingLinks.length+" surviving pages link into this folder.\nA verified recovery snapshot will be created before changes." + folderSkillImpact(preview, deleting, review)
+      el("p", impact, review)
       for(const link of preview.incomingLinks)el("p",link.path+" → "+link.targets.join(", "),review);
       if(!(await askConfirmation(impact+(deleting?"\nIncoming links will remain for lint to report. Delete this entire folder?":"\nExisting destinations are rejected. No redirects are created. Continue?"))))return;
       const confirmation=deleting?await askText("Type the exact source folder path to delete: "+source):"";
@@ -3770,6 +3807,477 @@ function field(parent, name, choices, initial) {
   if (initial !== undefined) input.value = initial;
   return input;
 }
+// A saved name follows the same history as other names for the identical Git tree.
+function studioGitKey(git) {
+  return JSON.stringify([git.repository, git.ref || "HEAD", git.folder || ""])
+}
+
+// Both reviews use the same read-only comparison and the importer's own history.
+function studioGitUpdates(kind, git, sourceId, signal) {
+  if (kind === "skills") return StudioApi.request(wikiPath("skills/gitUpdates"), "POST", { git: git }, { signal: signal })
+  return StudioApi.request(wikiPath("git/updates"), "POST", { ...git, sourceId: sourceId }, { signal: signal })
+}
+
+// Render changed names as text, including paths supplied by the repository.
+function studioGitDetails(parent, report) {
+  if (report.ignored) return el("p", "No skill folders found", parent)
+  if (report.warning) el("p", report.warning, parent).className = "error"
+  if (!report.warning && !report.files.length && !report.skills.length) el("p", "No upstream changes", parent)
+  function list(label, items, key) {
+    if (!items.length) return
+    el("h4", label + " (" + items.length + ")", parent)
+    var rows = el("ul", undefined, parent)
+    items.forEach(item => el("li", item.status + " · " + item[key], rows))
+  }
+  list("Changed skills", report.skills, "name")
+  list("Changed files", report.files, "path")
+}
+
+// Collect all previews before confirmation. Each import retains its own revision checks.
+async function studioGitBatch(parent, items, preview, back) {
+  var wiki = currentWiki
+  var session = StudioApi.mcpSession
+  parent.replaceChildren()
+  var panel = el("section", undefined, parent)
+  var active = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession
+  var plans = []
+  el("h3", "Review Git updates", panel)
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  button(panel, "Back to imports", back, "back")
+  for (var item of items) {
+    if (!active()) return
+    status.textContent = "Preparing " + item.entry.name + "…"
+    var card = el("section", undefined, panel)
+    el("h4", item.entry.name + " · " + item.report.commit.slice(0, 12), card)
+    studioGitDetails(disclosure(card, "Upstream changes"), item.report)
+    var include = check(card, "Re-import " + item.entry.name)
+    var detail = el("div", undefined, card)
+    var note = el("p", "", card)
+    try {
+      var prepare = await preview(detail, item)
+      if (!active()) return
+      include.checked = true
+      plans.push({ name: item.entry.name, include: include, prepare: prepare, note: note, detail: detail })
+    } catch (error) {
+      include.disabled = true
+      note.textContent = error.message || String(error)
+      note.className = "error"
+    }
+  }
+  if (!active()) return
+  status.textContent = plans.length + " of " + items.length + " selections available for review"
+  if (!plans.length) return
+  var submit = button(panel, "Re-import reviewed selections", async function() {
+    if (!active() || submit.disabled) return
+    submit.disabled = true
+    try {
+      var ready = []
+      for (var plan of plans) {
+        if (!plan.include.checked || plan.include.disabled) continue
+        try {
+          var apply = plan.prepare()
+          if (apply) ready.push({ plan: plan, apply: apply })
+        } catch (error) {
+          plan.note.textContent = error.message || String(error)
+          plan.note.className = "error"
+          throw error
+        }
+      }
+      if (!ready.length) throw new Error("Choose changes to re-import.")
+      if (!await askConfirmation("Re-import into " + wiki.name + "?\n" + ready.map(item => item.plan.name).join("\n"))) return
+      panel.inert = true
+      var completed = 0
+      for (var request of ready) {
+        if (!active()) return
+        var target = request.plan
+        status.textContent = "Importing " + target.name + "…"
+        try {
+          var outcome = await request.apply()
+          target.note.className = ""
+          target.note.textContent = outcome || "Imported"
+          target.include.disabled = true
+          target.detail.inert = true
+          completed++
+        } catch (error) {
+          target.note.className = "error"
+          target.note.textContent = error.message || String(error)
+        }
+      }
+      status.textContent = completed + " of " + ready.length + " imports completed"
+    } finally {
+      panel.inert = false
+      submit.disabled = plans.every(plan => plan.include.disabled)
+    }
+  })
+}
+
+// Check one selection at a time so progress, cancellation and individual failures stay visible.
+function studioGitOverview(parent, kind, review, reviewBatch, filter) {
+  var wiki = currentWiki
+  var session = StudioApi.mcpSession
+  var panel = el("div", undefined, parent)
+  var controls = row(panel)
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  var results = el("div", undefined, panel)
+  var controller
+  function active() {
+    return panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession
+  }
+  var choices = []
+  var scan = button(controls, "Check all for updates", async function() {
+    scan.disabled = true
+    choices = []
+    batch.hidden = true
+    cancel.hidden = false
+    controller = new AbortController()
+    var signal = controller.signal
+    results.replaceChildren()
+    status.textContent = "Reading saved selections…"
+    try {
+      var saved = await StudioApi.request(wikiPath("git/selections"), "GET", undefined, { signal: signal })
+      if (!active()) return
+      if (!saved.items.length) {
+        status.textContent = "No saved Git selections for this wiki."
+        return
+      }
+      var sources = kind === "content" ? await allItems(wikiPath("sources")) : []
+      var checked = new Map()
+      var changed = 0
+      var failed = 0
+      var ignored = 0
+      var index = 0
+      for (let entry of saved.items) {
+        if (!active() || signal.aborted) return
+        status.textContent = "Checking " + (++index) + " of " + saved.items.length + " · " + entry.name
+        var key = studioGitKey(entry)
+        var matches = sources.filter(source => source.git && studioGitKey(source.git) === key)
+        var git = { repository: entry.repository, ref: entry.ref, folder: entry.folder }
+        if (kind === "skills") {
+          git.destination = entry.destination || "skills"
+          git.preserveHierarchy = entry.preserveHierarchy === true
+        }
+        if (filter?.checked) git.ignoreNonSkills = true
+        if (!checked.has(key)) checked.set(key, studioGitUpdates(kind, git, matches.length === 1 ? matches[0].id : undefined, signal))
+        try {
+          let report = await checked.get(key)
+          if (!active() || signal.aborted) return
+          if (report.ignored) {
+            ignored++
+            continue
+          }
+          var hasChanges = report.files.length || report.skills.length
+          var state = !report.previous ? "First import" : hasChanges ? "Changed" : "Up to date"
+          if (report.previous && hasChanges) changed++
+          var counts = studioCount(report.files.length, "file")
+          if (kind === "skills") counts += " · " + studioCount(report.skills.length, "skill")
+          var group = el("div", undefined, results)
+          if (reviewBatch && wiki.access === "rw" && report.previous && hasChanges && !report.warning) {
+            var control = check(group, "Select " + entry.name)
+            var destination = matches.length > 1 ? field(group, "Destination for " + entry.name, matches.map(source => source.id)) : null
+            choices.push({ entry: entry, git: { ...git, commit: report.commit }, report: report, matches: matches, destination: destination, control: control })
+            control.onchange = refreshBatch
+            batch.hidden = false
+          }
+          var item = disclosure(group, entry.name + " · " + state + " · " + counts + (report.warning ? " · Warning" : ""))
+          el("p", entry.repository + " · " + entry.ref + " · " + (entry.folder || "Repository root") + " · " + report.commit.slice(0, 12), item)
+          if (kind === "skills") el("p", "Wiki destination · " + git.destination +
+            (git.preserveHierarchy ? " · Preserve source hierarchy" : " · Flatten hierarchy"), item)
+          // Build long change lists only when the user expands a saved selection.
+          let details = el("div", undefined, item)
+          item.querySelector(".disclosure-toggle").addEventListener("click", function() {
+            studioGitDetails(details, report)
+          }, { once: true })
+          // Preserve source identity and exclusions when the same selection has several destinations.
+          for (let source of matches.length ? matches : [null]) {
+            var label = "Review " + entry.name + (matches.length > 1 ? " → " + source.id : "")
+            button(item, label, function() {
+              if (active()) return review({ entry: entry, report: report }, source)
+            })
+          }
+        } catch (error) {
+          if (!active() || signal.aborted) return
+          failed++
+          el("p", entry.name + " · Check failed · " + error.message, results).className = "error"
+        }
+      }
+      status.textContent = saved.items.length + " checked · " + changed + " changed · " + failed + " failed" +
+        (ignored ? " · " + ignored + " ignored" : "")
+    } catch (error) {
+      if (active() && !signal.aborted) status.textContent = error.message || String(error)
+    } finally {
+      if (signal.aborted && active()) status.textContent = "Check stopped · " + results.childElementCount + " checked"
+      scan.disabled = false
+      cancel.hidden = true
+      refreshBatch()
+    }
+  })
+  var cancel = button(controls, "Stop checking", () => controller.abort())
+  cancel.hidden = true
+  var batch = row(panel)
+  batch.hidden = true
+  button(batch, "Select all changed", function() {
+    choices.forEach(item => { item.control.checked = true })
+    refreshBatch()
+  })
+  var selected = button(batch, "Review selected changes", async function() {
+    if (!active() || selected.disabled) return
+    var unique = new Map()
+    var picked = []
+    for (var item of choices) {
+      if (!item.control.checked) continue
+      var source = item.destination ? item.matches.find(source => source.id === item.destination.value) : item.matches[0]
+      var key = source ? source.id : studioGitKey(item.git)
+      var prior = unique.get(key)
+      if (prior) {
+        if (kind === "skills" && (prior.git.destination !== item.git.destination || prior.git.preserveHierarchy !== item.git.preserveHierarchy)) {
+          throw new Error("Choose one destination for the same Git source. Select either " + prior.entry.name + " or " + item.entry.name + ".")
+        }
+        continue
+      }
+      unique.set(key, item)
+      picked.push({ entry: item.entry, git: item.git, report: item.report, source: source })
+    }
+    if (picked.length) await reviewBatch(picked)
+  })
+  function refreshBatch() {
+    selected.disabled = scan.disabled || !choices.some(item => item.control.checked)
+  }
+  return function() {
+    controller?.abort()
+    choices = []
+    batch.hidden = true
+    results.replaceChildren()
+    status.textContent = ""
+  }
+}
+
+// Share editable Git fields and on-demand repository browsing across both import forms.
+function studioGitPicker(parent, kind, options) {
+  var previous = options.previous
+  var reviewed = options.reviewed
+  var box = el("div", undefined, parent)
+  var wikiId = currentWiki.id
+  var session = StudioApi.mcpSession
+  var endpoint = wikiPath("git/")
+  var saved = field(box, "Saved selections", ["Choose a saved selection"])
+  var entries = []
+  var filter = kind === "skills" ? check(box, "Ignore non-skill folders") : null
+  var clearOverview = studioGitOverview(box, kind, options.reviewContent || function(result) {
+    selectReviewed(result)
+    status.scrollIntoView({ block: "nearest" })
+  }, options.reviewBatch, filter)
+  if (filter) filter.onchange = function() {
+    clearOverview()
+    folderList.replaceChildren()
+    invalidate()
+  }
+  var repository = field(box, "Repository", studioSession.adapters.repositories, previous?.repository)
+  repository.setAttribute("aria-label", "Repository")
+  var ref = field(box, "Branch, tag or commit", null, previous?.ref || "HEAD")
+  var refList = el("div", undefined, box)
+  var folder = field(box, "Repository folder (blank for root)", null, previous?.folder || "")
+  var folderList = el("div", undefined, box)
+  var status = el("p", "", box)
+  status.setAttribute("role", "status")
+  var commit = reviewed?.report.commit
+  var generation = 0
+
+  var changes = el("div", undefined, box)
+  function current() {
+    return box.isConnected && currentWiki?.id === wikiId && StudioApi.mcpSession === session
+  }
+
+  // Store the moving ref, source folder and optional skill layout, never a pinned commit.
+  function selection() {
+    return { repository: repository.value, ref: ref.value.trim() || "HEAD", folder: folder.value, ...layout?.read() }
+  }
+  // Keep the original entry selected while the repository fields are being edited.
+  function selectedEntry() {
+    return saved.value === "" ? null : entries.find(item => item.name === saved.value)
+  }
+  function populate(items, title) {
+    entries = items
+    saved.replaceChildren(new Option(items.length ? "Choose a saved selection" : "No saved selections", ""))
+    items.forEach(entry => saved.add(new Option(entry.name, entry.name)))
+    saved.value = title || ""
+    manage.hidden = !selectedEntry() || currentWiki.access !== "rw"
+  }
+  var savedReady = StudioApi.request(endpoint + "selections").then(function(result) {
+    if (!current()) return
+    populate(result.items)
+    if (reviewed && generation === 0) selectReviewed(reviewed)
+  }).catch(function(error) {
+    if (current()) status.textContent = error.message || String(error)
+  })
+  saved.onchange = function() {
+    var entry = selectedEntry()
+    manage.hidden = !entry || currentWiki.access !== "rw"
+    if (!entry) return
+    refList.replaceChildren()
+    resetTree()
+    repository.value = entry.repository
+    ref.value = entry.ref
+    folder.value = entry.folder
+    layout?.load(entry)
+  }
+  function invalidate() {
+    changes.replaceChildren()
+    generation++
+    status.textContent = ""
+  }
+  folder.oninput = invalidate
+
+  // Discard inventories that belong to a previous repository or ref.
+  function resetTree() {
+    invalidate()
+    folderList.replaceChildren()
+    folder.value = ""
+    commit = undefined
+    status.textContent = ""
+  }
+  repository.onchange = function() {
+    refList.replaceChildren()
+    ref.value = "HEAD"
+    resetTree()
+  }
+  ref.oninput = resetTree
+
+  // Browsing is optional when the caller already knows the exact ref and path.
+  function browse(mode, list, target, label) {
+    var control = button(box, label, async function() {
+      var version = ++generation
+      var payload = { repository: repository.value, ref: ref.value.trim() || "HEAD" }
+      if (filter?.checked && mode === "folders") payload.ignoreNonSkills = true
+      var isLatest = () => current() && generation === version
+      status.textContent = "Reading repository…"
+      control.disabled = true
+      try {
+        var result = await StudioApi.request(endpoint + mode, "POST", payload)
+        if (!isLatest()) return
+        list.replaceChildren()
+        var items = mode === "refs" ? ["HEAD"].concat(result.refs) : [""].concat(result.folders)
+        var choices = field(list, mode === "refs" ? "Available branches and tags" : "Available folders", items)
+        if (mode === "folders") {
+          choices.options[0].textContent = "Repository root"
+          commit = result.commit
+        }
+        choices.value = target.value
+        choices.onchange = function() {
+          target.value = choices.value
+          if (mode === "refs") resetTree()
+          else invalidate()
+          target.dispatchEvent(new Event("change", { bubbles: true }))
+        }
+        status.textContent = mode === "refs" ? studioCount(result.refs.length, "branch or tag", "branches and tags") :
+          "Commit " + result.commit.slice(0, 12) + " · " + studioCount(result.folders.length, "folder")
+      } catch (error) {
+        if (isLatest()) status.textContent = error.message || String(error)
+      } finally {
+        control.disabled = false
+      }
+    })
+    box.insertBefore(control, list)
+  }
+  browse("refs", refList, ref, "Browse branches and tags")
+  browse("folders", folderList, folder, "Browse folders")
+  var layout = options.layoutFields?.(box)
+  var saveBox = disclosure(box, "Save named selection")
+  var name = field(saveBox, "Selection name")
+  saveBox.hidden = currentWiki.access !== "rw"
+
+  // Apply one named-selection change and refresh the list returned by the shared store.
+  async function persist(method, payload, title, notice) {
+    box.inert = true
+    try {
+      await savedReady
+      if (!current()) return
+      var result = await StudioApi.request(endpoint + "selections", method, payload)
+      if (!current()) return
+      clearOverview()
+      populate(result.items, title)
+      status.textContent = notice
+    } catch (error) {
+      if (current()) status.textContent = error.message || String(error)
+    } finally {
+      box.inert = false
+    }
+  }
+  button(saveBox, "Save selection", function() {
+    var title = name.value.trim()
+    return persist("POST", { name: title, selection: selection() }, title, "Selection saved")
+  })
+
+  var manage = disclosure(box, "Manage saved selection")
+  manage.hidden = true
+  el("p", layout ? "Save the source, wiki destination and skill layout above for future batch updates." :
+    "Edit the repository, branch or tag, and folder above, then save your changes.", manage)
+  button(manage, "Save selection changes", function() {
+    var entry = selectedEntry()
+    return persist("PUT", { expected: entry, name: entry.name, selection: { ...entry, ...selection() } }, entry.name, "Selection updated")
+  })
+  button(manage, "Rename selection", async function() {
+    var entry = selectedEntry()
+    var title = await askText("New name for “" + entry.name + "”", entry.name)
+    if (title === null || !current() || selectedEntry() !== entry) return
+    title = title.trim()
+    return persist("PUT", { expected: entry, name: title, selection: entry }, title, "Selection renamed")
+  })
+  button(manage, "Delete selection", async function() {
+    var entry = selectedEntry()
+    if (!await askConfirmation("Delete saved selection “" + entry.name + "” from this wiki? Imported pages and import history are kept.")) return
+    if (!current() || selectedEntry() !== entry) return
+    await persist("DELETE", { expected: entry, confirmation: entry.name }, "", "Selection deleted")
+    if (current()) saved.focus()
+  })
+
+  // Populate the draft from the checked tree even if a different tab has since renamed it.
+  function selectReviewed(result) {
+    var entry = result.entry
+    var exact = entries.find(item => item.name === entry.name && studioGitKey(item) === studioGitKey(entry))
+    saved.value = exact ? exact.name : ""
+    manage.hidden = !exact || currentWiki.access !== "rw"
+    refList.replaceChildren()
+    resetTree()
+    repository.value = entry.repository
+    ref.value = entry.ref
+    folder.value = entry.folder
+    layout?.load(entry)
+    displayReport(result.report)
+  }
+
+  function displayReport(report) {
+    commit = report.commit
+    box.dispatchEvent(new Event("change", { bubbles: true }))
+    status.textContent = (report.previous ? "Since " + report.previous.slice(0, 12) : "First import · no recorded baseline") +
+      " · current " + commit.slice(0, 12)
+    studioGitDetails(changes, report)
+  }
+
+  // Pin the reviewed commit for the next preview or staging request.
+  var checkUpdates = button(box, "Check for updates", async function() {
+    var version = ++generation
+    changes.replaceChildren()
+    status.textContent = "Checking for updates…"
+    checkUpdates.disabled = true
+    try {
+      var report = await studioGitUpdates(kind, { ...selection(), ignoreNonSkills: filter?.checked }, options.sourceId)
+      if (current() && version === generation) displayReport(report)
+    } catch (error) {
+      if (current() && version === generation) status.textContent = error.message || String(error)
+    } finally {
+      checkUpdates.disabled = false
+    }
+  })
+  box.append(status, changes)
+  if (options.checkOnOpen) checkUpdates.click()
+  return function() {
+    if (checkUpdates.disabled) throw new Error("Wait for the update review to finish.")
+    return { ...selection(), commit: commit, ignoreNonSkills: filter?.checked }
+  }
+}
+
 // Keep technical tuning hidden until explicitly requested.
 function advancedOptions(parent) {
   return disclosure(parent, "Advanced options")
@@ -4266,6 +4774,9 @@ async function sourcesView(content, onStaged) {
     var libraryView = el("div", undefined, body)
     var sources = await allItems(wikiPath("sources"))
     if (libraryView.parentElement !== body) return
+    if (editable && !onStaged && studioSession.adapters.repositories?.length) {
+      studioGitOverview(libraryView, "content", reviewGit, reviewContentBatch)
+    }
     if (!sources.length) {
       el("p", "No sources yet.", libraryView)
       if (editable) button(libraryView, "Add your first source", () => prepare())
@@ -4281,6 +4792,9 @@ async function sourcesView(content, onStaged) {
       if (editable) {
         if (!onStaged) button(actions, "Preview and import", () => review(source))
         discoveryAction(actions, source)
+        if (studioSession.adapters.repositories?.includes(source.git?.repository)) {
+          button(actions, "Check for updates", () => prepare(source, true))
+        }
         button(actions, "Update source", () => prepare(source))
       }
       button(actions, "Details", function() {
@@ -4291,7 +4805,11 @@ async function sourcesView(content, onStaged) {
       if (editable) button(actions, "Delete", () => removeSource(source))
     }
   }
-  async function prepare(existing){
+  // Reopen the matching library source or propose a new source using the saved name.
+  function reviewGit(result, source) {
+    return prepare(source, false, result)
+  }
+  async function prepare(existing, checkOnOpen, reviewed){
     selectPane("Add source")
     body.replaceChildren();el("h4",existing?"Update source: "+existing.name:"1. Choose a source",body);
     var methods = ["Files or ZIP", "Folder", "Webpage", "YouTube captions", "Local directory / checkout", "S3 bucket", "oJob Browse API", "MCP tool call"]
@@ -4300,7 +4818,7 @@ async function sourcesView(content, onStaged) {
     if (studioSession.adapters.repositoryWarning) {
       el("p", "Git repositories are unavailable. " + studioSession.adapters.repositoryWarning, body).className = "error"
     }
-    if (existing?.git && methods.includes("Git repository")) method.value = "Git repository"
+    if ((reviewed || existing?.git) && methods.includes("Git repository")) method.value = "Git repository"
     if (existing?.type === "s3") method.value = "S3 bucket"
     if (existing?.type === "s3browse") method.value = "oJob Browse API"
     if (existing?.type === "youtube") method.value = "YouTube captions"
@@ -4481,10 +4999,17 @@ async function sourcesView(content, onStaged) {
             "For videos you manage, configure a private youtube-oauth.json in Studio home or set STUDIO_YOUTUBE_CLIENT_ID and STUDIO_YOUTUBE_CLIENT_SECRET on the server.", panel).className = "muted"
         }
       } else if (method.value === "Git repository") {
-        var repository = field(inputRow, "Repository", studioSession.adapters.repositories)
-        if (existing?.git?.repository) repository.value = existing.git.repository
-        var ref = field(inputRow, "Branch, tag or commit", null, existing?.git?.ref || "HEAD")
-        submit = button(inputRow, "Prepare revision", () => stage({ type: "repository", repository: repository.value, ref: ref.value.trim() }))
+        if (reviewed && !existing) {
+          name.value = reviewed.entry.name
+          name.oninput()
+        }
+        var selection = studioGitPicker(inputRow, "content", {
+          previous: reviewed?.entry || existing?.git, sourceId: existing?.id, checkOnOpen: checkOnOpen,
+          reviewContent: reviewGit, reviewed: reviewed, reviewBatch: onStaged ? undefined : reviewContentBatch
+        })
+        reviewed = undefined
+        checkOnOpen = false
+        submit = button(inputRow, "Prepare revision", () => stage({ type: "repository", ...selection() }))
       } else if (method.value === "Local directory / checkout") {
         const dirs=studioSession.adapters.directory||[];
         if(!dirs.length){el("p","Configure studiosourcedirs to select a trusted local directory or Git checkout.",inputRow);return;}
@@ -4564,7 +5089,31 @@ async function sourcesView(content, onStaged) {
     message("Deleted source "+source.name);
     await library();
   }
-  async function review(source){
+  // Stage each pinned revision using its existing source identity and exclusion rules.
+  async function reviewContentBatch(items) {
+    var wiki = currentWiki
+    var session = StudioApi.mcpSession
+    if (!await askConfirmation("Stage " + items.length + " revisions in the source library for preview? Wiki pages are written after batch confirmation.")) return
+    if (!body.isConnected || wiki !== currentWiki || session !== StudioApi.mcpSession) return
+    await studioGitBatch(body, items, async function(detail, item) {
+      var existing = item.source
+      var name = existing?.name || item.entry.name
+      var id = existing?.id || name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-|-$/g, "").slice(0, 64)
+      if (!id) throw new Error("Use the individual review to choose a source ID.")
+      var source = await StudioApi.wiki("sources", "POST", {
+        type: "repository", id: id, name: name, ...item.git,
+        excludeRegex: existing?.excludeRegex || [], expectedRevision: existing?.revision || null
+      })
+      if (!detail.isConnected || wiki !== currentWiki || session !== StudioApi.mcpSession) return
+      return reviewSource(source, detail, true)
+    }, library)
+  }
+
+  function review(source) {
+    return reviewSource(source, body, false)
+  }
+
+  async function reviewSource(source, body, batch) {
     if (onStaged) return onStaged(source)
     const wikiId = currentWiki.id
     body.replaceChildren();el("h4","3. Preview changes · "+source.name,body);
@@ -4572,6 +5121,7 @@ async function sourcesView(content, onStaged) {
     if (source.adhoc) el("p", "Ad-hoc import: this source is discarded after a successful import and will not appear in the library.", body).className = "muted"
 
     discoveryAction(row(body), source)
+    if (source.git) el("p", source.git.ref + " · " + (source.git.folder || "Repository root") + " · " + source.git.commit.slice(0, 12), body)
     if (source.remote?.example?.primary) {
       var citation = el("p", "Citation preview ", body)
       var originalLink = el("a", "Open original", citation)
@@ -4788,11 +5338,29 @@ async function sourcesView(content, onStaged) {
       if (importValidation.value !== "saved") selected.reconcileLlm = importValidation.value
       return selected
     }
-    const signature=()=>JSON.stringify(options());
-    const preview=button(actions,"Preview changes",async()=>{
-      working=true;approved=null;indexChoices=[];preview.disabled=true;apply.disabled=true;const requested=signature();result.replaceChildren();el("p","Preparing preview…",result);
-      try {const job=await queue("ingestions",{sourceId:source.id,revision:source.revision,preview:true,options:options(),confirmation:{acknowledgePrune:prune.checked}});const finished=await job.finished;
-        result.replaceChildren();el("h4", source.name, result);outcome(result,finished.result);
+    var signature = () => JSON.stringify(options())
+    var preview = button(actions, "Preview changes", previewChanges)
+    disable(preview, writeReason())
+    async function previewChanges() {
+      if (working) return
+      working = true
+      approved = null
+      indexChoices = []
+      preview.disabled = true
+      apply.disabled = true
+      try {
+        var requested = signature()
+        result.replaceChildren()
+        el("p", "Preparing preview…", result)
+        var job = await queue("ingestions", {
+          sourceId: source.id, revision: source.revision, preview: true,
+          options: options(), confirmation: { acknowledgePrune: prune.checked }
+        })
+        var finished = await job.finished
+        if (!result.isConnected || currentWiki?.id !== wikiId) return
+        result.replaceChildren()
+        el("h4", source.name, result)
+        outcome(result, finished.result)
         const skipped = finished.result?.skipped_model || []
         const oversized = finished.result?.skipped_oversized || []
         const eligible = finished.result?.eligible_sources
@@ -4818,8 +5386,11 @@ async function sourcesView(content, onStaged) {
           approved = null
           el("p", finished.result?.truncated ? "The preview exceeded the result limit. Preview fewer files before importing." : noEligible ? "No files are eligible for import. Review the skipped files and preview again." : "Preview is unavailable or options changed. Run Preview changes again.", result)
         }
-      }finally{working=false;if(preview.isConnected)preview.disabled=!!writeReason();}
-    });disable(preview,writeReason());
+      } finally {
+        working = false
+        if (preview.isConnected) preview.disabled = !!writeReason()
+      }
+    }
     if (Object.keys(source.files || {}).some(path => /\.(docx?|pptx?|xlsx?)$/i.test(path))) {
       var viewMode
       var choose = button(actions, "Choose Office content…", async function() {
@@ -4854,9 +5425,17 @@ async function sourcesView(content, onStaged) {
       })
       disable(choose, writeReason())
     }
-    const apply = button(approval, "4. Import into wiki", async function() {
+    var apply = button(approval, "4. Import into wiki", applyChanges)
+    apply.hidden = batch
+    function validatePreview() {
+      if (working || !approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) {
+        throw new Error("Review and approve the preview for " + source.name + " first.")
+      }
+      return applyChanges
+    }
+    async function applyChanges() {
       if (working) return
-      if (!approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) throw new Error("Review and approve the preview first")
+      validatePreview()
       working = true
       preview.disabled = true
       apply.disabled = true
@@ -4867,7 +5446,10 @@ async function sourcesView(content, onStaged) {
           approved = null
           throw new Error("Source revision changed. Select the current source from the library and preview again.")
         }
-        if (prune.checked && !(await askConfirmation("Remove source-owned pages missing from this revision? Engine conflict checks still protect manual edits."))) return
+        if (prune.checked && !(await askConfirmation("Remove source-owned pages missing from this revision? Engine conflict checks still protect manual edits."))) {
+          if (batch) throw new Error("Prune cancelled. This selection was skipped.")
+          return
+        }
         if (!apply.isConnected || currentWiki?.id !== wikiId) return
         if (!approved || approved !== signature() || indexChoices.some(item => !item.choice.checked)) throw new Error("Options changed. Run a fresh preview first.")
         const job = await queue("ingestions", {
@@ -4880,6 +5462,7 @@ async function sourcesView(content, onStaged) {
         result.replaceChildren()
         el("h4", human(finished.status), result)
         outcome(result, finished.result)
+        if (finished.result?.gitTrackingWarning) el("p", finished.result.gitTrackingWarning, result).className = "error"
         if (["stale-index-preview", "index-replacement-required"].includes(finished.result?.reason)) {
           el("p", "An index changed. Run Preview changes again before importing.", result)
         }
@@ -4892,6 +5475,11 @@ async function sourcesView(content, onStaged) {
         } else if (finished.status === "completed") {
           discoveryAction(result, source)
         }
+        if (batch) {
+          if (finished.status !== "completed" || finished.result?.ok === false) throw new Error("Import " + finished.status + ". Check Activity.")
+          if (finished.result?.skipped_model?.length || finished.result?.skipped_oversized?.length) throw new Error("Partially imported. Review skipped files.")
+          return finished.result?.gitTrackingWarning
+        }
       } finally {
         working = false
         if (apply.isConnected && currentWiki?.id === wikiId) {
@@ -4899,7 +5487,7 @@ async function sourcesView(content, onStaged) {
           apply.disabled = !approved || approved !== signature() || !!writeReason() || indexChoices.some(item => !item.choice.checked)
         }
       }
-    })
+    }
     apply.disabled = true
     // Any destination or option change refreshes the expected paths and requires a new preview
     var changed = function() {
@@ -4915,7 +5503,11 @@ async function sourcesView(content, onStaged) {
     advanced.addEventListener("change", changed)
     destination.addEventListener("input", changed)
     indexPolicy.addEventListener("change", changed)
-    technical(source,body,"Source revision details");
+    technical(source, body, "Source revision details")
+    if (batch) {
+      await previewChanges()
+      return validatePreview
+    }
   }
   if (onStaged) await prepare()
   else await library()

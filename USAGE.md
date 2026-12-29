@@ -113,6 +113,7 @@ Manage wiki skills in **Wiki Studio → Skills** or run
 `mini-a wikiman=true wikiroot=/path/to/wiki wikiaccess=rw` and select **Skills**.
 Both interfaces support editing, validation, model-free task previews and
 [batch import and export](docs/VIRTUAL-SKILLS.md#manage-skills-in-wiki-studio-and-wikiman).
+For command-line imports, follow the [oJob guide to skill ingestion and batch Git update checks](docs/VIRTUAL-SKILLS.md#ingest-skills-and-check-for-updates-with-ojobs).
 Studio's automatic Web test enables both wiki tools when it detects skills.
 
 To consult a wiki-backed library in a regular Mini-A session, enable **virtual skills** separately.
@@ -3869,7 +3870,9 @@ Writes require review and `confirm=true` in noninteractive runs. Reorg asks two 
 
 Compaction previews first and requires confirmation that other readers/writers have stopped (`params='{"dryRun":false,"offline":true}'`). A failed or interrupted mutation may leave partial changes. Ingestion recovery discard and absorption plan delete/cancel do **not** undo written pages. Use their existing recovery actions; reorg has no general rollback.
 
-**Move/rename folder** and **Delete folder** under **Pages & structure** operate on the entire folder: Markdown pages (including `index.md`), attachments, nested folders and empty directories. Select a local writable primary wiki. The preview shows source/destination, page/file/folder counts and incoming links. Rename is a move to another name; the destination's parent must already exist. Existing destinations are rejected: there is no merge, overwrite or redirect stub. Root operations, symlinks, protected engine state, mounted/read-only wikis and non-filesystem backends are rejected.
+Under **Pages & structure**, **Move/rename folder** and marked moves recognize a virtual skill folder by its `skill.md` metadata. They use the [skill move review](docs/VIRTUAL-SKILLS.md#move-skills-between-folders), including declared resources, reference updates, empty-folder cleanup and optional saved Git destination changes. Renaming a folder keeps the skill name and ID. New interactive skill imports default to **Preserve source hierarchy**. Saved selections keep their layouts.
+
+Ordinary folder moves and **Delete folder** include all Markdown pages (including `index.md`), attachments, nested folders and empty directories. Review any affected skills before confirming. Moving a parent folder updates nested skill references. Folder operations that would split a skill from its declared resources are blocked. Select a local writable primary wiki. The preview shows source/destination, page/file/folder counts and incoming links. Rename is a move to another name; the destination's parent must already exist. Existing destinations are rejected: there is no merge, overwrite or redirect stub. Root operations, symlinks, protected engine state, mounted/read-only wikis and non-filesystem backends are rejected.
 
 Moves rewrite page links, relative attachment references and ingestion ownership in one transaction. Other file bytes are preserved. Deletion requires typing the exact source path and leaves incoming links in surviving pages for lint to report. A revision check rejects edits made after the preview; preview again before retrying. All files are preflighted under the shared wiki writer lock before a verified full snapshot is created. Search, navigation and enabled graph data publish once after the changes; valid unchanged semantic evidence is retained.
 

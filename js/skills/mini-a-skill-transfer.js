@@ -9,16 +9,48 @@ function MiniASkillTransfer(wm, action, p, host) {
   var files = Object.create(null)
   var seen = Object.create(null)
   var unsupported = []
-  var candidates = ["SKILL.yaml", "SKILL.yml", "SKILL.json", "SKILL.md", "skill.md"]
+  var checkoutName
+  var gitFiles = []
+  var gitOwners = Object.create(null)
+  var gitOrigin
+  var candidates = __miniASkillTemplateNames
+
+  var skillFoldersOnly = p.ignoreNonSkills === true || p.git?.ignoreNonSkills === true
+  // Pages can target the wiki root via exact folder paths. Saved Git layouts require a parent.
+  var layout = host.pageMove && p.destination === "" ? { destination: "" } : __miniASkillImportLayout({
+    destination: isDef(p.destination) ? p.destination : p.git?.destination,
+    preserveHierarchy: isDef(p.preserveHierarchy) ? p.preserveHierarchy : p.git?.preserveHierarchy
+  })
+
+  // Keep the entire subtree of each recognized template, including nested resources.
+  function skillPaths(paths) {
+    var roots = new Set()
+    paths.forEach(function(path) {
+      var split = path.lastIndexOf("/") + 1
+      if (candidates.includes(path.slice(split))) roots.add(path.slice(0, split))
+    })
+    return function(path) {
+      if (roots.has("")) return true
+      var offset = path.indexOf("/")
+      while (offset >= 0) {
+        if (roots.has(path.slice(0, offset + 1))) return true
+        offset = path.indexOf("/", offset + 1)
+      }
+      return false
+    }
+  }
 
   function bytes(text) {
     return new java.lang.String(String(text)).getBytes("UTF-8")
   }
 
   // Reject aliases and traversal before decoding text or allocating archive output.
-  function relative(name) {
+  function relative(name, directory) {
     library.safePath(name, true)
-    ensure(!/(^|\/)(__proto__|constructor|prototype)(\/|$)/i.test(name) && name.split("/").length <= 16, "Invalid resource path " + name)
+    // A skill folder can be named "prototype". Keep reserved keys out of resource names.
+    var parts = name.split("/")
+    ensure(parts.length <= 16 && !parts.some(part => /^(?:__proto__|constructor)$/i.test(part)) &&
+      (directory === true || !/^prototype$/i.test(parts[parts.length - 1])), "Invalid resource path " + name)
     return name
   }
 
@@ -44,15 +76,18 @@ function MiniASkillTransfer(wm, action, p, host) {
   }
 
   // Never follow directory links or import hidden configuration.
-  function collect(f, prefix, internal) {
+  function collect(f, prefix, internal, searching) {
     if (f.isDirectory()) {
       var children = f.listFiles()
       ensure(children !== null, "Directory is unreadable")
+      if (searching && candidates.some(name => new java.io.File(f, name).isFile())) searching = false
       for (var i = 0; i < children.length; i++) {
         var name = String(children[i].getName())
         if (__miniAShouldIgnoreSkillEntryName(name, false)) continue
-        relative(prefix + name)
-        collect(file(children[i], internal), prefix + name + (children[i].isDirectory() ? "/" : ""), internal)
+        var directory = children[i].isDirectory()
+        if (searching && (!directory || Files.isSymbolicLink(children[i].toPath()))) continue
+        relative(prefix + name, directory)
+        collect(file(children[i], internal), prefix + name + (directory ? "/" : ""), internal, searching)
       }
     } else {
       ensure(f.isFile() && f.length() <= 1048576, "Unavailable or oversized skill file: " + prefix)
@@ -77,7 +112,18 @@ function MiniASkillTransfer(wm, action, p, host) {
   // Return opaque selectors and names only. Recompute the allowlist for every preview/apply.
   function installed() {
     var roots = host.wikilocalskillroots || []
-    if (isString(roots)) roots = JSON.parse(roots)
+    if (isString(roots)) {
+      var value = roots.trim()
+      if (new java.io.File(value).isAbsolute()) {
+        roots = [value]
+      } else {
+        try {
+          roots = JSON.parse(value)
+        } catch (e) {
+          throw new Error("Set wikilocalskillroots to an absolute directory path or a JSON array of absolute paths")
+        }
+      }
+    }
     ensure(isArray(roots), "wikilocalskillroots must be a JSON array")
     var entries = []
     roots.forEach(function(root, i) {
@@ -101,9 +147,37 @@ function MiniASkillTransfer(wm, action, p, host) {
   }
 
   function gather() {
-    if (isArray(p.installed)) installed()
+    if ([p.directoryId, p.checkout, p.git, p.installed, p.files, p.source].filter(value => isDef(value)).length !== 1) {
+      throw new Error("Choose one import source")
+    }
+    if (isDef(p.directoryId) || isDef(p.checkout)) {
+      var configured = isDef(p.directoryId)
+      ensure(configured ? isFunction(host.directory) : !host.studio && isString(p.checkout), "Choose a configured directory")
+      var checkout = file(configured ? host.directory(p.directoryId, p.folder) : p.checkout, configured)
+      ensure(checkout.isDirectory(), "Choose an existing folder in the checkout")
+      checkoutName = String(checkout.getName())
+      collect(checkout, "", configured, skillFoldersOnly)
+    } else if (isDef(p.git)) {
+      ensure(isMap(p.git), "Choose a Git repository")
+      loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
+      var updating = action === "gitUpdates"
+      var config = host.gitConfig || { studiogitrepositories: host.studiogitrepositories }
+      var selected = updating ? WikiStudio.gitSelectionValues(p.git, config) : p.git
+      gitOrigin = WikiStudio.readGit(config, selected, updating ? "skillUpdates" : "files", {
+        accept: path => !path.split("/").some(part => __miniAShouldIgnoreSkillEntryName(part, false)),
+        selectPaths: skillFoldersOnly ? skillPaths : __,
+        limit: () => 1048576,
+        track: (path, blob) => gitFiles.push({ path: path, blob: blob }),
+        write: function(path, blob) {
+          add(path, Files.readAllBytes(blob))
+        }
+      })
+      checkoutName = (gitOrigin.folder || p.git.repository.replace(/\.git$/, "")).split("/").pop()
+    } else if (isArray(p.installed)) installed()
     else if (isArray(p.files)) {
+      var include = skillFoldersOnly ? skillPaths(p.files.map(entry => relative(entry.name))) : __
       p.files.forEach(function(entry) {
+        if (include && !include(entry.name)) return
         var data = java.util.Base64.getDecoder().decode(String(entry.data))
         if (p.files.length === 1 && /\.zip$/i.test(entry.name)) archive(data)
         else add(entry.name, data)
@@ -153,15 +227,26 @@ function MiniASkillTransfer(wm, action, p, host) {
     })
     return Object.keys(owners).sort().map(function(path) {
       var doc = __miniAParseSkillTemplateDocument(path, files[path])
+      var dir = path.substring(0, path.lastIndexOf("/") + 1)
+
+      // In a checkout, package manifests and README files can sit beside real skills.
+      if (isDef(checkoutName) && !templates[dir]) {
+        var standalone = doc && (doc.skillData ? doc.bodyTemplate.trim() :
+          doc.meta.name || __miniASkillIsSkillMeta(doc.meta) || !dirs.length && /^[a-z0-9][a-z0-9_-]*\.md$/.test(path.substring(dir.length)))
+        if (!standalone) {
+          unsupported.push(path)
+          return
+        }
+      }
       ensure(doc && doc.bodyTemplate.trim(), "Missing instructions in " + path)
       var meta = Object.assign({}, doc.meta)
-      var dir = path.substring(0, path.lastIndexOf("/") + 1)
       if (doc.skillData) {
         checkRefs(doc.skillData)
         meta.name = doc.skillData.name || meta.name
         if (doc.description) meta.description = doc.description
       }
-      meta.name = meta.name || (dir ? dir.split("/").slice(-2)[0] : path.replace(/\.[^.]+$/, ""))
+      var fallback = checkoutName && candidates.includes(path) ? checkoutName : path.replace(/\.[^.]+$/, "")
+      meta.name = meta.name || (dir ? dir.split("/").slice(-2)[0] : fallback)
       ensure(/^[a-z0-9][a-z0-9_-]*$/.test(meta.name), "Use a portable skill name in " + path)
       meta.type = "skill"
       delete meta.skill_files
@@ -176,8 +261,141 @@ function MiniASkillTransfer(wm, action, p, host) {
         ensure(isUnDef(refs[key]), "Conflicting resource " + key)
         refs[key] = files[child]
       })
+      if (gitOrigin) {
+        gitOwners[path] = meta.name
+        owners[path].forEach(child => { gitOwners[child] = meta.name })
+      }
       return { source: path, meta: meta, body: doc.format === "markdown" ? library.split(files[path]).body : doc.bodyTemplate, refs: refs }
+    }).filter(doc => isDef(doc))
+  }
+
+  // Match the layout used on import, including inert pages for non-Markdown files.
+  function resourcePath(path, name, key) {
+    var base = path.replace(/[^/]+$/, "")
+    return library.safePath(base + (path.endsWith("/skill.md") ? "" : name + "/") + key + (/\.md$/i.test(key) ? "" : ".md"))
+  }
+
+  // Move only verified skill pages and their declared resources. Never move a whole parent folder.
+  function moveSkills() {
+    var pageMove = host.pageMove
+    ensure(isString(p.destination) && isArray(p.paths) && p.paths.length && p.paths.every(path => isString(path)), "Select skills and a destination folder")
+    var selections = isDef(p.updateGitDestinations) ? p.updateGitDestinations : []
+    ensure(isArray(selections) && selections.length <= 500 && selections.every(name => isString(name) && name.trim().length) &&
+      new Set(selections).size === selections.length, "Provide distinct saved Git selection names in updateGitDestinations")
+    var entries = []
+    var owners = Object.create(null)
+    var targets = Object.create(null)
+    var aliases = Object.create(null)
+    var roots = new Set()
+
+    // Check paths before opening a page, including paths read from untrusted front matter.
+    function source(from) {
+      ensure(__miniAWikiFolder.path(wm, library.safePath(from)).isFile(), "Missing page " + from)
+      var doc = library.read(wm, from)
+      ensure(!doc.meta.ingest_source_key, "Source-managed page " + from)
+      return doc
+    }
+
+    // Reject collisions even on case-sensitive filesystems.
+    function add(from, to) {
+      ensure(from !== to, "Already in this folder: " + from)
+      var key = to.toLowerCase()
+      ensure(!targets[key], "Duplicate destination " + to)
+      targets[key] = true
+      entries.push({ from: from, to: to })
+    }
+
+    p.paths.slice().sort().forEach(function(path) {
+      var doc = source(path)
+      ensure(doc.skill && isString(doc.meta.name) && doc.meta.name.trim(), "Choose a skill with a name: " + path)
+      // Hand-authored skills may have a display name instead of a portable import name.
+      var name = doc.meta.name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-")
+      ensure(/[a-z0-9]/.test(name), "Choose a portable skill name first: " + path)
+      var destination = library.safePath(pageMove ? pageMove.destinations[path] : layout.destination + "/" + name + "/skill.md")
+      add(path, destination)
+      // Only a dedicated skill directory belongs to the move. Keep its collection parent.
+      if (/\/skill\.md$/i.test(path)) roots.add(wm._pageDir(path).slice(0, -1))
+      if (path.endsWith("/skill.md")) aliases[wm._pageDir(path) + "SKILL.md"] = wm._pageDir(destination) + "SKILL.md"
+      var resources = doc.meta.skill_files
+      ensure(isUnDef(resources) || isArray(resources), "Invalid skill_files in " + path)
+      ;(resources || []).forEach(function(resource) {
+        ensure(isMap(resource), "Invalid resource in " + path)
+        var key = relative(resource.name)
+        var page = source(resource.path)
+        add(resource.path, resourcePath(destination, name, key))
+        var sibling = wm._pageDir(path) + name
+        if (resource.path.startsWith(sibling + "/")) roots.add(sibling)
+        if (!/\.md$/i.test(key) && resource.path.endsWith("/" + key + ".md")) {
+          aliases[resource.path.slice(0, -3)] = wm._pageDir(destination) + key
+        }
+        ensure(page.meta.type === "skill-resource" && page.meta.skill_file === key && !page.skill, "Invalid supporting page " + resource.path)
+        ensure(!owners[resource.path], "Shared supporting page " + resource.path)
+        owners[resource.path] = path
+      })
     })
+
+    // Keep an ordinary item selected alongside a skill in the same journal and index publication.
+    var resourceCount = entries.length - p.paths.length
+    if (pageMove) pageMove.ordinary.forEach(entry => add(entry.from, entry.to))
+
+    // Check file/directory conflicts across all planned writes before the snapshot.
+    Object.keys(targets).forEach(function(path) {
+      for (var i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+        ensure(!targets[path.slice(0, i)], "Conflicting destination " + path)
+      }
+    })
+
+    // Predict the empty directories from the final inventory, including empty child branches.
+    // Hidden files, unrelated pages and nested destinations all retain their parents.
+    function emptyFolders(inventory, mapping) {
+      var retained = new Set()
+      var candidates = []
+      Object.keys(inventory).forEach(function(path) {
+        if (inventory[path].directory && !wm._isHiddenPath(path) && !/(^|\/)\./.test(path)) {
+          for (var dir = path; dir; dir = wm._pageDir(dir).slice(0, -1)) {
+            if (roots.has(dir)) {
+              candidates.push(path)
+              return
+            }
+          }
+        }
+        for (var parent = wm._pageDir(mapping[path] || path).slice(0, -1); parent && !retained.has(parent); parent = wm._pageDir(parent).slice(0, -1)) {
+          retained.add(parent)
+        }
+      })
+      return candidates.filter(path => !retained.has(path)).sort().reverse()
+    }
+
+    // Hold the registry lock for opt-in edits only. The wiki snapshot includes the registry.
+    function transfer(changes, save) {
+      var options = { codePrefix: "skill", owners: owners, aliases: aliases, expectedRevision: p.expectedRevision,
+        emptyFolders: emptyFolders, gitDestinations: changes, saveDestinations: save }
+      if (pageMove) {
+        options.snapshot = pageMove.snapshot
+        options.onProgress = pageMove.onProgress
+      }
+      return action === "movePreview" ? wm._transferPlan(entries, options).preview :
+        wm._changeTransfer(entries, options, "skill")
+    }
+    var result
+    if (selections.length) {
+      loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
+      result = WikiStudio.withGitDestinations(wm._backend.root, host.gitConfig || host, selections,
+        layout.destination, action === "moveBatch", transfer)
+    } else {
+      result = transfer([])
+    }
+    if (pageMove && result.ok === false) return result
+    if (result.recovery_pending) throw new Error("Restore folder snapshot " + result.recoveryId + " before continuing. " + result.error)
+    ensure(result.ok, result.error === "skill-stale-preview" ? "Selection or wiki changed. Preview the move again." : result.error)
+    result.skills = p.paths.length
+    result.resources = resourceCount
+    result.destination = layout.destination
+    if (!pageMove) {
+      delete result.snapshot
+      delete result.publication
+    }
+    return result
   }
 
   // Resource pages are inert, with reversible names and text. Never follow arbitrary wiki links on export.
@@ -187,13 +405,11 @@ function MiniASkillTransfer(wm, action, p, host) {
     var body = doc.body
     var resources = []
     var result = []
-    var base = path.replace(/[^/]+$/, "")
     Object.keys(doc.refs).sort().forEach(function(key) {
       var text = doc.refs[key]
       ensure(isString(text) && !text.includes("\u0000"), "Invalid text resource " + key)
       var markdown = /\.md$/i.test(key)
-      var target = base + (path.endsWith("/skill.md") ? "" : name + "/") + key + (markdown ? "" : ".md")
-      library.safePath(target)
+      var target = resourcePath(path, name, key)
       var link = "[[" + target + "|@" + key + "]]"
       var escaped = key.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&")
       body = body.replace(new RegExp("(^|[\\s(])@" + escaped + "(?=[\\s.,;:!?)]|$)", "g"), function(_, before) { return before + link })
@@ -234,6 +450,17 @@ function MiniASkillTransfer(wm, action, p, host) {
     return ["Line " + (first + 1)].concat(left.slice(first).map(s => "- " + s), right.slice(first).map(s => "+ " + s)).join("\n")
   }
 
+  // Keep the relative collection folders. The portable skill name owns the final directory.
+  function destinationFor(doc) {
+    var parts = doc.source.split("/")
+    var filename = parts.pop()
+    if (isArray(p.installed) || isArray(p.files) && p.browserFolder === true) parts.shift()
+    if (candidates.includes(filename)) parts.pop()
+    var folder = layout.destination
+    if (layout.preserveHierarchy && parts.length) folder += "/" + parts.join("/")
+    return __miniASkillImportLayout({ destination: folder }).destination + "/"
+  }
+
   // Bind the review to all inputs and destinations, including supporting pages.
   function prepare(docs) {
     var catalog = library.inventory(wm)
@@ -248,7 +475,8 @@ function MiniASkillTransfer(wm, action, p, host) {
       var name = doc.meta.name
       var matches = catalog.items.filter(i => !i.path.startsWith("@") && (i.name === name || doc.meta.id && i.id === doc.meta.id))
       ensure(matches.length <= 1, "Ambiguous skill " + name)
-      var path = matches.length ? matches[0].path : "skills/" + name + "/skill.md"
+      var folder = destinationFor(doc)
+      var path = matches.length ? matches[0].path : library.safePath(folder + name + "/skill.md")
       var old = matches.length ? library.read(wm, path) : null
       var owned = old ? old.meta.skill_files || [] : []
       var changes = []
@@ -271,13 +499,16 @@ function MiniASkillTransfer(wm, action, p, host) {
       })
       var copy = name + "-copy"
       var suffix = 2
-      while (catalog.names[copy] || used[copy] || wm._backend.exists("skills/" + copy + "/skill.md")) copy = name + "-copy-" + suffix++
+      while (catalog.names[copy] || used[copy] || wm._backend.exists(folder + copy + "/skill.md")) copy = name + "-copy-" + suffix++
       used[copy] = true
-      return { name: name, path: path, source: doc.source, copy: copy,
+      return { name: name, path: path, source: doc.source, copy: copy, copyPath: library.safePath(folder + copy + "/skill.md"),
         status: blocked ? "protected" : !old ? "new" : changes.length ? "changed" : "identical", changes: changes }
     })
     ensure(items.length || unsupported.length, "No supported skill documents found")
-    return { items: items, unsupported: unsupported, revision: sha256(JSON.stringify([versions, items, unsupported])) }
+    var inputs = [versions, items, unsupported, layout]
+    if (skillFoldersOnly) inputs.push("skill-folders-only")
+    if (gitOrigin) inputs.push(gitOrigin)
+    return { items: items, unsupported: unsupported, git: gitOrigin, layout: layout, revision: sha256(JSON.stringify(inputs)) }
   }
 
   // Leave the standard recovery journal in place if any page or index fails.
@@ -293,7 +524,7 @@ function MiniASkillTransfer(wm, action, p, host) {
       if (choice === "skip" || item.status === "identical") return
       var copy = choice === "copy"
       ensure(copy || choice === "add" && item.status === "new" || choice === "replace" && item.status === "changed", "Invalid choice for " + item.name)
-      var path = copy ? "skills/" + item.copy + "/skill.md" : item.path
+      var path = copy ? item.copyPath : item.path
       var name = copy ? item.copy : item.name
       ensure(!names[name], "Duplicate destination skill")
       names[name] = true
@@ -371,15 +602,48 @@ function MiniASkillTransfer(wm, action, p, host) {
 
   if (action === "installed") return installed()
   if (action === "export") return exportBatch()
-  ensure(wm._backendType === "fs" && !wm._catalog && !wm._archiveRoot, "Batch import requires a local wiki")
+  ensure(wm._backendType === "fs" && !wm._catalog && !wm._archiveRoot, "Batch transfer requires a local wiki")
+  if (action === "movePreview" || action === "moveBatch") return moveSkills()
+  if (action === "gitUpdates") ensure(isMap(p.git), "Choose a Git repository")
   gather()
-  var docs = documents()
+  var docs
+  var warning
+  try {
+    docs = documents()
+  } catch (error) {
+    if (action !== "gitUpdates") throw error
+    warning = "Skill validation failed: " + String(error.message || error)
+  }
+  if (gitOrigin) gitFiles.forEach(item => { item.skill = gitOwners[item.path] })
+  if (action === "gitUpdates") {
+    var previous = WikiStudio.json(WikiStudio.gitReceiptPath(wm._backend.root, "skills", gitOrigin), null)
+    if (skillFoldersOnly && previous) {
+      var owned = skillPaths(previous.files.map(item => item.path))
+      previous.files = previous.files.filter(item => owned(item.path))
+    }
+    var report = WikiStudio.gitChanges(previous, gitOrigin, gitFiles)
+    if (skillFoldersOnly && !gitFiles.length && !report.files.length) report.ignored = true
+    if (warning) {
+      report.warning = warning
+      report.skills = []
+    }
+    return report
+  }
   if (action === "importPreview") return prepare(docs)
   ensure(wm._access === "rw" && action === "importApply", "A writable primary is required")
   var lock = __miniAWikiWriterLock(wm._backend.root)
   try {
     ensure(!__miniAWikiFolder.pending(wm), "Recover pending operations first")
-    return apply(docs, prepare(docs))
+    var plan = prepare(docs)
+    var applied = apply(docs, plan)
+    if (gitOrigin && applied.ok && (applied.written.length || plan.items.length && plan.items.every(item => item.status === "identical"))) {
+      var skipped = plan.items.filter((item, index) => p.choices[index] === "skip" && item.status !== "identical")
+        .map(item => item.name)
+      WikiStudio.recordGitImport(wm._backend.root, "skills", gitOrigin, gitFiles, {
+        skipped: skipped, skillPaths: skillFoldersOnly ? skillPaths : __
+      }, applied)
+    }
+    return applied
   } finally {
     lock.release()
   }

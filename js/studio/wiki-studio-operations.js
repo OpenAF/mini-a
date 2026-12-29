@@ -63,6 +63,11 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   WikiStudio.assert(req.method === "POST", 405, "method_not_allowed", "Use POST to submit jobs")
   WikiStudio.authorize(role, "admin", w)
   var operation, params = {}
+  var moveOptions = { updateGitDestinations: body.updateGitDestinations, gitConfig: self.config }
+  if (/^(folders|selection)\//.test(route) && isDef(body.updateGitDestinations)) {
+    WikiStudio.assert(!route.endsWith("/delete") && isArray(body.updateGitDestinations) &&
+      body.updateGitDestinations.every(name => isString(name) && name.trim().length), 400, "invalid_selection", "Choose saved Git selections for a move")
+  }
   if (route === "collections/preview" || route === "collections/draft") {
     var input = WikiStudio.collectionInputs(w, body)
     if (route === "collections/preview") return input
@@ -70,22 +75,22 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     params = body
     operation = "collection.draft"
   } else if (/^folders\/(preview|move|delete)$/.test(route)) {
-    WikiStudio.fields(body, ["source", "destination", "expectedRevision", "confirmation"])
+    WikiStudio.fields(body, ["source", "destination", "expectedRevision", "confirmation", "updateGitDestinations"])
     WikiStudio.safeFile(w.root, body.source, false)
     if (body.destination) WikiStudio.safeFile(w.root, body.destination, false)
     if (route === "folders/preview") return WikiStudio.wikiLock(this.config.home, w.id, function() {
       self.assertIdle(w.id)
-      var preview = self.manager(w, false, function(wm) { return wm.previewFolder(body.source, body.destination || null) }, {skipBootstrap:true})
+      var preview = self.manager(w, false, function(wm) { return wm.previewFolder(body.source, body.destination || null, moveOptions) }, {skipBootstrap:true})
       WikiStudio.assert(preview.ok, 409, "folder_preflight", preview.error || "Folder preview failed")
       return preview
     })
-    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}$/.test(body.expectedRevision), 400, "preview_required", "Preview the folder operation first")
+    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(body.expectedRevision), 400, "preview_required", "Preview the folder operation first")
     if (route === "folders/delete") WikiStudio.assert(body.confirmation === body.source && !body.destination, 400, "confirmation_required", "Confirm deletion by exact source folder path")
     else WikiStudio.assert(isString(body.destination) && body.destination.length > 0, 400, "destination_required", "Choose a destination folder")
-    params = {from:body.source,to:route === "folders/move" ? body.destination : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
+    params = {from:body.source,to:route === "folders/move" ? body.destination : null,expectedRevision:body.expectedRevision,updateGitDestinations:body.updateGitDestinations,confirmation:body.confirmation || ""}
     operation = route === "folders/move" ? "wiki.folderMove" : "wiki.folderDelete"
   } else if (/^selection\/(preview|move|delete)$/.test(route)) {
-    WikiStudio.fields(body, ["items", "destination", "expectedRevision", "confirmation", "collection"])
+    WikiStudio.fields(body, ["items", "destination", "expectedRevision", "confirmation", "collection", "updateGitDestinations"])
     WikiStudio.assert(isArray(body.items) && body.items.length > 0 && body.items.length <= 500, 400, "invalid_items", "Select between 1 and 500 items")
     body.items.forEach(function(i) { WikiStudio.assert(isString(i), 400, "invalid_items", "Items must be paths"); WikiStudio.safeFile(w.root, i, false) })
     if (isDef(body.collection)) WikiStudio.verifyCollectionCleanup(w, body.items, body.collection)
@@ -93,14 +98,14 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     if (dest) WikiStudio.safeFile(w.root, dest, false)
     if (route === "selection/preview") return WikiStudio.wikiLock(this.config.home, w.id, function() {
       self.assertIdle(w.id)
-      var preview = self.manager(w, false, function(wm) { return wm.previewSelection(body.items, dest) }, {skipBootstrap:true})
+      var preview = self.manager(w, false, function(wm) { return wm.previewSelection(body.items, dest, moveOptions) }, {skipBootstrap:true})
       WikiStudio.assert(preview.ok, 409, "selection_preflight", preview.error || "Selection preview failed")
       return preview
     })
-    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}$/.test(body.expectedRevision), 400, "preview_required", "Preview the selection first")
+    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(body.expectedRevision), 400, "preview_required", "Preview the selection first")
     if (route === "selection/delete") WikiStudio.assert(body.confirmation === "delete " + body.items.length + (body.items.length === 1 ? " item" : " items") && dest === null, 400, "confirmation_required", "Confirm deletion by typing: delete " + body.items.length + (body.items.length === 1 ? " item" : " items"))
     else WikiStudio.assert(dest !== null, 400, "destination_required", "Choose a destination folder (empty for the wiki root)")
-    params = {items:body.items,collection:body.collection,to:route === "selection/move" ? dest : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
+    params = {items:body.items,collection:body.collection,to:route === "selection/move" ? dest : null,expectedRevision:body.expectedRevision,updateGitDestinations:body.updateGitDestinations,confirmation:body.confirmation || ""}
     operation = route === "selection/move" ? "wiki.selectionMove" : "wiki.selectionDelete"
   } else if (["graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile"].indexOf(route) >= 0) {
     WikiStudio.fields(body, MiniAGraphBuild.fields.concat(["confirmExpensive"]))
@@ -341,7 +346,8 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
     var wm = new MiniAWikiManager({ root: w.root, backend: "fs", access: "rw", skipBootstrap: true,
       usegraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false, wikilexical: WikiStudio.writerLexicalConfig(w) })
     try {
-      var folderOptions = {expectedRevision:p.expectedRevision,confirmation:p.confirmation,onProgress:logFn,snapshot:function() {
+      var folderOptions = { expectedRevision: p.expectedRevision, confirmation: p.confirmation, onProgress: logFn,
+        gitConfig: config, updateGitDestinations: p.updateGitDestinations, snapshot: function() {
         var info = WikiStudio.snapshot(config,w,job.id)
         new WikiStudioJobs(config).update(job.id,{backupId:info.id})
         return info
@@ -354,7 +360,8 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
     var sm = new MiniAWikiManager({ root: w.root, backend: "fs", access: "rw", skipBootstrap: true,
       usegraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false, wikilexical: WikiStudio.writerLexicalConfig(w) })
     try {
-      var selectionOptions = {expectedRevision:p.expectedRevision,confirmation:p.confirmation,onProgress:logFn,snapshot:function() {
+      var selectionOptions = { expectedRevision: p.expectedRevision, confirmation: p.confirmation, onProgress: logFn,
+        gitConfig: config, updateGitDestinations: p.updateGitDestinations, snapshot: function() {
         var info = WikiStudio.snapshot(config,w,job.id)
         new WikiStudioJobs(config).update(job.id,{backupId:info.id})
         return info

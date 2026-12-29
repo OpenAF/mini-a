@@ -9,7 +9,25 @@ help:
     params='{"id":"devices","paths":["ops/skill.md"]}'. Use skills.guideReview with
     the preview snapshot, author and status (draft, approved or rejected) plus wikiaccess=rw confirm=true.
     See docs/NATIVE-SKILLS.md for revision pinning and approval examples.
-    See docs/VIRTUAL-SKILLS.md for edits, batch import review and ZIP export.
+    Use skills.gitUpdates to check one Git selection and skills.importPreview to review it.
+    For skills.list and skills.validate filter with params='{"folder":"skills/engineering"}'.
+    Preview skills.movePreview with params='{"paths":["skills/a/skill.md","skills/b/skill.md"],"destination":"teams/qa"}'.
+    Optionally include "updateGitDestinations":["Engineering","QA"] in both requests
+    to redirect those saved selections for future additions and copies. Defaults to no changes.
+    Review entries, incomingLinks, updatedPages, removedFolders and gitDestinations.
+    Empty skill folders and subfolders are removed. For skills.moveBatch use the same params
+    plus expectedRevision from the preview revision, wikiaccess=rw and confirm=true.
+    This moves declared supporting files and updates references in the local primary wiki.
+    wiki.folderPreview and wiki.folderMove accept a skill folder and the exact new path.
+    wiki.selectionPreview and wiki.selectionMove accept items and an existing destination folder.
+    Both support updateGitDestinations on skill folder moves. Review affectedSkills before deleting.
+    Set preserveHierarchy=true alongside destination in skill preview and apply to match
+    the Studio and WikiMan default. Omitted layouts stay flat in oJobs. Save both inside git
+    with skills.saveGitSelection (name, git, optional expected) and wikiaccess=rw confirm=true.
+    List names with skills.gitSelections and reuse a selection with params='{"selectionName":"Engineering"}'.
+    Apply reviewed choices with skills.importApply, wikiaccess=rw and confirm=true.
+    See docs/VIRTUAL-SKILLS.md#ingest-skills-and-check-for-updates-with-ojobs for local
+    and Git imports, batch checks across saved selections and selective re-imports.
     Enable wikiontology=true for ontology.status, ontology.query, ontology.reconcile,
     ontology.gaps, ontology.review and ontology.investigate (one separately authorized online tick).
     For ontology.advise set wikiontology=true wikiontologyadvisor=true. A dry run

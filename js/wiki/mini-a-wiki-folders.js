@@ -92,7 +92,7 @@ var __miniAWikiFolder = {
 // Resolve every reference against its original page before applying the mapping.
 // Code examples are left intact; inline, reference-style, image and wiki links
 // share the same mapping, including links from outside the moved subtree.
-MiniAWikiManager.prototype._rewriteFolderLinks = function(raw, page, nextPage, mapping, incoming) {
+MiniAWikiManager.prototype._rewriteFolderLinks = function(raw, page, nextPage, mapping, incoming, options) {
   var self = this
   function target(value, wiki) {
     if (!value || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|@)/i.test(value)) return value
@@ -109,6 +109,20 @@ MiniAWikiManager.prototype._rewriteFolderLinks = function(raw, page, nextPage, m
       }
       path = normalized.join("/")
     }
+    // Keep source-format links within a moved skill portable on export.
+    if (!wiki && !absolute && options && options.portable && !(path in mapping)) {
+      var alias = options.aliases && options.aliases[path]
+      // Recursive collection moves map the stored pages, including the extra .md suffix.
+      if (!alias && mapping[path + ".md"]) alias = mapping[path + ".md"].slice(0, -3)
+      if (!alias && /(^|\/)SKILL\.md$/.test(path)) {
+        var template = mapping[path.slice(0, -8) + "skill.md"]
+        if (template) alias = self._pageDir(template) + "SKILL.md"
+      }
+      if (alias) {
+        if (self._relativePath(page, path) === self._relativePath(nextPage, alias)) return value
+        return self._relativePath(nextPage, alias) + tail
+      }
+    }
     if (Object.prototype.hasOwnProperty.call(mapping, path) && incoming) incoming[path] = true
     var mapped = Object.prototype.hasOwnProperty.call(mapping, path) ? mapping[path] : path
     if (mapped === null || mapped === path && (wiki || page === nextPage || absolute)) return value
@@ -123,6 +137,7 @@ MiniAWikiManager.prototype._rewriteFolderLinks = function(raw, page, nextPage, m
     if (fenced) return line
     return line.split(/(`+[^`]*`+)/g).map(function(part) {
       if (part.charAt(0) === "`") return part
+      if (options && options.rewriteText) part = options.rewriteText(part)
       part = part.replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, function(full, url, label) { return "[[" + target(url, true) + (label || "") + "]]" })
       // Match delimiters once. The old nested-quantifier regex backtracked
       // exponentially on unfinished links in imported Markdown, holding the
@@ -196,7 +211,12 @@ MiniAWikiManager.prototype._transferPlan = function(entries, opts) {
     if (dst) {
       if (e.to === e.from || e.to.indexOf(e.from + "/") === 0) throw fail("destination-inside-source", prefix === "folder" ? __ : e.to)
       if (dst.exists()) throw fail("destination-exists", prefix === "folder" ? __ : e.to)
-      if (!dst.getParentFile().isDirectory()) throw fail("destination-parent-not-found", prefix === "folder" ? __ : e.to)
+      var parent = dst.getParentFile()
+      // Skill imports and moves share a layout with new, nested resource directories.
+      if (prefix === "skill") {
+        while (!parent.exists()) parent = parent.getParentFile()
+      }
+      if (!parent.isDirectory()) throw fail("destination-parent-not-found", prefix === "folder" ? __ : e.to)
       if (targets[e.to]) throw fail("destination-collision", e.to)
       targets[e.to] = true
     }
@@ -215,10 +235,22 @@ MiniAWikiManager.prototype._transferPlan = function(entries, opts) {
     if (inventory[p].directory) folders++
     else { files++; if (/\.md$/i.test(p)) pages.push(p) }
   })
+  // Resolve skill metadata and wiki: references even when a parent collection is renamed.
+  var affected = []
+  var skillLibrary
   Object.keys(inventory).sort().forEach(function(p) {
     if (inventory[p].directory || !/\.md$/i.test(p) || self._isHiddenPath(p) || /^\.mini-a/.test(p)) return
     var raw = io.readFileString(self._backend.root + "/" + p), refs = Object.create(null), next = mapping[p] || p
-    var after = self._rewriteFolderLinks(raw, p, next, mapping, refs)
+    var after
+    if (prefix === "skill" || raw.startsWith("---") || raw.includes("wiki:")) {
+      if (!skillLibrary) {
+        loadLib(__miniAPath("js/skills/mini-a-skill-library.js"))
+        skillLibrary = MiniASkillLibrary
+      }
+      after = skillLibrary.rewriteTransferPage(self, raw, p, next, mapping, refs, opts, affected)
+    } else {
+      after = self._rewriteFolderLinks(raw, p, next, mapping, refs)
+    }
     if (!Object.prototype.hasOwnProperty.call(mapping, p) && Object.keys(refs).length) incoming.push({path:p, targets:Object.keys(refs).sort()})
     if (!deleting && raw !== after) updates[p] = {path:next, before:raw, raw:after}
   })
@@ -227,18 +259,97 @@ MiniAWikiManager.prototype._transferPlan = function(entries, opts) {
   var preview = prefix === "folder"
     ? {ok:true, operation:deleting ? "delete" : "move", source:entries[0].from, destination:entries[0].to, pages:pages.length, files:files, folders:folders, incomingLinks:incoming, revision:__miniAWikiFolder.revision(revisionInventory)}
     : {ok:true, operation:deleting ? "selection-delete" : "selection-move", entries:entries.map(function(e) { return {from:e.from, to:e.to, kind:inventory[e.from] && inventory[e.from].directory ? "folder" : "file"} }), pages:pages.length, files:files, folders:folders, incomingLinks:incoming, revision:__miniAWikiFolder.revision(revisionInventory), confirmation:deleting ? "delete " + entries.length + (entries.length === 1 ? " item" : " items") : ""}
+  if (affected.length) preview.affectedSkills = affected
+  if (prefix === "skill") {
+    if (entries.some(entry => mapping[entry.from] !== entry.to)) throw fail("invalid-source")
+    preview.operation = "skill-move"
+    preview.updatedPages = Object.keys(updates).sort().map(path => updates[path].path)
+    preview.removedFolders = opts.emptyFolders(inventory, mapping)
+    preview.gitDestinations = opts.gitDestinations
+    preview.revision = sha256(JSON.stringify([preview.revision, preview.entries, preview.removedFolders, preview.gitDestinations]))
+  }
   return { preview: preview, inventory:inventory, mapping:mapping, pages:pages, updates:updates, entries:entries }
 }
-MiniAWikiManager.prototype._folderPlan = function(from, to) {
-  return this._transferPlan([{from:from, to:to}], {codePrefix:"folder"})
-}
-MiniAWikiManager.prototype.previewFolder = function(from, to) {
-  try { return this._folderPlan(from, isDef(to) ? to : null).preview } catch(e) { return {ok:false,error:__miniAErrMsg(e)} }
-}
-MiniAWikiManager.prototype.moveFolder = function(from, to, options) { return this._changeFolder(from, to, options) }
-MiniAWikiManager.prototype.deleteFolder = function(from, options) { return this._changeFolder(from, null, options) }
-MiniAWikiManager.prototype._changeFolder = function(from, to, options) { return this._changeTransfer([{from:from, to:to}], options, "folder") }
 
+// A selected skill folder represents the template and its declared supporting pages.
+// Preserve an explicit Pages rename, as well as ordinary items in the same transaction.
+MiniAWikiManager.prototype._pageTransfer = function(entries, prefix, preview, options) {
+  var wm = this
+  var opts = options || {}
+  var paths = []
+  var destinations = Object.create(null)
+  var ordinary = []
+  var parent = ""
+
+  try {
+    if (this._backendType === "fs" && !this._catalog && !this._archiveRoot && entries[0].to !== null) {
+      entries.forEach(function(entry) {
+        var src = __miniAWikiFolder.path(wm, entry.from)
+        var skill
+        if (src.isDirectory()) {
+          // Inspect the actual spelling on case-insensitive filesystems. A filename
+          // alone is insufficient to identify a virtual skill.
+          var children = src.list()
+          if (!children) throw new Error("folder-unreadable: " + entry.from)
+          for (var i = 0; i < children.length; i++) {
+            if (!/^skill\.md$/i.test(String(children[i]))) continue
+            var path = entry.from + "/" + String(children[i])
+            var file = __miniAWikiFolder.path(wm, path)
+            if (!file.isFile()) continue
+            loadLib(__miniAPath("js/skills/mini-a-skill-library.js"))
+            if (!__miniASkillIsSkillMeta(wm.parseFrontmatter(io.readFileString(String(file))).meta)) continue
+            if (skill) throw new Error("Ambiguous skill folder: " + entry.from)
+            skill = path
+          }
+        }
+        if (!skill) {
+          ordinary.push(entry)
+          return
+        }
+        __miniAWikiFolder.path(wm, entry.to)
+        if (entry.to === entry.from || entry.to.startsWith(entry.from + "/")) throw new Error(prefix + "-destination-inside-source")
+        if (entries.some(other => other !== entry && (entry.from === other.from || other.from.startsWith(entry.from + "/") ||
+          entry.from.startsWith(other.from + "/")))) throw new Error(prefix + "-overlap: " + entry.from)
+        parent = wm._pageDir(entry.to).slice(0, -1)
+        paths.push(skill)
+        destinations[skill] = entry.to + "/skill.md"
+      })
+    }
+
+    if (paths.length) {
+      if (!parent && opts.updateGitDestinations?.length) throw new Error("Choose a non-root folder to update Git destinations")
+      var request = { paths: paths, destination: parent, expectedRevision: opts.expectedRevision,
+        updateGitDestinations: opts.updateGitDestinations }
+      var host = { gitConfig: opts.gitConfig || {}, pageMove: { destinations: destinations, ordinary: ordinary,
+        snapshot: opts.snapshot, onProgress: opts.onProgress } }
+      var result = MiniASkillLibrary.run(wm, preview ? "movePreview" : "moveBatch", request, host)
+      result.skillDestination = parent
+      if (prefix === "folder") {
+        result.source = entries[0].from
+        result.destination = entries[0].to
+      } else {
+        result.destination = parent
+      }
+      return result
+    }
+    if (opts.updateGitDestinations?.length) throw new Error("Select a virtual skill folder to update Git destinations")
+    if (preview) return this._transferPlan(entries, { codePrefix: prefix }).preview
+    return this._changeTransfer(entries, opts, prefix)
+  } catch(e) {
+    return { ok: false, error: __miniAErrMsg(e) }
+  }
+}
+
+MiniAWikiManager.prototype.previewFolder = function(from, to, options) {
+  return this._pageTransfer([{ from: from, to: isDef(to) ? to : null }], "folder", true, options)
+}
+MiniAWikiManager.prototype.moveFolder = function(from, to, options) {
+  if (!isString(to) || !to.length) return { ok: false, error: "folder-destination-required" }
+  return this._pageTransfer([{ from: from, to: to }], "folder", false, options)
+}
+MiniAWikiManager.prototype.deleteFolder = function(from, options) {
+  return this._changeTransfer([{ from: from, to: null }], options, "folder")
+}
 // Selections: several files and/or folders moved or deleted in one verified transaction.
 MiniAWikiManager.prototype._selectionEntries = function(items, destination) {
   var self = this
@@ -254,11 +365,20 @@ MiniAWikiManager.prototype._selectionEntries = function(items, destination) {
   }
   return list.map(function(from) { return {from:from, to:(dest ? dest + "/" : "") + from.substring(from.lastIndexOf("/") + 1)} })
 }
-MiniAWikiManager.prototype.previewSelection = function(items, destination) {
-  try { return this._transferPlan(this._selectionEntries(items, destination), {codePrefix:"selection"}).preview } catch(e) { return {ok:false,error:__miniAErrMsg(e)} }
+MiniAWikiManager.prototype.previewSelection = function(items, destination, options) {
+  try {
+    return this._pageTransfer(this._selectionEntries(items, destination), "selection", true, options)
+  } catch(e) {
+    return { ok: false, error: __miniAErrMsg(e) }
+  }
 }
 MiniAWikiManager.prototype.moveSelection = function(items, destination, options) {
-  try { if (!isString(destination)) throw new Error("selection-destination-required"); return this._changeTransfer(this._selectionEntries(items, destination), options, "selection") } catch(e) { return {ok:false,error:__miniAErrMsg(e)} }
+  try {
+    if (!isString(destination)) throw new Error("selection-destination-required")
+    return this._pageTransfer(this._selectionEntries(items, destination), "selection", false, options)
+  } catch(e) {
+    return { ok: false, error: __miniAErrMsg(e) }
+  }
 }
 MiniAWikiManager.prototype.deleteSelection = function(items, options) {
   try { return this._changeTransfer(this._selectionEntries(items, null), options, "selection") } catch(e) { return {ok:false,error:__miniAErrMsg(e)} }
@@ -285,7 +405,8 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
     if (this._backendType !== "fs" || this._catalog || this._archiveRoot) throw new Error("folder-operations-require-local-filesystem")
     lock = __miniAWikiWriterLock(root)
     priorBatch = this._servingBatchChanges; priorOrigins = this._servingMoveOrigins; stateCaptured = true
-    var plan = this._transferPlan(entries, {codePrefix:prefix}), self = this
+    var planOptions = prefix === "skill" ? opts : { codePrefix: prefix }
+    var plan = this._transferPlan(entries, planOptions), self = this
     if (!opts.expectedRevision || opts.expectedRevision !== plan.preview.revision) throw new Error(prefix + "-stale-preview")
     if (to === null && opts.confirmation !== (prefix === "folder" ? from : plan.preview.confirmation)) throw new Error(prefix === "folder" ? "folder-exact-source-confirmation-required" : "selection-confirmation-required")
     if (isMap(priorBatch)) throw new Error("folder-conflicting-batch")
@@ -335,16 +456,28 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
     var id = saved.id
     var snapshot = saved.snapshot
     var backup = isFunction(opts.snapshot) ? opts.snapshot() : null
-    if (this._transferPlan(entries, {codePrefix:prefix}).preview.revision !== plan.preview.revision || __miniAWikiFolder.revision(__miniAWikiFolder.scan(root)) !== __miniAWikiFolder.revision(plan.inventory)) throw new Error("folder-changed-during-snapshot")
+    if (this._transferPlan(entries, planOptions).preview.revision !== plan.preview.revision || __miniAWikiFolder.revision(__miniAWikiFolder.scan(root)) !== __miniAWikiFolder.revision(plan.inventory)) throw new Error("folder-changed-during-snapshot")
     journal = {version:1,id:id,root:root,source:from,destination:to,entries:entries,snapshot:snapshot,backupId:backup && backup.id,phase:"prepared",inventory:plan.inventory,mapping:plan.mapping,preview:plan.preview}
     var journalPath = root + "/.mini-a-wiki-folders/pending.json"
     __miniAWikiMaintenanceJson(journalPath, journal)
     if (isFunction(opts.onProgress)) opts.onProgress("Applying recursive folder changes")
     entries.slice().sort(function(x, y) { return x.from < y.from ? -1 : 1 }).forEach(function(en) {
       if (en.to === null) __miniAWikiFolder.remove(new java.io.File(root + "/" + en.from))
-      else java.nio.file.Files.move(new java.io.File(root + "/" + en.from).toPath(), new java.io.File(root + "/" + en.to).toPath())
+      else {
+        var target = __miniAWikiFolder.path(self, en.to)
+        if (prefix === "skill") java.nio.file.Files.createDirectories(target.getParentFile().toPath())
+        java.nio.file.Files.move(new java.io.File(root + "/" + en.from).toPath(), target.toPath())
+      }
     })
     Object.keys(plan.updates).forEach(function(p) { var update = plan.updates[p]; self._backend.write(update.path, update.raw) })
+    if (prefix === "skill") {
+      // Never recursively delete an old skill directory. Files.delete rejects non-empty folders.
+      plan.preview.removedFolders.forEach(function(path) {
+        var dir = __miniAWikiFolder.path(self, path)
+        if (dir.isDirectory()) java.nio.file.Files.delete(dir.toPath())
+      })
+      if (plan.preview.gitDestinations.length) opts.saveDestinations()
+    }
     if (!this.knowledgeSaveState(state)) throw new Error("folder-ownership-save-failed")
     this._invalidateReadCache()
     this._servingBatchChanges = {}; this._servingMoveOrigins = {}
@@ -356,7 +489,12 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
     journal.phase = "publishing"; __miniAWikiMaintenanceJson(journalPath, journal)
     if (isFunction(opts.onProgress)) opts.onProgress("Publishing navigation, search and graph indexes")
     var savedGraph = this._graph, publication
-    try { this._graph = __; publication = this.reindex({resetLucene:true}) } finally { this._graph = savedGraph }
+    try {
+      this._graph = __
+      publication = this.reindex({ resetLucene: true, preserveRetrievalMode: prefix === "skill" })
+    } finally {
+      this._graph = savedGraph
+    }
     if (!publication || publication.ok !== true) throw new Error("folder-publication-failed: " + JSON.stringify(publication))
     if (this._graph) {
       var graph = this._graph, mapping = plan.mapping

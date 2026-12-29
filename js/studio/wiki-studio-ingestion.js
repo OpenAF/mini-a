@@ -110,7 +110,45 @@ WikiStudioServer.prototype.sourceOperation = function(w, route, body) {
     if (officeRequiresParts) officeFileBytes = fileBytes
     WikiStudio.assert(isUnDef(o.force) || isBoolean(o.force), 400, "invalid_options", "Force must be boolean")
     if(o.prune===true) WikiStudio.assert(body.confirmation&&body.confirmation.acknowledgePrune===true,400,"confirmation_required","Explicit prune confirmation required; empty-source authorization is not available")
-    return {operation:"ingest.run",params:{graphOverrides:graphOverrides,sourceId:source.id,sourceName:source.name,revision:source.revision,excluderegex:filters,remoteSpec:source.remote && source.remote.spec,sourceLinks:source.remote && source.remote.links,skippedSources:source.remote && source.remote.skipped,staging:source.staging,inventoryChecksum:source.inventoryChecksum,dryrun:body.preview!==false,mode:o.mode || (models.distill ? "auto" : "normalize"),expectedModelSkips:modelSkips,indexReplacements:indexReplacements,indexpolicy:o.indexpolicy || "preserve",layout:o.layout||"source",section:section,include:o.include||"",exclude:o.exclude||"",prune:o.prune===true,semantic:o.semantic===true,tuning:tuning,force:o.force===true,officeGrouped:o.officeGrouped,officeView:o.officeView,officeReceipts:o.officeReceipts,officeSelections:o.officeSelections,officeparts:officeParts,maxfiles:tuning.maxfiles,maxfilesize:fileBytes,maxofficefilesize:officeFileBytes,officeRequiresParts:officeRequiresParts}}
+    return {
+      operation: "ingest.run",
+      params: {
+        git: source.git,
+        gitExclusions: source.git ? source.excludeRegex : __,
+        graphOverrides: graphOverrides,
+        sourceId: source.id,
+        sourceName: source.name,
+        revision: source.revision,
+        excluderegex: filters,
+        remoteSpec: source.remote && source.remote.spec,
+        sourceLinks: source.remote && source.remote.links,
+        skippedSources: source.remote && source.remote.skipped,
+        staging: source.staging,
+        inventoryChecksum: source.inventoryChecksum,
+        dryrun: body.preview !== false,
+        mode: o.mode || (models.distill ? "auto" : "normalize"),
+        expectedModelSkips: modelSkips,
+        indexReplacements: indexReplacements,
+        indexpolicy: o.indexpolicy || "preserve",
+        layout: o.layout || "source",
+        section: section,
+        include: o.include || "",
+        exclude: o.exclude || "",
+        prune: o.prune === true,
+        semantic: o.semantic === true,
+        tuning: tuning,
+        force: o.force === true,
+        officeGrouped: o.officeGrouped,
+        officeView: o.officeView,
+        officeReceipts: o.officeReceipts,
+        officeSelections: o.officeSelections,
+        officeparts: officeParts,
+        maxfiles: tuning.maxfiles,
+        maxfilesize: fileBytes,
+        maxofficefilesize: officeFileBytes,
+        officeRequiresParts: officeRequiresParts
+      }
+    }
   }
   if(route==="absorptions") {
     WikiStudio.fields(body,["action","sourceWikiIds","paths","tags","topic","exclude","planId","confirmation","tuning"])
@@ -173,6 +211,15 @@ WikiStudio.executeSource = function(config,w,job,logFn,backup,isCancelled) {
   else if(op==="wiki.compact")params={dryRun:false,offline:true}
   else WikiStudio.fail(400,"invalid_operation","Source operation not allowlisted")
   var runner=new MiniAWikiOps(a,logFn),result
+  if (op === "ingest.run" && p.git?.repository && !p.dryrun) {
+    var revisionDir = config.home + "/sources/uploads/" + WikiStudio.name(p.revision)
+    runner.ingestGitSnapshot = WikiStudio.json(revisionDir + "/git-tree.json", null)
+    if (!runner.ingestGitSnapshot) {
+      // Retained sources created before Git tracking still have verified file digests.
+      runner.ingestGitSnapshot = { git: p.git, legacy: true, excludeRegex: p.gitExclusions,
+        files: Object.keys(inventory).map(path => ({ path: path, blob: inventory[path].hash })) }
+    }
+  }
   runner.isCancelled = isCancelled
   runner.ingestRemoteConnectionOptions = function(spec) {
     return new WikiStudioServer(config).remoteSourceOptions(w, spec)

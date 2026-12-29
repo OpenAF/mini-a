@@ -141,7 +141,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
     if (role === "admin") {
       // This optional setting must not prevent sign-in.
       try {
-        repositories = WikiStudio.gitRepositories()
+        repositories = WikiStudio.gitRepositories(c)
       } catch (e) {
         if (e.code !== "invalid_repository") throw e
         repositoryWarning = e.message
@@ -159,6 +159,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       },
       adapters: {
         upload: true, directory: (c.directories || []).map(d => ({ id: d.id })),
+        skillTemplates: __miniASkillTemplateNames,
         git: "allowlisted", repositories: repositories, repositoryWarning: repositoryWarning,
         url: true, youtube: true, youtubeOAuth: youtubeOAuth, s3: true, s3browse: true
       },
@@ -210,6 +211,49 @@ WikiStudioServer.prototype.dispatch = function(req) {
         if (req.method === "DELETE") return self.registry.update(w.id, {}, true)
         WikiStudio.fail(405, "method_not_allowed", "Method not allowed")
       })
+    }
+    if (p.length === 6 && p[4] === "git" && p[5] === "selections") {
+      WikiStudio.authorize(role, "admin", read ? __ : w)
+      if (read) return { items: WikiStudio.gitSelections(w.root, c) }
+      if (req.method === "PUT" || req.method === "DELETE") {
+        var deleting = req.method === "DELETE"
+        WikiStudio.fields(body, deleting ? ["expected", "confirmation"] : ["expected", "name", "selection"])
+        WikiStudio.assert(isMap(body.expected), 400, "invalid_selection", "Provide the saved selection being changed")
+        if (deleting) {
+          WikiStudio.assert(isString(body.confirmation) && body.confirmation === body.expected.name, 400, "confirmation_required", "Confirm the saved selection name")
+          return { items: WikiStudio.changeGitSelection(w.root, body.expected, null, c) }
+        }
+        WikiStudio.assert(isMap(body.selection), 400, "invalid_selection", "Choose a repository selection")
+        return { items: WikiStudio.changeGitSelection(w.root, body.expected, Object.assign({}, body.selection, { name: body.name }), c) }
+      }
+      WikiStudio.assert(req.method === "POST", 405, "method_not_allowed", "Use GET, POST, PUT or DELETE")
+      WikiStudio.fields(body, ["name", "selection"])
+      WikiStudio.assert(isMap(body.selection), 400, "invalid_selection", "Choose a repository selection")
+      return { items: WikiStudio.changeGitSelection(w.root, null, Object.assign({}, body.selection, { name: body.name }), c) }
+    }
+    if (p.length === 6 && p[4] === "git" && p[5] === "updates") {
+      WikiStudio.authorize(role, "admin")
+      WikiStudio.assert(req.method === "POST", 405, "method_not_allowed", "Use POST")
+      WikiStudio.fields(body, ["repository", "ref", "folder", "sourceId"])
+      var selected = WikiStudio.gitSelectionValues(body, c)
+      var prior
+      // Older Studio sources retain verified file hashes even without a shared Git receipt.
+      if (body.sourceId) {
+        var record = this.sourceGet(w, body.sourceId)
+        if (record && record.git && record.lastStatus === "ingested" && record.lastInventoryChecksum === record.inventoryChecksum &&
+            record.git.repository === selected.repository && record.git.ref === selected.ref && (record.git.folder || "") === selected.folder) {
+          prior = { legacy: true, commit: record.git.commit, excludeRegex: record.excludeRegex,
+            files: Object.keys(record.files).map(path => ({ path: path, blob: record.files[path].hash })) }
+        }
+      }
+      return WikiStudio.gitContentUpdates(w.root, c, selected, prior)
+    }
+    // Browse configured repositories without registering a source or taking a wiki write lock.
+    if (p.length === 6 && p[4] === "git" && ["refs", "folders"].includes(p[5])) {
+      WikiStudio.authorize(role, "admin")
+      WikiStudio.assert(req.method === "POST", 405, "method_not_allowed", "Use POST")
+      WikiStudio.fields(body, ["repository", "ref", "ignoreNonSkills"])
+      return WikiStudio.readGit(c, body, p[5])
     }
     if (p.length === 6 && p[4] === "settings") {
       WikiStudio.authorize(role, "admin")
