@@ -291,8 +291,9 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       var ops = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: "ro", usewikigraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false }), res = ops.execute(ops.spec(op, params))
       WikiStudio.assert(res && res.ok !== false, 422, "engine_error", "Wiki operation failed", res)
       if (route === "overview") {
-        var inventory = scanned
         var skills = ops.execute(ops.spec("skills.summary"))
+        // Fingerprint the wiki after both engine reads have completed.
+        var inventory = WikiStudio.scan(w.root, true)
         if (skills.ok === false) skills = { kind: "Unavailable", count: "?" }
         var pageCount = Object.keys(inventory).filter(function(path) { return /\.md$/i.test(path) && path.split("/").every(function(part) { return part.charAt(0) !== "." && !/^AGENTS\.md$/i.test(part) }) }).length
         return {context:res,studio:{skills:skills,pageCount:pageCount,fingerprint:WikiStudio.fingerprint(inventory),pendingRecovery:WikiStudio.pending(w.root),searchIndexPublished:io.fileExists(w.root+"/.mini-a-wiki-serving/current.json"),indexFreshness:"Inspect engine context/search warnings; presence alone does not prove currency",externalProcessesControlled:false}}

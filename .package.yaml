@@ -753,7 +753,7 @@ filesHash:
   js/studio/wiki-studio-mcp.js: 4a1714f4a9c116744ce60f3a40ee5b89662f36e7
   js/studio/wiki-studio-operations.js: 75b0b454414f161cb6b75e93e593ad1d7186169f
   js/studio/wiki-studio-outbound.js: d3f50ce09c7047679f34fd41798e4e6e41f0f080
-  js/studio/wiki-studio-pages.js: 04ed7b20e5fb614b7b696497ea73f5ce7ca8c94c
+  js/studio/wiki-studio-pages.js: 096017efb9c80624b18de19b6ded7cb290303099
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: 46be2275a45fe875b337b8af6e92a3445ff9693a
   js/studio/wiki-studio-usage.js: 56d283af554adf93b757182f5e1c68c581a8de98
