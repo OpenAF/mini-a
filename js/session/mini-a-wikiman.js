@@ -13,7 +13,7 @@ var MiniAWikiMan = function(args, ui) {
   this.history = []
   this.tempFiles = []
   this.ui = ui || {
-    choose: function(prompt, choices) { return __miniANormalizeChoiceIndex(askChoose(prompt, choices, Math.min(12, choices.length)), choices.length) },
+    choose: function(prompt, choices) { return askChoose(prompt, choices, Math.min(12, choices.length)) },
     ask: function(prompt) { return ask(prompt) },
     print: function(value) { print(isString(value) ? value : printTree(value, __, { tableArrays: false, wordWrap: false })) }
   }
@@ -53,8 +53,14 @@ MiniAWikiMan.menuLabel = function(label) {
   }
   return (icon || "⚙️") + " " + label
 }
+
+// Console adapters can return either the displayed label or a zero-based index.
 MiniAWikiMan.prototype.choose = function(prompt, choices) {
-  return this.ui.choose(prompt, choices.map(MiniAWikiMan.menuLabel))
+  var labels = choices.map(MiniAWikiMan.menuLabel)
+  var value = this.ui.choose(prompt, labels)
+  if (isUnDef(value) || value === null || String(value).trim() === "") return -1
+  var index = labels.indexOf(String(value))
+  return index >= 0 ? index : __miniANormalizeChoiceIndex(value, labels.length)
 }
 MiniAWikiMan.consoleWidth = function() {
   try {

@@ -34,6 +34,15 @@ try {
     io.writeFileString(local + "/" + name + "/demo.sh", "exit 1")
   })
 
+  // A label-returning adapter must not change the meaning of the selected operation.
+  manager.ui.choose = function(prompt, labels) {
+    var index = nextAnswer(prompt)
+    return index === null ? null : labels[index]
+  }
+  answers = [null]
+  manager.skillImport()
+  check(manager.skillRequest("summary").count === 0, "Cancelled source picker")
+
   // Select all installed and all new skills, then decline or accept a single confirmation.
   answers = [1, "*", "*", 0]
   manager.skillImport()
@@ -44,6 +53,7 @@ try {
   answers = [1, "*"]
   manager.skillImport()
   check(manager.skillRequest("summary").count === 2, "Identical import")
+  manager.ui.choose = nextAnswer
   answers = ["", "*", 0, output]
   manager.skillExport()
   var review = manager.skillRequest("importPreview", { source: output })

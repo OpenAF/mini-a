@@ -708,7 +708,7 @@ filesHash:
   js/session/mini-a-memoryman.js: b897ad32e55fdc844cbe7f014729ec2ec62d67d9
   js/session/mini-a-modelman.js: 940c03c9d13d5fc0476117b2eb9cf822cf518bc6
   js/session/mini-a-session.js: 8338148d2dd50205a2d0c579230a8fa952180242
-  js/session/mini-a-wikiman.js: 333426873649f87d9182b089bcee462122f939c0
+  js/session/mini-a-wikiman.js: e46bdfd439ee0023cc24db123906d5447aefaead
   js/session/mini-a-wikiman-skills.js: 0ea9283e757634080d36b413ca378c2bc9c015a1
   js/skills/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
   js/skills/.openaf_precompiled/mini-a-plugin-acquisition_js.jar: 202428fa18c41624cd10fa8fb69eee57493911f9
