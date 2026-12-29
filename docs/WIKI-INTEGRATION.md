@@ -844,6 +844,23 @@ A changed revision requires a fresh review. For a separately authorized job use
 ojob utils/wikiOps.yaml operation=ontology.investigate wikiroot="$wiki" wikiaccess=rw confirm=true
 ```
 
+For a particular Discovery finding, use [Review findings](WIKI-DISCOVERY.md#review-findings-after-a-run)
+in Studio or WikiMan. For automation, read `ontology.gaps` with `runId`, approve
+in review mode, then **read the queue again**. Pass the original `runId`, the
+item's `id` and the fresh queue `revision` together to `ontology.investigate`
+with confirmation. An outdated revision, unrelated run or ineligible item
+cannot dispatch another item. Omitting both identifiers retains the general
+maintenance behavior. No reviewer notes or identities become tool arguments.
+
+The targeted form prioritizes the selected evidence's authorized source
+templates within the maintenance inventory. If none are available, it reports
+`target_unavailable` and preserves the queue decision. Inventory checks can
+still contact approved sources. The `followUp` receipt names the maintenance
+run and distinguishes its resulting evidence state from an unobserved claim,
+a refused batch or an uncertain outcome. A targeted batch limits reads to the
+original templates and documentary checks for the same source and predicate.
+Normal coverage checks still account for unexamined work.
+
 One invocation reserves one eligible item, releases the Wiki writer and runs
 a bounded Discovery maintenance batch. Its topic prioritizes approved templates.
 It cannot supply new arguments or guarantee that the source answers the question.

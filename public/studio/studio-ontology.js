@@ -160,6 +160,7 @@ function investigationQueue(parent) {
         var actions = row(items)
         el("strong", item.claim ? item.topic.replace(/ (\w+)$/, (match, key) => " · " + ontologyRelation(key)) : item.topic, actions)
         el("span", human(item.reason) + " · " + human(item.state), actions).className = "muted"
+        if (item.review) el("span", "Feedback · " + human(item.review), actions).className = "badge"
         if (item.claim) button(actions, "Evidence", () => navigate("Ontology", true, undefined, "@wiki/" + item.claim), "ontology")
         if (wiki.access !== "rw" || item.state === "investigated") return
         var reserved = item.state === "reserved"
@@ -211,6 +212,7 @@ function investigationQueue(parent) {
 
   run.hidden = wiki.access !== "rw"
   update()
+  return () => update()
 }
 
 // Keep run selection in the active view. No evidence is stored across sessions.
@@ -2137,6 +2139,7 @@ function ontologyView(content, pane) {
         insufficient_evidence: "The evidence suggests a relationship but does not establish it.",
         hierarchy_cycle: "This parent link would create a cycle.",
         human_correction: "A human correction challenges this claim.",
+        human_feedback: "A reviewer challenges this tentative relationship.",
         independent_target_required: "The target needs independent type evidence.",
         documented_denial: "A documented denial contradicts this proposal.",
         recheck_required: "The evidence needs a fresh check.",
@@ -2146,6 +2149,7 @@ function ontologyView(content, pane) {
       }
       if (claim.kind) el("p", human(claim.kind) + " · Confidence " + Math.round(claim.confidence * 100) + "%", inspector)
       if (claim.anchor) button(inspector, "Inspect source relationship", () => load(claim.anchor))
+      if (claim.review) el("p", "Discovery feedback · " + human(claim.review), inspector)
       if (claim.reason) el("p", reasons[claim.reason] || human(claim.reason), inspector)
       if (claim.targetSource) el("p", "Target · " + claim.targetDomain + " / " + claim.targetSource, inspector)
 

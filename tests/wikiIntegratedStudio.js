@@ -18,6 +18,44 @@ async function exercise() {
   try {
     await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
     await page.getByRole("button", { name: /Fixture ·/ }).click()
+    // Save an opinion, approve separately and cancel the first online confirmation.
+    if (process.env.WIKI_FEEDBACK_TEST) {
+      await button("Discovery").click()
+      await button("Review findings").click()
+      var confirm = page.getByRole("dialog").getByText("Confirm", { exact: true })
+      var choice = page.getByLabel("Your answer")
+      await page.getByLabel("Review category").selectOption("Tentative relationships")
+      await button("Start guided review").click()
+      await choice.selectOption({ label: "More evidence needed" })
+      await page.getByLabel("Reviewer", { exact: true }).fill("tester")
+      await button("Save and next").click()
+      await confirm.click()
+      await page.getByText(/1 reviewed · 0 carried/).waitFor()
+      await button("Review more").click()
+      await page.getByLabel("Review category").selectOption("Investigations")
+      await button("Start guided review").click()
+      await choice.selectOption({ label: "Approve investigation" })
+      await capture("feedback-light")
+      await button("Save and next").click()
+      await confirm.click()
+      await choice.selectOption({ label: "Run targeted follow-up" })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.emulateMedia({ colorScheme: "dark" })
+      await button("Save and next").click()
+      await page.getByRole("dialog").getByText(/Maintenance run watch · Up to 1 call/).waitFor()
+      await capture("feedback-confirm-dark-narrow")
+      await page.getByRole("dialog").getByText("Cancel").click()
+      await button("Save and next").click()
+      await confirm.click()
+      await page.getByText(/Follow-up · watch · candidate/).waitFor()
+      await page.getByText(/1 reviewed · 1 carried/).waitFor()
+      await page.getByText(/Review complete · 1 saved · 0 skipped · 1 follow-up/).waitFor()
+      await capture("feedback-result-dark-narrow")
+      assert.deepEqual(errors, [])
+      console.log("Studio feedback, separate approval, targeted investigation and reassessment passed")
+      return
+    }
+
     // Exercise one confirmed maintenance batch and the guards on the live Studio route.
     if (process.env.WIKI_INVESTIGATION_TEST) {
       await button("Discovery").click()

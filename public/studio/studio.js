@@ -1825,9 +1825,9 @@ async function showView(name, content, pane, path) {
     if (currentWiki.discoveryManaged) {
       discoveryEditor(currentWiki, tools, pane?.startsWith("staged/") ? pane.slice(7) : undefined)
     }
-    if (currentWiki.investigations) investigationQueue(tools)
+    var refreshQueue = currentWiki.investigations ? investigationQueue(tools) : undefined
     if (currentWiki.families) button(tools, "Select a base before Discovery", () => navigate("Ontology Families"), "tree")
-    if (currentWiki.discovery) return discoveryView(content, false, pane)
+    if (currentWiki.discovery) return discoveryView(content, false, pane, refreshQueue)
     return
   }
   if (name === "Activity") return jobsView(content);
@@ -6057,7 +6057,7 @@ async function loadDiscoveryRuns(select, preferred, allowDraft, imported) {
 }
 
 // Keep the selected run independent of the action and its form.
-function discoveryView(content, graphOnly, pane) {
+function discoveryView(content, graphOnly, pane, refreshQueue) {
   var wiki = currentWiki
   var session = StudioApi.mcpSession
   var approved = !graphOnly && /^import\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/.exec(pane || "")
@@ -6565,6 +6565,267 @@ function discoveryView(content, graphOnly, pane) {
     result.skipped.forEach(item => el("div", item.source + " · " + human(item.reason), tools))
   }
 
+  // Review the selected generation without carrying form values across runs or sessions.
+  function reviewFindings(generation) {
+    if (pending || !attached()) return
+    var runId = run.value
+    form.hidden = true
+    output.replaceChildren()
+    var host = el("section", undefined, output)
+    host.className = "guided-review"
+    var heading = row(host)
+    withIcon(el("h3", "Review findings", heading), "check")
+    button(heading, "Back to overview", () => openView("status"), "back")
+    var message = el("p", "", host)
+    message.setAttribute("role", "status")
+    var assessment = el("p", "", host)
+    assessment.className = "muted"
+    var followUps = el("div", undefined, host)
+    followUps.setAttribute("role", "status")
+    var body = el("div", undefined, host)
+    var category
+    var budget = 5
+    var visited = []
+    var answers = 0
+    var investigations = 0
+    var remaining
+    var reviewer = ""
+    var busy = false
+    var started = false
+    var active = () => attached() && host.isConnected && run.value === runId
+
+    // Reload after every decision so no second question can use an obsolete writer revision.
+    async function loadQuestion() {
+      if (busy || !active()) return
+      busy = true
+      body.replaceChildren()
+      message.textContent = "Checking findings…"
+      try {
+        var result = await request("guided", { runId: runId, category: category, skip: visited }, false, true)
+        if (!active()) return
+        if (!result.ok) throw new Error(result.error)
+        if (result.generation !== generation) throw new Error("Run changed. Reopen the overview.")
+        message.textContent = ""
+        assessment.textContent = result.summary
+        remaining = result.counts
+        if (!started) setup(result)
+        else if (!result.item || visited.length >= budget) finish()
+        else question(result.item)
+      } catch (error) {
+        if (!active()) return
+        message.textContent = "Could not load findings. " + error.message
+        button(body, "Retry", loadQuestion, "refresh")
+      } finally {
+        busy = false
+      }
+    }
+
+    // Offer all pending questions or an explicit category, including previous opinions.
+    function setup(result) {
+      result.notices.forEach(note => el("p", note, body).className = "muted")
+      if (!result.categories.length) {
+        el("p", "No findings need review for this run.", body)
+        return
+      }
+      el("p", "Review saved evidence offline. Running a follow-up requires separate confirmation. Skipping leaves a question open.", body)
+      var summary = row(body)
+      result.categories.forEach(name => el("span", name + " · " + result.counts[name], summary).className = "badge")
+      var controls = row(body)
+      var options = result.categories.slice()
+      if (result.total) options.unshift("All pending")
+      var filter = field(controls, "Review category", options)
+      var size = field(controls, "Question limit", ["5", "10", "20"], String(budget))
+      button(controls, "Start guided review", function() {
+        category = filter.value === "All pending" ? undefined : filter.value
+        budget = Number(size.value)
+        started = true
+        loadQuestion()
+      }, "play")
+    }
+
+    // Explicitly separate session progress from durable decisions.
+    function finish() {
+      body.replaceChildren()
+      message.textContent = "Review complete · " + answers + " saved · " + (visited.length - answers - investigations) +
+        " skipped" + (investigations ? " · " + studioCount(investigations, "follow-up") : "")
+      if (remaining.Investigations && category !== "Investigations") {
+        el("p", "Choose Review more → Investigations to check follow-ups for this run.", body)
+      }
+      button(body, "Review more", function() {
+        started = false
+        category = undefined
+        visited = []
+        answers = 0
+        investigations = 0
+        loadQuestion()
+      }, "refresh")
+    }
+
+    // Keep clips, competing evidence and the effect of the selected answer together.
+    function question(item) {
+      var progress = row(body)
+      el("strong", "Question " + (visited.length + 1) + " of up to " + budget, progress)
+      el("span", item.category, progress).className = "badge"
+      el("span", item.related + " related claims" + (item.relevant ? " · Matches goal" : ""), progress).className = "muted"
+      var title = el("h4", item.question, body)
+      title.tabIndex = -1
+      title.focus()
+      el("strong", item.statement, body)
+      el("p", item.source + (item.target ? " → " + item.target : "") + " · " + human(item.reason || item.state), body).className = "muted"
+      item.evidence.forEach(function(ref) {
+        var entry = el("div", undefined, body)
+        entry.className = "guided-evidence"
+        el("strong", (ref.counter ? "Counterevidence" : "Evidence") + " · " + ref.source +
+          (ref.line ? " · Line " + ref.line : ""), entry)
+        el("p", ref.excerpt || ref.statement || ref.id, entry)
+      })
+      if (item.moreEvidence) el("p", "Showing a sample. Open the full evidence before deciding.", body)
+      if (typeof item.confidence === "number") el("p", "Estimated confidence · " + Math.round(100 * item.confidence) + "%", body)
+      var inspect = button(body, "Inspect full evidence", inspectEvidence, "ontology")
+      var evidence = el("div", undefined, body)
+      evidence.setAttribute("role", "status")
+
+      // Expand the original records in place so checking the evidence keeps the draft intact.
+      async function inspectEvidence() {
+        if (busy || !active() || inspect.disabled) return
+        inspect.disabled = true
+        evidence.textContent = "Loading evidence…"
+        try {
+          var detail = await request("query", { runId: runId, view: "ontology", browse: "detail", id: item.claim }, false, true)
+          if (!active() || !evidence.isConnected) return
+          if (!detail.ok) throw new Error(detail.error)
+          if (detail.generations.at(-1)?.started !== generation) throw new Error("Run changed. Reopen Review findings.")
+          evidence.replaceChildren()
+          structuredResult(detail.evidence, evidence)
+          button(evidence, "Open in ontology", () => navigate("Ontology", true, undefined, runId + "/" + item.claim), "ontology")
+          inspect.hidden = true
+        } catch (error) {
+          if (active() && evidence.isConnected) evidence.textContent = "Evidence unavailable. " + error.message
+        } finally {
+          inspect.disabled = false
+        }
+      }
+      el("p", item.detail, body)
+      var controls = row(body)
+      var choice
+      var author
+      var note
+      var replacement
+      var save
+      if (item.actions.length) {
+        choice = field(controls, "Your answer", ["Choose an answer"].concat(item.actions.map(a => a.label)))
+        author = field(controls, "Reviewer", null, reviewer)
+        note = field(controls, "Additional context (optional)")
+        note.maxLength = 500
+        replacement = field(controls, "Corrected identifier")
+        var reason = field(controls, "Reason")
+        reason.maxLength = 500
+        if (item.category !== "Investigations") {
+          el("p", "Reviewer names and notes may be visible to others. Leave out sensitive information.", body).className = "muted"
+        }
+      } else el("p", "Read-only. Saving requires write access and permission for this action.", body)
+      var footer = row(body)
+      if (choice) {
+        save = button(footer, "Save and next", submitAnswer, "save")
+        choice.onchange = function() {
+          var action = item.actions[choice.selectedIndex - 1]
+          var op = action?.operation
+          author.parentElement.hidden = !op || op === "ontology.review" || op === "ontology.investigate"
+          note.parentElement.hidden = op !== "discovery.feedback"
+          reason.parentElement.hidden = op !== "ontology.curate"
+          replacement.parentElement.hidden = op !== "discovery.correct"
+          save.disabled = !op
+        }
+        choice.onchange()
+      }
+      button(footer, "Skip", () => advance(false), "move")
+      button(footer, "End review", finish, "stop")
+
+      // Never replay a mutation on retry. Only the next question is fetched again.
+      function advance(savedAnswer) {
+        if (!active() || busy) return
+        visited.push(item.id)
+        if (savedAnswer) answers++
+        loadQuestion()
+      }
+
+      // Existing writers enforce attribution, scope, revision and proposal validity.
+      async function submitAnswer() {
+        var action = item.actions[choice.selectedIndex - 1]
+        if (busy || !action || !active()) return
+        var params = Object.assign({}, action.params)
+        var discovery = action.operation.startsWith("discovery.")
+        var online = action.operation === "ontology.investigate"
+        reviewer = author.value.trim()
+        if (discovery) params.reviewer = reviewer
+        if (action.operation === "discovery.correct") params.value = replacement.value.trim()
+        if (action.operation === "discovery.feedback") params.note = note.value.trim()
+        if (action.operation === "ontology.curate") {
+          params.author = reviewer
+          params.note = reason.value.trim()
+        }
+        if (discovery && (!reviewer || params.value === "") || !discovery && (params.author === "" || params.note === "")) {
+          message.textContent = "Complete the required fields before saving."
+          return
+        }
+        var validId = value => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value) && !/^(constructor|prototype)$/i.test(value)
+        if (discovery && (!validId(reviewer) || params.value && !validId(params.value))) {
+          message.textContent = "Use identifiers of up to 64 letters, numbers, underscores or hyphens, starting with a letter or number."
+          return
+        }
+        busy = true
+        var enabled = panel.querySelectorAll("input:enabled, select:enabled, button:enabled")
+        enabled.forEach(control => control.disabled = true)
+        var committed = false
+        try {
+          var prompt = online ? action.confirmation + " Run the targeted follow-up for “" + item.statement + "”?" :
+            "Save “" + action.label + "” for " + runId + " in " + wiki.name + "?"
+          if (!await askConfirmation(prompt) || !active()) return
+          message.textContent = online ? "Running follow-up…" : "Saving decision…"
+          var op = action.operation.split(".")[1]
+          var result = discovery ? await request(op, params, true, true) :
+            await StudioApi.wiki("knowledge/" + op, "POST", { params: params, confirm: true })
+          if (!active()) return
+          if (!result.ok) throw new Error(result.error)
+          if (online) {
+            el("p", result.followUp.message, followUps)
+            if (result.followUp.status === "not_run") {
+              message.textContent = "No investigation ran. The queue decision is unchanged."
+              return
+            }
+            investigations++
+            if (result.runId === runId && result.generation) generation = result.generation
+          }
+          committed = true
+          // Studio serializes access to a wiki. Refresh the shared queue before requesting another view.
+          if (refreshQueue) await refreshQueue()
+          if (!active()) return
+          if (discovery || online) {
+            var inventory = await request("runs", {}, false, true)
+            if (active() && inventory.ok) saved.runs = inventory.runs
+          }
+        } catch (error) {
+          if (!active()) return
+          if (online) {
+            if (refreshQueue) refreshQueue()
+            message.textContent = "Check Discovery and the investigation queue before retrying. " + error.message
+            if (!committed) body.replaceChildren()
+          } else if (committed) receipt.textContent = "Decision saved. Reload Discovery to refresh run controls."
+          else message.textContent = error.message === "revision_conflict" ?
+            "The review changed. Return to the overview and reopen Review findings." :
+            "Check your answer and permissions. " + error.message
+        } finally {
+          busy = false
+          enabled.forEach(control => control.disabled = false)
+          if (active()) runControls()
+        }
+        if (committed) advance(!online)
+      }
+    }
+
+    loadQuestion()
+  }
+
   // Keep the outcome and the next step visible before operational details.
   function renderRun(result) {
     var counts = result.counts || {}
@@ -6573,6 +6834,9 @@ function discoveryView(content, graphOnly, pane) {
     var badge = withIcon(el("span", issue ? "Incomplete" : human(result.status), header), issue ? STATE_ICONS.failed : STATE_ICONS[result.status] || "clock")
     badge.className = "badge"
     badge.dataset.state = issue ? "failed" : result.status
+    if (!graphOnly && result.status === "completed") {
+      button(header, "Review findings", () => reviewFindings(result.generation), "check")
+    }
     if (issue) {
       var tips = {
         unapproved: "The model chose a tool outside the current list. Review the selected tools or try another model.",
@@ -6735,6 +6999,10 @@ function discoveryView(content, graphOnly, pane) {
         var stats = v.claimDiagnostics
         el("p", new Date(v.generation).toISOString() + " → " + (v.until ? new Date(v.until).toISOString() : "current") +
           (stats ? " · " + stats.accepted + " accepted · " + stats.rejected + " rejected" : ""), output)
+      })
+      ;(result.feedback || []).forEach(function(f) {
+        el("p", f.author + (f.authorBound ? " (bound)" : " (self-reported)") + " · " + f.claim +
+          " · " + human(f.decision) + (f.note ? " · " + f.note : ""), output)
       })
       result.corrections.forEach(function(c) {
         var author = c.author + (c.authorBound ? " (bound)" : " (self-reported)")

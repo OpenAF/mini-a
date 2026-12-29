@@ -406,7 +406,14 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
             policy = json.loads(profile.read_text())
             policy.update(publish=False, maintenance=dict(runId="watch", historySeconds=3600,
                 online=dict(modes=["onlineDream"], calls=1, dailyCalls=1, seconds=20, intervalSeconds=60)))
+            if os.getenv("WIKI_FEEDBACK_TEST"):
+                policy["sources"][0]["allow"][0]["support"] = "candidate"
             profile.write_text(json.dumps(policy))
+            if os.getenv("WIKI_FEEDBACK_TEST"):
+                from wikiDiscovery import invoke
+                seeded, = invoke(profile, ["start", dict(runId="watch")])
+                assert seeded.get("counts") == {"candidate": 1}, seeded
+                server.trace.clear()
         env["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(wiki), wikiontology=True,
             wikiunifiedretrieval=True, wikidiscoverygaps="review", runs=["watch"] if maintenance else []))
         subprocess.run(["oaf", "-c", 'load("js/wiki/mini-a-wiki.js");var w=new MiniAWikiManager('

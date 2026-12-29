@@ -21,6 +21,9 @@ var MiniAWikiMan = function(args, ui) {
 // Decorate labels only: operation IDs, category matching and menu indices stay stable.
 MiniAWikiMan.menuLabel = function(label) {
   var names = {
+    "I agree": "✅", "I disagree": "❌", "More evidence needed": "🔍", "I don’t know": "❓",
+    "All pending": "📋", "Propose corrected identifier": "✏️", "Approve investigation": "✅",
+    "Review findings": "🔎", "Inspect full evidence": "📖", "Skip": "⏭️",
     "Ontology Families": "🌳",
     "Ontology": "🔗",
     "Skills": "🧩", "Create skill": "✨", "Browse and search": "🔎", "Validate library": "🩺",
@@ -445,6 +448,8 @@ MiniAWikiMan.prototype.category = function(group) {
   var self = this, last, advanced = false
   while (true) {
     var ops = MiniAWikiOps.catalog.filter(function(op) { return op.group === group }), runner = this.runner()
+    // The guided flow supplies the exact claim and revision for individual opinions.
+    if (group === "Discovery" && !advanced) ops = ops.filter(op => op.id !== "discovery.feedback")
     // Hide model actions unless the operator opted in at launch.
     if (group === "Ontology" && toBoolean(this.args.wikiontologyadvisor) !== true) {
       ops = ops.filter(op => !["ontology.advise", "ontology.incremental", "ontology.pending"].includes(op.id))
@@ -564,6 +569,131 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
   this.ui.print(ansiColor("FG(249)", "Full output: Show last result details, or Session → Run history / export."))
   return result
 }
+// Start from a completed run or revisit one later. Keep review drafts out of replay history.
+MiniAWikiMan.prototype.reviewFindings = function(runner, selected) {
+  var owner = MiniADiscoveryProfile.managed(runner.targetConfig().root)
+  var self = this
+
+  // Each operation retains the normal profile, revision, owner and write checks.
+  function read(operation, params) {
+    var result = runner.execute(runner.spec(operation, params), { localOwner: owner })
+    if (!result.ok) throw new Error(result.error)
+    return result
+  }
+  if (!selected) {
+    var runs = read("discovery.runs", {}).runs.filter(run => run.status === "completed")
+    if (!runs.length) return this.show("Complete a Discovery run before reviewing findings.")
+    var labels = runs.map(run => run.runId + " · " + new Date(run.started).toISOString())
+    selected = runs[this.choose("Choose a completed Discovery run", labels.concat("Back"))]
+    if (!selected) return
+  }
+  var request = { runId: selected.runId, skip: [] }
+  var generation = selected.started || selected.generation
+  var saved = 0
+  var investigations = 0
+  var reviewer = ""
+
+  // Use the same priority order and session limit as the Studio workflow.
+  function loadQuestion() {
+    var page = read("discovery.guided", request)
+    if (page.generation !== generation) throw new Error("Run changed. Reopen Review findings.")
+    return page
+  }
+  var page = loadQuestion()
+  this.separator()
+  this.show({ run: selected.runId, pending: page.total, categories: page.counts })
+  this.show(page.summary)
+  page.notices.forEach(note => self.show(note))
+  if (!page.categories.length) return this.show("No findings need review for this run.")
+  var categories = page.categories.slice()
+  if (page.total) categories.unshift("All pending")
+  var category = categories[this.choose("Review category", categories.concat("Back"))]
+  if (!category) return
+  if (category !== "All pending") request.category = category
+  var limit = [5, 10, 20][this.choose("Question limit", ["5", "10", "20", "Back"])]
+  if (!limit) return
+  if (request.category) page = loadQuestion()
+  while (page.item && request.skip.length < limit) {
+    var item = page.item
+    this.separator()
+    this.show("Question " + (request.skip.length + 1) + " of up to " + limit + " · " + item.category)
+    this.show(item.question)
+    this.show(item.statement)
+    this.show(item.source + (item.target ? " → " + item.target : "") + " · " +
+      (item.reason || item.state).replace(/_/g, " ") + " · " + item.related + " related claims" +
+      (item.relevant ? " · Matches goal" : "") + (isNumber(item.confidence) ? " · Confidence " + Math.round(100 * item.confidence) + "%" : ""))
+    item.evidence.forEach(function(ref) {
+      self.show((ref.counter ? "Counterevidence" : "Evidence") + " · " + ref.source +
+        (ref.line ? " · Line " + ref.line : "") + " · " + (ref.excerpt || ref.statement || ref.id))
+    })
+    this.show(item.detail)
+    if (item.moreEvidence) this.show("Evidence sample only. Inspect full evidence before deciding.")
+    if (!item.actions.length) this.show("Read-only. Saving requires write access and permission for this action.")
+    var options = item.actions.map(action => action.label)
+    var index = this.choose("Your answer", options.concat("Inspect full evidence", "Skip", "Back"))
+    if (index < 0 || index >= options.length + 2) break
+    if (index === options.length) {
+      this.show(read("discovery.query", { runId: selected.runId, view: "ontology", browse: "detail", id: item.claim }))
+      page = loadQuestion()
+      continue
+    }
+
+    // Skips are local. Cancelled or incomplete answers never reach a writer.
+    if (index < options.length) {
+      var action = item.actions[index]
+      var params = Object.assign({}, action.params)
+      var online = action.operation === "ontology.investigate"
+      if (!online && action.operation !== "ontology.review") {
+        reviewer = this.input("Reviewer", reviewer || __).trim()
+        if (!reviewer) {
+          this.show("Enter a reviewer before saving.")
+          continue
+        }
+        if (action.operation === "ontology.curate") {
+          params.author = reviewer
+          params.note = this.input("Reason").trim()
+          if (!params.note) continue
+        } else {
+          params.reviewer = reviewer
+          if (action.operation === "discovery.correct") {
+            params.value = this.input("Corrected identifier").trim()
+            if (!params.value) continue
+          } else if (action.operation === "discovery.feedback") {
+            params.note = this.input("Additional context (optional, visible in run history)", "").trim()
+          }
+        }
+      }
+      var prompt = online ? action.confirmation + " Run the targeted follow-up for this relationship?" :
+        "Save “" + action.label + "” for " + selected.runId + "?"
+      if (!this.yes(prompt)) continue
+      var result = runner.execute(runner.spec(action.operation, params), { confirm: true, localOwner: owner })
+      if (!result.ok) {
+        this.show(result.error)
+        if (online) this.show("Check Discovery and the investigation queue before retrying.")
+        if (result.error === "revision_conflict") this.show("Review changed. Reopen Review findings.")
+        return
+      }
+      if (online) {
+        this.show(result.followUp.message)
+        if (result.followUp.status === "not_run") return
+        investigations++
+        if (result.runId === selected.runId && result.generation) generation = result.generation
+        if (result.status !== "completed") return
+      } else {
+        saved++
+        this.show("Decision saved.")
+      }
+    }
+    request.skip.push(item.id)
+    page = loadQuestion()
+  }
+  this.show(page.summary)
+  if (page.counts.Investigations && request.category && request.category !== "Investigations") {
+    this.show("Reopen Review findings and choose Investigations to check follow-ups for this run.")
+  }
+  this.show({ run: selected.runId, saved: saved, investigations: investigations, skipped: request.skip.length - saved - investigations })
+}
+
 // Browse the same proposed edits as Studio before entering the normal confirmation flow.
 MiniAWikiMan.prototype.reviewSuggestions = function(runner) {
   var view = "suggestions"
@@ -955,6 +1085,7 @@ MiniAWikiMan.prototype.exportModel = function(runner) {
 }
 
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
+  if (id === "discovery.guided" && !advanced) return this.reviewFindings(this.runner())
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
   if (!advanced && id === "ontology.model") return this.browseModel(this.runner())
   if (!advanced && id === "ontology.export") return this.exportModel(this.runner())
@@ -1088,7 +1219,11 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
       runner.args.dreamwikireorg = true; runner.args.dreamwikiapproval = "auto"
     }
   }
-  this.record(runner, spec, gates)
+  var completed = this.record(runner, spec, gates)
+  if (!advanced && ["discovery.start", "discovery.refresh", "discovery.resume"].includes(id) &&
+      completed.ok && completed.status === "completed" && this.yes("Review findings for " + completed.runId + "?")) {
+    this.reviewFindings(runner, completed)
+  }
 }
 MiniAWikiMan.prototype.exportRecord = function(index, output) {
   this._fileAccess.assert(output)

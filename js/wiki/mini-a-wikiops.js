@@ -223,6 +223,9 @@ MiniAWikiOps.catalog = (function() {
   })
   // Discovery controls pass through the same primary-wiki mutation gates.
   add("discovery.runs", "Discovery", "List saved runs", false)
+  add("discovery.guided", "Discovery", "Review findings", false, [["runId", "Run ID"]])
+  add("discovery.feedback", "Discovery", "Record review feedback", true,
+    [["runId", "Run ID"], ["claim", "Claim ID"], ["revision", "Review revision"], ["reviewer", "Reviewer"], ["decision", "Decision"]])
   add("discovery.delete", "Discovery", "Delete a saved run", true,
     [["runId", "Run ID"], ["revision", "Revision from saved runs"]], {},
     "Permanently delete findings and history. The ID stays reserved and published pages remain.")
@@ -438,6 +441,10 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
       // Owner access is a host capability, never an operation parameter.
       cfg.discoveryOwner = !!(gates && gates.localOwner === true)
+      if (action === "guided") {
+        loadLib(__miniAPath("js/wiki/mini-a-discovery-review.js"))
+        return MiniADiscoveryReview(this, cfg, p)
+      }
       return MiniADiscovery.execute(cfg, action, p)
     }
 

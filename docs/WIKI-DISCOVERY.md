@@ -2467,6 +2467,92 @@ Use As of for epoch milliseconds. Follow an edge to its target scope
 at the same time or open a hash-checked Graph V2 document reference.
 Only the discovery view queries claims. Ordinary graph IDs are unchanged.
 
+### Review findings after a run
+
+In **Wiki Studio → Discovery**, select a completed run and open **Run overview →
+Review findings**. WikiMan offers a review after **Start**, **Resume** or
+**Refresh** completes in the standard menu. To return later, choose
+**Discovery → Review findings** and select a completed run.
+
+1. Choose **All pending** or a category, then a limit of 5, 10 or 20 questions.
+   Studio starts when you select **Start guided review**. A claim can have
+   several decisions, such as a run opinion and a wiki-wide proposal.
+2. Check the relationship direction, source and counterevidence. **Inspect
+   full evidence** shows the original records. Reading findings and saving
+   decisions use local evidence. Online follow-ups have a separate confirmation.
+3. Choose an answer and confirm it. **Skip** leaves the question open and
+   counts toward this session's limit. End the review or go back at any time.
+   Previously confirmed decisions stay saved.
+4. Check the updated assessment. If you filtered the session, choose **Review
+   more** in Studio or reopen **Review findings** in WikiMan. Use **Suggestions**
+   for wiki edits and **Investigations** to follow up on missing evidence.
+
+Pending corrections and conflicts receive priority. The ordering also uses
+shared endpoints, matches with saved goal terms, counterevidence and estimated
+confidence when available. It is a heuristic. The queue is rebuilt after
+each decision and can finish before the selected limit.
+
+| Choice | Effect |
+| --- | --- |
+| Agree, disagree, same or different entity, more evidence needed, or unsure | Save an attributed opinion and optional note of up to 500 characters for this generation. Revisit it under **Reviewed** or inspect **History**. Opinions guide the live ontology and investigation order. They cannot establish proof or change published pages. |
+| Propose corrected identifier | Challenge the claim immediately. A pending correction can be sustained or dismissed. Sustaining keeps the original disputed without asserting the proposed value. |
+| Adopt, add, suppress or dismiss a suggestion | Apply the [wiki-wide suggestion rules](WIKI-INTEGRATION.md#review-suggestions) with a reviewer and reason. Adoption is manual. Dismissing a suggestion leaves its relationship alone. |
+| Merge entities or keep separate | Resolve a shared identity across **all** listed wiki pages. This is separate from giving an opinion on a possible match in the run. |
+| Approve, defer or dismiss investigation | Update the queue. Approval requires an eligible grant and makes no calls. |
+| Run targeted follow-up | Confirm the named maintenance run and its call limit. Run one bounded [online investigation](WIKI-INTEGRATION.md#investigate-under-policy) for the selected item. |
+
+Saving Discovery feedback requires a writable wiki and a control-enabled
+profile. Reviewer IDs start with a letter or digit and use up to 64 letters,
+digits, underscores or hyphens. Keep private information out of visible notes.
+A changed review revision requires reopening the review before saving.
+
+#### How Discovery uses answers
+
+- **I agree** gives priority to eligible adoption suggestions. Adoption still
+  needs a separate wiki-wide decision and a reason. **I disagree** marks a
+  tentative relationship with insufficient support as disputed in the live
+  wiki ontology and offers suppression. An existing correction, stronger
+  conflict, manual edit or documented source retains its own status.
+- **More evidence needed** and **I disagree** prioritize follow-up. **I don’t
+  know** leaves the relationship uncertain. These three choices withhold
+  tentative adoption suggestions. Revising an opinion under **Reviewed**
+  updates the live view. A possible match still needs explicit identity review.
+- A refresh without a new goal prioritizes authorized reads behind disputed
+  or evidence-requested answers. A new review uses the latest retained answer
+  only while the directed claim, state, reason, evidence and counterevidence
+  continue to match. An observation timestamp alone does not reopen a question.
+  Legacy answers without an evidence digest apply to their original generation.
+- The assessment counts unresolved claims separately from reviewed ones.
+  **Carried forward** counts unchanged answers from earlier generations.
+  **Reopened**, **newly documented** and **no longer observed** describe
+  previously reviewed claims. Missing evidence does not establish a resolution.
+  Manual and suppressed counts describe the visible wiki ontology.
+  Historical opinions remain with their original generation under normal
+  retention rules.
+
+Wiki-wide decisions appear only for eligible claims linked or merged into the
+visible ontology. **Ontology sources** controls that view. Investigation
+eligibility follows the host configuration. Review shows pending and approved
+items tied to this run. In review mode approve first, then select **Run
+targeted follow-up**. The host can use a separate maintenance run. The receipt
+reports that run's evidence while the assessment stays scoped to the selected
+run. If no grant is available, refresh the original run under its source policy.
+Sessions using forwarded MCP credentials review only their own Discovery
+findings. The bound operator MCP keeps its existing operation list.
+
+For a local read-only preview of the next question, run
+
+```sh
+ojob utils/wikiDiscover.yaml discoveryoperation=guided runid=trial
+```
+
+The result contains `impact`, a readable `summary`, category counts and one question with the available
+actions. An optional `category` selects a group. Pass up to 20 question IDs
+in `skip` to omit them for that request. For example, to record an opinion,
+use the selected `discovery.feedback` action's `params` with its exact
+`claim`, `revision`, `runId` and `decision`, supply `reviewer` and optional
+`note`, and confirm the write. Reload the question after each save.
+
 ### Scoped operator MCP
 
 The separate STDIO descriptor `mcps/mcp-wiki-discovery-control.yaml` is

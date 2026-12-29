@@ -1081,6 +1081,7 @@ var MiniAWikiOntology = (function() {
       var result = MiniADiscovery.execute(config, "query", params)
       if (result.ok) {
         result.evidence = result.evidence.map(o => localObservation(ctx, o))
+        result.reviewIndex = new Map(result.reviews || [])
         result.observationIndex = new Map(result.evidence.map(o => [o.id, o]))
       }
       ctx.projections.set(key, result)
@@ -1111,6 +1112,7 @@ var MiniAWikiOntology = (function() {
             c.reason = "merged_evidence_unavailable"
             missing = true
           } else {
+            if (live.reviewIndex.has(c.id)) c.review = live.reviewIndex.get(c.id)
             if (ctx.ontologySources && !ctx.ontologySources.mergedRuns.includes(batch.runId)) {
               ctx.ontologySources.mergedRuns.push(batch.runId)
             }
@@ -1375,7 +1377,9 @@ var MiniAWikiOntology = (function() {
       var result = projection(ctx, runId)
       var projected = []
       if (result.ok) result.claims.forEach(function(c) {
-        pageClaimsForRun(c, result.observationIndex, runId).forEach(item => projected.push(item))
+        var decision = result.reviewIndex.get(c.id)
+        var input = decision ? Object.assign({}, c, { review: decision }) : c
+        pageClaimsForRun(input, result.observationIndex, runId).forEach(item => projected.push(item))
       })
       if (!result.ok || combinedSize(data.claims.filter(c => c.runId || c.merges || c.discovery), projected) > maxClaims ||
           combinedSize(data.evidence.filter(o => o.runId), result.evidence, citationKey) > 8192) {
@@ -1395,7 +1399,16 @@ var MiniAWikiOntology = (function() {
     })
     // Identical assertions keep their original ID. Differences across runs block promotion.
     var unique = Object.create(null)
+    var reviews = new Map()
+    var sources = new Map()
+    var priority = ["agree", "unsure", "needs_evidence", "disagree"]
     data.claims.forEach(function(c) {
+      // Preserve direct origins when two linked runs report the same source-scoped relationship.
+      if (c.runId && !c.wikiPage && c.reason !== "merged_evidence_unavailable") {
+        if (!sources.has(c.id)) sources.set(c.id, new Set())
+        sources.get(c.id).add(c.runId)
+      }
+      if (c.review && priority.indexOf(c.review) > priority.indexOf(reviews.get(c.id))) reviews.set(c.id, c.review)
       if (!unique[c.id]) unique[c.id] = c
       else if (c.wikiPage) {
         // A linked observation of the original page is not a second witness.
@@ -1460,6 +1473,20 @@ var MiniAWikiOntology = (function() {
         }
       })
     }
+
+    sources.forEach(function(runs, id) {
+      if (runs.size > 1) unique[id].runIds = Array.from(runs)
+    })
+
+    // Apply feedback to this live view only. Source evidence, stronger conflicts and manual edits retain precedence.
+    reviews.forEach(function(decision, id) {
+      var c = unique[id]
+      c.review = decision
+      if (decision === "disagree" && c.state === "candidate" && c.reason === "insufficient_evidence") {
+        c.state = "disputed"
+        c.reason = "human_feedback"
+      }
+    })
   }
 
   // Follow explicit subclass links without treating missing types as negative evidence.
@@ -1643,7 +1670,8 @@ var MiniAWikiOntology = (function() {
       })
     })
     data.claims.forEach(function(c) {
-      if (c.state === "candidate" && c.reason === "insufficient_evidence" && c.evidence.length &&
+      if (c.state === "disputed" && c.reason === "human_feedback") offer(c, c.reason, "reject")
+      if ((!c.review || c.review === "agree") && c.state === "candidate" && c.reason === "insufficient_evidence" && c.evidence.length &&
           !c.targetSource && !constraintNames.includes(c.predicate)) {
         offer(c, "tentative_relationship", "adopt")
       }
@@ -1987,6 +2015,10 @@ var MiniAWikiOntology = (function() {
     if (!browsing) return
     taxonomy(data)
     data.snapshot = sha256(JSON.stringify([ctx.pin.generation, data.claims, log.events, log.reviews]))
+    if (action === "query" && p.browse === "guided") {
+      check(MiniADiscoveryPolicy.identifier(p.id) && Object.keys(p).every(k => ["browse", "id"].includes(k)), "invalid_params")
+      data.options = suggestions(data, index, log).filter(item => !item.dismissed)
+    }
     if (action === "query" && ["suggestions", "dismissed"].includes(p.browse)) {
       check(Object.keys(p).every(k => ["browse", "offset", "limit"].includes(k)), "invalid_params")
       data.options = suggestions(data, index, log).filter(item => !!item.dismissed === (p.browse === "dismissed"))
@@ -2063,9 +2095,56 @@ var MiniAWikiOntology = (function() {
     return { ok: true, id: event.id, decision: event.decision }
   }
 
+  // Linked page claims can have a different identifier in each view.
+  function runClaim(c, runId) {
+    var origin = (c.discovery || []).find(o => o.runId === runId)
+    if (origin) return origin.claim
+    if (c.runId === runId || c.runIds?.includes(runId)) return c.id
+  }
+
+  // Follow explicit run origins, including page-scoped copies, never just matching names.
+  function guidedOrigins(data, runId, out) {
+    var origins = new Map()
+    var byId = new Map(data.claims.map(c => [c.id, c]))
+    var names = new Map()
+    var pages = new Map()
+    data.evidence.forEach(function(o) {
+      if (o.page && (!o.runId || o.wikiPage)) pages.set(o.source, o.page)
+    })
+    data.claims.forEach(function(c) {
+      var claim = runClaim(c, runId)
+      if (!claim) return
+      origins.set(c.id, claim)
+      if (c.domain === "wiki" && !c.targetSource) {
+        ;[c.subject, c.object].forEach(name => names.set(JSON.stringify([name, c.source]), claim))
+      }
+    })
+    out.origins = Array.from(origins.entries())
+    out.curated = { manual: 0, suppressed: 0 }
+    origins.forEach(function(claim, id) {
+      var state = byId.get(id).state
+      if (state === "manual" || state === "suppressed") out.curated[state]++
+    })
+    out.suggestions = data.options.filter(item => origins.has(item.basis[0])).map(function(item) {
+      var other = byId.get(item.basis[1])
+      var alternative = other && { subject: other.subjectLabel || other.subject, predicate: other.predicate,
+        object: other.objectLabel || other.object }
+      return Object.assign({}, item, { claim: origins.get(item.basis[0]), page: pages.get(item.source), alternative: alternative })
+    })
+    out.identities = []
+    if (!out.partial) data.groups.forEach(function(group) {
+      if (group.decision !== "auto" || group.merged) return
+      var source = group.sources.find(s => names.has(JSON.stringify([group.name, s])))
+      if (source) out.identities.push({ id: group.id, name: group.name, claim: names.get(JSON.stringify([group.name, source])),
+        conflicting: group.conflicting, pages: group.sources.map(s => pages.get(s) || s) })
+    })
+    return out
+  }
+
   // Expose the same typed edges and inspector contract as a single Discovery run.
   function browse(data, p) {
     var out = { ok: true, snapshot: data.snapshot, generations: [], partial: data.missing > 0 }
+    if (p.browse === "guided") return guidedOrigins(data, p.id, out)
     if (p.browse === "index" && !p.offset) {
       out.predicates = data.predicates
       out.constraints = constraintNames.slice()
@@ -2812,17 +2891,21 @@ var MiniAWikiOntology = (function() {
     var rows = []
     var decisions = ctx.state.decisions
     var scope = grant ? grant.scope : ""
-    function offer(topic, reason, revision, claim) {
-      var id = sha256(JSON.stringify([scope, topic, reason, revision]))
+    function offer(topic, reason, revision, claim, feedback) {
+      // Keep prior dismissals, deferrals and reservations when only an opinion changes.
+      var basis = reason === "human_feedback" ? "insufficient_evidence" : reason
+      var id = sha256(JSON.stringify([scope, topic, basis, revision]))
       var choice = decisions[id]
       if (rows.some(r => r.id === id)) return
-      rows.push({ id: id, topic: topic, reason: reason, claim: claim, state: choice || "pending" })
+      var row = { id: id, topic: topic, reason: reason, claim: claim, state: choice || "pending" }
+      if (feedback) row.review = feedback
+      rows.push(row)
     }
     data.claims.forEach(function(c) {
       if (["candidate", "disputed", "stale"].includes(c.state)) {
         var predicate = c.predicate === "notMapsTo" ? "mapsTo" : c.predicate
         var revision = c.evidence.concat(c.counterevidence || []).sort()
-        offer(c.subject + " " + predicate, c.reason || c.state, revision, c.id)
+        offer(c.subject + " " + predicate, c.reason || c.state, revision, c.id, c.review)
       }
     })
     if (grant) grant.topics.forEach(t => offer(t, "needs_evidence", t))
@@ -2834,11 +2917,21 @@ var MiniAWikiOntology = (function() {
       if (decisions[id] !== "reserved" || rows.some(r => r.id === id)) return
       rows.unshift({ id: id, topic: "Unresolved investigation", reason: "evidence_changed", state: "reserved" })
     })
+    var urgent = row => ["needs_evidence", "disagree"].includes(row.review) ? 1 : 0
+    rows.sort((a, b) => urgent(b) - urgent(a))
     var revision = sha256(JSON.stringify([data.snapshot, scope, rows]))
     var next = rows.find(r => r.state === "approved" || mode === "auto" && r.state === "pending")
     if (action === "gaps") {
+      // Filter only the read view. Approvals still bind to the complete host queue.
+      var limit = 100
+      if (isDef(p.runId)) {
+        check(MiniADiscoveryPolicy.identifier(p.runId), "invalid_params")
+        var linkedClaims = new Set(data.claims.filter(c => runClaim(c, p.runId)).map(c => c.id))
+        rows = rows.filter(row => linkedClaims.has(row.claim))
+        limit = maxClaims
+      }
       return { ok: true, mode: mode, revision: revision, runId: grant && grant.runId,
-        calls: grant ? grant.calls : 0, ready: !!(grant && grant.calls && next), items: rows.slice(0, 100), more: rows.length > 100 }
+        calls: grant ? grant.calls : 0, ready: !!(grant && grant.calls && next), items: rows.slice(0, limit), more: rows.length > limit }
     }
     var selected
     if (action === "review") {
@@ -2855,14 +2948,61 @@ var MiniAWikiOntology = (function() {
       check(action === "investigate" && grant && grant.calls, "maintenance_denied")
       check(isUnDef(p.revision) || p.revision === revision, "revision_conflict")
       selected = next
+      var targeted = Object.keys(p).some(k => k === "id" || k === "runId")
+      if (targeted) {
+        check(p.revision === revision, "revision_conflict")
+        check(MiniADiscoveryPolicy.identifier(p.runId) && isString(p.id), "invalid_params")
+        selected = rows.find(row => row.id === p.id)
+        var claim = selected && data.claims.find(c => c.id === selected.claim)
+        check(claim && runClaim(claim, p.runId), "gap_missing")
+        check(selected.state === "approved" || mode === "auto" && selected.state === "pending", "approval_required")
+      }
       if (!selected) return { ok: true, reason: "no_work", calls: 0 }
       decisions[selected.id] = "reserved"
       ctx.job = { investigation: true, scope: grant.scope, runId: grant.runId, goal: selected.topic,
         id: selected.id, previous: selected.state }
+      if (targeted) {
+        // Resolve the original source and tool locally. Never accept model or tool inputs from a reviewer.
+        var source = projection(ctx, p.runId)
+        var original = source.ok && source.claims.find(c => c.id === runClaim(claim, p.runId))
+        check(original, "gap_missing")
+        ctx.job.target = { runId: p.runId, claim: original.id, state: original.state,
+          source: original.source, predicate: original.predicate,
+          tools: original.evidence.map(id => source.observationIndex.get(id)?.tool).filter(isString) }
+      }
     }
     check(Object.keys(decisions).length <= 4096, "review_limit")
     __miniAWikiMaintenanceJson(ctx.file, ctx.state)
     return { ok: true, id: selected.id, state: decisions[selected.id] }
+  }
+
+  // Report source evidence from the exact completed generation, independently of wiki curation.
+  function followUpResult(ctx, outcome, refused) {
+    var target = ctx.job.target
+    var result = { id: ctx.job.id, runId: ctx.job.runId, origin: target.runId, claim: target.claim,
+      previousState: target.state, status: "unavailable" }
+    if (refused) result.status = "not_run"
+    else if (!outcome.ok || outcome.uncertain) result.status = "uncertain"
+    else if (outcome.status !== "completed") result.status = outcome.status || "incomplete"
+    else if (!outcome.calls && !outcome.explored) result.status = "no_calls"
+    else {
+      try {
+        var config = Object.assign({}, ctx.cfg, { guidedReview: true })
+        var run = MiniADiscovery.execute(config, "history", { runId: result.runId })
+        if (run.ok && run.generation === outcome.generation) {
+          var claim = run.claims.find(c => c.id === target.claim)
+          result.status = claim ? claim.state : "not_observed"
+          if (claim) result.reason = claim.reason
+        }
+      } catch (ignore) {
+        // Never repeat a dispatched investigation when a subsequent read fails.
+      }
+    }
+    var reason = result.reason || outcome.incompleteReason || outcome.reason || outcome.error
+    result.message = "Follow-up · " + result.runId + " · " + result.status.replace(/_/g, " ") +
+      (result.previousState === result.status ? " (unchanged)" : " · Previously " + result.previousState) +
+      (reason ? " · " + reason.replace(/_/g, " ") : "") + (isNumber(outcome.calls) ? " · Calls " + outcome.calls : "")
+    return result
   }
 
   // Build a bounded, local-only sample. Never send paths, reviewer notes or linked Discovery records.
@@ -3826,7 +3966,7 @@ var MiniAWikiOntology = (function() {
     if (report) action = "status"
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
-    var inventory = action === "status" || action === "query" && isMap(p) && ["index", "identities"].includes(p.browse)
+    var inventory = action === "status" || action === "query" && isMap(p) && ["index", "identities", "guided"].includes(p.browse)
     var whole = action === "model" || action === "export"
     // A merge or source preview reads a complete run, so it needs more time than an answer.
     var preparing = ["mergeCandidates", "mergePreview", "previewSources"].includes(action)
@@ -3849,7 +3989,7 @@ var MiniAWikiOntology = (function() {
       var selectionFields = ["runId", "snapshot", "asOf", "all", "selected", "entities", "tentative", "disputed", "mappings"]
       var fields = { mergeCandidates: ["runId", "asOf", "snapshot"], mergePreview: selectionFields,
         mergeApply: selectionFields.concat("token"), mergeHistory: [], mergeUndo: ["id", "revision"],
-        reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: [], investigate: ["revision"], review: ["id", "revision", "decision"],
+        reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: ["runId"], investigate: ["revision", "id", "runId"], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
@@ -3893,7 +4033,7 @@ var MiniAWikiOntology = (function() {
       if (!ctx.job) return result
       var outcome = MiniADiscovery.maintain(ctx.cfg, "onlineDream", ctx.job)
       // A refusal before dispatch performed no work. Keep ambiguous completions quarantined.
-      var refused = outcome.dispatched === false || ["not_due", "active", "daily_budget"].includes(outcome.reason)
+      var refused = outcome.dispatched === false || ["not_due", "active", "daily_budget", "target_unavailable"].includes(outcome.reason)
       if (outcome.ok || refused) {
         lock = __miniAWikiWriterLock(settings.root)
         try {
@@ -3906,6 +4046,7 @@ var MiniAWikiOntology = (function() {
           lock.release()
         }
       }
+      if (ctx.job.target) outcome.followUp = followUpResult(ctx, outcome, refused)
       return outcome
     } catch (e) {
       if (action === "answer" && e.ontologyCode === "time_limit") {
