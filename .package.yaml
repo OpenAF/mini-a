@@ -248,6 +248,7 @@ files:
 - js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar
 - js/skills/.openaf_precompiled/mini-a-skills_js.jar
 - js/skills/mini-a-mcp-skills.js
+- js/skills/mini-a-native-skills.js
 - js/skills/mini-a-plugin-acquisition.js
 - js/skills/mini-a-plugin-manager.js
 - js/skills/mini-a-plugins.js
@@ -713,12 +714,13 @@ filesHash:
   js/skills/.openaf_precompiled/mini-a-plugins_js.jar: 83f9851dbe4dba8ddfdd1865c21eb1e23901cadb
   js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar: bbce3f71bbaa8ea9e5150d12ca179bdcbcc1e47f
   js/skills/.openaf_precompiled/mini-a-skills_js.jar: ae512c6199bcdf44e61f129a777b5084bd12b5b3
-  js/skills/mini-a-mcp-skills.js: bced3f277631aad733fb12ad68e51ffacf816ab4
+  js/skills/mini-a-mcp-skills.js: 7c91978a2c996fe464ffa1c4d33f38e5abfaf518
+  js/skills/mini-a-native-skills.js: 1f277f798c9a114e947f6032005d80e18767cfdb
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
   js/skills/mini-a-plugin-manager.js: 75f8731758fe933e424665622b5356bf07005cda
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
   js/skills/mini-a-skill-runtime.js: 8ed79ce62ff503eb9b14cd106b849f5aced6cfc8
-  js/skills/mini-a-skill-transfer.js: 9debd4411a0019fe2418a07b78ecf0d11eb5dec3
+  js/skills/mini-a-skill-transfer.js: af1ab475891b32e96fd5b9b3fa290c7db41d47d8
   js/skills/mini-a-skill-library.js: 3de7c43f422d56953284678730109e588a3deb17
   js/skills/mini-a-skills.js: b2381b0ad0e5e24a927e821322befd05c31d17e0
   js/studio/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
@@ -875,7 +877,7 @@ filesHash:
   mcps/mcp-s3.yaml: ed029b4cb9c54e396c6d551abdc578e7e337abd7
   mcps/mcp-shell.yaml: cfadb9aa818a81045424bc9012892c5702c5b97e
   mcps/mcp-skills-safe.yaml: a3799bbfe0c7fa70646b6a9e65fdf00db0065c5f
-  mcps/mcp-skills.yaml: 3a51c8faa162179c6138d8d51b815ce10c17d0b4
+  mcps/mcp-skills.yaml: 1297a8800844ad8c46b1df2e28aacdae2596d4fe
   mcps/mcp-ssh.yaml: 3a6003d57c345d0503654355c24865e1efc0debe
   mcps/mcp-telco.yaml: ec228f93cf7bfa9dfe73a2417d45370327463cdb
   mcps/mcp-time.yaml: 8df5af4746cfa16a7b4c6020d232adbc6d2f76c3

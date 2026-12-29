@@ -52,6 +52,10 @@ function __miniAMcpSkillsInit(args, options) {
     }
   }
   info.skills.push(source)
+  if (isDef(args.skillsmcppublish) && __miniAMcpPublicationAllowed(args)) {
+    loadLib(__miniAPath("js/skills/mini-a-native-skills.js"))
+    MiniANativeSkills.publish(global.__wikiManager, args, info, mcp)
+  }
   return info
 }
 

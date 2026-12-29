@@ -8,6 +8,13 @@ help:
   - name     : skillsmcpguide
     desc     : Optional visible wiki-relative Markdown retrieval guide with Agent Skills frontmatter (single file only)
     mandatory: false
+  - name     : skillsmcppublish
+    desc     : JSON array of exact wiki refs to publish as native packages on modern MCP
+    example  : '["wiki:skills/check/skill.md","wiki:@ops/review.md"]'
+    mandatory: false
+  - name     : skillsmcpmaxpublished
+    desc     : Maximum explicitly selected virtual skills (default 50, hard ceiling 50)
+    mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
     example  : "8890"

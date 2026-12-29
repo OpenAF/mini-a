@@ -1,0 +1,116 @@
+// Adapt exact operator selections to the OpenAF catalog. No library inventory.
+loadLib(__miniAPath("js/skills/mini-a-skill-library.js"))
+loadLib(__miniAPath("js/skills/mini-a-skill-transfer.js"))
+
+var MiniANativeSkills = (function() {
+  var check = MiniASkillLibrary.require
+
+  // Keep the URI stable across selection order, duplicate titles and content edits.
+  function nameFor(label, identity) {
+    var slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+      .substring(0, 47).replace(/^-|-$/g, "")
+    return (slug || "skill") + "-" + sha256(identity).substring(0, 16)
+  }
+
+  // Map a canonical ref to one attached manager before allowing any file access.
+  function target(wm, ref) {
+    check(isString(ref) && ref.startsWith("wiki:"), "Expected a wiki ref")
+    var path = ref.substring(5)
+    var mount = /^@([a-zA-Z0-9_-]+)\/(.+)$/.exec(path)
+    var wiki = mount ? mount[1] : "primary"
+    var local = MiniASkillLibrary.safePath(mount ? mount[2] : path)
+    var selected = wm.resolveWikiSelection(wiki)
+    check(selected.ok && selected.targets.length === 1 && __miniASkillRef(wiki, local) === ref, "Unknown selection")
+    var manager = selected.targets[0].manager
+    check(!manager._catalog && !manager._isSearchExcludedPath(local) &&
+      __miniAWikiNormalizePath(local, { requireMarkdown: true }) === local, "Invalid source")
+    return { manager: manager, path: local, wiki: wiki }
+  }
+
+  // Accept inert, named references belonging to the selected package only.
+  function materialize(wm, ref) {
+    var t = target(wm, ref)
+    var doc = MiniASkillLibrary.read(t.manager, t.path)
+    var meta = doc.meta
+    var validation = __miniASkillValidation(meta)
+    check(validation.valid && doc.body.trim() && isString(meta.description) && meta.description.trim() &&
+      meta.description.length <= 1024 && meta.name.length <= 256, "Invalid skill metadata")
+    check(!toBoolean(meta["disable-model-invocation"] || meta.disableModelInvocation || meta.disable_model_invocation),
+      "Automatic invocation disabled")
+    var record = t.manager._buildPageRecord(t.path, doc.raw, doc).record
+    var skill = __miniASkillNormalize(t.wiki, t.path, record)
+    var name = nameFor(skill.name, ref)
+    var files = Object.create(null)
+    var mappings = meta.skill_files
+    var folder = t.path.replace(/[^/]+$/, "") + (t.path.endsWith("/skill.md") ? "" : skill.name + "/")
+    if (isDef(mappings)) {
+      check(isArray(mappings) && mappings.length <= 32, "Invalid resource list")
+      mappings.forEach(function(mapping) {
+        var key = MiniASkillLibrary.safePath(mapping.name, true)
+        check(/^references\/[A-Za-z0-9_./-]+\.md$/.test(key) && mapping.path === folder + key &&
+          !t.manager._isSearchExcludedPath(mapping.path), "Invalid resource")
+      })
+    }
+    var body = __miniASkillResourceText(t.manager, t.path, doc, String, function(key, text) {
+      files[key] = text
+    })
+
+    // Serialize only descriptive data. Never forward allowed-tools or executable hooks.
+    var metadata = { ref: ref, revision: doc.revision, name: skill.name, version: skill.version,
+      risk: skill.risk, compatibility: JSON.stringify(skill.compatibility), tags: JSON.stringify(skill.tags),
+      requires: JSON.stringify(skill.requires), dependencies: JSON.stringify(validation.dependsOn) }
+    check(JSON.stringify(metadata).length <= 4096, "Oversized metadata")
+    var frontmatter = { name: name, description: skill.summary, metadata: metadata }
+    files["SKILL.md"] = ["---", JSON.stringify(frontmatter), "---", body].join("\n")
+    var bytes = 0
+    var manifest = Object.keys(files).sort().map(function(path) {
+      var data = af.fromString2Bytes(files[path], "UTF-8")
+      bytes += data.length
+      check(bytes <= 1048576, "Oversized package")
+      return { path: path, size: data.length, digest: "sha256:" + sha256(data) }
+    })
+    return { item: { name: name, frontmatter: frontmatter, files: manifest }, files: files }
+  }
+
+  // Recheck the whole bounded package on every read, including reference-only reads.
+  function provider(wm, ref, item) {
+    var fingerprint = sha256(JSON.stringify(item))
+    return { catalog: [item], read: function(request) {
+      check(wm === global.__wikiManager && !global.__miniAMcpWiki.restriction.enabled, "Server changed")
+      var live = materialize(wm, ref)
+      check(sha256(JSON.stringify(live.item)) === fingerprint, "Stale package")
+      return live.files[request.path]
+    } }
+  }
+
+  // Reject malformed or oversized selections before looking up any pages.
+  function publish(wm, args, info, mcp) {
+    var limit = isDef(args.skillsmcpmaxpublished) ? Number(args.skillsmcpmaxpublished) : 50
+    var refs = args.skillsmcppublish
+    try {
+      if (isString(refs)) refs = JSON.parse(refs)
+      check(Number.isInteger(limit) && limit >= 0 && limit <= 50 && isArray(refs) &&
+        refs.length <= limit && refs.every(isString), "Invalid selection")
+    } catch (error) {
+      printErrnl("[mcp-skills] Expected a bounded JSON array of exact wiki refs")
+      return
+    }
+    var names = Object.create(null)
+    info.skills.forEach(source => names[isString(source) ? source.split("/").pop() : source.name] = true)
+    refs.slice().sort().forEach(function(ref, index, list) {
+      if (index && list[index - 1] === ref) return
+      try {
+        var item = materialize(wm, ref).item
+        check(!names[item.name], "Name collision")
+        var source = provider(wm, ref, item)
+        mcp.createSkillCatalog([source])
+        info.skills.push(source)
+        names[item.name] = true
+      } catch (error) {
+        printErrnl("[mcp-skills] Skipped invalid curated selection " + (index + 1))
+      }
+    })
+  }
+
+  return { publish: publish, nameFor: nameFor }
+})()

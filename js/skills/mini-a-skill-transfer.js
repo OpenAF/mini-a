@@ -343,21 +343,9 @@ function MiniASkillTransfer(wm, action, p, host) {
         var meta = doc.meta
         var name = meta.name
         ensure(doc.skill && /^[a-z0-9][a-z0-9_-]*$/.test(name), "Choose a portable skill name first: " + path)
-        var prefix = path.startsWith("@") ? path.substring(0, path.indexOf("/") + 1) : ""
         var refs = Object.create(null)
-        var body = doc.body
-        ;(meta.skill_files || []).forEach(function(mapping) {
-          var key = relative(mapping.name)
-          var resource = library.read(wm, prefix + library.safePath(mapping.path))
-          ensure(resource.meta.type === "skill-resource" && resource.meta.skill_file === key && isUnDef(refs[key]), "Missing or changed supporting page " + key)
-          var text = resource.body
-          var fence = resource.meta.fence
-          if (fence) {
-            ensure(text.startsWith(fence + "\n") && text.endsWith("\n" + fence + "\n"), "Resource wrapper changed: " + key)
-            text = text.substring(fence.length + 1, text.length - fence.length - 2)
-          }
+        var body = __miniASkillResourceText(wm, path, doc, relative, function(key, text) {
           refs[key] = text
-          body = body.split("[[" + mapping.path + "|@" + key + "]]").join("@" + key)
           if (p.format === "markdown") put(name + "/" + key, text)
         })
         delete meta.skill_files
@@ -395,4 +383,30 @@ function MiniASkillTransfer(wm, action, p, host) {
   } finally {
     lock.release()
   }
+}
+
+
+// Restore imported references from declared, same-mount resource pages only.
+function __miniASkillResourceText(wm, path, doc, relative, accept) {
+  var library = MiniASkillLibrary
+  var ensure = library.require
+  var meta = doc.meta
+  var prefix = path.startsWith("@") ? path.substring(0, path.indexOf("/") + 1) : ""
+  var refs = Object.create(null)
+  var body = doc.body
+  ;(meta.skill_files || []).forEach(function(mapping) {
+    var key = relative(mapping.name)
+    var resource = library.read(wm, prefix + library.safePath(mapping.path))
+    ensure(resource.meta.type === "skill-resource" && resource.meta.skill_file === key && isUnDef(refs[key]), "Missing or changed supporting page " + key)
+    var text = resource.body
+    var fence = resource.meta.fence
+    if (fence) {
+      ensure(text.startsWith(fence + "\n") && text.endsWith("\n" + fence + "\n"), "Resource wrapper changed: " + key)
+      text = text.substring(fence.length + 1, text.length - fence.length - 2)
+    }
+    refs[key] = text
+    body = body.split("[[" + mapping.path + "|@" + key + "]]").join("@" + key)
+    accept(key, text, mapping.path)
+  })
+  return body
 }
