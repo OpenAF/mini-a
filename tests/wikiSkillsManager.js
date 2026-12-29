@@ -1,0 +1,62 @@
+// Drive the real WikiMan prompts against an isolated skill directory and writable wiki.
+global.__mini_a_wikiman_lib_mode = true
+load("js/session/mini-a-wikiman.js")
+var home = String(java.nio.file.Files.createTempDirectory("mini-a-wikiman-skills-").toFile().getCanonicalPath())
+var root = home + "/wiki"
+var local = home + "/local"
+var output = home + "/selected.zip"
+var answers = []
+var screens = []
+
+// Fail immediately if a cancel path asks for more input or a batch prompts per new skill.
+function nextAnswer(prompt) {
+  if (!answers.length) throw new Error("Unexpected prompt " + prompt + " after " + JSON.stringify(screens.slice(-1)))
+  return answers.shift()
+}
+
+var manager = new MiniAWikiMan({ wikiroot: root, wikiaccess: "rw", wikiretrievalv2: false,
+  wikilocalskillroots: [local] }, {
+  choose: nextAnswer,
+  ask: nextAnswer,
+  print: function(value) { screens.push(value) }
+})
+
+function check(condition, message) {
+  if (!condition || answers.length) throw new Error(message + " " + JSON.stringify(screens.slice(-1)))
+}
+
+try {
+  io.mkdir(root)
+  io.mkdir(local)
+  ;["one", "two"].forEach(function(name) {
+    io.mkdir(local + "/" + name)
+    io.writeFileString(local + "/" + name + "/SKILL.md", "---\nname: " + name + "\n---\nRead @demo.sh")
+    io.writeFileString(local + "/" + name + "/demo.sh", "exit 1")
+  })
+
+  // Select all installed and all new skills, then decline or accept a single confirmation.
+  answers = [1, "*", "*", 0]
+  manager.skillImport()
+  check(manager.skillRequest("summary").count === 0, "Cancelled import")
+  answers = [1, "*", "*", 1]
+  manager.skillImport()
+  check(manager.skillRequest("summary").count === 2, "Batch import")
+  answers = [1, "*"]
+  manager.skillImport()
+  check(manager.skillRequest("summary").count === 2, "Identical import")
+  answers = ["", "*", 0, output]
+  manager.skillExport()
+  var review = manager.skillRequest("importPreview", { source: output })
+  check(review.items.length === 2 && review.items.every(item => item.status === "identical"), "Batch export")
+
+  // Back from a draft and explicitly save another.
+  answers = ["three", "", "Check three", "", "", 4]
+  manager.skillEdit()
+  check(manager.skillRequest("summary").count === 2, "Back")
+  answers = ["three", "", "Check three", "", "", 1, "Verify {{args}}", 1]
+  manager.skillEdit()
+  check(manager.skillRequest("summary").count === 3 && !manager.history.length, "Save and history")
+  print("PASS WikiMan skill selection, cancellation, round trip and guided creation")
+} finally {
+  io.rm(home)
+}
