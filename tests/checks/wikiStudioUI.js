@@ -101,6 +101,10 @@ context.api = async (path, method = 'GET', body) => {
   }
   if (path === 'session')
     return { canTestWiki: false, adapters: { directory: [] } }
+  if (path.includes("/discovery/sample?")) {
+    var format = new URLSearchParams(path.split("?")[1]).get("format")
+    return { content: format + " sample", commands: ["start"] }
+  }
   if (path.includes('/children')) {
     const q = new URLSearchParams(path.split('?')[1])
     return q.get('path') === 'Guides' ? { items: [{ name: 'intro.md', path: 'Guides/intro.md', kind: 'page' }] } : { items: [{ name: 'Guides', path: 'Guides', kind: 'folder' }, { name: 'index.md', path: 'index.md', kind: 'page' }] }
@@ -150,6 +154,26 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   assert.equal(run('jobTitle({operation:"ingest.run",status:"completed",params:{dryrun:true,sourceId:"old-source"}})'), 'Previewed old-source')
   assert.equal(run('jobTitle({operation:"ingest.run",status:"completed",params:{dryrun:false,sourceName:"Team notes"}})'), 'Imported Team notes')
   const view = document.getElementById('view')
+
+  // Changing the requested format or storage path invalidates the displayed profile.
+  var samplePanel = context.samplePanel = new Element("div")
+  document.body.append(samplePanel)
+  await run("discoverySettings(currentWiki, samplePanel)")
+  var sample = samplePanel.querySelector(".discovery-sample")
+  var format = field(samplePanel, "Format")
+  var sampleForm = format.closest(".row")
+  await click(samplePanel, "Preview sample profile")
+  assert.equal(sample.textContent, "yaml sample")
+  format.value = "json"
+  await sampleForm.fire("input")
+  assert(sample.hidden && !sample.textContent)
+  await click(samplePanel, "Preview sample profile")
+  assert.equal(sample.textContent, "json sample")
+  field(samplePanel, "Store directory (server path, optional)").value = "/new-store"
+  await sampleForm.fire("input")
+  assert(sample.hidden && !sample.textContent)
+  samplePanel.remove()
+
   // Returning to Pages after typing, without first submitting, restores a valid mode and scope.
   const searchMode = field(view, 'Search mode')
   assert(!searchMode.closest('.studio-disclosure'), 'Search mode stays visible with Advanced options collapsed')

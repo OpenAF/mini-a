@@ -1,6 +1,7 @@
 """Run wiki entity resolution against disposable local pages."""
 import json
 import os
+import subprocess
 import tempfile
 from pathlib import Path
 from wikiIntegrated import op
@@ -49,3 +50,82 @@ with tempfile.TemporaryDirectory() as work:
         snapshot=diff["snapshot"], diffToken=diff["diffToken"], author="Tester", note="Undo")], query)
     assert restored["ok"] and joined(current, "Shared") and not joined(current, "Java"), restored
     print("Entity resolution, provenance, ambiguity, manual decisions and rollback passed")
+
+    # A predicate match cannot disambiguate a name that means two different things.
+    (root / "Space.md").write_text(
+        "Mercury is a Planet\nMercury requires Light\nOrbiter requires Mercury\n"
+        "Merc is an alias of Mercury\nRelay is a Service\nRelay requires Tone\nTone is a Color\n"
+        "Client is a Service\nClient requires Store\nStore is a Database\n")
+    (root / "Lab.md").write_text(
+        "Mercury is a Metal\nRelay is a Service\nRelay requires Tone\nTone is a Frequency\n"
+        "Client is a Service\nClient requires Store\nStore is a Database\n"
+        "Draft maps to Inventory\nDraft does not map to Inventory\n")
+
+    # Exercise the same public request used by the console and Studio.
+    def ask(text, **options):
+        return ["wiki.answer", dict(question=text, **options)]
+
+    checks = [
+        ask("What does Row map to?"),
+        ask("What does Mercury require?"),
+        ask("What does Orbiter require?"),
+        ask("What requires Light?"),
+        ask("What are the steps for Orbiter?"),
+        ask("What requires Mercury?"),
+        ask("What is the relationship between Mercury and Light?"),
+        ask("What are the steps for Mercury?"),
+        ask("What does Relay require?"),
+        ask("What does Merc require?", reasoning="documented"),
+    ]
+    client = ask("What does Client require?")
+    _, refreshed, index, disputed, direct, matched, *withheld = op(
+        root, ["wiki.reindex"], ["ontology.reconcile"], query,
+        ask("What does Draft map to?"), ask("What does App require?"), client, *checks)
+    assert refreshed["ok"] and not index["partial"], (refreshed, index)
+    assert disputed["status"] == "disputed" and len(disputed["citations"]) == 2, disputed
+    assert direct["status"] == "supported" and direct["answer"] == "App requires Postgres [1]", direct
+    assert matched["status"] == "supported" and len(matched["citations"]) == 2, matched
+    for request, result in zip(checks, withheld):
+        assert result["status"] == "ambiguous" and not result["claims"] and not result["citations"], (request, result)
+
+    # A manual merge cannot supply missing documentary identity. Separation vetoes corroboration.
+    saved, merged, conflict = op(root, edit(index, "Tone", "merge"), query, ask("What does Relay require?"))
+    assert saved["ok"] and conflict["status"] == "ambiguous", (saved, conflict)
+    saved, split = op(root, edit(merged, "Store", "separate"), client)
+    assert saved["ok"] and split["status"] == "ambiguous" and not split["claims"], (saved, split)
+    print("Opposing mappings, ambiguous subjects and independently scoped objects passed")
+
+    # Force the byte limit without timing assumptions. A healthy mount must still contribute.
+    script = """
+load("js/wiki/mini-a-wikiops.js")
+loadLib(__miniAPath("js/wiki/mini-a-wiki-ontology.js"))
+
+// Each synthetic reader supplies one local passage through the normal answer route.
+function target(name, text) {
+  var manager = {
+    _config: {},
+    retrieve: function() {
+      return { evidence: [{ path: "Guide.md", lineStart: 1, lineEnd: 1, passage: {}, content: text }] }
+    }
+  }
+  return { manager: manager, settings: { root: getEnv("LIMIT_ROOT"), runs: [] }, name: name, mounted: true }
+}
+var oversized = target("large", "Storage " + '"'.repeat(9000))
+var healthy = target("small", "Storage uses a local disk.")
+var timed = target("timed", "")
+timed.manager.retrieve = function() { throw { ontologyCode: "time_limit" } }
+var params = { question: "How is storage configured?" }
+var bounded = MiniAWikiOntology.federate([oversized], "answer", params)
+var combined = MiniAWikiOntology.federate([oversized, healthy], "answer", params)
+var timedCombined = MiniAWikiOntology.federate([timed, healthy], "answer", params)
+print("RESULT " + JSON.stringify([bounded, combined, timedCombined]))
+"""
+    out = subprocess.check_output(["oaf", "-c", script], env=dict(os.environ, LIMIT_ROOT=str(root)),
+                                  text=True, timeout=60)
+    bounded, combined, timed_combined = json.loads(out.split("RESULT ")[-1])
+    assert bounded["ok"] and bounded["gaps"] == ["limit"] and bounded["routes"] == [], bounded
+    assert combined["ok"] and combined["partial"] and combined["routes"] == ["search"], combined
+    assert [c["page"] for c in combined["citations"]] == ["@small/Guide.md"], combined
+    assert timed_combined["ok"] and timed_combined["partial"] and timed_combined["routes"] == ["search"], timed_combined
+    assert [s["status"] for s in timed_combined["sources"]] == ["unknown", "excerpts"], timed_combined
+    print("Federated answer preserves healthy evidence after a response limit")

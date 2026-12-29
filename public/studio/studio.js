@@ -258,6 +258,19 @@ const el = (tag, text, parent) => {
   return node;
 };
 document.querySelectorAll("#studio-activity .disclosure-toggle").forEach(bindDisclosure);
+
+// Use Studio's keyboard and touch controls for optional tools and reports.
+function disclosure(parent, label) {
+  var box = el("disclosure", undefined, parent)
+  el("disclosure-toggle", label, box)
+  return box
+}
+
+// Keep short counts readable for both a single result and a large collection.
+function studioCount(value, noun, plural) {
+  return value.toLocaleString() + " " + (value === 1 ? noun : plural || noun + "s")
+}
+
 function disclosureStates(host) {
   return [...host.querySelectorAll(".studio-disclosure")].map(node => ({
     title: node.querySelector(".disclosure-toggle")?.textContent, open: node.open
@@ -300,7 +313,7 @@ function structuredResult(value, parent) {
   display()
 }
 
-const VIEW_ICONS = { "Ontology Families": "ontology", Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" };
+const VIEW_ICONS = { "Ontology Families": "tree", Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" }
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
 // Inline status line; the header message chip keeps the latest non-empty message.
@@ -1373,18 +1386,24 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   const nav = el("nav", undefined, host); nav.setAttribute("aria-label", "Wiki views"); nav.id = "wiki-nav";
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
-  for (const name of ["Overview", "Pages", "Import", "Maintenance", "Activity", "Settings"]) { const b=navButton(nav,name,()=>navigate(name)); b.dataset.view=name; }
+  // Keep the related knowledge views together before the wiki administration views.
+  ;["Overview", "Pages", "Import"].forEach(function(name) {
+    navButton(nav, name, () => navigate(name)).dataset.view = name
+  })
   if (wiki.discoveryManaged || wiki.discovery || wiki.investigations) {
     navButton(nav, "Discovery", () => navigate("Discovery", true, undefined,
       activeView === "Ontology" && currentOntologyRun() ? "run/" + currentOntologyRun() : undefined)).dataset.view = "Discovery"
-  }
-  if (wiki.families) {
-    navButton(nav, "Ontology Families", () => navigate("Ontology Families")).dataset.view = "Ontology Families"
   }
   if (wiki.discovery || wiki.ontology) {
     navButton(nav, "Ontology", () => navigate("Ontology", true, undefined,
       activeView === "Discovery" && currentOntologyRun() || (wiki.ontology ? "@wiki" : undefined))).dataset.view = "Ontology"
   }
+  if (wiki.families) {
+    navButton(nav, "Ontology Families", () => navigate("Ontology Families")).dataset.view = "Ontology Families"
+  }
+  ;["Maintenance", "Activity", "Settings"].forEach(function(name) {
+    navButton(nav, name, () => navigate(name)).dataset.view = name
+  })
   StudioIndicators.crumb(wiki.name, wiki.id)
   StudioIndicators.alert(false)
   StudioIndicators.jobs(Array.from(liveJobs.values()))
@@ -1444,28 +1463,80 @@ window.addEventListener("popstate",safely(async event=>{
 async function familyView(content) {
   var version = navigationVersion
   var token = StudioApi.token
-  var active = () => version === navigationVersion && token === StudioApi.token
-  var status = el("p", "Loading authorized bases…", content)
+  var session = StudioApi.mcpSession
+  var wiki = currentWiki
+  var workspace = el("fieldset", undefined, content)
+  workspace.className = "family-workspace"
+  var toolbar = row(workspace)
+  var status = el("span", "Loading approved bases…", toolbar)
   status.setAttribute("role", "status")
-  var form = el("fieldset", undefined, content)
-  var report = el("section", undefined, content)
+  button(toolbar, "Reload families", () => run("status"), "refresh")
+  var panels = el("div", undefined, workspace)
+  panels.className = "family-panels"
+  var form = el("section", undefined, panels)
+  var report = el("section", undefined, panels)
+  panels.hidden = true
   var state
   var pins
   var modules
   var sources
+  var reviewing = false
+
+  // Keep reads and confirmations tied to this view and session.
+  function active() {
+    return workspace.isConnected && wiki === currentWiki && version === navigationVersion &&
+      token === StudioApi.token && session === StudioApi.mcpSession
+  }
+
+  // Checkboxes allow multiple choices on touch screens and wrap long digests.
+  function choices(parent, title, values, selected) {
+    var group = el("fieldset", undefined, parent)
+    group.className = "family-choices"
+    group.hidden = !values.length
+    el("legend", title, group)
+    var list = el("div", undefined, group)
+    return values.map(function(value) {
+      var option = check(list, value)
+      option.value = value
+      option.checked = selected.includes(value)
+      return option
+    })
+  }
+
+  // Preserve catalog order across previews and mutations.
+  function checked(options) {
+    return options.filter(o => o.checked).map(o => o.value)
+  }
 
   // Keep the reviewed inputs fixed while the user resolves conflicts.
   function selection() {
-    return { pins: Array.from(pins.selectedOptions, o => o.value),
-      modules: Array.from(modules.selectedOptions, o => o.value), sources: sources.value }
+    return { pins: checked(pins), modules: checked(modules), sources: sources.value }
   }
+
+  // Keep validation feedback in view, including on narrow screens.
+  function showError(text) {
+    status.textContent = text
+    status.classList.add("error")
+    status.scrollIntoView({ block: "nearest" })
+  }
+
+  // A changed draft must never leave the old proposal's apply action visible.
+  form.addEventListener("input", function() {
+    if (!reviewing) return
+    reviewing = false
+    render(state)
+    status.classList.remove("error")
+    status.textContent = "Inputs changed. Review again before applying."
+  })
 
   // Render each shared parent once, preserving all incoming dependency links.
   function render(result, preview) {
     report.replaceChildren()
-    el("h4", "Dependencies", report)
+    withIcon(el("h4", preview ? "Selection preview" : "Current selection", report), "tree")
     var keys = Object.keys(result.dependencies)
-    if (!keys.length) el("p", "Standalone wiki", report)
+    if (!keys.length) {
+      el("p", result.unavailable ? "Selection unavailable. Detach it or restore access." : "Standalone wiki. No bases attached.", report).className = "muted"
+    }
     var graph = el("div", undefined, report)
     graph.className = "family-tree"
     var shown = new Set()
@@ -1475,7 +1546,7 @@ async function familyView(content) {
       var base = result.versions[pin]
       var label = base.name + " v" + base.version + " · " + pin.slice(0, 12)
       if (shown.has(pin)) {
-        button(parent, "↗ " + label, () => document.getElementById("base-" + pin).focus())
+        button(parent, label, () => document.getElementById("base-" + pin).focus(), "open")
         return
       }
       shown.add(pin)
@@ -1487,186 +1558,253 @@ async function familyView(content) {
       result.dependencies[pin].forEach(p => branch(node, p))
     }
     result.selected.pins.forEach(pin => branch(graph, pin))
+    if (keys.length) {
+      var counts = row(report)
+      Object.entries(result.counts).forEach(function([name, count]) {
+        el("span", human(name) + " · " + count, counts).className = "badge"
+      })
+    }
+    if (result.conflicts.length) el("p", "Conflicts · " + result.conflicts.join(", "), report).className = "error"
     if (preview) {
       var changed = Array.from(new Set(Object.keys(state.effective).concat(Object.keys(result.effective))))
         .filter(k => JSON.stringify(state.effective[k]) !== JSON.stringify(result.effective[k]))
       technical(changed.map(key => ({ key, before: state.effective[key], after: result.effective[key] })), report, "Changed entries · " + changed.length)
-      if (state.canSelect && currentWiki.access === "rw") {
-        var choices = result.conflicts.map(key => field(report, key, ["Choose resolution", "local", "incoming"]))
-        button(report, "Apply reviewed rebase", function() {
+      if (state.canSelect && wiki.access === "rw") {
+        var decisions = result.conflicts.map(key => field(report, key, ["Choose resolution", "local", "incoming"]))
+        var apply = button(row(report), "Apply reviewed rebase", function() {
           var resolutions = {}
-          choices.forEach((input, i) => resolutions[result.conflicts[i]] = input.value)
-          run("rebase", Object.assign({}, preview, { resolutions: JSON.stringify(resolutions) }))
+          decisions.forEach((input, i) => resolutions[result.conflicts[i]] = input.value)
+          return run("rebase", Object.assign({}, preview, { resolutions: JSON.stringify(resolutions) }))
+        }, "check")
+        apply.disabled = decisions.length > 0
+        decisions.forEach(function(input) {
+          input.onchange = () => apply.disabled = decisions.some(d => d.selectedIndex === 0)
         })
       }
     }
-    technical(result.states, report, "Knowledge status")
-    technical(result.origins, report, "Publishing revisions")
-    technical(result.reviews, report, "Mappings, rejections and exceptions")
-    if (result.conflicts.length) el("p", "Conflicts · " + result.conflicts.join(", "), report).className = "error"
-    el("h4", "Inherited modules", report)
-    jsonView(result.counts, report)
-    technical(result.inherited, report, "Definitions, references and unverified patterns")
-    technical(result.selected.overlay || {}, report, "Local overlay")
-    technical(result.effective, report, "Effective knowledge")
-    technical(result.dependencies, report, "Full digests")
+
+    // Hide empty reports on a standalone wiki.
+    function detail(title, value) {
+      if (value && Object.keys(value).length) technical(value, report, title)
+    }
+
+    detail("Effective knowledge", result.effective)
+    detail("Definitions, references and unverified patterns", result.inherited)
+    detail("Local overlay", result.selected.overlay)
+    detail("Knowledge status", result.states)
+    detail("Publishing revisions", result.origins)
+    detail("Mappings, rejections and exceptions", result.reviews)
+    detail("Full digests", result.dependencies)
+  }
+
+  // Show the common search and base selection tasks before the optional tools.
+  function controls(result) {
+    form.replaceChildren()
+    var writable = wiki.access === "rw" && result.canSelect
+    var search = row(form)
+    var query = field(search, "Search local pages and family vocabulary")
+    query.type = "search"
+    var find = button(search, "Search", () => run("search", { query: query.value }), "search")
+    button(search, "Ask", () => run("answer", { query: query.value }), "pages")
+    query.onkeydown = function(event) {
+      if (event.key === "Enter" && !event.isComposing) find.click()
+    }
+    var peers = choices(form, "Shared wikis", result.peers, [])
+    var aliases = () => checked(peers).join(",")
+    if (peers.length) button(row(form), "Search across wikis", () => run("federate", { query: query.value, peers: aliases() }), "search")
+
+    // Keep suggestions available without requiring an operator to recognize a digest.
+    withIcon(el("h4", "Approved bases", form), "ontology")
+    if (result.available.length) {
+      var suggest = row(form)
+      var terms = field(suggest, "Product or domain terms (optional)")
+      button(suggest, "Suggest bases", () => run("suggest", { query: terms.value, inventory: inventory.value }), "search")
+    } else {
+      el("p", "No approved bases. Ask the host to authorize a catalog version.", form).className = "muted"
+    }
+    pins = choices(form, "Approved base digests", result.available, result.selected.pins)
+    var filters = disclosure(form, "Modules and source labels")
+    filters.hidden = !pins.length && !result.canPublish
+    modules = choices(filters, "Modules", result.modules, result.selected.modules || result.modules)
+    sources = field(filters, "Source labels (comma separated, blank for all)", undefined, (result.selected.sources || []).join(","))
+    if (pins.length) {
+      var actions = row(form)
+      button(actions, "Preview", () => run("preview"), "play").classList.add("primary")
+      if (writable) button(actions, "Attach selection", () => run("attach"), "add")
+    }
+
+    // Separate changes to existing inheritance from selecting a new base.
+    var attached = result.selected.pins.length || result.unavailable
+    if (pins.length || writable && (attached || result.history.length)) {
+      var manage = disclosure(form, "Dependencies and revisions")
+      if (pins.length) {
+        var inspect = row(manage)
+        button(inspect, "Dependency impact", () => run("impact", { pin: checked(pins)[0] }), "tree")
+        button(inspect, "Preview decomposition", () => run("decomposePreview"), "play")
+      }
+      if (writable && result.history.length) {
+        var restore = row(manage)
+        var history = field(restore, "Earlier revision", result.history.slice().reverse())
+        button(restore, "Rollback", () => run("rollback", { target: history.value }), "reset").classList.add("danger")
+      }
+      if (writable && attached) {
+        var detach = row(manage)
+        button(detach, "Detach all", () => run("detach"), "disconnect").classList.add("danger")
+        if (result.canMaterialize && !result.unavailable) {
+          button(detach, "Materialize and detach", () => run("materialize"), "disconnect").classList.add("danger")
+        }
+      }
+    }
+    if (writable) {
+      if (Object.keys(result.inherited).length) {
+        var review = disclosure(form, "Review a mapping or exception")
+        var entry = field(review, "Inherited key", Object.keys(result.inherited))
+        var actionType = field(review, "Decision", ["map", "reject", "dispute", "exception", "clear"])
+        var identifier = field(review, "Local identifier")
+        var citation = row(review)
+        var path = field(citation, "Local evidence page")
+        var line = field(citation, "Line")
+        var note = field(review, "Review note")
+        button(review, "Record review", () => run("review", { key: entry.value, decision: actionType.value,
+          identifier: identifier.value, path: path.value, line: line.value, note: note.value }), "check")
+      }
+      var edit = disclosure(form, "Edit local overlay")
+      var key = field(edit, "Definition or pattern key")
+      var decision = field(edit, "Action", ["local", "exclude", "clear"])
+      var value = field(edit, "Local text")
+      decision.onchange = () => value.parentElement.hidden = decision.value !== "local"
+      button(edit, "Save local change", () => run("edit", { key: key.value, decision: decision.value, value: value.value }))
+    }
+    var compare = disclosure(form, "Compare source structures")
+    var inventory = field(compare, "Local schema descriptors (JSON)")
+    button(compare, "Review delta and mappings", () => run("plan", { inventory: inventory.value }), "exchange")
+    var traverse = disclosure(form, "Explore directed relationships")
+    var endpoints = row(traverse)
+    var subject = field(endpoints, "From")
+    var object = field(endpoints, "To (blank for neighbors)")
+    var namespace = field(traverse, "Namespace (optional)")
+    button(traverse, "Explore", () => run("graph", { subject: subject.value, object: object.value, namespace: namespace.value }), "graph")
+
+    // Publishing always starts with a review of the proposed contents.
+    if (result.canPublish) {
+      var draft = disclosure(form, "Create from wiki ontology")
+      var identity = row(draft)
+      var name = field(identity, "Base namespace")
+      var number = field(identity, "Version", undefined, "1")
+      var documents = field(draft, "Markdown pages or folders ending in / (optional)")
+      el("p", "Review page paths, section fingerprints and header field names and types before publishing.", draft).className = "muted"
+      var claims = field(draft, "Claim IDs (blank for all)")
+      var promote = field(draft, "Peer review", ["Find common entries", "Promote independently supported entries"])
+      promote.parentElement.hidden = !peers.length
+      var runId = field(draft, "Discovery run ID (optional)")
+      var parents = choices(draft, "Parent and imports (optional)", result.available, [])
+      var captured = field(draft, "Captured computation (optional)", [""].concat(result.drafts))
+      captured.parentElement.hidden = !result.drafts.length
+      var manual = field(advancedOptions(draft), "Manual modules (JSON)")
+      if (peers.length) {
+        el("p", "Select shared wikis above to extract common definitions. Leave them empty for a Discovery run or manual proposal.", draft).className = "muted"
+      }
+      button(draft, "Review proposal", () => run("propose", { name: name.value, version: number.value, claims: claims.value,
+        documents: documents.value, promote: promote.selectedIndex === 1, draft: captured.value, sources: sources.value,
+        modules: checked(modules).join(","), runId: runId.value, manual: manual.value, peers: aliases(), parents: checked(parents).join(",") }), "pages")
+    }
+  }
+
+  // Tell the operator what a confirmed change will do to the current selection.
+  var confirmations = {
+    attach: "Attach the selected bases and modules in place of the current selection?",
+    detach: "Detach all bases? The wiki will lose inherited knowledge. Its pages and local changes will remain.",
+    materialize: "Copy the effective entries into local changes and detach all bases?",
+    rollback: "Restore the earlier selection in place of the current selection?",
+    edit: "Save this change to the local overlay?",
+    review: "Save this review for the selected inherited entry?",
+    rebase: "Replace the current selection with the reviewed bases and resolutions?",
+    decompose: "Remove the identical local entries and use the reviewed inherited versions?",
+    publish: "Publish the reviewed entries and source labels to the shared catalog? This creates an immutable version."
   }
 
   // Never replay mutations automatically after network failures.
   async function run(action, values) {
-    if (!active() || form.disabled) return
-    var write = ["attach", "detach", "rollback", "review", "edit", "publish", "rebase", "decompose", "materialize"].includes(action)
+    if (!active() || workspace.disabled) return
+    var write = typeof confirmations[action] === "string"
     var params = state ? { revision: state.revision } : {}
     if (values) Object.assign(params, values)
+    status.classList.remove("error")
     if (["attach", "preview", "decomposePreview"].includes(action)) {
       Object.assign(params, selection())
-      if (!params.pins.length || !params.modules.length) {
-        status.textContent = "Choose at least one base and one module."
-        return
-      }
+      if (!params.pins.length || !params.modules.length) return showError("Choose at least one base and one module.")
     }
-    form.disabled = true
+    if (action === "impact" && checked(pins).length !== 1) return showError("Select one base to check its dependency impact.")
+    workspace.disabled = true
     try {
-      var confirmation = action === "publish" ? "Publish the reviewed entries and source labels to the shared catalog? This creates an immutable version." :
-        "Apply " + action + " to this wiki’s inheritance? Existing pages will remain."
-      if (write && !await askConfirmation(confirmation)) return
+      if (write && !await askConfirmation(confirmations[action])) return
       if (!active()) return
-      status.textContent = "Checking selection…"
+      status.textContent = write ? "Saving changes…" : "Loading…"
       var result = await StudioApi.wiki("families/" + action, "POST", { params: params, confirm: write })
       if (!active()) return
       if (!result.ok) throw new Error(result.error || "Unable to load families")
+      reviewing = ["preview", "decomposePreview", "propose"].includes(action)
       if (["search", "answer", "graph", "plan", "suggest", "impact", "federate", "decomposePreview", "propose", "publish"].includes(action)) {
         report.replaceChildren()
+        var titles = { search: "Search results", answer: "Answer", graph: "Relationships", plan: "Delta and mappings",
+          suggest: "Suggested bases", impact: "Dependency impact", federate: "Shared wiki results",
+          decomposePreview: "Decomposition preview", propose: "Review proposal", publish: "Published version" }
+        withIcon(el("h4", titles[action], report), "pages")
         status.textContent = action === "publish" ? "Published. The host must authorize the new digest." :
-          action === "propose" ? "Review for private information before publishing" : "Review results"
+          action === "propose" ? "Review for private information before publishing." : titles[action]
         if (action === "suggest") {
           if (!result.suggestions.length) el("p", "No compatible catalog entries available.", report)
           result.suggestions.forEach(function(match) {
             var line = row(report)
             var version = match.version
             button(line, "Preview " + version.name + " v" + version.version, function() {
-              pins.value = match.pin
+              pins.forEach(pin => pin.checked = pin.value === match.pin)
               return run("preview")
-            })
-            el("span", match.overlap + " definitions or patterns · " + match.lexical + " terms · " + match.structure + " structures", line)
+            }, "play")
+            el("span", match.overlap + " definitions or patterns · " + match.lexical + " terms · " + match.structure + " structures", line).className = "muted"
           })
           technical(result, report, "Match details")
-        } else jsonView(result, report)
-        if (action === "decomposePreview" && result.equivalent && result.removed.length && state.canSelect && currentWiki.access === "rw") {
-          button(report, "Remove identical local entries", () => run("decompose", Object.assign({}, params, { digest: result.digest })))
+        } else {
+          structuredResult(result, report)
         }
-        if (action === "propose" && currentWiki.access === "rw" && !result.proposal.disputed.length && Object.keys(result.proposal.entries).length) {
-          button(report, "Publish reviewed proposal", () => run("publish", Object.assign({}, values, { digest: result.digest })))
+        if (action === "decomposePreview" && result.equivalent && result.removed.length && state.canSelect && wiki.access === "rw") {
+          button(report, "Remove identical local entries", () => run("decompose", Object.assign({}, params, { digest: result.digest })), "minus").classList.add("danger")
         }
-        return
+        if (action === "propose" && wiki.access === "rw" && !result.proposal.disputed.length && Object.keys(result.proposal.entries).length) {
+          button(report, "Publish reviewed proposal", () => run("publish", Object.assign({}, values, { digest: result.digest })), "upload")
+        }
+      } else {
+        if (action !== "preview") {
+          state = result
+          controls(result)
+          panels.hidden = false
+        }
+        status.textContent = action === "preview" ? "Preview only" : "Selection revision " + state.revision
+        if (result.unavailable) status.textContent += " · Unavailable selection. Detach or restore access."
+        render(result, action === "preview" ? params : null)
       }
-      if (action !== "preview") {
-        state = result
-        form.replaceChildren()
-        pins = field(form, "Approved base digests", result.available)
-        modules = field(form, "Modules", result.modules)
-        pins.multiple = true
-        modules.multiple = true
-        Array.from(pins.options).forEach(o => o.selected = result.selected.pins.includes(o.value))
-        Array.from(modules.options).forEach(o => o.selected = (result.selected.modules || result.modules).includes(o.value))
-        sources = field(form, "Source labels (comma separated, blank for all)", undefined, (result.selected.sources || []).join(","))
-        var actions = row(form)
-        button(actions, "Preview", () => run("preview"))
-        var terms = field(form, "Product or domain terms (optional)")
-        button(form, "Suggest bases", () => run("suggest", { query: terms.value, inventory: inventory.value }))
-        button(actions, "Dependency impact", () => run("impact", { pin: pins.value }))
-        button(actions, "Preview decomposition", () => run("decomposePreview"))
-        if (currentWiki.access === "rw" && result.canSelect) {
-          button(actions, "Attach selection", () => run("attach"))
-          button(actions, "Detach all", () => run("detach"))
-          if (result.canMaterialize) button(actions, "Materialize and detach", () => run("materialize"))
-          if (result.history.length) {
-            var history = field(form, "Earlier revision", result.history.slice().reverse())
-            button(form, "Rollback", () => run("rollback", { target: history.value }))
-          }
-          if (Object.keys(result.inherited).length) {
-            var review = el("disclosure", undefined, form)
-            el("disclosure-toggle", "Review a mapping or exception", review)
-            var entry = field(review, "Inherited key", Object.keys(result.inherited))
-            var actionType = field(review, "Decision", ["map", "reject", "dispute", "exception", "clear"])
-            var identifier = field(review, "Local identifier")
-            var path = field(review, "Local evidence page")
-            var line = field(review, "Line")
-            var note = field(review, "Review note")
-            button(review, "Record review", () => run("review", { key: entry.value, decision: actionType.value,
-              identifier: identifier.value, path: path.value, line: line.value, note: note.value }))
-          }
-          var edit = el("disclosure", undefined, form)
-          el("disclosure-toggle", "Edit local overlay", edit)
-          var key = field(edit, "Definition or pattern key")
-          var decision = field(edit, "Action", ["local", "exclude", "clear"])
-          var value = field(edit, "Local text")
-          decision.onchange = () => value.parentElement.hidden = decision.value !== "local"
-          button(edit, "Save local change", () => run("edit", { key: key.value, decision: decision.value, value: value.value }))
-        }
-        var query = field(form, "Search local pages and family vocabulary")
-        button(form, "Search", () => run("search", { query: query.value }))
-        button(form, "Ask", () => run("answer", { query: query.value }))
-        var peers = field(form, "Shared wikis", result.peers)
-        peers.multiple = true
-        peers.parentElement.hidden = !result.peers.length
-        var aliases = () => Array.from(peers.selectedOptions, o => o.value).join(",")
-        if (result.peers.length) button(form, "Search across wikis", () => run("federate", { query: query.value, peers: aliases() }))
-        var compare = el("disclosure", undefined, form)
-        el("disclosure-toggle", "Compare source structures", compare)
-        var inventory = field(compare, "Local schema descriptors (JSON)")
-        button(compare, "Review delta and mappings", () => run("plan", { inventory: inventory.value }))
-        var traverse = el("disclosure", undefined, form)
-        el("disclosure-toggle", "Explore directed relationships", traverse)
-        var subject = field(traverse, "From")
-        var object = field(traverse, "To (blank for neighbors)")
-        var namespace = field(traverse, "Namespace (optional)")
-        button(traverse, "Explore", () => run("graph", { subject: subject.value, object: object.value, namespace: namespace.value }))
-        if (result.canPublish) {
-          var draft = el("disclosure", undefined, form)
-          el("disclosure-toggle", "Create from wiki ontology", draft)
-          var name = field(draft, "Base namespace")
-          var number = field(draft, "Version", undefined, "1")
-          var documents = field(draft, "Markdown pages or folders ending in / (optional)")
-          el("p", "Review page paths, section fingerprints and header field names and types before publishing.", draft)
-          var claims = field(draft, "Claim IDs (blank for all)")
-          var promote = field(draft, "Peer review", ["Find common entries", "Promote independently supported entries"])
-          promote.parentElement.hidden = !result.peers.length
-          var runId = field(draft, "Discovery run ID (optional)")
-          var parents = field(draft, "Parent and imports (optional)", result.available)
-          parents.multiple = true
-          var captured = field(draft, "Captured computation (optional)", [""].concat(result.drafts))
-          captured.parentElement.hidden = !result.drafts.length
-          var manual = field(advancedOptions(draft), "Manual modules (JSON)")
-          el("p", "Select shared wikis above to extract common definitions. Leave them empty for a Discovery run or manual proposal.", draft)
-          button(draft, "Review proposal", () => run("propose", { name: name.value, version: number.value, claims: claims.value,
-            documents: documents.value, promote: promote.selectedIndex === 1, draft: captured.value, sources: sources.value, modules: selection().modules.join(","),
-            runId: runId.value, manual: manual.value, peers: aliases(), parents: Array.from(parents.selectedOptions, o => o.value).join(",") }))
-        }
+      if (action !== "status" && matchMedia("(max-width: 900px)").matches) {
+        report.scrollIntoView({ block: "start" })
       }
-      status.textContent = action === "preview" ? "Preview only" : "Selection revision " + state.revision
-      if (result.unavailable) status.textContent += " · Unavailable selection. Detach or restore access."
-      if (!result.available.length) status.textContent += " · No approved bases"
-      render(result, action === "preview" ? params : null)
     } catch (error) {
       if (active()) {
+        reviewing = false
         report.replaceChildren()
-        status.textContent = error.message
+        showError(error.message)
       }
     } finally {
-      form.disabled = false
+      workspace.disabled = false
     }
   }
 
-  button(content, "Reload families", () => run("status"))
   await run("status")
 }
 
 async function showView(name, content, pane, path) {
   withIcon(el("h3", name, content), VIEW_ICONS[name]);
   if (name === "Pages") return pagesView(content, path, pane)
-  if (currentWiki.families && ["Import", "Discovery"].includes(name)) {
-    button(content, "Select a base before " + name, () => navigate("Ontology Families"))
+  if (currentWiki.families && name === "Import") {
+    button(content, "Select a base before Import", () => navigate("Ontology Families"), "tree")
   }
   if (name === "Import") {
     if (pane === "plans") {
@@ -1680,15 +1818,17 @@ async function showView(name, content, pane, path) {
   }
   if (name === "Ontology Families" && currentWiki.families) return familyView(content)
   if (name === "Ontology" && (currentWiki.discovery || currentWiki.ontology)) return ontologyView(content, pane)
-  if (name === "Discovery" && currentWiki.discoveryManaged) {
-    discoveryEditor(currentWiki, content, pane?.startsWith("staged/") ? pane.slice(7) : undefined)
-    if (!currentWiki.discovery && !currentWiki.investigations) return
+  if (name === "Discovery") {
+    var tools = row(content)
+    tools.classList.add("studio-tools")
+    if (currentWiki.discoveryManaged) {
+      discoveryEditor(currentWiki, tools, pane?.startsWith("staged/") ? pane.slice(7) : undefined)
+    }
+    if (currentWiki.investigations) investigationQueue(tools)
+    if (currentWiki.families) button(tools, "Select a base before Discovery", () => navigate("Ontology Families"), "tree")
+    if (currentWiki.discovery) return discoveryView(content, false, pane)
+    return
   }
-  if (name === "Discovery" && currentWiki.investigations) {
-    investigationQueue(content)
-    if (!currentWiki.discovery) return
-  }
-  if (name === "Discovery" && currentWiki.discovery) return discoveryView(content, false, pane)
   if (name === "Activity") return jobsView(content);
   if (name === "Maintenance") return maintenanceView(content, pane)
   if (name === "Overview" || name === "Health") {
@@ -1809,35 +1949,48 @@ function stagedGitLink(parent, cite) {
 
 // Edit the managed profile and optionally open a selection from Import.
 async function discoveryEditor(wiki, host, stagedId) {
-  var panel = el("section", undefined, host)
-  panel.className = "discovery-settings discovery-editor"
-  var title = el("p", "Loading Discovery profile…", panel)
+  var panel = el("disclosure", undefined, host)
+  panel.classList.add("discovery-settings", "discovery-editor")
+  var toggle = el("disclosure-toggle", undefined, panel)
+  el("span", "Configure", toggle)
+  var title = el("span", "Loading Discovery profile…", toggle)
+  title.className = "muted"
+  toggle.disabled = true
   var version = navigationVersion
   var session = StudioApi.mcpSession
-  var active = () => panel.isConnected && wiki === currentWiki && version === navigationVersion && session === StudioApi.mcpSession
+  var token = StudioApi.token
+  var active = () => panel.isConnected && wiki === currentWiki && version === navigationVersion &&
+    session === StudioApi.mcpSession && token === StudioApi.token
   var request = body => StudioApi.request("wikis/" + encodeURIComponent(wiki.id) + "/discovery/profile", "POST", body)
   var initial
   try {
     initial = await request({ action: "get" })
   } catch (error) {
-    title.textContent = error.message
+    if (!active()) return
+    panel.replaceChildren()
+    panel.open = true
+    el("p", "Could not load the Discovery profile. " + error.message, panel).className = "error"
+    button(panel, "Retry", function() {
+      panel.remove()
+      return discoveryEditor(wiki, host, stagedId)
+    }, "refresh")
     return
   }
   if (!active()) return
   var draft = structuredClone(initial.profile)
-  title.textContent = (initial.active ? "Active" : "Setup required") + " · " + wiki.name +
-    (initial.last ? " · Last run " + initial.last.runId + " (" + initial.last.status + ")" : " · No runs yet")
-  title.className = "discovery-profile-status"
-  var toggle = el("disclosure", undefined, panel)
-  el("disclosure-toggle", "Configure", toggle)
-  toggle.open = !!stagedId || !initial.active || activeView === "Settings"
-  var form = el("fieldset", undefined, toggle)
-  var general = el("div", undefined, form)
-  el("h4", "General", general)
-  el("p", draft.root + " → " + draft.store + " · Public evidence", general)
+  toggle.disabled = false
+  title.textContent = initial.active ? "Active" : "Setup required"
+  title.className = "badge"
+  if (initial.active) title.dataset.state = "completed"
+  panel.open = !!stagedId || !initial.active || activeView === "Settings"
+  var form = el("fieldset", undefined, panel)
+  var last = el("p", initial.last ? "Last run · " + initial.last.runId + " (" + initial.last.status + ")" : "No runs yet", form)
+  last.className = "muted discovery-profile-status"
   var sources = el("div", undefined, form)
+  var staging
   var limits = el("div", undefined, form)
   var advanced = advancedOptions(form)
+  el("p", draft.root + " → " + draft.store + " · Public evidence", advanced).className = "muted"
   var publication = check(advanced, "Publish reviewed documented findings as Markdown")
   publication.onchange = function() {
     draft.publish = publication.checked
@@ -1848,8 +2001,8 @@ async function discoveryEditor(wiki, host, stagedId) {
   editor.setAttribute("aria-label", "Advanced YAML or JSON profile")
   editor.rows = 14
   var actions = row(form)
-  var comparison = el("div", undefined, toggle)
-  var status = el("pre", "", toggle)
+  var comparison = el("div", undefined, panel)
+  var status = el("p", "", panel)
   status.setAttribute("role", "status")
   var pending = false
 
@@ -1890,9 +2043,9 @@ async function discoveryEditor(wiki, host, stagedId) {
 
   // Keep the connection picker separate from the editable profile and the legacy gateway catalog.
   async function explore(parent, type) {
-    var box = el("section", undefined, parent)
-    box.className = "discovery-settings"
-    el("h4", "Autonomous exploration", box)
+    var box = el("div", undefined, parent)
+    box.className = "discovery-settings discovery-exploration"
+    withIcon(el("h4", "Autonomous exploration", box), "graph")
     var grants = el("div", undefined, box)
     // Keep saved and newly toggled grants in sync without losing the open tool inspector.
     function showGrants() {
@@ -1903,11 +2056,12 @@ async function discoveryEditor(wiki, host, stagedId) {
         button(line, "Remove", function() {
           draft.sources.splice(draft.sources.indexOf(source), 1)
           render()
-        })
+        }, "minus")
       })
     }
     showGrants()
     var message = el("p", "Loading available MCP connections…", box)
+    message.className = "muted"
     message.setAttribute("role", "status")
     if (wiki.access !== "rw") {
       message.textContent = "Open with write access to authorize tools."
@@ -2003,6 +2157,7 @@ async function discoveryEditor(wiki, host, stagedId) {
       var controls = row(box)
       var choice = field(controls, "Existing MCP connection", items.map(item => item.label))
       var info = el("p", undefined, box)
+      info.className = "muted"
       var list = el("div", undefined, box)
       var settings = el("div", undefined, box)
       var inspect = button(controls, "Inspect tools", inspectTools, "search")
@@ -2248,7 +2403,7 @@ async function discoveryEditor(wiki, host, stagedId) {
     var message = el("p", "Loading staged revisions…", box)
     message.setAttribute("role", "status")
     var ready = () => active() && box.isConnected
-    button(box, "Cancel", () => box.remove())
+    button(box, "Cancel", () => box.remove(), "cross")
     try {
       var result = await request({ action: "stagePreview" })
       if (!ready()) return
@@ -2376,7 +2531,7 @@ async function discoveryEditor(wiki, host, stagedId) {
     publication.disabled = sources.inert = limits.inert = false
     sources.replaceChildren()
     limits.replaceChildren()
-    el("h4", "Sources", sources)
+    withIcon(el("h4", "Sources", sources), "tokens")
     draft.sources.forEach(function(s, i) {
       if (s.mcp) return
       var card = el("section", undefined, sources)
@@ -2386,7 +2541,7 @@ async function discoveryEditor(wiki, host, stagedId) {
       button(bar, "Remove", function() {
         draft.sources.splice(draft.sources.indexOf(s), 1)
         render()
-      })
+      }, "minus")
       var fields = row(card)
       if (typeof s === "string") {
         var ids = initial.catalogIds || []
@@ -2449,22 +2604,13 @@ async function discoveryEditor(wiki, host, stagedId) {
       } else if (s.studioImport) bind(fields, "Registered source ID", s.studioImport, "sourceId")
     })
     var add = row(sources)
+    staging = el("div", undefined, sources)
     var type = field(add, "Add source", ["Current wiki", "Reviewed document", "Studio import", "Staged source"])
     ;(initial.catalogIds || []).forEach(function(id) {
       if (!draft.sources.includes(id)) el("option", "Template catalog · " + id, type).value = "template-" + id
     })
-    if (wiki.access === "rw") button(add, "Prepare new source", async function() {
-      var container = el("div", undefined, sources)
-      button(container, "Close preparation", () => container.remove())
-      await sourcesView(el("div", undefined, container), function(source) {
-        if (!active() || !container.isConnected) return
-        container.remove()
-        stagedPicker(sources, source.id)
-      })
-    })
-    explore(sources, type)
     button(add, "Add", function() {
-      if (type.value === "Staged source") return stagedPicker(sources)
+      if (type.value === "Staged source") return stagedPicker(staging)
       if (type.value.startsWith("mcp-")) return type.openMcp(Number(type.value.slice(4)))
       var s = { id: "source-" + (draft.sources.length + 1), domain: "wiki", inventory: true }
       if (type.selectedIndex === 0) s.wiki = { scope: "all", semantic: !!draft.exploration, modelAssistance: "off" }
@@ -2476,8 +2622,31 @@ async function discoveryEditor(wiki, host, stagedId) {
       }
       draft.sources.push(s)
       render()
-    })
-    el("h4", "Execution", limits)
+    }, "add")
+
+    // Keep preparation and file review right below the source picker.
+    if (wiki.access === "rw") {
+      var prepare = button(add, "Prepare new source", async function() {
+        prepare.disabled = true
+        var container = el("section", undefined, staging)
+
+        // Return keyboard focus to the control that opened the form.
+        function close() {
+          container.remove()
+          prepare.disabled = false
+          prepare.focus()
+        }
+
+        button(container, "Close preparation", close, "cross")
+        await sourcesView(el("div", undefined, container), function(source) {
+          if (!active() || !container.isConnected) return
+          close()
+          stagedPicker(staging, source.id)
+        })
+      }, "upload")
+    }
+    explore(sources, type)
+    withIcon(el("h4", "Execution", limits), "settings")
     var execution = row(limits)
     bind(execution, "Maximum calls", draft, "calls", null, 4)
     bind(execution, "Time limit (seconds)", draft, "seconds", null, 30)
@@ -2545,21 +2714,23 @@ async function discoveryEditor(wiki, host, stagedId) {
   file.onchange = async function() {
     if (file.files.length) await submit("validate", "yaml", await file.files[0].text())
   }
-  button(actions, "Validate", () => submit("validate"))
-  button(actions, "Download YAML", () => submit("validate", "yaml"))
-  button(actions, "Download JSON", () => submit("validate", "json"))
+  var files = row(advanced)
+  button(files, "Download YAML", () => submit("validate", "yaml"))
+  button(files, "Download JSON", () => submit("validate", "json"))
+  button(actions, "Validate", () => submit("validate"), "check")
   if (wiki.access === "rw") {
     button(actions, "Save and activate", () => submit("save"), "save")
-    if (initial.rollback) button(actions, "Rollback", () => submit("rollback"))
+    if (initial.rollback) button(files, "Rollback", () => submit("rollback"), "reset")
   } else el("p", "Open with write access to activate a profile.", actions)
   render()
-  if (stagedId) stagedPicker(sources, stagedId)
+  if (stagedId) stagedPicker(staging, stagedId)
 }
 
 async function discoverySettings(wiki, content) {
   if (wiki.discoveryManaged) {
-    el("h4", "Discovery & ontology", content)
-    return discoveryEditor(wiki, content)
+    var settings = el("section", undefined, content)
+    withIcon(el("h4", "Discovery & ontology", settings), "graph")
+    return discoveryEditor(wiki, settings)
   }
   var section = el("section", undefined, content)
   section.className = "discovery-settings"
@@ -2600,9 +2771,22 @@ async function discoverySettings(wiki, content) {
   var note = el("p", undefined, section)
   note.setAttribute("aria-live", "polite")
   var last
+  var generation = 0
+
+  // The preview and clipboard must describe the currently selected format and path.
+  form.addEventListener("input", function() {
+    generation++
+    last = undefined
+    output.hidden = true
+    output.textContent = note.textContent = ""
+  })
+
   async function load() {
+    var ticket = ++generation
     var query = "format=" + encodeURIComponent(format.value) + (store.value.trim().length > 0 ? "&store=" + encodeURIComponent(store.value.trim()) : "")
-    last = await StudioApi.wiki("discovery/sample?" + query)
+    var result = await StudioApi.wiki("discovery/sample?" + query)
+    if (ticket !== generation || !section.isConnected || currentWiki !== wiki) return
+    last = result
     output.textContent = last.content
     output.hidden = false
     var warnings = (last.warnings || []).map(w => w === "store_placeholder" ? "replace the store placeholder" : w === "owner_root_private" ? "make the wiki root rwx------" : w)
@@ -2613,6 +2797,7 @@ async function discoverySettings(wiki, content) {
   button(actions, "Preview sample profile", load, "search")
   button(actions, "Download sample profile", async function() {
     var sample = await load()
+    if (!sample) return
     var url = URL.createObjectURL(new Blob([sample.content], { type: sample.format === "json" ? "application/json" : "application/yaml" }))
     var link = el("a", undefined, actions)
     link.href = url
@@ -2623,11 +2808,13 @@ async function discoverySettings(wiki, content) {
   }, "download")
   button(actions, "Copy sample profile", async function() {
     var sample = last || await load()
+    if (!sample) return
     try {
       await navigator.clipboard.writeText(sample.content)
+      if (sample !== last) return
       note.textContent = "Sample profile copied. " + note.textContent
     } catch (_) {
-      note.textContent = "Select the text above and copy it with Command-C / Ctrl-C."
+      if (sample === last) note.textContent = "Select the text above and copy it with Command-C / Ctrl-C."
     }
   }, "save")
 }
@@ -2772,6 +2959,16 @@ async function pagesView(content, requestedPath, pane) {
   reasoning.title = "Only documented steps can support an answer. Curated leads retrieve related passages."
   reasoning.onchange = searchOptionsChanged
   button(toolbar, "Search", () => searchPages())
+  var lookupBox = el("disclosure", undefined, content)
+  el("disclosure-toggle", "Find passages by ontology name", lookupBox)
+  var lookupFields = row(lookupBox)
+  var lookupName = field(lookupFields, "Ontology name")
+  var lookupProperty = field(lookupFields, "Find in source", ["Definition", "Default", "Owner", "Alias"])
+  var lookupKind = field(lookupFields, "Kind (optional)")
+  var lookupOwner = field(lookupFields, "Owner (optional)")
+  var lookupPage = field(lookupFields, "Page path (optional)")
+  ;[lookupName, lookupKind, lookupOwner, lookupPage].forEach(input => input.maxLength = input === lookupPage ? 512 : 100)
+  el("p", "Use an exact name. Add a page path to narrow a large wiki or distinguish similar names.", lookupBox).className = "muted"
   var scope = field(searchTuning.box, "Search in", ["This wiki", "All registered wikis"], state.scope === "All registered wikis" ? state.scope : "This wiki")
   el("p", "All-wiki search examines at most 100 hits per wiki.", searchTuning.box).className = "muted"
   var graphOff = currentWiki.graph?.enabled !== true
@@ -2784,6 +2981,7 @@ async function pagesView(content, requestedPath, pane) {
     })
     if (mode.selectedOptions[0]?.disabled || !searchModes.includes(mode.value)) mode.value = "Index"
     reasoning.parentElement.hidden = mode.value !== "Ask" || !currentWiki.ontology
+    lookupBox.hidden = reasoning.parentElement.hidden
     search.placeholder = mode.value === "Ask" ? "Ask a question about this wiki" : ""
     mode.title = indexOnly
       ? "Graph is disabled for this wiki in Settings. Index search is available."
@@ -3192,6 +3390,12 @@ async function pagesView(content, requestedPath, pane) {
       try {
         var params = { question: query }
         if (wiki.ontology && reasoning.selectedIndex > 0) params.reasoning = reasoningModes[reasoning.selectedIndex]
+        if (wiki.ontology && lookupBox.open && lookupName.value.trim()) {
+          params.ontologyLookup = { name: lookupName.value.trim(), property: lookupProperty.value.toLowerCase() }
+          ;[["kind", lookupKind], ["owner", lookupOwner], ["page", lookupPage]].forEach(function(entry) {
+            if (entry[1].value.trim()) params.ontologyLookup[entry[0]] = entry[1].value.trim()
+          })
+        }
         var response = await knowledgeRead("answer", params)
         if (version !== searchVersion || !results.isConnected || token !== StudioApi.token || currentWiki !== wiki) return
         results.replaceChildren()
@@ -3391,11 +3595,12 @@ async function graphView(content) {
   var wikiId = currentWiki.id
   button(content, "Back to pages", () => navigate("Pages"), "back")
   if (currentWiki.discovery) {
-    var evidence = el("div", undefined, content)
-    button(evidence, "Explore discovery evidence", function() {
-      evidence.replaceChildren()
-      discoveryView(evidence, true)
-    }, "graph")
+    // Keep the search and run selection while returning to the graph.
+    var evidence = el("disclosure", undefined, content)
+    var explore = el("disclosure-toggle", "Explore discovery evidence", evidence)
+    explore.addEventListener("click", safely(function() {
+      if (evidence.open && !evidence.querySelector(".discovery-panel")) return discoveryView(evidence, true)
+    }))
   }
   var viewer = el("div", undefined, content)
   var status = el("p", "Opening graph…", viewer)
@@ -3546,9 +3751,7 @@ function field(parent, name, choices, initial) {
 }
 // Keep technical tuning hidden until explicitly requested.
 function advancedOptions(parent) {
-  var box = el("disclosure", undefined, parent)
-  el("disclosure-toggle", "Advanced options", box)
-  return box
+  return disclosure(parent, "Advanced options")
 }
 
 // Load explicit workflow defaults and keep all tuning actions inside the disclosure.
@@ -4020,14 +4223,17 @@ async function youtubeGrant(settings, active) {
 async function sourcesView(content, onStaged) {
   const editable = currentWiki.access === "rw"
   content.replaceChildren()
-  el("p", editable ? "Add content to " + currentWiki.name + ". Review changes before importing them into your wiki." : "Browse the sources registered for this read-only wiki.", content)
-  const nav=row(content),body=el("div",undefined,content);
+  el("p", onStaged ? "Prepare a source for Discovery. You’ll choose which files to share next." :
+    editable ? "Add content to " + currentWiki.name + ". Review changes before importing them into your wiki." :
+      "Browse the sources registered for this read-only wiki.", content)
+  var nav = row(content)
+  var body = el("div", undefined, content)
   function selectPane(title) {
     nav.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.textContent === title)))
   }
   button(nav, "Source library", () => library())
   if (editable) button(nav, "Add source", () => prepare())
-  if (editable) button(nav, "Import from another wiki", async function() {
+  if (editable && !onStaged) button(nav, "Import from another wiki", async function() {
     selectPane("Import from another wiki")
     body.replaceChildren()
     var pane = el("div", undefined, body)
@@ -4052,7 +4258,7 @@ async function sourcesView(content, onStaged) {
       el("td", human(source.lastStatus || source.status) + (source.adhoc ? " · ad-hoc (not kept)" : ""), item)
       var actions = el("td", undefined, item)
       if (editable) {
-        button(actions, "Preview and import", () => review(source))
+        if (!onStaged) button(actions, "Preview and import", () => review(source))
         discoveryAction(actions, source)
         button(actions, "Update source", () => prepare(source))
       }
@@ -4081,7 +4287,7 @@ async function sourcesView(content, onStaged) {
 
     // Ad-hoc imports go straight to preview and import, and are discarded once imported
     var adhoc = null
-    if (!existing) {
+    if (!existing && !onStaged) {
       adhoc = check(body, "Ad-hoc import (don't keep this source in the library)")
       el("p", "The files are imported once; after a successful import the source and its staged files are discarded, so it cannot be updated or re-imported later.", body).className = "muted"
     }
@@ -4321,7 +4527,7 @@ async function sourcesView(content, onStaged) {
       button(actions, "Explore with Discovery", () => onStaged ? onStaged(source) :
         navigate("Discovery", true, undefined, "staged/" + source.id), "graph")
     }
-    if (source.adhoc) return
+    if (onStaged || source.adhoc) return
     var grants = (currentWiki.discoveryImports || []).filter(g => g.sourceId === source.id)
     grants.forEach(function(grant) {
       var title = "Review for Discovery" + (grants.length > 1 ? " · " + grant.id : "")
@@ -4660,9 +4866,10 @@ async function sourcesView(content, onStaged) {
           button(result, "Open " + path, () => navigate("Pages", true, path), "pages")
         }
         button(result, "Inspect activity", () => jobDetail(job.id))
-        if (finished.status === "completed") discoveryAction(result, source)
         if (source.adhoc && finished.status === "completed" && !finished.result?.skipped_model?.length && !finished.result?.skipped_oversized?.length) {
           el("p", "Ad-hoc source discarded after import.", result).className = "muted"
+        } else if (finished.status === "completed") {
+          discoveryAction(result, source)
         }
       } finally {
         working = false
@@ -5771,7 +5978,7 @@ async function loadDiscoveryRuns(select, preferred, allowDraft, imported) {
   if (!select.isConnected || token !== StudioApi.token || session !== StudioApi.mcpSession) return
   select.replaceChildren()
   result.runs.forEach(function(item) {
-    var label = item.runId + " · " + (item.incompleteReason ? "Incomplete" : human(item.status)) + " · " + new Date(item.started).toLocaleString()
+    var label = item.runId + " · " + (item.incompleteReason ? "Incomplete" : human(item.status)) + " · " + date(item.started)
     el("option", label, select).value = item.runId
   })
   if (preferred && !result.runs.some(item => item.runId === preferred)) {
@@ -5801,6 +6008,7 @@ function discoveryView(content, graphOnly, pane) {
   var toolbar = row(panel)
   toolbar.classList.add("discovery-toolbar")
   var sections = row(toolbar)
+  sections.hidden = true
   var previous = /^run\/([A-Za-z0-9_-]+)$/.exec(pane || "")
   var run = field(toolbar, "Run", ["Loading runs…"])
   run.parentElement.className = "discovery-picker"
@@ -5812,7 +6020,7 @@ function discoveryView(content, graphOnly, pane) {
   var version = navigationVersion
   var attached = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
     version === navigationVersion && token === StudioApi.token
-  var create = button(toolbar, "New run", newRun, "play")
+  var create = button(toolbar, "New run", newRun, "add")
   var remove = button(toolbar, "Delete run", deleteRun)
   create.hidden = remove.hidden = true
   var operations = {
@@ -5894,8 +6102,8 @@ function discoveryView(content, graphOnly, pane) {
     if (graphOnly) submit.disabled = !selected
     var profile = content.querySelector(".discovery-profile-status")
     var last = saved.runs[0]
-    if (profile) profile.textContent = "Active · " + wiki.name +
-      (last ? " · Last run " + last.runId + " (" + last.status + ")" : " · No runs yet")
+    if (profile) profile.textContent = last ? "Last run · " + last.runId + " (" + last.status + ")" : "No runs yet"
+    toolbar.classList.toggle("new-run", !create.hidden && remove.hidden)
   }
 
   // Discard all run-specific form state when changing the selection.
@@ -5962,6 +6170,8 @@ function discoveryView(content, graphOnly, pane) {
   // Keep the main action and selected tab aligned with the visible form.
   function showAction(name) {
     var entry = operations[name]
+    // A draft has no findings or history, but Sources still returns from other actions.
+    sections.hidden = graphOnly || (draft || !run.value) && action === "preview"
     submit.replaceChildren(svgIcon(entry[1]), document.createTextNode(entry[0]))
     submit.classList.toggle("primary", !["status", "history", "cancel"].includes(name))
     submit.classList.toggle("danger", name === "cancel")
@@ -5982,7 +6192,7 @@ function discoveryView(content, graphOnly, pane) {
   function goalSuggestions(policy) {
     var models = policy.goalModels
     var goal = fields.goal
-    var host = el("div", undefined, inputs)
+    var host = disclosure(inputs, "Goal suggestions")
     var controls = row(host)
     var model = field(controls, "Goal model", models.map(item => item.label))
     var suggest = button(controls, "Suggest goal", generate, "tokens")
@@ -6024,7 +6234,7 @@ function discoveryView(content, graphOnly, pane) {
           invalidate()
           goal.focus()
         }, "check")
-        button(actions, "Dismiss", invalidate, "close")
+        button(actions, "Dismiss", invalidate, "cross")
         el("span", result.inputTokens + " input · " + result.outputTokens + " output tokens", actions).className = "muted"
       } catch (error) {
         if (current()) response.textContent = error.message
@@ -6226,13 +6436,6 @@ function discoveryView(content, graphOnly, pane) {
     dispatch()
   }
 
-  // Match Studio's collapsible technical rows without exposing raw IDs by default.
-  function disclosure(parent, label) {
-    var box = el("disclosure", undefined, parent)
-    el("disclosure-toggle", label, box)
-    return box
-  }
-
   // Show eligibility next to the exact source the user selected.
   function renderPreview(result) {
     if (action === "policy") {
@@ -6258,7 +6461,7 @@ function discoveryView(content, graphOnly, pane) {
     var report = el("div", undefined, inputs)
     report.className = "discovery-estimate"
     result.inventory.filter(item => item.files).forEach(function(item) {
-      el("p", item.source + " · " + item.files.length + " files · revision " + item.revision.slice(0, 10), report)
+      el("p", item.source + " · " + studioCount(item.files.length, "file") + " · revision " + item.revision.slice(0, 10), report)
       if (item.currentRevision !== item.revision) el("p", "A newer revision is available. Review it in Configure.", report)
       technical(item.files, report, "Selected files")
     })
@@ -6274,7 +6477,8 @@ function discoveryView(content, graphOnly, pane) {
         if (granted.length) el("p", "Automatic writes · " + granted.join(", "), report)
         return
       }
-      el("p", item.pages + " eligible pages · " + item.excluded + " excluded · " + item.batches + " batches · " + item.methods.join(", "), report)
+      el("p", studioCount(item.pages, "eligible page") + " · " + item.excluded + " excluded · " +
+        studioCount(item.batches, "batch", "batches") + " · " + item.methods.join(", "), report)
     })
     if (result.goalRequired) {
       el("p", "Enter a goal and preview again. All available tools have automatic write access. For blank-goal discovery, select a read-only tool or add eligible wiki pages.", report).className = "error"
@@ -6495,7 +6699,7 @@ function discoveryView(content, graphOnly, pane) {
       state.dataset.state = c.state === "documented" ? "completed" : "running"
       var target = c.targetSource ? " → " + c.targetDomain + " / " + c.targetSource : ""
       var body = el("div", undefined, edge)
-      el("p", c.domain + " / " + c.source + target + " · " + new Date(c.observed).toLocaleString(), body).className = "muted"
+      el("p", c.domain + " / " + c.source + target + " · " + date(c.observed), body).className = "muted"
       if (c.reason) el("p", human(c.reason), body)
       if (c.kind) el("p", human(c.kind) + " · Confidence " + Math.round(c.confidence * 100) + "%", body)
       var ids = disclosure(body, "Evidence details")

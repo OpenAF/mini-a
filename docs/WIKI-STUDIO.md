@@ -713,9 +713,11 @@ Drag the divider between the tree and the page view to resize the sidebar (or
 focus it and use Left/Right, Shift for larger steps, Home/End for min/max,
 Enter or double-click to reset). The width is remembered per browser.
 
-The main navigation groups existing capabilities into Overview, Pages, Import,
-Maintenance, Activity and Settings. Overview shows counts and current activity;
-Maintenance separates health findings, engine tasks, backups and recovery.
+The main navigation starts with **Overview**, **Pages** and **Import**.
+When enabled, **Discovery**, **Ontology** and **Ontology Families** appear
+before **Maintenance**, **Activity** and **Settings**. Overview shows counts
+and current activity. Maintenance groups health findings, engine tasks,
+backups and recovery.
 Technical records remain available in expandable details. Local Chart.js renders
 category comparisons with equivalent data tables when charts are unavailable.
 
@@ -760,8 +762,9 @@ addition to any run approval.
 Register the wiki with write access. Open **Discovery → Configure**, keep
 **Current wiki**, select the scope and exclusions, and review execution limits.
 Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**
-opens the same editor. In **Sources**, preview the scope, enter an optional
-focus, then confirm **Start discovery**. Review disputed claims
+opens the same editor. Profile downloads and rollback are under **Advanced options**.
+Choose sources, enter an optional goal, preview the scope, then confirm
+**Start discovery**. Review disputed claims
 and open the cited lines in **Findings**. See the [interactive guide](WIKI-DISCOVERY.md#configure-discovery-interactively)
 for import, rollback, private audiences, reindexing and optional model consent.
 
@@ -785,14 +788,14 @@ preview, copy or download. See
 [Create a starter profile](WIKI-DISCOVERY.md#create-a-starter-profile).
 
 With a [matching public profile](WIKI-DISCOVERY.md#configure-an-isolated-pilot),
-administrators can open **Discovery → Sources**. Choose **New run**, select
+administrators can open **Discovery** and choose **New run**. Select
 sources and preview the permitted reads. Confirm **Start discovery** to
-collect evidence. **Run overview** shows progress and unresolved questions.
+collect evidence. Once a run is saved, **Run overview** shows progress and unresolved questions.
 Use **Findings** to inspect citations, **History** to review corrections and
 **Actions** to manage runs or download results. See the
 [operator guide](WIKI-DISCOVERY.md#operator-interfaces) for limits and controls.
 
-For a draft goal, select sources, choose an available `OAF_LC_MODEL` or
+For a draft goal, select sources, expand **Goal suggestions**, choose an available `OAF_LC_MODEL` or
 `OAF_MODEL` under **Goal model** and click **Suggest goal**. This sends source
 metadata to the displayed provider in a separate call. **Use goal** copies the
 suggestion into the editable goal field. Review it before previewing, especially
@@ -868,8 +871,8 @@ or JSON. See [Consolidated ontology](WIKI.md#consolidated-ontology).
 #### Maintain the page projection
 
 With **Wiki-wide** scope and write access, **Update from pages** refreshes
-changed pages while keeping investigation decisions. Two additional actions
-are available when a local ontology exists.
+changed pages while keeping investigation decisions. When a local ontology
+exists, expand **Restart or delete** to access two additional actions.
 
 - **Restart ontology** discards the saved projection and investigation decisions,
   then extracts relationships from current indexed pages. Each pass handles up
@@ -913,6 +916,18 @@ values and IDs. A hyphen alone never establishes ownership.
 On narrow screens use **Explorer**, **Graph** and **Evidence** to switch panels.
 Browsing is read-only and uses [retained evidence](WIKI-DISCOVERY.md#query-the-typed-ontology).
 It does not run source tools or change the Pages tree, graph or Markdown.
+
+### Ontology Families
+
+When the host enables [Ontology Families](WIKI-FAMILIES.md), select one or
+more approved bases or use **Suggest bases** to find a match. Expand
+**Modules and source labels** to narrow the selection. Choose **Preview**
+to compare it with the current selection before applying changes. On a
+phone, the preview appears below the controls.
+
+Changing the inputs clears the preview. Use **Dependencies and revisions**
+to check the impact of a base, restore an earlier revision or detach
+existing bases when your permissions allow it.
 
 ### Import workflow
 

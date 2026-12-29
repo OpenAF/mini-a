@@ -1330,6 +1330,9 @@ MiniADreams.prototype._dreamOntology = function(opts) {
       if (result.ontology.pending) {
         result.partial = true
         result.reason = result.ontology.stopReason
+      } else if (result.ontology.partial) {
+        result.partial = true
+        result.reason = result.ontology.coverage.stalePages ? "reindex_required" : "incomplete_extraction"
       }
     }
 
@@ -1344,7 +1347,7 @@ MiniADreams.prototype._dreamOntology = function(opts) {
 
     var report = reader.ontology("report")
     if (report.ok) {
-      result.review = { outdated: report.outdated, claims: report.claims, documented: report.documented,
+      result.review = { outdated: report.outdated, claims: report.claims, documented: report.documented, coverage: report.coverage,
         disputed: report.disputed, suggestions: report.suggestions, skipped: report.skipped, skippedPages: report.skippedPages }
       // Merge counts only exist for wikis with saved Discovery runs.
       ;["model", "mergeCandidates", "mergeRuns", "moreRuns"].forEach(function(k) {

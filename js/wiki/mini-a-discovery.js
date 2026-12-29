@@ -587,11 +587,12 @@ var MiniADiscovery = (function() {
     var raw = index.engine._body(index.pin, page, deadline)
     requireSafe(!/^# Discovery [A-Za-z0-9_-]+\r?\n\r?\nDocumented claims at collection time\./.test(raw), "derived_evidence")
     if (entry.skipped) {
+      // The standalone-comment exception cannot authorize a hidden container.
+      requireSafe(!entry.hidden, "wiki_page_skipped")
       var visible = raw.replace(/^ *<!--[^<>\r\n]*--> *\r?$/gm, "")
       // The visible-only sampler returns here, before any provider request.
       requireSafe(source.wiki.semantic && (!task.assist || isString(page.metadata?.repository_source)) && visible.length < raw.length &&
-        !/<!--|-->|<(?:pre|script|code|details|style|template|textarea)\b/i.test(visible) &&
-        !/<[a-z][^>]{0,512}\b(?:hidden|style|aria-hidden)\b/i.test(visible), "wiki_page_skipped")
+        !/<!--|-->|<code\b/i.test(visible), "wiki_page_skipped")
       if (window?.fields) {
         task.fields = Object.assign({}, window.fields, { cited: 0,
           excluded: window.fields.eligible - window.fields.limited, invalid: true })
@@ -652,7 +653,9 @@ var MiniADiscovery = (function() {
     }
     var linked = Object.create(null)
     var linkLines = Object.create(null)
+    var visibility = {}
     if (source.wiki.links !== false && page.links.length) lines.forEach(function(line, i) {
+      if (!acquisition.visibleLine(visibility, line, i + 1)) return
       index.wm._extractLinkEntries(line).forEach(function(entry) {
         var resolved = entry.type === "wiki" ? entry.raw : index.wm.resolveLink(page.path, entry.raw)
         var key = JSON.stringify([entry.raw, resolved])
@@ -2121,7 +2124,7 @@ var MiniADiscovery = (function() {
 
   // Reuse a complete successful template only after current policy and
   // schema checks. Retain the original observation time across refreshes.
-  function incremental(previous, tasks, policy, wikiRevision, advance) {
+  function incremental(previous, tasks, policy, wikiRevision, advance, deadline) {
     var reuse = { pending: [], observations: [], count: 0, files: [] }
     var unresolved = Object.create(null)
     if (policy.maintenance && previous.runId === policy.maintenance.runId) {
@@ -2169,7 +2172,8 @@ var MiniADiscovery = (function() {
       var legacyCoverage = task.page && (task.staged || task.source.wiki.semantic) && previous.exploration?.truncated &&
         (!previous.exploration.coverage || previous.exploration.coverage.legacy)
       if (!linksChanged && !legacyCoverage && !task.source.worker && task.revision && rows.length && !affected(previous, rows[0]) &&
-          rows.every(o => !unresolved[o.id] && o.revision === task.revision && now() - o.observed < ttl && now() >= o.observed)) {
+          rows.every(o => !unresolved[o.id] && o.revision === task.revision && now() - o.observed < ttl && now() >= o.observed) &&
+          (!task.source.wiki || !acquisition.visibility(task.wikiIndex.engine._body(task.wikiIndex.pin, task.page, deadline)).hidden)) {
         if (prior) reuse.files.push(prior)
         reuse.observations = reuse.observations.concat(rows)
         reuse.count++
@@ -2239,6 +2243,8 @@ var MiniADiscovery = (function() {
         page.revision === o.revision && page.pageId === o.passage.pageId &&
         index.pin.manifest.catalogue.wikiId === o.passage.wikiId && index.wm._fileAccess.allows(policy.root + "/" + o.page) &&
         index.engine._constraints(page, {}) && index.engine._active(page, pending, __, deadline, __, __, index.pin), "wiki_refresh_required")
+      // A run written by an older reader can cite hidden text in a still-current revision.
+      requireSafe(!acquisition.visibility(index.engine._body(index.pin, page, deadline)).hidden, "wiki_refresh_required")
       checked[key] = true
     })
   }
@@ -2585,7 +2591,7 @@ var MiniADiscovery = (function() {
     var tasks = acquisition.order(plan.tasks, focus)
     var wikiTasks = tasks.filter(t => t.page)
     var scanTasks = wikiTasks.filter(t => t.scanSize)
-    var scan = scanTasks.length ? { extractor: 8, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
+    var scan = scanTasks.length ? { extractor: 9, sources: Array.from(new Set(scanTasks.map(t => t.source.id))),
       total: scanTasks.reduce((n, t) => n + t.page.passageIds.length, 0),
       examined: 0, excluded: 0, windows: 0 } : savedEvidence?.passageScan
     // A resumed window must use the same passage order even after an index rebuild.
@@ -2608,7 +2614,8 @@ var MiniADiscovery = (function() {
         familyQueue.every(t => authorized.has(t)), "invalid_plan")
       tasks = familyQueue
     }
-    var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision, p.continueCoverage) : { count: 0, observations: [], pending: tasks }
+    var reuse = p.incremental === true ? incremental(base, tasks, policy, wikiRevision, p.continueCoverage, deadline) :
+      { count: 0, observations: [], pending: tasks }
     if (p.continueCoverage) reuse.pending.forEach(function(task) {
       if (task.resumeOffset) task.coverageWindows = p.coverageWindows || 1
     })
@@ -2630,7 +2637,7 @@ var MiniADiscovery = (function() {
     tasks.forEach(t => byName[key(t)] = t)
     // A complete, fresh, single-source scan is reusable only for the identical ordered index.
     // Older checkpoints without the extractor revision must be rebuilt once.
-    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === 8 &&
+    if (p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === scan.extractor &&
         base.scope === policy.fingerprint && base.wikiRevision === wikiRevision && base.goal === goal &&
         base.reason === "exhausted" && !base.failures && !base.uncertain && !base.skipped.length &&
         !plan.skipped.length && base.passageScan.total === scan.total && base.passageScan.examined === scan.total &&

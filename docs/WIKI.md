@@ -442,18 +442,41 @@ page, completed public Discovery runs, merged objects and reviewed edits into on
 | Annotations | Definitions, data types, defaults, alternative names and source offsets |
 | Issues | Conflicting defaults or types, defaults outside the allowed values, cycles and disputed claims |
 
-Each entry has a status. `manual`, `documented` and `structural` entries have direct evidence.
-`candidate` entries have weak evidence. `derived` entries come from other entries and have no
-quotation. Two names join only within one project when owner, class, type and default agree.
-A rejected relationship or a "keep separate" decision also applies to the model.
+Each entry has a status. `manual` records a reviewer's assertion. `documented` and
+`structural` entries cite their sources. A `candidate` needs further verification.
+`derived` entries come from other entries and have no quotation. Structural matches
+consider the project, owner, class, type and default.
+The model uses wiki-wide identity decisions for both ends of a relationship.
+A rejection or correction retires the original structural assertion on its own
+page. A correction stays manual, and independent sources keep their evidence.
 
 Read it with `operation=ontology.model`. Set `view` to `classes`, `taxonomy`, `instances`,
 `relations`, `properties`, `axioms`, `documents`, `issues` or `detail` (with `id`). Without a
 `view` it returns quality figures. `operation=ontology.export` writes Turtle using OWL, SKOS and
-PROV, or JSON. The export never states derived parents and regularities as OWL facts.
+PROV, or JSON. Turtle includes claim status and provenance for relationships.
+The export never states derived parents and regularities as OWL facts.
 
-When no ontology sources are saved, up to eight completed runs are included. A saved selection
-always wins. `wiki.answer` still uses only documented claims, not this model.
+When no ontology sources are saved or configured, up to eight completed runs are
+included in the model and export. A saved selection always wins. `wiki.answer`
+uses documented claims for proof.
+
+Check `partial` and `coverage` on `ontology.status`, `ontology.model` and
+`ontology.export`, or `review.coverage` on `dream.ontology`. Counts are in pages.
+For `stalePages`, reindex the changed wiki and then run `ontology.reconcile`.
+Typed proofs pause while an authorized page revision is unverifiable or awaiting
+reconciliation. Another refresh can finish `pending` structural pages and repair
+unavailable page files. `declarationTruncated` counts pages that exceeded the
+literal declaration limit. `truncated`, `invalid` and `unreadable` describe
+structural extraction. Dream stops when no refresh work remains, even if a page
+still exceeds an extraction limit.
+
+Large projections use per-page files beside the ontology manifests in
+`.mini-a-wiki-state`. Reconciliation migrates existing caches as they grow.
+The 4,096-relationship budget for Discovery overlays is independent of page
+storage. Full claim inventory reads have a 65,536-observation ceiling. Exact
+direct questions on partitioned wikis can select relevant pages and validate
+their passages within the answer budget. Broader reasoning and linked sources
+can require more pages and return a partial answer.
 
 ### Unattended maintenance
 

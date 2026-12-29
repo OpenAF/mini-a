@@ -4874,6 +4874,9 @@ MiniAWikiManager.prototype.refreshOntology = function(options) {
     total.passes++
     ;["changed", "removed", "writes"].forEach(k => total[k] += pass[k])
     ;["pending", "skipped", "statements", "proseCandidates"].forEach(k => total[k] = pass[k])
+    // Coverage describes the last complete inventory, not the sum of all passes.
+    total.coverage = pass.coverage
+    total.partial = pass.partial
     if (isFunction(options.onProgress)) options.onProgress(clone(total))
     if (!pass.pending) break
     if (!pass.changed) {
@@ -4919,6 +4922,7 @@ MiniAWikiManager.prototype.agentAnswer = function(goal) {
 // The agent and trusted MCP share one bounded, read-only answer path.
 MiniAWikiManager.prototype.answer = function(question, options) {
   var params = { question: question, applicability: options && options.applicability, reasoning: options && options.reasoning }
+  if (options && isDef(options.ontologyLookup)) params.ontologyLookup = options.ontologyLookup
   if (options && isDef(options.wiki)) params.wiki = options.wiki
   return this.ontology("answer", params)
 }

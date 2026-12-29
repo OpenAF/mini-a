@@ -4,8 +4,8 @@ import os
 from pathlib import Path
 import tempfile
 import threading
-from rdflib import Graph, OWL, RDF, RDFS, URIRef
-from rdflib.namespace import SKOS
+from rdflib import Graph, Literal, Namespace, OWL, RDF, RDFS, URIRef
+from rdflib.namespace import DCTERMS, PROV, SKOS
 from wikiIntegrated import op
 from wikiDiscovery import Gateway, ThreadingHTTPServer, setup
 from wikiStudioOntology import seed
@@ -26,9 +26,20 @@ def exercise(folder, server):
                       MINIA_DISCOVERY_PROFILE=str(profile))
     server.trace.clear()
     view = lambda name, **p: ["ontology.model", dict(p, view=name, limit=500)]
-    _, refreshed, summary, classes, instances, relations, taxonomy, axioms, issues, export = op(
-        root, ["wiki.reindex"], ["ontology.reconcile"], ["ontology.model"], view("classes"), view("instances"),
-        view("relations"), view("taxonomy"), view("axioms"), view("issues"), ["ontology.export"])
+    # Billing.md disputes its own INV-1042 mapping. Matching types cannot silently override that split.
+    _, refreshed, groups, initial = op(root, ["wiki.reindex"], ["ontology.reconcile"],
+                                        ["ontology.query", dict(browse="identities")], view("instances"))
+    group = next(g for g in groups["items"] if g["name"] == "INV-1042")
+    assert not group["merged"] and not group["automatic"], group
+    separate = [i for i in initial["items"] if i["label"] == "INV-1042"]
+    assert sorted(i["sources"] for i in separate) == [["Billing.md"], ["Statements.md"], ["billing/handbook"]], separate
+
+    # Reviewers can join the two pages. Only a compatible Discovery declaration may join them.
+    decision = dict(id=group["id"], snapshot=groups["snapshot"], decision="merge", author="Tester", note="Same invoice")
+    saved, summary, classes, instances, relations, taxonomy, axioms, issues, export, model = op(
+        root, ["ontology.curate", decision], ["ontology.model"], view("classes"), view("instances"), view("relations"),
+        view("taxonomy"), view("axioms"), view("issues"), ["ontology.export"], ["ontology.export", dict(format="json")])
+    assert saved["ok"], saved
     assert refreshed["ok"] and summary["ok"] and export["ok"], (refreshed, summary, export)
 
     # Every completed run joins the pages without a saved selection and without contacting a source.
@@ -60,6 +71,33 @@ def exercise(folder, server):
     assert set(graph.subject_objects(RDFS.subClassOf)) == declared
     assert (None, SKOS.definition, None) in graph
     assert "CANARY" not in export["data"]
+
+    # Each link carries its own evidence. A shared endpoint can have unrelated sources.
+    mam = Namespace("urn:mini-a:wiki:vocabulary:")
+    statements = set(graph.subjects(RDF.type, RDF.Statement))
+    assert len(statements) == len(relations["items"]) + len(taxonomy["items"])
+    assert model["snapshot"] == export["snapshot"]
+    assert any(r["predicate"] == "requires" and r["object"]["label"] == "PaymentTerms" for r in model["data"]["relations"])
+    for link in model["data"]["relations"] + model["data"]["taxonomy"]:
+        statement = URIRef("urn:mini-a:wiki:statement:" + link["id"])
+        subject, obj = URIRef(link["subject"]["id"]), URIRef(link["object"]["id"])
+        if link["predicate"] == "subClassOf":
+            predicate = SKOS.broader if link["status"] in ("derived", "candidate") else RDFS.subClassOf
+        else:
+            predicate = SKOS.closeMatch if link["predicate"] == "correspondsTo" else mam[link["predicate"]]
+        assert statement in statements and graph.value(statement, RDF.subject) == subject
+        assert graph.value(statement, RDF.predicate) == predicate and graph.value(statement, RDF.object) == obj
+        assert graph.value(statement, mam.status) == Literal(link["status"])
+        assert ((subject, predicate, obj) in graph) == (link["status"] != "candidate" or predicate == SKOS.broader)
+        claims = {Literal(ref["claim"]) for ref in link["refs"] if "claim" in ref}
+        assert set(graph.objects(statement, mam.claim)) == claims
+        pages = {graph.value(predicate=DCTERMS.identifier, object=Literal(ref["page"])) for ref in link["refs"] if "page" in ref}
+        runs = {URIRef("urn:mini-a:discovery:run:" + run) for ref in link["refs"]
+                for run in ref.get("runs", [ref["run"]] if "run" in ref else [])}
+        assert set(graph.objects(statement, PROV.wasDerivedFrom)) == pages | runs, link
+        if link["predicate"] == "requires" and link["object"]["label"] == "PaymentTerms":
+            assert {graph.value(page, DCTERMS.identifier) for page in pages} == {Literal("Billing.md")}
+            assert runs == {URIRef("urn:mini-a:discovery:run:orders")} and claims, link
 
     # Revoking the profile removes the Discovery statements and keeps the pages.
     os.environ.pop("MINIA_DISCOVERY_PROFILE")

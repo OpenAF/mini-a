@@ -1,7 +1,14 @@
 // Read explicit structure from one page: tables, definition lists, schemas, declarations and links.
 // Pure functions only. No file, model or network access, and no judgement about other pages.
+// Standalone readers need the same markup rules as the full wiki loader.
+if (typeof MiniADiscoveryAcquisition === "undefined") {
+  if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
+  loadLib(__miniAPath("js/wiki/mini-a-discovery-policy.js"))
+  loadLib(__miniAPath("js/wiki/mini-a-discovery-acquisition.js"))
+}
+
 var MiniAOntologyFacts = (function() {
-  var version = 1
+  var version = 4
   var limits = { chars: 1048576, json: 524288, items: 400, mentions: 150, links: 100, values: 40 }
 
   // Headings and columns that name a part of a document rather than a class of things.
@@ -290,7 +297,12 @@ var MiniAOntologyFacts = (function() {
       if (needed && isBoolean(needed.v)) item.p.mandatory = String(needed.v)
       ;["default", "example"].forEach(function(key) {
         var found = field(node, [key])
-        if (found && String(found.v).length <= 80) item.p[key] = String(found.v)
+        if (!found || String(found.v).length > 80) return
+        item.p[key] = String(found.v)
+        if (key === "default") {
+          item.defaultStart = found.a
+          item.defaultEnd = found.b
+        }
       })
       // Remember plain text fields. They become links only if they name another record here.
       node.map.forEach(function(child) {
@@ -303,7 +315,10 @@ var MiniAOntologyFacts = (function() {
     }
 
     function walk(node, key, owner, depth, recorded) {
-      if (depth > 24 || out.items.length >= limits.items) return
+      if (depth > 24 || out.items.length >= limits.items) {
+        out.truncated = true
+        return
+      }
       if (node.list) {
         var hint = String(key || "").toLowerCase()
         var cls = isDef(keyClasses[hint]) ? keyClasses[hint] : className(classKey(key || ""), true)
@@ -339,7 +354,11 @@ var MiniAOntologyFacts = (function() {
           var choices = child.map.find(n => n.key === "enum" && n.list)
           if (choices && choices.list.length > 1 && choices.list.length <= limits.values) item.e = choices.list.map(n => String(n.v))
           var fallback = field(child, ["default"])
-          if (fallback && String(fallback.v).length <= 80) item.p.default = String(fallback.v)
+          if (fallback && String(fallback.v).length <= 80) {
+            item.p.default = String(fallback.v)
+            item.defaultStart = fallback.a
+            item.defaultEnd = fallback.b
+          }
           add(item)
           walk(child, child.key, child.key, depth + 1)
         })
@@ -416,6 +435,18 @@ var MiniAOntologyFacts = (function() {
   // Extract every explicit statement of one page with exact character offsets.
   function extract(raw, page, helpers) {
     var out = { doc: {}, items: [], relations: [], mentions: [], links: [] }
+    // Even the first heading can belong to a hidden container.
+    var view = MiniADiscoveryAcquisition.visibility(raw)
+    if (view.hidden) {
+      out.doc.t = page.path
+      return out
+    }
+    // Keep rolling offsets and the original source intact for every visible citation.
+    if (view.blocked?.size) {
+      raw = raw.split("\n")
+               .map((line, i) => view.blocked.has(i + 1) ? " ".repeat(line.length) : line)
+               .join("\n")
+    }
     var meta = page.metadata || {}
     var h1 = /^# +([^\r\n]{1,160})/m.exec(raw)
     var code = isString(meta.source_language) && meta.source_language.length > 0
@@ -564,8 +595,12 @@ var MiniAOntologyFacts = (function() {
       tables++
       t.rows.forEach(function(row, i) {
         named[i].forEach(function(name) {
-          var item = { n: name, c: head, p: {}, s: "table", a: row.a, b: row.b }
-          if (scope) item.o = scope
+          var item = { n: name, c: head, p: {}, s: "table", a: row.a, b: row.b, headerStart: t.a, headerEnd: t.b }
+          if (scope) {
+            item.o = scope
+            item.ownerStart = heading().start
+            item.ownerEnd = heading().end
+          }
           t.head.forEach(function(label, n) {
             if (!n || !row.cells[n]) return
             var kind = known[n] ? known[n][1] : property(label)
@@ -611,16 +646,24 @@ var MiniAOntologyFacts = (function() {
     function references(line, at) {
       var m
       var span = /`([^`\n]{2,64})`/g
-      while (out.mentions.length < limits.mentions && (m = span.exec(line))) {
+      while ((m = span.exec(line))) {
         var name = identifier(m[1])
         if (!validName(name) || seen.has(nameKey(name))) continue
+        if (out.mentions.length >= limits.mentions) {
+          out.truncated = true
+          break
+        }
         seen.add(nameKey(name))
         out.mentions.push([name, at + m.index])
       }
       var link = /\[[^\]\n]*\]\(([^)\s]+)[^)]*\)/g
-      while (out.links.length < limits.links && (m = link.exec(line))) {
+      while ((m = link.exec(line))) {
         var path = target(page.path, m[1])
         if (!path || path === page.path || linked.has(path)) continue
+        if (out.links.length >= limits.links) {
+          out.truncated = true
+          break
+        }
         linked.add(path)
         out.links.push([path, at + m.index, at + m.index + m[0].length])
       }
@@ -663,13 +706,13 @@ var MiniAOntologyFacts = (function() {
           var id = identifier(named[1])
           if (validName(id)) push({ n: id, c: parent, p: {}, s: "heading", a: at, b: at + line.length })
         }
-        headings.push({ text: title[2].replace(/\s+#+\s*$/, ""), level: level, fresh: true })
+        headings.push({ text: title[2].replace(/\s+#+\s*$/, ""), level: level, fresh: true, start: at, end: at + line.length })
         return
       }
       references(line, at)
-      if (/^\s*\|?.*\|/.test(line) && (table || /^\s*\|?\s*:?-{2,}:?\s*\|[-:| ]*$/.test(lines[i + 1] || ""))) {
+      if (/^\s*\|?.*\|/.test(line) && (table || /^\s*\|?\s*:?-{2,}:?\s*\|[-:| ]*\r?$/.test(lines[i + 1] || ""))) {
         closeParagraph()
-        if (!table) table = { head: cells(line), rows: [], a: at }
+        if (!table) table = { head: cells(line), rows: [], a: at, b: at + line.length }
         else if (!/^\s*\|?\s*:?-{2,}:?\s*(?:\||$)[-:| ]*$/.test(line)) {
           table.rows.push({ cells: cells(line), a: at, b: at + line.length })
         }

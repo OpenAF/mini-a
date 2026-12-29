@@ -888,8 +888,8 @@ through their environment. The directory is configured only at startup.
    saving. Browser file controls transfer files to or from your browser.
 4. Validate and review the comparison, then confirm **Save and activate**.
    Each operation reads the latest policy. A concurrent edit requires a reload.
-   Finish or cancel running investigations before saving. Use **Rollback** to
-   restore the previous policy. A changed policy cannot read the earlier
+   Finish or cancel running investigations before saving. In Studio, use
+   **Advanced options → Rollback** to restore the previous policy. A changed policy cannot read the earlier
    checkpoint (`scope_changed`). Restore its policy or start with a new run ID.
 5. In **Sources** or **Discovery preview**, select source IDs and preview page
    counts, exclusions, extraction methods and workload. If `wiki_reindex_required`
@@ -2411,10 +2411,12 @@ runs without active dependencies. Published Markdown, import approvals and
 downloads remain. Deleted IDs cannot be reused in the same wiki store.
 The single-run STDIO servers do not expose listing or deletion.
 
-- **Sources** lists the local profile. Select sources, optionally enter a goal
+- **New run** opens the source picker. On a saved run, choose **Sources** to
+  see the local profile. Select sources, optionally enter a goal
   and choose **Preview sources**. Review eligible reads, exclusions and limits.
   Choose **Start discovery** and confirm. Changing the selection clears the preview.
-  When a permitted **Goal model** is available, **Suggest goal** makes one
+  When a permitted model is available, expand **Goal suggestions** and choose
+  the **Goal model**. **Suggest goal** makes one
   separate request to the selected `OAF_LC_MODEL` or `OAF_MODEL`. The request
   allows up to 2,048 output tokens including reasoning, subject to any lower
   provider setting. The editable goal is limited to 512 characters. Studio shares

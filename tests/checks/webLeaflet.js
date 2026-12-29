@@ -26,10 +26,10 @@ const context = {
   resultsDiv: { querySelectorAll: selector => selector.startsWith('pre') ? [block] : [container] },
   L: {
     divIcon: options => options,
-    map: () => {
+    map: (id, options) => {
       const map = {
         pins: [], setView() { return this }, remove() { this.removed = true },
-        scrollWheelZoom: { disable() { } }, dragging: { disable() { } }
+        options
       }
       maps.push(map)
       return map
@@ -68,4 +68,20 @@ assert.deepEqual(maps[1].pins.map(p => p.options.icon.html), maps[0].pins.map(p 
 context.addLeafletMarkers(maps[1], [{ lat: NaN, lon: 1 }, { lat: 1, lon: Infinity }])
 assert.equal(maps[1].pins.length, validCount)
 context.addLeafletMarkers(maps[1], undefined)
+
+// Initial renders and theme rebuilds must agree on wheel capture and dragging.
+assert.equal(maps[0].options.dragging, false)
+assert.equal(maps[1].options.dragging, false)
+for (var options of [undefined, { scrollWheelZoom: true }, { scrollWheelZoom: false }]) {
+  block.dataset = {}
+  block.textContent = JSON.stringify({ center: [39, -8], options })
+  var start = maps.length
+  context.renderLeafletMaps()
+  context.reRenderLeafletMaps()
+  assert.equal(maps.length, start + 2)
+  maps.slice(start).forEach(function(map) {
+    assert.equal(map.options.scrollWheelZoom, options?.scrollWheelZoom === true)
+    assert.equal(map.options.dragging, true)
+  })
+}
 print('Leaflet marker colors, fallbacks, coordinates, popups, and theme rebuild checks passed.')

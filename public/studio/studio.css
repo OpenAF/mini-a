@@ -495,6 +495,29 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
   display: none;
 }
 
+/* Secondary tools share a row until a panel needs the full workspace. */
+.studio-tools { gap: 8px 12px; }
+.studio-tools:empty { display: none; }
+.studio-tools > .studio-disclosure { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.studio-tools > .studio-disclosure > .disclosure-toggle { min-height: 36px; padding: 8px 0; font-size: 13px; }
+.studio-tools > .studio-disclosure[data-open=true] {
+  flex: 1 1 100%;
+  padding: 8px 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.studio-tools > .studio-disclosure[data-open=true] > .disclosure-toggle { color: var(--ink); font-weight: 600; }
+.studio-tools .disclosure-toggle .badge { margin: 0; }
+.studio-tools > .studio-disclosure > .disclosure-toggle + .row { margin-top: 0; }
+.studio-tools > .studio-disclosure > .row:last-child { margin-bottom: 0; }
+.studio-tools :is([role=status], .badge):empty { display: none; }
+.studio-tools .muted { font-size: 13px; }
+.studio-tools input[type=checkbox], .onto-editor input[type=checkbox] { accent-color: var(--green); }
+.investigations > div:last-child > .row { padding-top: 12px; border-top: 1px solid var(--line); }
+.investigations > div:last-child > .row .muted { margin-right: auto; }
+.investigations > div:last-child > p:last-child { margin-bottom: 0; }
+
 .discovery-result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 
 /* Keep the active run visible across Discovery views. */
@@ -566,7 +589,9 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 @media (max-width: 760px) {
   .discovery-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .discovery-toolbar > :is(.row, label) { grid-column: 1 / -1; }
-  .discovery-toolbar > button { align-self: stretch; }
+  .discovery-toolbar > button { align-self: stretch; justify-content: center; }
+  .discovery-toolbar.new-run > label:last-of-type { grid-column: auto; }
+  .discovery-toolbar.new-run > button { align-self: end; }
 }
 @media (max-width: 530px) {
   .discovery-toolbar > .row:not(:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -581,17 +606,22 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-controls > label { flex: 1 1 8rem; }
 .onto-actions { display: flex; gap: 8px; }
 .onto-actions > button { min-height: 36px; text-align: left; }
-.onto-source-picker { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
-.onto-source-picker summary { cursor: pointer; }
 .onto-source-picker fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 6px; }
 .onto-source-picker fieldset > div { max-height: 15rem; overflow: auto; }
 .onto-source-picker p:last-child { margin-bottom: 0; }
+.onto-source-picker label { flex-wrap: nowrap; }
 .onto-model .onto-citation small { display: block; margin-top: 4px; color: var(--muted); }
 .onto-model .onto-citation { white-space: pre-wrap; }
+.onto-model-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 8px; }
+.onto-model-list .onto-related { margin: 0; align-content: start; }
 .onto-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0; }
 .onto-figures > div { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
 .onto-figures dt { color: var(--muted); font-size: 12px; }
 .onto-figures dd { margin: 0; font-size: 18px; font-weight: 600; }
+.onto-quality-table { width: 100%; border-collapse: collapse; }
+.onto-quality-table th, .onto-quality-table td { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; }
+.onto-quality-table [scope="row"] { white-space: nowrap; font-weight: 500; }
+.onto-quality-table td { text-align: right; font-variant-numeric: tabular-nums; }
 .ontology [role=status]:empty, .ontology .onto-switch { display: none; }
 .ontology [role=status] button { margin-left: 12px; }
 .onto-workspace { display: grid; grid-template-columns: minmax(210px, 20%) minmax(0, 1fr) minmax(286px, 25%); gap: 14px; align-items: start; }
@@ -634,13 +664,14 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-edge > path { stroke: var(--muted); stroke-width: 1.6; fill: none; }
 .onto-edge[data-kind=hierarchy] > path { stroke: var(--green); stroke-width: 2; }
 .onto-edge[data-kind=aliasOf] > path { stroke: var(--accent); }
-.onto-editor { background: var(--panel); padding: 14px; border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+.onto-editor { overflow-wrap: anywhere; }
+.onto-editor .studio-disclosure { margin: 8px 0; }
 .onto-advisor-quote { margin: 8px 0 14px; padding: 8px 12px; border-left: 3px solid var(--line); white-space: pre-wrap; }
 .onto-editor .onto-batch-item { flex-wrap: nowrap; margin: 6px 0; padding: 4px 0; cursor: pointer; }
 .onto-editor .onto-batch-item input { width: auto; flex: none; }
 .onto-editor .onto-edge[data-state="candidate"] path { stroke-dasharray: 6 4; }
-.onto-editor label { flex: 1 1 160px; min-width: 0; }
-.onto-editor :is(input, select) { width: 100%; }
+.onto-editor label { flex: 1 1 160px; min-width: 0; flex-wrap: nowrap; }
+.onto-editor :is(input:not([type=checkbox]), select) { width: 100%; }
 .onto-edge[data-state=manual] > path { stroke: var(--accent); stroke-dasharray: 9 3 3 3; }
 .onto-edge[data-state=suppressed] > path { stroke-dasharray: 2 4; }
 .onto-edge[data-state=candidate] > path { stroke-dasharray: 6 4; stroke: var(--warning); }
@@ -668,7 +699,14 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 }
 @media (max-width: 600px) {
   .onto-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .onto-actions > button { flex: 1 1 0; min-width: 0; }
+  .onto-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .onto-actions > button { min-width: 0; justify-content: center; }
+  .onto-actions > :is(button:only-child, button:nth-child(3)) { grid-column: 1 / -1; }
+  .onto-controls.run-scope > label:first-child { grid-column: 1 / -1; }
+  .onto-controls.wiki-scope .onto-actions { grid-column: auto; }
+  .ontology .studio-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ontology .studio-tools > button { align-self: stretch; justify-content: center; padding-inline: 6px; }
+  .ontology .studio-tools > .studio-disclosure[data-open=true] { grid-column: 1 / -1; }
   .ontology .onto-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: 5px; }
   .onto-switch > button { align-self: stretch; justify-content: center; padding-inline: 5px; }
   .onto-workspace > section { padding: 12px; }
@@ -683,6 +721,12 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .discovery-sample { max-height: 320px; overflow: auto; padding: 10px; background: var(--field); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; white-space: pre; }
 
 .discovery-editor { overflow-wrap: anywhere; min-width: 0; }
+.discovery-editor :is(p, .row):empty { display: none; }
+.discovery-editor .discovery-settings > .row:first-child { margin-top: 0; }
+.discovery-editor .discovery-settings > .row:last-child { margin-bottom: 0; }
+.discovery-editor .discovery-exploration { margin-block: 20px; padding-block: 16px; border-block: 1px solid var(--line); }
+.discovery-editor .discovery-profile-status { font-size: 13px; margin-top: 0; }
+.discovery-editor [role=status] { overflow-wrap: anywhere; }
 .discovery-editor fieldset { border: 0; padding: 0; min-width: 0; margin: 0; }
 .discovery-editor .row > button { align-self: center; }
 .discovery-editor .row:has(> label:not(.check-field)) { align-items: end; }
@@ -691,7 +735,7 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .discovery-editor label { min-width: 0; }
 .discovery-editor select { width: 100%; }
 .discovery-editor textarea, .discovery-editor select, .discovery-editor input { max-width: 100%; box-sizing: border-box; }
-.discovery-editor textarea { width: 100%; }
+.discovery-editor textarea { width: 100%; min-height: 12rem; }
 .discovery-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Keep compact controls the same height as Studio inputs on touch screens. */
@@ -699,7 +743,8 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
   :is(.discovery-panel, .discovery-editor, .ontology) .row > button,
   .ontology .onto-actions > button,
   .ontology .tree-label,
-  :is(.discovery-panel, .ontology) .studio-disclosure > .disclosure-toggle { min-height: 44px; }
+  :is(.discovery-panel, .ontology) .studio-disclosure > .disclosure-toggle,
+  .studio-tools > .studio-disclosure > .disclosure-toggle { min-height: 44px; }
 }
 
 .discovery-citation { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -715,15 +760,35 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .onto-merge { min-width: 0; border: 0; padding: 0; margin: 0; }
 .onto-merge-list { max-height: 34vh; overflow: auto; margin: 12px 0; border-block: 1px solid var(--line); }
 .onto-merge-list p { margin: 8px 0; }
-.onto-merge summary { cursor: pointer; padding: 8px 0; }
 
-/* Long immutable digests must fit phone layouts. */
-#view fieldset:has(select[multiple]) { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 12px }
-#view fieldset select[multiple] { display: block; width: 100%; max-width: 100%; margin: 6px 0 12px }
+/* Keep family choices beside the reviewed result whenever space permits. */
+.family-workspace, .family-choices { min-width: 0; border: 0; padding: 0; margin: 0; overflow-wrap: anywhere; }
+.family-workspace > .row { justify-content: space-between; margin-top: 0; }
+.family-workspace .muted, .family-workspace [role=status] { font-size: 13px; }
+.family-workspace [role=status]:not(.error) { color: var(--muted); }
+.family-panels { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.family-panels > section { margin: 0; min-width: 0; scroll-margin-top: calc(var(--studio-bar-h) + 12px); }
+.family-panels .row:first-child { margin-top: 0; }
+.family-panels .studio-disclosure { margin: 0; }
+.family-panels .studio-disclosure + .studio-disclosure { border-top: 1px solid var(--line); }
+.family-panels .disclosure-toggle { font-size: 13px; }
+.family-panels .studio-disclosure[data-open=true] { padding-bottom: 12px; }
+.family-panels :is(input, label, select, button) { min-width: 0; max-width: 100%; }
+.family-panels label { flex-wrap: nowrap; }
+.family-choices { margin-bottom: 8px; }
+.family-choices legend { padding: 0; margin-bottom: 8px; font-weight: 500; }
+.family-choices > div { display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: 12rem; overflow: auto; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--field); }
+.family-choices .check-field { margin: 0; padding: 6px 0; font-size: 13px; cursor: pointer; }
+.family-choices input { accent-color: var(--green); }
 .family-tree div {
-  padding: .5rem 0 .25rem .75rem;
-  margin-left: .25rem;
-  border-left: 2px solid currentColor;
-  overflow-wrap: anywhere;
+  padding: 6px 0 4px 12px;
+  margin-left: 4px;
+  border-left: 1px solid var(--line);
 }
-.family-tree button { display: block; margin: .4rem; }
+.family-tree button { display: flex; margin-top: 6px; }
+@media (max-width: 900px) {
+  .family-panels { grid-template-columns: minmax(0, 1fr); }
+}
+@media (pointer: coarse) {
+  .family-choices .check-field, .family-panels button { min-height: 44px; }
+}

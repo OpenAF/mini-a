@@ -44,10 +44,27 @@ var MiniAOntologyModel = (function() {
     var properties = new Map()
     var axioms = []
     var issues = []
-    var counts = { unanchored: 0, untyped: 0, facts: 0 }
+    var counts = { unanchored: 0, untyped: 0, facts: 0, candidateOmissions: {} }
     var blocked = new Set()
-    var locked = new Set((input.separate || []).map(facts.nameKey))
+    var blockedDefinitions = new Map()
+    var pageSources = new Map(input.pages.map(page => [page.path, page.source]))
+    var bindings = new Map()
+    var merged = new Set()
     var parents = new Map()
+
+    // Apply the browser's exact source set to both the structural and claim readers.
+    ;(input.groups || []).forEach(function(group) {
+      if (group.merged) merged.add(group.id)
+      group.sources.forEach(function(source) {
+        var local = JSON.stringify([source, group.name])
+        bindings.set(local, group.merged ? group.id : local)
+      })
+    })
+
+    // A name outside a reviewed group cannot join that group by spelling alone.
+    function bindingFor(source, name) {
+      if (bindings.size && isDef(source)) return bindings.get(JSON.stringify([source, name]))
+    }
 
     function cite(target, ref) {
       if (!ref) return
@@ -97,6 +114,7 @@ var MiniAOntologyModel = (function() {
     // Decide identity from owner, project, class and declared datatype. A shared name alone is not enough.
     function compatible(item, candidate) {
       if ((item.owner || "") !== (candidate.owner || "")) return false
+      if (item.project !== candidate.project) return false
       if (item.owner) return Array.from(item.classes.keys()).some(c => alike(c, candidate.cls))
       var type = item.props.get("datatype")
       if (type && candidate.datatype && !type.has(candidate.datatype)) return false
@@ -104,27 +122,27 @@ var MiniAOntologyModel = (function() {
       if (item.member) {
         // A short common name with another default is another parameter.
         var fallback = item.props.get("default")
-        return item.project === candidate.project && (distinctive(candidate.name) || candidate.name.length >= 8 ||
-          !fallback || !candidate.fallback || fallback.has(candidate.fallback))
+        return distinctive(candidate.name) || candidate.name.length >= 8 ||
+          !fallback || !candidate.fallback || fallback.has(candidate.fallback)
       }
-      if (Array.from(item.classes.keys()).some(c => alike(c, candidate.cls))) return true
-      return distinctive(candidate.name)
+      return Array.from(item.classes.keys()).some(c => alike(c, candidate.cls))
     }
 
+    // Resolve named page entities before using structural compatibility rules.
     function individual(name, cls, options) {
       var key = facts.nameKey(name)
       if (!buckets.has(key)) buckets.set(key, [])
       var bucket = buckets.get(key)
       var candidate = { name: name, cls: cls, owner: options.owner, project: options.project, member: facts.isMember(cls),
         datatype: options.datatype, fallback: options.fallback }
-      var item = locked.has(key) ? bucket.find(i => i.scope === options.ref.source && compatible(i, candidate)) :
-        bucket.find(i => compatible(i, candidate))
+      var binding = options.owner ? __ : bindingFor(pageSources.get(options.ref.page), name)
+      var item = bucket.find(i => binding ? i.binding === binding : !i.binding && compatible(i, candidate))
       if (!item) {
         item = { key: key, name: name, owner: options.owner, ownerLabel: options.ownerLabel, project: options.project,
-          member: candidate.member, scope: options.ref.source, classes: new Map(), labels: new Set(), definitions: [],
+          member: candidate.member, binding: binding, classes: new Map(), labels: new Set(), definitions: [],
           props: new Map(), values: __, status: options.status, sources: new Set(), origins: new Set(), refs: [], count: 0 }
         item.id = "urn:mini-a:wiki:instance:" + slug(name) + "-" + sha1(JSON.stringify([key, options.owner || "",
-          item.member ? options.project : "", bucket.length])).slice(0, 10)
+          item.member ? options.project : "", binding || bucket.length])).slice(0, 10)
         bucket.push(item)
         individuals.push(item)
       }
@@ -155,7 +173,7 @@ var MiniAOntologyModel = (function() {
     // Record a direction and its evidence once, even when many pages repeat it.
     function relate(from, predicate, to, status, ref) {
       if (!from || !to || from === to) return
-      if (blocked.has(JSON.stringify([from.key, predicate, to.key]))) return
+      if (retired(ref, from.key, predicate, to.key)) return
       var id = sha1(JSON.stringify([from.id, predicate, to.id]))
       var item = relations.get(id)
       if (!item) {
@@ -168,7 +186,7 @@ var MiniAOntologyModel = (function() {
 
     // Reject a link that would make a class its own ancestor.
     function subclass(child, parent, status, ref, basis) {
-      if (child.key === parent.key || blocked.has(JSON.stringify([child.key, "subClassOf", parent.key]))) return false
+      if (child.key === parent.key || retired(ref, child.key, "subClassOf", parent.key)) return false
       if (related(parent.key, child.key)) {
         if (status !== "derived") issues.push({ kind: "hierarchy_cycle", items: [child.id, parent.id],
           detail: child.key + " and " + parent.key, refs: ref ? [ref] : [] })
@@ -188,34 +206,56 @@ var MiniAOntologyModel = (function() {
       return true
     }
 
-    // Curated rejections also apply to equal statements found by the structural reader.
+    var evidence = new Map(input.evidence.map(o => [o.id, o]))
+
+    // A rejection or replacement retires the original on its own page, including structural copies.
     input.claims.forEach(function(c) {
-      if (c.state !== "suppressed") return
+      if (c.added || c.state !== "suppressed" && !c.original) return
+      var o = evidence.get(c.evidence && c.evidence[0])
+      if (!o || !o.page || c.source !== pageSources.get(o.page)) return
       var original = c.original || c
       var classLink = original.predicate === "subClassOf"
-      var left = classLink ? facts.classKey(original.subject) : facts.nameKey(original.subject)
-      var right = classLink || original.predicate === "type" ? facts.classKey(original.object) : facts.nameKey(original.object)
-      blocked.add(JSON.stringify([left, original.predicate, right]))
+      var subject = o.subjectLabel || original.subject
+      var object = o.objectLabel || original.object
+      var left = classLink ? facts.classKey(subject) : facts.nameKey(subject)
+      var right = classLink || original.predicate === "type" ? facts.classKey(object) : facts.nameKey(object)
+      blocked.add(JSON.stringify([o.page, left, original.predicate, right]))
+      // The heading reader also sees subtype declarations as definitions. Suppress only their passages.
+      if (classLink || original.predicate === "type") {
+        var key = JSON.stringify([o.page, facts.nameKey(subject)])
+        if (!blockedDefinitions.has(key)) blockedDefinitions.set(key, [])
+        c.evidence.forEach(function(id) {
+          var row = evidence.get(id)
+          if (row && row.page === o.page && row.passage) blockedDefinitions.get(key).push(row.passage)
+        })
+      }
     })
 
-    var evidence = new Map(input.evidence.map(o => [o.id, o]))
+    // Independent declarations, including a manual replacement, retain their own provenance.
+    function retired(ref, left, predicate, right) {
+      return blocked.size && ref && ref.page && blocked.has(JSON.stringify([ref.page, left, predicate, right]))
+    }
 
     // Keep Discovery origins distinct while exposing the page behind a wiki statement.
     function claimRef(c) {
       var o = evidence.get(c.evidence && c.evidence[0]) || {}
       var ref = { claim: c.id, state: c.state }
-      if (c.runId) {
-        ref.run = c.runId
-        ref.source = c.domain + "/" + c.source
-        ref.origin = "discovery"
-      } else if (c.state === "manual") {
+      if (c.state === "manual") {
         ref.source = "manual"
         ref.origin = "manual"
+        return ref
+      } else if (c.runId) {
+        ref.run = c.runId
+        ref.source = c.wikiPage && o.page ? o.page : c.domain + "/" + c.source
+        ref.origin = "discovery"
+        if (c.wikiPage) ref.page = o.page
       } else {
         ref.page = o.page
         ref.source = o.page || c.source
         ref.origin = "wiki"
       }
+      // Reacquiring a page through several runs adds provenance, not witnesses.
+      if (c.discovery) ref.runs = Array.from(new Set(c.discovery.map(origin => origin.runId))).sort()
       if (o.passage) {
         ref.start = o.passage.charStart
         ref.end = o.passage.charEnd
@@ -269,12 +309,16 @@ var MiniAOntologyModel = (function() {
       page.facts.items.forEach(function(row) {
         counts.facts++
         var ref = refOf(row)
+        if (row.s === "definition" && blockedDefinitions.size) {
+          var passages = blockedDefinitions.get(JSON.stringify([page.path, facts.nameKey(row.n)]))
+          if (passages && passages.some(p => p.charStart < row.b && row.a < p.charEnd)) return
+        }
         if (!row.c) {
           untyped.push({ row: row, ref: ref, project: project, doc: doc })
           return
         }
         var cls = facts.classKey(row.c)
-        if (blocked.has(JSON.stringify([facts.nameKey(row.n), "type", cls]))) return
+        if (retired(ref, facts.nameKey(row.n), "type", cls)) return
         // Records and declarations without a named owner belong to their document.
         var owned = row.o === ""
         var status = row.q ? "candidate" : "structural"
@@ -300,17 +344,6 @@ var MiniAOntologyModel = (function() {
       ;(row.al || []).forEach(name => item.labels.add(name))
     }
 
-    // An untyped entry can describe one known thing. It never creates or guesses one.
-    untyped.forEach(function(entry) {
-      var bucket = mentionable(entry.row.n)
-      if (bucket.length !== 1) {
-        counts.untyped++
-        return
-      }
-      cite(bucket[0], entry.ref)
-      enrich(bucket[0], entry.row, entry.ref)
-    })
-
     // Prefer documentation entries. A declared record qualifies only through a distinctive name.
     function mentionable(name) {
       var bucket = buckets.get(facts.nameKey(name)) || []
@@ -322,6 +355,8 @@ var MiniAOntologyModel = (function() {
     function resolve(name, doc) {
       var key = facts.nameKey(name)
       var bucket = buckets.get(key) || []
+      var binding = doc && bindingFor(pageSources.get(doc.path), name)
+      if (binding) return bucket.find(i => i.binding === binding)
       if (bucket.length === 1) return bucket[0]
       if (doc && bucket.length) {
         var local = bucket.filter(i => i.document === doc)
@@ -360,32 +395,52 @@ var MiniAOntologyModel = (function() {
       if (found) return documents.get(sources.get(found) || sources.get(found + ".js"))
     }
 
-    // Declared statements keep explicit endpoints even when no class was declared for them.
+    // Cross-source relations bind the object in its destination namespace.
+    function endpointScope(c, side) {
+      if (side && c.targetSource) {
+        var domain = c.targetDomain || c.domain
+        if (domain === "wiki" && c.targetSource.startsWith("page:")) return c.targetSource
+        return domain + "/" + c.targetSource
+      }
+      return c.runId && !c.wikiPage ? c.domain + "/" + c.source : c.source
+    }
+
+    // Reuse the same source-local endpoint even when several names share a normalized key.
+    var resolved = new Map()
     function endpoint(c, label, side, status, ref) {
       var key = facts.nameKey(label)
       var bucket = buckets.get(key) || []
-      var scope = side && c.targetSource ? c.targetDomain + "/" + c.targetSource : c.runId ? c.domain + "/" + c.source : __
-      // Bind an equal name from a Discovery source only with a shared class or a distinctive spelling.
-      var known = declared.get(JSON.stringify([scope || "wiki", key])) || new Set()
-      var matches = bucket.filter(function(i) {
-        if (i.owner || locked.has(key) && i.scope !== ref.source) return false
-        if (i.sources.has(scope || ref.source)) return true
-        if (known.size) return Array.from(known).some(k => Array.from(i.classes.keys()).some(j => alike(j, k)))
-        return !scope || distinctive(label)
+      var scope = endpointScope(c, side)
+      var local = JSON.stringify([scope, label])
+      var binding = bindingFor(scope, label)
+      var existing = resolved.get(local)
+      var known = declared.get(local)
+      var matches = existing ? [existing] : bucket.filter(function(i) {
+        if (i.owner) return false
+        if (binding) return binding === i.binding
+        if (i.name !== label) return false
+        // An external declaration needs an explicit matching type to join an agreed page identity.
+        if (i.binding) return merged.has(i.binding) && c.runId && !c.wikiPage && known &&
+          Array.from(known).some(cls => i.classes.has(cls))
+        if (ref.page && pageSources.get(ref.page) === scope && i.sources.has(ref.page)) return true
+        if (known) return Array.from(known).some(k => Array.from(i.classes.keys()).some(j => alike(j, k)))
+        return distinctive(label)
       })
       if (matches.length === 1) {
         cite(matches[0], ref)
         matches[0].status = stronger(matches[0].status, status)
+        resolved.set(local, matches[0])
         return matches[0]
       }
-      var item = { key: key, name: label, scope: ref.source, project: scope || "", member: false, classes: new Map(), labels: new Set(),
+      var item = { key: key, name: label, binding: binding, project: scope, member: false, classes: new Map(), labels: new Set(),
         definitions: [], props: new Map(), status: status, sources: new Set(), origins: new Set(), refs: [], count: 0 }
-      item.id = "urn:mini-a:wiki:instance:" + slug(label) + "-" + sha1(JSON.stringify([key, scope || "wiki", bucket.length])).slice(0, 10)
+      item.id = "urn:mini-a:wiki:instance:" + slug(label) + "-" + sha1(JSON.stringify([key, binding || scope, label])).slice(0, 10)
       cite(item, ref)
-      if (scope) item.sources.add(scope)
+      if (side && c.targetSource) item.sources.add(scope)
       if (!buckets.has(key)) buckets.set(key, bucket)
       bucket.push(item)
       individuals.push(item)
+      resolved.set(local, item)
       return item
     }
 
@@ -394,11 +449,16 @@ var MiniAOntologyModel = (function() {
     var accepted = input.claims.filter(c => ["documented", "manual"].includes(c.state))
     accepted.forEach(function(c) {
       if (c.predicate !== "type") return
-      var key = JSON.stringify([c.runId ? c.domain + "/" + c.source : "wiki", facts.nameKey(c.subject)])
+      var key = JSON.stringify([endpointScope(c, 0), c.subjectLabel || c.subject])
       if (!declared.has(key)) declared.set(key, new Set())
       declared.get(key).add(facts.classKey(c.object))
     })
-    accepted.sort((a, b) => Number(b.predicate === "type") - Number(a.predicate === "type") || (a.id < b.id ? -1 : 1))
+    // Resolve local types before consulting independent, typed Discovery sources.
+    function order(c) {
+      return (c.predicate === "type" ? 0 : 2) + (c.runId && !c.wikiPage ? 1 : 0)
+    }
+
+    accepted.sort((a, b) => order(a) - order(b) || (a.id < b.id ? -1 : 1))
     accepted.forEach(function(c) {
       var ref = claimRef(c)
       if (["subClassOf", "notMapsTo"].includes(c.predicate)) {
@@ -426,27 +486,57 @@ var MiniAOntologyModel = (function() {
       else relate(subject, c.predicate, endpoint(c, c.objectLabel || c.object, 1, c.state, ref), c.state, ref)
     })
 
+    // Wait for explicit declarations before attaching definitions with no recognized class.
+    untyped.forEach(function(entry) {
+      var name = entry.row.n
+      var local = resolved.get(JSON.stringify([pageSources.get(entry.ref.page), name]))
+      var bucket = local ? [local] : mentionable(name).filter(i => !i.binding && i.project === entry.project)
+      if (bucket.length !== 1) {
+        counts.untyped++
+        return
+      }
+      cite(bucket[0], entry.ref)
+      enrich(bucket[0], entry.row, entry.ref)
+    })
+
+    // A tentative claim can reuse its own endpoint even if other sources use the same label.
+    function tentative(c, label, side, doc) {
+      var local = JSON.stringify([endpointScope(c, side), label])
+      return resolved.get(local) || resolve(label, doc)
+    }
+
     // Tentative statements enter only when both ends are already known. Fragments stay out.
     input.claims.forEach(function(c) {
       if (c.state === "disputed") {
         issues.push({ kind: "disputed", detail: c.subject + " " + c.predicate + " " + c.object, reason: c.reason, refs: [claimRef(c)] })
       }
       if (c.state !== "candidate") return
-      var subject = resolve(c.subjectLabel || c.subject)
-      var object = c.predicate === "type" ? classes.get(facts.classKey(c.objectLabel || c.object)) : resolve(c.objectLabel || c.object)
+      var ref = claimRef(c)
+      var doc = documents.get(ref.page)
+      var subject = tentative(c, c.subjectLabel || c.subject, 0, doc)
+      var object = c.predicate === "type" ? classes.get(facts.classKey(c.objectLabel || c.object)) : tentative(c, c.objectLabel || c.object, 1, doc)
       if (!subject || !object || literals[c.predicate] || c.predicate.startsWith("has")) {
         counts.unanchored++
+        omitCandidate(literals[c.predicate] || c.predicate.startsWith("has") ? "propertyFragment" : "unresolvedEndpoint")
         return
       }
-      var ref = claimRef(c)
       if (c.predicate === "type") {
-        if (subject.classes && !blocked.has(JSON.stringify([subject.key, "type", object.key]))) {
+        if (subject.classes && !retired(ref, subject.key, "type", object.key)) {
           if (!subject.classes.has(object.key)) typeOf(subject, object.key, "candidate", ref)
-        }
+          else omitCandidate("alreadyRepresented")
+        } else omitCandidate(subject.classes ? "retired" : "invalidEndpointKind")
       } else if (c.predicate === "subClassOf") {
-        if (subject.members && object.members) subclass(subject, object, "candidate", ref, "prose")
-      } else relate(subject, c.predicate, object, "candidate", ref)
+        if (!subject.members || !object.members) omitCandidate("invalidEndpointKind")
+        else if (!subclass(subject, object, "candidate", ref, "prose")) omitCandidate("excludedHierarchy")
+      } else if (subject === object) omitCandidate("sameEndpoint")
+      else if (retired(ref, subject.key, c.predicate, object.key)) omitCandidate("retired")
+      else relate(subject, c.predicate, object, "candidate", ref)
     })
+
+    // Keep diagnostic totals separate from the graph and its evidence.
+    function omitCandidate(reason) {
+      counts.candidateOmissions[reason] = (counts.candidateOmissions[reason] || 0) + 1
+    }
 
     // Connect pages through resolved links and unambiguous mentions of known things.
     pages.forEach(function(page) {
@@ -733,24 +823,30 @@ var MiniAOntologyModel = (function() {
         a.label.toLowerCase() < b.label.toLowerCase() ? -1 : a.label.toLowerCase() > b.label.toLowerCase() ? 1 : a.id < b.id ? -1 : 1))
       ;["relations", "taxonomy", "axioms", "issues"].forEach(k => out[k].sort((a, b) => a.id < b.id ? -1 : 1))
       out.properties.sort((a, b) => a.name < b.name ? -1 : 1)
-      out.quality = quality(out, counts)
+      out.quality = quality(out, counts, input.claims, input.groups || [])
       return out
     }
   }
 
   // Report measurable coverage. Document records are listed apart so they cannot inflate the figures.
-  function quality(model, counts) {
+  function quality(model, counts, claims, groups) {
     var classes = model.classes.filter(c => !c.document)
     var instances = model.instances
     var semantic = model.relations.filter(r => !navigation.has(r.predicate))
+    var documentClaims = claims.filter(c => navigation.has(c.predicate))
+    var domainClaims = claims.filter(c => !navigation.has(c.predicate))
+    var directQuestions = new Set(["mapsTo", "requires", "nextStep", "onFailure", "outcome", "type", "references", "tool", "argument"])
 
     function share(n, total) {
       return total ? Math.round(n / total * 1000) / 1000 : 0
     }
 
-    function statuses(rows) {
+    function statuses(rows, field) {
       var out = {}
-      rows.forEach(r => out[r.status] = (out[r.status] || 0) + 1)
+      rows.forEach(function(row) {
+        var state = row[field || "status"]
+        out[state] = (out[state] || 0) + 1
+      })
       return out
     }
 
@@ -780,6 +876,7 @@ var MiniAOntologyModel = (function() {
     var nodes = classes.length + instances.length
     var covered = new Set()
     classes.concat(instances).forEach(n => n.sources.forEach(s => covered.add(s)))
+    var contributing = model.documents.filter(d => covered.has(d.path)).length
     return {
       classes: classes.length, classStatus: statuses(classes), instances: instances.length, instanceStatus: statuses(instances),
       relations: semantic.length, relationStatus: statuses(semantic),
@@ -793,8 +890,14 @@ var MiniAOntologyModel = (function() {
       crossOrigin: classes.concat(instances).filter(n => n.origins.length > 1).length,
       definedInstances: share(instances.filter(i => i.definitions.length).length, instances.length),
       connected: share(largest, nodes),
-      contributingDocuments: model.documents.filter(d => covered.has(d.path)).length,
-      unanchoredCandidates: counts.unanchored, untypedEntries: counts.untyped
+      contributingDocuments: contributing, noncontributingDocuments: model.documents.length - contributing,
+      identities: { unresolved: groups.filter(g => g.decision === "auto" && !g.merged).length,
+        conflicting: groups.filter(g => g.conflicting).length },
+      unanchoredCandidates: counts.unanchored, untypedEntries: counts.untyped,
+      statements: { domain: statuses(domainClaims, "state"), document: statuses(documentClaims, "state"),
+        reviewedCorrections: claims.filter(c => c.state === "manual" && c.original).length,
+        documentedQuestionPredicates: claims.filter(c => c.state === "documented" && directQuestions.has(c.predicate)).length },
+      candidateOmissions: counts.candidateOmissions
     }
   }
 
@@ -826,16 +929,38 @@ var MiniAOntologyModel = (function() {
     var docs = new Map()
     model.documents.forEach(d => docs.set(d.path, d.id))
 
+    // A native Discovery observation can have both a page and a run.
     function provenance(item) {
-      return Array.from(new Set(item.refs.map(r => r.page && docs.has(r.page) ? iri(docs.get(r.page)) :
-        r.run ? iri("urn:mini-a:discovery:run:" + encodeURIComponent(r.run)) : __).filter(Boolean))).map(s => ["prov:wasDerivedFrom", s])
+      var sources = new Set()
+      item.refs.forEach(function(ref) {
+        if (ref.page && docs.has(ref.page)) sources.add(iri(docs.get(ref.page)))
+        var runs = ref.runs || (ref.run ? [ref.run] : [])
+        runs.forEach(run => sources.add(iri("urn:mini-a:discovery:run:" + encodeURIComponent(run))))
+      })
+      return Array.from(sources).map(source => ["prov:wasDerivedFrom", source])
+    }
+
+    // Reify each link with its own status and evidence. Candidate relations remain unasserted.
+    function statement(item, predicate, asserted) {
+      var subject = iri(item.subject.id)
+      var object = iri(item.object.id)
+      if (asserted) block(subject, [[predicate, object]])
+      var rows = [["a", "rdf:Statement"], ["rdf:subject", subject], ["rdf:predicate", predicate],
+        ["rdf:object", object], ["mam:status", text(item.status)]]
+      if (!asserted) rows.push(["a", "mam:CandidateRelation"])
+      item.refs.forEach(function(ref) {
+        if (ref.claim) rows.push(["mam:claim", text(ref.claim)])
+      })
+      block(iri("urn:mini-a:wiki:statement:" + item.id), rows.concat(provenance(item)))
     }
 
     var identifiers = new Map(model.classes.map(c => [c.key, c.id]))
     model.classes.forEach(c => block(iri(c.id), [["a", "owl:Class"], ["rdfs:label", text(c.label)], ["mam:status", text(c.status)]]
       .concat(c.alternatives.map(l => ["skos:altLabel", text(l)]), provenance(c))))
     // Only declared hierarchy carries logical meaning. Derived parents are thesaurus links.
-    model.taxonomy.forEach(t => block(iri(t.subject.id), [[t.status === "derived" || t.status === "candidate" ? "skos:broader" : "rdfs:subClassOf", iri(t.object.id)]]))
+    model.taxonomy.forEach(function(t) {
+      statement(t, t.status === "derived" || t.status === "candidate" ? "skos:broader" : "rdfs:subClassOf", true)
+    })
     model.properties.forEach(p => block(vocabulary(p.name), [["a", p.kind === "object" ? "owl:ObjectProperty" : "owl:DatatypeProperty"], ["rdfs:label", text(p.name)]]))
     model.documents.forEach(function(d) {
       var rows = [["a", iri(identifiers.get(facts.classKey(d.category)))], ["dcterms:title", text(d.label)], ["dcterms:identifier", text(d.path)]]
@@ -853,9 +978,7 @@ var MiniAOntologyModel = (function() {
       block(iri(i.id), rows.concat(provenance(i)))
     })
     model.relations.forEach(function(r) {
-      if (r.predicate === "correspondsTo") block(iri(r.subject.id), [["skos:closeMatch", iri(r.object.id)]])
-      else if (r.status !== "candidate") block(iri(r.subject.id), [[vocabulary(r.predicate), iri(r.object.id)]])
-      else block("[]", [["a", "mam:CandidateRelation"], ["rdf:subject", iri(r.subject.id)], ["rdf:predicate", vocabulary(r.predicate)], ["rdf:object", iri(r.object.id)]])
+      statement(r, r.predicate === "correspondsTo" ? "skos:closeMatch" : vocabulary(r.predicate), r.status !== "candidate")
     })
     model.axioms.forEach(function(a) {
       if (a.kind === "oneOf") return

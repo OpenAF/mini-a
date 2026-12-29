@@ -39,6 +39,12 @@ def mcp(folder, root):
                 result = rpc("tools/call", {"name": answer[0], "arguments": {
                     "question": "What does Bill require?", "reasoning": "documented"}}, modern=False)
                 assert "documented-alias" in str(result) and "Deposit" in str(result), result
+                result = rpc("tools/call", {"name": answer[0], "arguments": {
+                    "question": "Where is the alias documented?", "ontologyLookup": {
+                        "name": "Bill", "property": "alias", "page": "wiki-src/billing.md"}}}, modern=False)
+                packet = json.loads(result["content"][0]["text"])
+                assert packet["ontologyLookup"]["status"] == "excerpts", packet
+                assert "Bill is an alias of INV12" in packet["ontologyLookup"]["citations"][0]["excerpt"], packet
     print("Trusted, disabled and restricted STDIO passed", flush=True)
     for access in ["ro", "rw"]:
         flags = ["wikiretrievalv2=true", "wikiontology=true", "wikiaccess=" + access]

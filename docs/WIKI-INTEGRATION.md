@@ -97,6 +97,14 @@ per-reader ACL inside Markdown. An applicability filter omits external runs.
   access to the same public Discovery profile and store. For Studio-managed
   profiles, set `MINIA_DISCOVERY_DIR` on MCP to the same directory Studio uses.
   Linked runs are checked and merged on read, with their original citations.
+  If neither a selection nor configured runs exist, the consolidated model,
+  export and Dream review can include up to eight completed runs. Paused and
+  cancelled runs do not take a slot. The ordinary query and answer paths use
+  the configured selection and active imports.
+  Query, answer, model and export responses report the effective scope in
+  `ontologySources`. It includes whether pages were selected, runs read for
+  this response, unavailable runs and imports with available evidence.
+  Federated query and answer responses report that scope by wiki.
   **Update from pages** continues to maintain `ontology.json` independently.
 * In the console use `/wiki answer Is Bill a Document?` or `/wiki ontology INV12`.
   WikiMan exposes Inspect and Ontology operations. Existing agent sessions with
@@ -154,6 +162,60 @@ Explicit Lucene expressions retain
 the previous selection path. No model or application calls
 occur during the answer operation. The reader targets two seconds, five
 citations and a 16,000-byte response. Time checks are cooperative.
+
+### Retrieve passages by ontology name
+
+Pass `ontologyLookup` to `wiki.answer`, the Studio ontology answer API or the
+trusted wiki MCP `answer` tool. Enable both `wikiontology` and
+`wikiunifiedretrieval` and reconcile the wiki first. The ordinary answer and
+its citations are returned as usual. The lookup adds original source excerpts
+under `ontologyLookup.citations`, with page, revision, line and character range.
+Table rows include separate citations for column headers and requested owner
+headings. Each range can be opened in its original page.
+
+```json
+{
+  "question": "When does the client retry?",
+  "ontologyLookup": {
+    "name": "net.retry",
+    "kind": "parameter",
+    "owner": "client.call",
+    "property": "default",
+    "page": "Reference.md"
+  }
+}
+```
+
+Only `name` is required. It supports multiword commands and dotted names, with
+case-insensitive matching.
+`property` defaults to `definition` and also accepts `default`, `owner` or
+`alias`. Use `kind`, `owner` or `page` to distinguish equal names and conflicting
+defaults. For a mounts-only catalog with several enabled wikis, set `wiki` to
+one mount. The lookup can report `scope_required` on large wikis. Supply an
+exact page path to narrow its work. `stale` calls for reindexing and reconciliation.
+`ambiguous`, `not_found`, `unavailable` and `limit` preserve the baseline answer.
+
+The route reads the local projection and rechecks the passages against source
+Markdown. It sends no model requests and contributes no typed claims.
+
+In Studio, choose **Ask** on Pages and open **Find passages by ontology name**.
+The results show original excerpts separately from the answer and its citations.
+
+An agent receives an uncertainty summary when the initial typed question has no
+cited resolution. If the session exposes the wiki utility, it can use
+`operation: "answer"` with `query`, an explicit `wiki` selector and optional
+`ontologyLookup`. The follow-up uses the same read permissions and feature
+switches as a regular wiki answer.
+
+In **Ontology → Consolidated model → Statement quality**, Studio separates
+domain statements from document references, reports reviewed corrections and
+counts documented statements whose predicates have supported question forms.
+Studio also reports identities awaiting resolution, conflicting identities,
+pages without domain classes or instances, extraction gaps, effective
+Discovery sources and reasons candidate statements were omitted.
+The model summary checks up to 32 direct questions derived from the current
+snapshot and counts how many have a cited proof. This diagnostic uses no
+provider or stored question history. It measures the current model scope.
 
 ### Use mounted wikis
 
@@ -640,6 +702,28 @@ The [advisor evaluation](WIKI-ADVISOR-EVALUATION.md) compares automatic
 extraction and manual suppression with pending and reviewed LLM suggestions.
 It includes offline regression checks and an opt-in local model benchmark.
 
+### Verify the wiki-wide ontology
+
+The [held-out passage benchmark](WIKI-ONTOLOGY-RETRIEVAL-BENCHMARK.md)
+compares lexical, graph-assisted, unified and ontology-assisted retrieval.
+
+Run these checks from the checkout root with the default lexical settings.
+They use disposable wikis. The final test needs Python's RDFLib and a local
+loopback listener for its Discovery fixture.
+
+```sh
+python3 -B tests/wikiEntityResolution.py
+python3 -B tests/wikiOntologyAgent.py
+python3 -B tests/wikiOntologyNative.py
+oaf -f tests/wikiOntologyVisibility.js
+oaf -f tests/wikiOntologyCoverage.js
+oaf -f tests/wikiOntologyStorage.js
+oaf -f tests/wikiOntologyPassages.js
+oaf -f tests/wikiOntologyModel.js
+oaf -f tests/wikiOntologyDream.js
+python3 -B tests/wikiOntologyModelRuns.py
+```
+
 ## What becomes evidence
 
 The local extractor recognizes complete identifier statements using the existing
@@ -649,7 +733,10 @@ and `Check on failure Retry`. Identifiers are case-sensitive. The grammar uses
 literal `is a` for membership. Prose outside that grammar stays searchable.
 Headers, fenced examples, indented code, generated Discovery snapshots and
 administrative index, log and AGENTS pages do not supply declarations. Pages
-with hidden HTML or code containers are conservatively skipped.
+with hidden HTML or code containers are conservatively skipped. The same
+visibility check applies to structural facts, current-wiki Discovery, advising
+and answer excerpts. Existing page and structural caches need a refresh after
+the extractor upgrade. Refresh any older Discovery run that cites a hidden page.
 
 ### Matching entities across pages
 
@@ -659,8 +746,14 @@ different pages share one Postgres node. Automatic matching requires one
 explicit type shared by every page that uses the name as a subject. Pages
 that only refer to the entity can join that definition. Missing sources,
 disputes, opposite mappings and conflicting types prevent automatic matching.
-Classes, aliases, independent manual entries and linked Discovery runs keep
-their own identities. The graph retains every claim and citation. A merged
+Classes, aliases, independent manual entries and external Discovery sources keep
+their own identities. A native Discovery observation backed by a verified passage
+in the current wiki uses that page's identity even when only the run is selected.
+Reacquiring a statement from the same revision and span preserves one citation.
+Inspect `claim.discovery` in the wiki-wide detail response for the run, source,
+original claim and evidence IDs. Run history and import records retain those IDs.
+A page rejection or correction follows that assertion through linked and imported
+copies. Equal statements on other pages can be reviewed independently. A merged
 endpoint carries its original `localId` and `source` alongside the shared `id`.
 
 Select an entity in **Ontology → Wiki-wide → Evidence** to see matching pages.
@@ -681,9 +774,10 @@ Choose `merge`, `separate` or `auto`.
 (decision: separate, id: GROUP, snapshot: SNAPSHOT, author: Editor, note: "Different services")
 ```
 
-Identical direct statements about an automatically matched subject can
-corroborate an answer across pages. Manual merging alone cannot establish
-a proof. Aliases, directed mappings, source-specific evidence, cycles
+Identical direct statements can corroborate an answer across pages when the
+subject and any entity target match automatically. A shared spelling or a
+manual merge cannot establish a proof. Aliases, directed mappings,
+source-specific evidence, cycles
 and counterevidence use Discovery rules. The reader checks the declaration
 against its current passage before using it. It does not infer a production
 table read from a shared label or an executed workflow from documentation.
@@ -760,8 +854,8 @@ reviewed Discovery workflow.
 
 ## Disable or recover
 
-For an existing, readable local projection, [Studio → Wiki-wide Ontology](WIKI-STUDIO.md#ontology)
-offers **Restart ontology** and **Delete ontology**. Both permanently discard
+For an existing, readable local projection, open [Studio → Wiki-wide Ontology](WIKI-STUDIO.md#ontology)
+and expand **Restart or delete**. Both **Restart ontology** and **Delete ontology** permanently discard
 investigation decisions. Restart extracts from current indexed pages in the
 usual bounded pass. Delete leaves the projection absent until a later update.
 WikiOps callers must pass the `local.revision` returned by `ontology.status`

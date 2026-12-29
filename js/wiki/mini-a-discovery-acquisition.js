@@ -159,6 +159,90 @@ var MiniADiscoveryAcquisition = (function() {
     return rows
   }
 
+  // Check HTML outside closed Markdown examples. Keep the original body for all citations.
+  function outsideExamples(raw) {
+    if (!raw.includes("<") || raw.length > 2097152) return raw
+
+    // CLI tables often use a literal angle-bracket placeholder inside a short code span.
+    // Require one unambiguous pair on the line and leave surrounding HTML untouched.
+    raw = raw.replace(/^([^`\r\n]*)`([^`<>\r\n]{0,80})<code>`(?=[^`\r\n]*\r?$)/gim, "$1`$2value`")
+    if (!raw.includes("```") && !raw.includes("~~~")) return raw
+    var marker
+    var start
+    var offset = 0
+    var chunks = []
+    var lines = raw.split("\n")
+    var header = lines[0].trim() === "---"
+    for (var i = 0; i < lines.length; i++) {
+      if (header) {
+        if (i && lines[i].trim() === "---") header = false
+        continue
+      }
+      var line = lines[i].replace(/\r$/, "")
+      var match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+      if (marker) {
+        if (match && match[1].startsWith(marker) && !match[2].trim()) {
+          chunks.push(lines.slice(offset, start).join("\n"))
+          offset = i + 1
+          marker = __
+        }
+      } else if (match) {
+        if (match[1][0] === "`" && match[2].includes("`")) return raw
+        start = i
+        marker = match[1]
+      } else if (line.includes("<!--")) {
+        // Avoid interpreting fence-like lines in comments as Markdown delimiters.
+        return raw
+      }
+    }
+    return chunks.concat(lines.slice(offset)).join("\n")
+  }
+
+  // An attribute can span lines or follow a long value containing a quoted ">".
+  // Scan each tag once, without imposing an attribute-length cutoff.
+  function hiddenAttribute(text) {
+    var attribute = /\b(?:hidden|style|aria-hidden)\b/i
+    if (!attribute.test(text)) return false
+    var tag = /<[a-z][\w:.-]*(?=[\s/>])/ig
+    while (tag.exec(text)) {
+      var first = tag.lastIndex
+      var quote
+      for (var i = first; i < text.length; i++) {
+        var ch = text[i]
+        if (quote) {
+          if (ch === quote) quote = __
+        } else if (ch === '"' || ch === "'") quote = ch
+        else if (ch === ">" || ch === "<") break
+      }
+      if (attribute.test(text.slice(first, i))) return true
+      tag.lastIndex = i
+    }
+    return false
+  }
+
+  // Apply the same conservative visibility decision to every wiki projection.
+  // Isolated comments and inline code can still have safe prose on either side.
+  function visibility(raw) {
+    if (!raw.includes("<")) return { hidden: false, skipped: false }
+    var visible = outsideExamples(raw)
+    var structure = visible.replace(/<code>[^<>\r\n]{0,512}<\/code>/gi, "")
+    var hidden = /<(?:pre|script|code|details|style|template|textarea)\b/i.test(structure) || hiddenAttribute(visible)
+    if (hidden) return { hidden: true, skipped: true }
+    if (!/<!--|<code\b/i.test(visible)) return { hidden: false, skipped: false }
+
+    // Excerpts can keep the surrounding prose without revealing comments or code.
+    var blocked = new Set()
+    var state = {}
+    var comment = false
+    raw.split("\n").forEach(function(line, i) {
+      if (!comment && !visibleLine(state, line, i + 1)) return
+      if (comment || /<!--|<code\b/i.test(line)) blocked.add(i + 1)
+      if (line.includes("<!--")) comment = true
+      if (line.lastIndexOf("-->") > line.lastIndexOf("<!--")) comment = false
+    })
+    return { hidden: false, skipped: true, blocked: blocked }
+  }
+
   // Share the exclusion grammar between ordinary review and resumed staged scans.
   function visibleLine(state, value, number) {
     if (number === 1 && value.trim() === "---") state.header = true
@@ -178,14 +262,15 @@ var MiniADiscoveryAcquisition = (function() {
     return !marker && !/^(?: {4}|\t)/.test(value)
   }
 
-  // Never offer frontmatter, fenced examples or indented code as documented facts.
+  // Never offer hidden markup, frontmatter or examples as documented facts.
   function reviewLines(data, eligible) {
     var text = String(java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)))
+    var view = visibility(text)
     var lines = text.split(/\r?\n/)
     var state = { firstLine: 1 }
     var choices = []
     lines.forEach(function(value, i) {
-      if (!visibleLine(state, value, i + 1)) return
+      if (!visibleLine(state, value, i + 1) || view.hidden || view.blocked?.has(i + 1)) return
       if (eligible) eligible.add(i + 1)
       var claim = statement(value)
       if (claim) choices.push({ line: i + 1, claim: claim })
@@ -319,6 +404,7 @@ var MiniADiscoveryAcquisition = (function() {
   }
 
   return {
+    visibility: visibility,
     validate: validate, bytes: bytes, reviewLines: reviewLines, rfcRows: rfcRows, visibleLine: visibleLine, statement: statement, read: read, focus: focus, order: order, stalled: stalled,
     validateImport: validateImport, bindImport: bindImport, receiptPath: receiptPath, importPath: importPath
   }

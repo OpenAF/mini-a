@@ -1699,7 +1699,7 @@ MiniUtilsTool.prototype.skills = function(params) {
  * <key>MiniUtilsTool.wiki(params) : Object|String</key>
  * Interact with the wiki knowledge base configured in the agent.
  * The `params` object supports:
- * - `operation` (string): search, open, navigate, read, grep, related, plus legacy wiki operations.
+ * - `operation` (string): search, answer, open, navigate, read, grep, related, plus legacy wiki operations.
  * - `path` (string): Page path for read/write operations.
  * - `to` (string): Target page path for operation=move.
  * - `query` (string): Search query for operation=search.
@@ -1724,6 +1724,14 @@ MiniUtilsTool.prototype.wiki = function(params) {
 
     if (op === "context") {
       return wm.context({ wiki: params.wiki, path: params.path })
+    }
+
+    // Keep follow-up answers within the configured wiki and its existing grants.
+    if (op === "answer") {
+      if (!isString(params.query) || !params.query.trim()) return { ok: false, error: "invalid_question" }
+      if (!isFunction(wm.answer)) return { ok: false, error: "disabled" }
+      return wm.answer(params.query.trim(), { wiki: params.wiki, reasoning: params.reasoning,
+        ontologyLookup: params.ontologyLookup, applicability: params.applicability })
     }
 
     if (op === "mounts") {
@@ -1962,7 +1970,7 @@ MiniUtilsTool.prototype.wiki = function(params) {
       return wm.reindex()
     }
 
-    return "[ERROR] Unknown wiki operation: " + op + ". Use search, open, navigate, read, grep, related, context, list, tree, browse, backlinks, write, move, delete, lint, init, mounts, attach, detach, reindex."
+    return "[ERROR] Unknown wiki operation: " + op + ". Use search, answer, open, navigate, read, grep, related, context, list, tree, browse, backlinks, write, move, delete, lint, init, mounts, attach, detach, reindex."
   } catch (e) {
     return "[ERROR] " + __miniAErrMsg(e)
   }
@@ -5102,19 +5110,25 @@ MiniUtilsTool._metadataByFn = (function() {
     },
     wiki: {
       name       : "wiki",
-      description: "Interact with the wiki knowledge base. Start with operation='search'; an omitted wiki selector searches all mounted wikis. Partial coverage cannot establish absence. Use context only for navigation. Use 'search' to find pages (returns path+title+description by default; add contextLines>0 for snippets), 'read' to get a page (use section= to read one heading only), 'list' with withMeta=true for metadata, 'tree'/'browse' for structure including mounts, 'mounts'/'attach'/'detach' for federated read-only wikis (@name/path.md), 'write'/'move'/'delete' to update (requires wikiaccess=rw), 'lint' to validate health, 'init' for section index creation.",
+      description: "Interact with the wiki knowledge base. Start with operation='search'; an omitted wiki selector searches all mounted wikis. Partial coverage cannot establish absence. With unified retrieval, use operation='answer' with query and one wiki for a scoped cited answer. For an exact name, ontologyLookup retrieves original excerpts. Use context only for navigation. Use 'search' to find pages (returns path+title+description by default; add contextLines>0 for snippets), 'read' to get a page (use section= to read one heading only), 'list' with withMeta=true for metadata, 'tree'/'browse' for structure including mounts, 'mounts'/'attach'/'detach' for federated read-only wikis (@name/path.md), 'write'/'move'/'delete' to update (requires wikiaccess=rw), 'lint' to validate health, 'init' for section index creation.",
       inputSchema: {
         type      : "object",
         properties: {
           operation: {
             type       : "string",
             description: "Operation to perform (see enum for canonical and alias values).",
-            enum       : ["context", "mounts", "open", "navigate", "grep", "related", "retrieve", "list", "tree", "browse", "read", "search", "backlinks", "write", "move", "delete", "lint", "init", "get", "view", "cat", "find", "refs", "references", "validate", "check", "save", "put", "create", "update", "mv", "rename", "remove", "rm"],
+            enum       : ["context", "mounts", "open", "navigate", "grep", "related", "retrieve", "list", "tree", "browse", "read", "search", "answer", "backlinks", "write", "move", "delete", "lint", "init", "get", "view", "cat", "find", "refs", "references", "validate", "check", "save", "put", "create", "update", "mv", "rename", "remove", "rm"],
             default    : "list"
           },
           path     : { type: "string", description: "Page path for read/write/delete/backlinks/move operations, path prefix for list/tree, or folder path for browse/init." },
           to       : { type: "string", description: "Target page path for operation=move." },
-          query    : { type: "string", description: "Search query for operation=search." },
+          query    : { type: "string", description: "Search query or question for operation=answer." },
+          reasoning: { type: "string", enum: ["off", "documented", "curated", "both"] },
+          ontologyLookup: { type: "object", description: "For answer, select one wiki and supply a known name to locate original excerpts.",
+            properties: { name: { type: "string", maxLength: 100 }, kind: { type: "string", maxLength: 100 },
+              owner: { type: "string", maxLength: 100 }, page: { type: "string", maxLength: 512 },
+              property: { type: "string", enum: ["definition", "default", "owner", "alias"] } },
+            required: ["name"], additionalProperties: false },
           wiki: {oneOf:[{type:"string"},{type:"array",items:{type:"string"}}],description:"Omitted or '*' searches all; primary or mount names select sources."},
           expandGraph: {type:"boolean",description:"Override configured bounded graph hints; false disables expansion."},
           maxGraphExpansion: {type:"integer",minimum:0,maximum:10},

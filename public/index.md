@@ -3453,24 +3453,20 @@
             return Math.min(maxScale, Math.max(minScale, value));
         }
 
-        function zoomAt(factor, centerX, centerY) {
-            ensureViewBox();
-            if (!viewBox) return;
-            const currentScale = baseViewBox.width / viewBox.width;
-            const nextScale = clampScale(currentScale * factor);
-            if (nextScale === currentScale) return;
+        // Inline zoom is always centered and only invoked by the menu.
+        function zoomBy(factor) {
+            ensureViewBox()
+            var currentScale = baseViewBox.width / viewBox.width
+            var nextScale = clampScale(currentScale * factor)
+            if (nextScale === currentScale) return
 
-            const rect = viewport.getBoundingClientRect();
-            const cxRatio = rect.width ? centerX / rect.width : 0.5;
-            const cyRatio = rect.height ? centerY / rect.height : 0.5;
-            const newWidth = baseViewBox.width / nextScale;
-            const newHeight = baseViewBox.height / nextScale;
-
-            viewBox.x = viewBox.x + (viewBox.width - newWidth) * cxRatio;
-            viewBox.y = viewBox.y + (viewBox.height - newHeight) * cyRatio;
-            viewBox.width = newWidth;
-            viewBox.height = newHeight;
-            applyViewBox();
+            var newWidth = baseViewBox.width / nextScale
+            var newHeight = baseViewBox.height / nextScale
+            viewBox.x += (viewBox.width - newWidth) / 2
+            viewBox.y += (viewBox.height - newHeight) / 2
+            viewBox.width = newWidth
+            viewBox.height = newHeight
+            applyViewBox()
         }
 
         function resetView() {
@@ -3496,35 +3492,24 @@
             controls.open = false;
             controls.querySelector('summary').focus();
 
-            const rect = viewport.getBoundingClientRect();
-            const cx = rect.width / 2;
-            const cy = rect.height / 2;
-            const action = btn.getAttribute('data-action');
+            const action = btn.getAttribute('data-action')
 
             if (action.startsWith('download-') || action.startsWith('copy-')) {
                 exportMermaidDiagram(svg, originalViewBoxAttr, originalPreserveAspectRatio, action, btn, exportStatus, diagramZoom(), svg.getBoundingClientRect().width * diagramZoom());
             } else if (action === 'fullscreen') {
                 openMermaidFullscreen(svg, originalViewBoxAttr, originalPreserveAspectRatio);
             } else if (action === 'zoom-in') {
-                zoomAt(1.2, cx, cy);
+                zoomBy(1.2)
             } else if (action === 'zoom-out') {
-                zoomAt(1 / 1.2, cx, cy);
+                zoomBy(1 / 1.2)
             } else if (action === 'reset') {
                 resetView();
             }
         });
 
-        viewport.addEventListener('wheel', (event) => {
-            event.preventDefault();
-            const rect = viewport.getBoundingClientRect();
-            const cx = event.clientX - rect.left;
-            const cy = event.clientY - rect.top;
-            const factor = event.deltaY < 0 ? 1.12 : (1 / 1.12);
-            zoomAt(factor, cx, cy);
-        }, { passive: false });
-
+        // Leave wheel and touch scrolling to the conversation until full screen.
         viewport.addEventListener('pointerdown', (event) => {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || event.pointerType === 'touch') return
             ensureViewBox();
             if (!viewBox) return;
             dragStart = {
@@ -4025,6 +4010,15 @@
         });
     }
 
+    // Keep scrolling on the page unless the map explicitly enables wheel zoom.
+    function createLeafletMap(id, config) {
+      var options = config.options || {}
+      return L.map(id, {
+        scrollWheelZoom: options.scrollWheelZoom === true,
+        dragging: options.dragging !== false
+      }).setView(config.center, config.zoom || 13)
+    }
+
     function renderLeafletMaps() {
         if (typeof L === 'undefined') return;
 
@@ -4072,10 +4066,7 @@
                     // Wait for container to be rendered before initializing map
                     requestAnimationFrame(() => {
                         requestAnimationFrame(() => {
-                            const zoom = config.zoom || 13;
-
-                            // Simple map initialization
-                            const map = L.map(mapId).setView(config.center, zoom);
+                            var map = createLeafletMap(mapId, config)
 
                             // Add tile layer - simple configuration
                             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -4115,16 +4106,6 @@
                                 });
                             }
 
-                            // Apply options if provided
-                            if (config.options) {
-                                if (config.options.scrollWheelZoom === false) {
-                                    map.scrollWheelZoom.disable();
-                                }
-                                if (config.options.dragging === false) {
-                                    map.dragging.disable();
-                                }
-                            }
-
                             // Store map instance for cleanup
                             mapContainer.__leafletInstance = map;
                             block.dataset.leafletRendered = 'true';
@@ -4162,9 +4143,7 @@
                     // Parse config
                     const mapConfig = JSON.parse(config);
 
-                    // Re-initialize the map - simple configuration
-                    const zoom = mapConfig.zoom || 13;
-                    const map = L.map(container.id).setView(mapConfig.center, zoom);
+                    var map = createLeafletMap(container.id, mapConfig)
 
                     // Add tile layer
                     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -4206,16 +4185,6 @@
                                 L.rectangle(layer.bounds, opts).addTo(map);
                             }
                         });
-                    }
-
-                    // Re-apply options
-                    if (mapConfig.options) {
-                        if (mapConfig.options.scrollWheelZoom === false) {
-                            map.scrollWheelZoom.disable();
-                        }
-                        if (mapConfig.options.dragging === false) {
-                            map.dragging.disable();
-                        }
                     }
 
                     container.__leafletInstance = map;

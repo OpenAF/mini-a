@@ -35,6 +35,32 @@ isolated.create(context)
 isolated.run(page, context)
 const svg = new Element('svg')
 svg.setAttribute('viewBox', '10 20 50 50')
+
+// Exercise the inline viewport before opening the separate full-screen viewer.
+var index = readFixture('public/index.md')
+isolated.run(index.slice(index.indexOf('    function addMermaidPanZoomLayer('),
+  index.indexOf('    function replaceResultsPreservingMermaid(')), context)
+var container = new Element('div')
+container.querySelector = () => svg
+context.addMermaidPanZoomLayer(container)
+var [viewport, menu] = container.children
+var inlineWheel = { deltaY: 100, clientX: 200, clientY: 400, preventDefault() { this.prevented = true } }
+viewport.emit('wheel', inlineWheel)
+assert.ok(!inlineWheel.prevented, 'Inline scrolling stays with the conversation')
+assert.equal(svg.attrs.viewBox, '10 20 50 50')
+viewport.emit('pointerdown', { pointerType: 'touch', button: 0, pointerId: 1, clientX: 200, clientY: 400 })
+viewport.emit('pointermove', { pointerType: 'touch', pointerId: 1, clientX: 200, clientY: 350 })
+assert.equal(svg.attrs.viewBox, '10 20 50 50', 'Swiping past a diagram does not pan it')
+
+// Keep deliberate inline menu zoom available.
+function inlineAction(name) {
+  menu.emit('click', { target: { closest: () => ({ getAttribute: () => name }) } })
+}
+inlineAction('zoom-in')
+assert.ok(Number(svg.attrs.viewBox.split(' ')[2]) < 50)
+inlineAction('reset')
+assert.equal(svg.attrs.viewBox, '10 20 50 50')
+
 context.openMermaidFullscreen(svg, '0 0 100 100', null)
 const dialog = body.children[0]
 const [stage, controls] = dialog.children

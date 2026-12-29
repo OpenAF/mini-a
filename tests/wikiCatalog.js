@@ -197,7 +197,8 @@
       return wm
     }
     try {
-      var sales = publishOntology(root, 'sales', '# Sales\n\nINV12 requires Payment\nSHARED requires Approval\nCLASH requires Alpha\n')
+      var sales = publishOntology(root, 'sales', '# Sales\n\nINV12 requires Payment\nSHARED requires Approval\nCLASH requires Alpha\n\n' +
+        '| Command | Description |\n|---|---|\n| `sales sync` | Copies records after approval. |\n')
       var stock = publishOntology(root, 'stock', '# Stock\n\nBOX7 requires Label\nSHARED requires Approval\nCLASH requires Beta\n')
       var before = io.readFileString(sales.root + '/.mini-a-wiki-state/ontology.json')
       var wm = open([sales, stock])
@@ -220,6 +221,17 @@
       ow.test.assert(clash.answer, 'unknown', 'no answer picked by mount order')
       var chosen = wm.answer('What does CLASH require?', { wiki: 'stock' })
       ow.test.assert(chosen.claims[0].object.value, 'Beta', 'an explicit wiki resolves the ambiguity')
+
+      // Scoped lookup never chooses a source by mount order.
+      var lookup = { name: 'sales sync', kind: 'command' }
+      var unscoped = wm.answer('Where is the command?', { ontologyLookup: lookup })
+      ow.test.assert(unscoped.error, 'wiki_required', 'ontology lookup requires one wiki')
+      var located = wm.answer('Where is the command?', { ontologyLookup: lookup, wiki: 'sales' }).ontologyLookup
+      ow.test.assert(located.status, 'excerpts', 'named mount supplies an ontology excerpt')
+      ow.test.assert(located.citations[0].page, '@sales/Guide.md', 'lookup citation opens the named mount')
+      ow.test.assert(located.citations[0].passage.page, '@sales/Guide.md', 'lookup passage is qualified')
+      var unrelated = wm.answer('Where is the command?', { ontologyLookup: lookup, wiki: 'stock' }).ontologyLookup
+      ow.test.assert(unrelated.status, 'not_found', 'scoped lookup stays in the requested wiki')
 
       // Queries combine wikis. Views tied to one snapshot need a selected wiki.
       var edges = wm.ontology('query', { predicate: 'requires' }).edges
@@ -246,9 +258,29 @@
       ow.test.assert(limited.ontologyTargets('query').targets.map(t => t.name).join(), 'sales', 'explicit mount setting wins')
 
       // An actual primary keeps its scope until the caller selects a mount.
-      var both = open([sales], {}, publishOntology(root, 'main', '# Main\n\nMAIN1 requires Review\n').root)
+      var main = publishOntology(root, 'main', '# Main\n\nMAIN1 requires Review\n')
+      var both = open([sales], {}, main.root)
       ow.test.assert(both.answer('What does INV12 require?').claims.length, 0, 'primary scope is unchanged')
       ow.test.assert(both.answer('What does INV12 require?', { wiki: 'sales' }).status, 'supported', 'explicit mount beside a primary')
+
+      // Comparison uses the same inherited settings and explicit overrides as a direct answer.
+      var goal = 'Compare repositories: Main MAIN1 Review, @sales INV12 Payment.'
+      var inherited = both.agentAnswer(goal)
+      ow.test.assert(inherited.missing.length, 0, 'mount inherits unified retrieval')
+      ow.test.assert(inherited.citations.some(c => c.page === '@sales/Guide.md'), true, 'inherited mount supplies evidence')
+      var disabled = merge(sales, { wikiunifiedretrieval: false })
+      var restricted = open([disabled], {}, main.root)
+      ow.test.assert(restricted.ontologyTargets('answer', '*').targets.map(t => t.name).join(), 'primary', 'explicit opt-out wins')
+      var compared = restricted.agentAnswer(goal)
+      ow.test.assert(compared.missing.join(), 'sales', 'disabled mount is reported as missing')
+      ow.test.assert(compared.citations.some(c => c.page === 'Guide.md'), true, 'primary still supplies evidence')
+      ow.test.assert(compared.citations.some(c => c.page.startsWith('@')), false, 'disabled mount supplies no evidence')
+
+      // Unavailable names must not be resolved to a different source with matching words.
+      var catalog = open([main, disabled, merge(stock, { wikiunifiedretrieval: false })])
+      var unavailable = catalog.agentAnswer('Compare wikis: sales MAIN1 Review, stock MAIN1 Review.')
+      ow.test.assert(unavailable.missing.join(), 'sales,stock', 'report all unavailable sources')
+      ow.test.assert(unavailable.citations.length, 0, 'do not search a different wiki when every requested mount is disabled')
 
       // Operators can use the same reads, but not writes.
       loadLib(__miniAPath('js/wiki/mini-a-wikiops.js'))

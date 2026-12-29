@@ -54,7 +54,7 @@ async function exercise() {
     await graph.locator('.onto-edge[data-kind="requires"]').first().click()
     await inspect.getByText(/Cardinality constraints/).waitFor()
     await capture("inspector")
-    await claim("requires maximum 1").click()
+    await claim("requires maximum targets 1").click()
     await inspect.getByText(/Violating claims/).waitFor()
     await capture("constraint")
     await page.getByLabel("Find a concept").fill("Invoice")
@@ -107,6 +107,11 @@ async function exercise() {
       })
     }))
     await inspect.locator(".onto-citation").getByText(qualified + " field of Customer").waitFor()
+    // The rendered inspector keeps raw identities behind the technical view selector.
+    await inspect.getByRole("button", { name: "Technical details" }).click()
+    var format = inspect.getByRole("combobox", { name: "View", exact: true })
+    assert.equal(await format.inputValue(), "Rendered")
+    await format.selectOption("JSON")
     assert((await inspect.locator("pre").textContent()).includes(raw))
     for (var name of ["Customer-tentative", "Customer-shared", "LoopA", "LoopB"]) {
       await search.fill(name)

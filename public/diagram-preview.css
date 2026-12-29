@@ -28,7 +28,6 @@
     .mermaid-panzoom-viewport {
         width: 100%;
         overflow: hidden;
-        touch-action: none;
         cursor: grab;
         display: flex;
         justify-content: center;

@@ -631,7 +631,9 @@ Web Markdown responses encourage relevant photographs and images using `![alt te
 
 Mini‑A includes a simple web UI you can use from your browser. The static page lives in `public/index.md` and is served by a small HTTP server defined in `mini-a-web.yaml`.
 
-Mermaid diagrams include an **Open full screen** (⛶) control. This opens a viewer that fills the browser area: pinch with two fingers to zoom, drag with one finger to pan, or use the zoom and recenter buttons. Desktop users can also drag and zoom with the mouse wheel. Close with **×** or **Escape** to return to the conversation with the inline diagram's view preserved.
+Scrolling over an inline Mermaid diagram moves the conversation. Use the **⋯** menu to zoom or reset the inline view. Choose **Open full screen** (⛶) to zoom with the mouse wheel, trackpad or a two-finger pinch and drag to pan. Close with **×** or **Escape** to return to the conversation with the inline view preserved.
+
+Leaflet maps also let the page scroll by default. Use the map's **+** and **−** buttons to zoom. A map can explicitly enable wheel zoom with `"options": {"scrollWheelZoom": true}`.
 
 Chart.js response charts have a **⋯ Chart actions** menu with zoom in/out, reset, PNG download and full-screen controls. Zoom enlarges the live chart inside a scrollable viewport; it keeps the configured data and axis limits. Tooltips, legend toggles and chart click interactions remain available, including in full screen. Close with **×** or **Escape** to return to the inline chart. Unchanged charts retain their instance and view while the response streams. PNG downloads capture the complete current canvas, including the current legend visibility, with a transparent background unless the chart itself paints one.
 

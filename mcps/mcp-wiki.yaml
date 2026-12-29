@@ -599,6 +599,10 @@ jobs:
         name: "answer", description: "Ask a question of the primary wiki, or of every mounted wiki when there is no primary. Use wiki to choose sources. Cite returned passages and preserve disputes and unknowns. Optional reasoning follows documented aliases or retrieves unverified curated leads. Never treat guidance as proof.",
         inputSchema: { type: "object", properties: { question: { type: "string", maxLength: 1000 },
           reasoning: { type: "string", enum: ["off", "documented", "curated", "both"] },
+          ontologyLookup: { type: "object", description: "Optional exact name and scope for retrieving original ontology passages from one wiki.", properties: {
+            name: { type: "string", maxLength: 100 }, kind: { type: "string", maxLength: 100 }, owner: { type: "string", maxLength: 100 },
+            page: { type: "string", maxLength: 512 }, property: { type: "string", enum: ["definition", "default", "owner", "alias"] } },
+            required: ["name"], additionalProperties: false },
           wiki: { type: "string", description: "Optional: primary, a mount name, or * for all." } },
           required: ["question"], additionalProperties: false },
         annotations: { title: "answer", readOnlyHint: true, idempotentHint: true }
@@ -610,7 +614,7 @@ jobs:
     in:
       question: isString
   exec: | #js
-    return global.__wikiManager.answer(args.question, { reasoning: args.reasoning, wiki: args.wiki })
+    return global.__wikiManager.answer(args.question, { reasoning: args.reasoning, wiki: args.wiki, ontologyLookup: args.ontologyLookup })
 
 - name : Init
   check:

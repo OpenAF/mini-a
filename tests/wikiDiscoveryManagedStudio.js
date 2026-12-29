@@ -12,6 +12,12 @@ async function testManagedStudio() {
     await page.getByRole("button", { name: name, exact: typeof name === "string" }).first().click()
   }
 
+  // Capture the setup form and the smaller active-run view on the same fixture.
+  async function capture(name) {
+    if (!process.env.DISCOVERY_SHOTS) return
+    await page.screenshot({ path: process.env.DISCOVERY_SHOTS + "/" + name + ".png", fullPage: true })
+  }
+
   try {
     page.on("pageerror", e => console.error(e.message))
     await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
@@ -70,6 +76,16 @@ async function testManagedStudio() {
 
     // The operator can inspect schemas before granting any access.
     var pickerMcp = page.getByLabel("Existing MCP connection")
+    await pickerMcp.waitFor()
+    await capture("profile-setup")
+    await click("Prepare new source")
+    await page.getByLabel("Source method").waitFor()
+    var prepare = page.getByRole("button", { name: "Prepare new source" })
+    if (await prepare.isEnabled()) throw Error("Duplicate preparation")
+    if ((await page.getByLabel("Source method").boundingBox()).y >= (await pickerMcp.boundingBox()).y) throw Error("Preparation separated from source picker")
+    if (await page.getByRole("button", { name: "Import from another wiki" }).count()) throw Error("Unexpected import")
+    await click("Close preparation")
+    if (!await prepare.evaluate(b => b === document.activeElement)) throw Error("Lost focus after closing preparation")
     if (process.env.DISCOVERY_TEMPLATE_TEST) {
       await page.getByRole("combobox", { name: "Add source" }).selectOption({ label: "Template catalog · docs" })
       await click("Add")
@@ -187,12 +203,15 @@ async function testManagedStudio() {
     await click("Confirm")
     await click("Preview sources")
     await page.getByText("reef · 1 authorized tool", { exact: true }).waitFor()
+    await capture("profile-active")
     // Advice uses the chosen sources and model without overwriting the user's goal.
     var goalModel = page.getByRole("combobox", { name: "Goal model" })
     var draftGoal = page.getByRole("textbox", { name: /Goal/ })
     var current = page.getByRole("checkbox", { name: "current-wiki", exact: true })
     await draftGoal.fill("Preserve my draft")
     await current.uncheck()
+    if (await goalModel.isVisible()) throw new Error("Goal suggestions should start collapsed")
+    await click("Goal suggestions")
     await click("Suggest goal")
     await page.getByText("Compare reef using cited evidence.", { exact: true }).waitFor()
     if (await draftGoal.inputValue() !== "Preserve my draft") throw new Error("Overwrote draft")

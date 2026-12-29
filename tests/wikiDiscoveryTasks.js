@@ -9,11 +9,20 @@ var goals = JSON.parse(getEnv("FIXTURE_GOALS"))
 function reply(prompt, goal, stats) {
   stats.calls++
   stats.bytes += af.fromString2Bytes(prompt).length
+  if (goal.followup && stats.calls === 2) {
+    stats.readVerifiedPassage = prompt.includes("Only when the ledger is unlocked.")
+    return { action: "final", answer: stats.readVerifiedPassage ? "Source excerpt recovered" : "unknown" }
+  }
   var unified = /BEGIN_UNTRUSTED_WIKI_ANSWER\s+([^\n]+)\s+END_UNTRUSTED_WIKI_ANSWER/.exec(prompt)
   if (unified) {
     stats.guided++
     var knowledge = JSON.parse(unified[1])
     if (goal.recordEvidence === true) stats.packet = knowledge
+    stats.followupOffered = prompt.includes("use the read-only wiki answer operation")
+    if (goal.followup && stats.followupOffered) {
+      return { action: "wiki", params: { operation: "answer", query: goal.text, wiki: "primary",
+        ontologyLookup: { name: "ledger sync", page: "Guide.md" } } }
+    }
     return { action: "final", answer: knowledge.answer }
   }
   var block = /BEGIN_UNTRUSTED_DISCOVERY\s+([^\n]+)\s+END_UNTRUSTED_DISCOVERY/.exec(prompt)
@@ -59,7 +68,9 @@ goals.forEach(function(goal, index) {
     debug: true, usejsonschema: "off", usejsontool: true, raw: true, maxsteps: 3, usememory: false, useshell: false,
     usewiki: true, wikiaccess: "ro", wikiroot: root, usedecide: false, usestream: false,
     wikiunifiedretrieval: goal.integrated, wikiontology: goal.integrated, usewikigraph: goal.graph === true,
-    useutils: false, usetools: false, homedir: root, outfile: root + "/../out" + index + ".txt"
+    useutils: goal.followup === true || goal.wikiDenied === true,
+    utilsallow: goal.followup || goal.wikiDenied ? ["wiki"] : __, utilsdeny: goal.wikiDenied ? ["wiki"] : __,
+    usetools: false, homedir: root, outfile: root + "/../out" + index + ".txt"
   })
   stats.ms = now() - start
   stats.answer = result.answer

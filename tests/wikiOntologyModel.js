@@ -106,6 +106,122 @@ function model(view, params, extra) {
   return result.items
 }
 
+// A tentative link stays unasserted in Turtle and keeps its evidence across acquisitions.
+function checkCandidateExport() {
+  var claims = [
+    { id: "buyer", subject: "Alice", predicate: "type", object: "Buyer", state: "documented" },
+    { id: "vendor", subject: "SupplyCo", predicate: "type", object: "Vendor", state: "documented" },
+    { id: "lead", subject: "Alice", predicate: "uses", object: "SupplyCo", state: "candidate",
+      discovery: [{ runId: "native" }, { runId: "repeat" }] }
+  ]
+  claims.forEach(c => c.source = "page:buyer")
+  claims.push({ id: "service", domain: "catalog", source: "systems", runId: "external",
+    subject: "Alice", predicate: "type", object: "Service", state: "documented" })
+  var built = MiniAOntologyModel.build({ claims: claims, evidence: [], pages: [] })
+  expect(built.relations.length === 1 && built.relations[0].status === "candidate", built.relations)
+  var link = built.relations[0]
+  var buyer = built.instances.find(i => i.classes[0].label === "buyer")
+  expect(built.instances.length === 3 && link.subject.id === buyer.id, built.instances)
+  same(link.refs.map(ref => ref.runs), [["native", "repeat"]])
+  var ttl = MiniAOntologyModel.turtle(built)
+  expect(ttl.includes('mam:status "candidate"') && ttl.includes("a mam:CandidateRelation") && ttl.includes('mam:claim "lead"'), ttl)
+  expect(ttl.includes("<urn:mini-a:discovery:run:native>") && ttl.includes("<urn:mini-a:discovery:run:repeat>"), ttl)
+  expect(!ttl.includes("<" + link.subject.id + "> <urn:mini-a:wiki:vocabulary:uses> <" + link.object.id + ">"), ttl)
+}
+
+// Exercise the public model and export after applying the same decisions as the claim browser.
+function checkEntityDecisions() {
+  root = base + "/identities"
+  write("space/a.md", "# Mercury\n\nMercury is a Planet.\nMercury requires Light.\nTwin requires Code.\nAtlas is a Robot.\nProbe requires Mercury.\n")
+  write("chem/b.md", "# Mercury\n\nMercury is a Metal.\nMercury requires Heat.\nTwin requires Code.\nAtlas is a Robot.\nThermometer requires Mercury.\n")
+  write("space/c.md", "# Nova\n\nNova is a Planet.\n")
+  write("space/d.md", "# Rotor\n\nRotor is a Rotorcraft.\n")
+  write("space/e.md", "# Rotor\n\nRotor is a Rotorcraft.\n")
+  write("space/f.md", "# Comet\n\nComet is a subtype of Orbiter.\n")
+  write("chem/g.md", "# Copper\n\nCopper is a Metal.\n\n## Copper\n\nCopper is a Mineral.\n")
+  expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, "identity fixture")
+
+  // Bind each decision to the current snapshot and verify that it actually took effect.
+  function decide(id, decision, args) {
+    var result = run("ontology.curate", Object.assign({ id: id, snapshot: run("ontology.query").snapshot,
+      decision: decision, author: "Test", note: "Check consolidation" }, args))
+    expect(result.ok, result)
+  }
+
+  // A homonym stays separate and each relationship points at its own subject.
+  var groups = run("ontology.query", { browse: "identities" }).items
+  var mercury = groups.find(g => g.name === "Mercury")
+  var atlas = groups.find(g => g.name === "Atlas")
+  expect(!mercury.merged && atlas.automatic, groups)
+  var original = run("ontology.export", { format: "json" }).data
+  var homonyms = original.instances.filter(i => i.label === "Mercury")
+  expect(homonyms.length === 2, homonyms)
+  homonyms.forEach(function(i) {
+    var page = i.classes[0].label === "planet" ? "space/a.md" : "chem/b.md"
+    same(i.sources, [page])
+    same(i.definitions.map(d => d.ref.page), [page])
+    var related = original.relations.filter(r => r.subject.id === i.id)
+    same(related.map(r => r.object.label), [page === "space/a.md" ? "Light" : "Heat"])
+    var referring = original.relations.filter(r => r.object.id === i.id)
+    same(referring.map(r => r.subject.label), [page === "space/a.md" ? "Probe" : "Thermometer"])
+  })
+  expect(original.instances.filter(i => i.label === "Atlas").length === 1, "automatic merge")
+
+  // A deliberate merge may override incompatible types. A split overrides matching types.
+  decide(mercury.id, "merge")
+  decide(atlas.id, "separate")
+  var joined = model("instances", { search: "Mercury" })
+  expect(joined.length === 1, joined)
+  same(joined[0].classes.map(c => c.label).sort(), ["metal", "planet"])
+  expect(model("instances", { search: "Atlas" }).length === 2, "explicit split")
+
+  // Rejecting one statement leaves a separately documented relationship and type intact.
+  var twin = run("ontology.query", { subject: "Twin" }).edges.find(e => e.subject.sourceLabel === "space/a.md")
+  decide(twin.claim, "reject")
+  var remaining = model("relations", { search: "Twin" })
+  expect(remaining.length === 1 && remaining[0].status === "documented", remaining)
+  same(remaining[0].sources, ["chem/b.md"])
+  var rotor = run("ontology.query", { subject: "Rotor" }).edges.find(e => e.subject.sourceLabel === "space/d.md")
+  decide(rotor.claim, "reject")
+  var other = model("instances", { search: "Rotor" })
+  expect(other.length === 1, other)
+  same(other[0].sources, ["space/e.md"])
+
+  // A correction retires the original structural definition without borrowing its citation.
+  var nova = run("ontology.query", { subject: "Nova" }).edges[0]
+  decide(nova.claim, "correct", { subject: "Nova", predicate: "type", object: "Star" })
+  var corrected = run("ontology.export", { format: "json" }).data.instances.filter(i => i.label === "Nova")
+  expect(corrected.length === 1 && corrected[0].status === "manual", corrected)
+  expect(run("ontology.model").quality.statements.reviewedCorrections === 1, "reviewed correction counted separately")
+  same(corrected[0].classes.map(c => c.label), ["star"])
+  same(corrected[0].sources, ["manual"])
+  decide(nova.claim, "restore")
+  var restored = model("instances", { search: "Nova" })
+  expect(restored.length === 1 && restored[0].status === "documented", restored)
+  same(restored[0].classes.map(c => c.label), ["planet"])
+
+  // The definition reader can see a subclass sentence as a membership statement.
+  var comet = run("ontology.query", { subject: "Comet" }).edges.find(e => e.predicate === "subClassOf")
+  decide(comet.claim, "correct", { subject: "Comet", predicate: "subClassOf", object: "Body" })
+  expect(!model("instances", { search: "Comet" }).length, "retired subclass definition")
+  var parents = model("taxonomy", { search: "Comet" })
+  expect(parents.length === 1 && parents[0].object.label.toLowerCase() === "body" && parents[0].status === "manual", parents)
+
+  // Only the rejected sentence is hidden when two definitions share a name and a page.
+  var copper = run("ontology.query", { subject: "Copper" }).edges.find(e => e.object.value === "Metal")
+  decide(copper.claim, "reject")
+  var kept = model("instances", { search: "Copper" })
+  expect(kept.length === 1, kept)
+  same(kept[0].definitions, ["Copper is a Mineral."])
+
+  // Replaying the first version restores all original source bindings.
+  var diff = run("ontology.query", { browse: "diff", version: 0 })
+  var undo = run("ontology.curate", { decision: "rollback", snapshot: diff.snapshot, diffToken: diff.diffToken,
+    version: 0, author: "Test", note: "Restore every source" })
+  expect(undo.ok, undo)
+  same(run("ontology.export", { format: "json" }).data, original)
+}
+
 try {
   Object.keys(corpus).forEach(path => write(path, corpus[path]))
   expect(run("wiki.reindex").ok, "index")
@@ -116,6 +232,17 @@ try {
 
   // Score the previous page projection with the same gold statements.
   var edges = run("ontology.query", { browse: "index" }).edges
+  var report = run("ontology.model").quality
+  var documents = edges.filter(e => ["references", "mentions", "correspondsTo"].includes(e.predicate))
+  same(Object.values(report.statements.document).reduce((sum, count) => sum + count, 0), documents.length)
+  same(Object.values(report.statements.domain).reduce((sum, count) => sum + count, 0), edges.length - documents.length)
+  ;["documented", "candidate", "disputed"].forEach(function(state) {
+    same(report.statements.document[state] || 0, documents.filter(e => e.state === state).length)
+    same(report.statements.domain[state] || 0, edges.filter(e => e.state === state && !documents.includes(e)).length)
+  })
+  expect((report.candidateOmissions.unresolvedEndpoint || 0) + (report.candidateOmissions.propertyFragment || 0) ===
+    report.unanchoredCandidates, report.candidateOmissions)
+  expect(report.statements.documentedQuestionPredicates > 0 && report.statements.reviewedCorrections === 0, report.statements)
   var name = node => node.label || node.value
   var before = {
     classes: score(edges.filter(e => e.object.kind === "type").map(e => name(e.object)), gold.classes),
@@ -196,7 +323,7 @@ try {
   man.runOperation("ontology.export")
   expect(io.readFileString(base + "/out.ttl").includes("owl:Ontology") && !choices.length, choices)
 
-  // A reviewer's rejection removes the equal structural statement everywhere.
+  // A reviewer's rejection removes the equal structural statement on that page.
   var view = run("ontology.query", { browse: "index" })
   var invoice = view.edges.find(e => e.predicate === "type" && e.subject.value === "Invoice")
   var rejected = run("ontology.curate", { snapshot: view.snapshot, decision: "reject", id: invoice.claim, author: "Test", note: "Wrong class" })
@@ -222,6 +349,8 @@ try {
   // Unit checks for naming rules.
   same(["Core Helper Functions", "Properties", "Caches", "Statuses", "Status", "Examples", "How it works", "ow.format utilities", "Filtering methods"]
     .map(t => facts.className(t, true) || null), ["helper function", "property", "cache", null, null, null, null, null, "method"])
+  checkCandidateExport()
+  checkEntityDecisions()
   print("Consolidated ontology: " + checks + " checks passed")
 } finally {
   io.rm(base)
