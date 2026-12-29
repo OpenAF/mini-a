@@ -4,6 +4,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 // Shared, model-free operation catalogue for the wiki TUI and noninteractive job.
 loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))
+loadLib(__miniAPath("js/skills/mini-a-skill-library.js"))
 
 var MiniAWikiOps = function(args, logFn) {
   this.args = MiniAWikiOps.settings(args || {})
@@ -91,6 +92,10 @@ MiniAWikiOps.catalog = (function() {
     ops.push({ id: id, group: group, title: title, writes: writes, fields: fields || [], defaults: defaults || {}, note: note || "" })
   }
   var path = ["path", "Wiki path", "", "string"]
+  // Share the skill operation IDs with Studio and scripted callers.
+  MiniASkillLibrary.reads.concat(MiniASkillLibrary.writes).forEach(function(action) {
+    add("skills." + action, "Skills", "Skills · " + action, MiniASkillLibrary.writes.includes(action))
+  })
   add("wiki.context", "Inspect", "Context and statistics", false)
   add("wiki.indexstats", "Inspect", "On-disk index statistics", false, [], { top: 10 })
   add("wiki.list", "Inspect", "List pages", false, [path], { limit: 100, offset: 0, withMeta: true })
@@ -527,6 +532,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       wm._config.family = family
       if (wm._graph && group === "graph" && wm._access === "rw") wm._graph._cfg.family = family
     }
+    if (group === "skills") return MiniASkillLibrary.run(wm, action, p, a)
     if (group === "ontology") return wm.ontology(action, p)
     if (id === "wiki.answer") return wm.answer(p.question, p)
     if (group === "graph") {

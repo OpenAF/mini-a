@@ -187,6 +187,30 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       return self.graphExport(req, w, role)
     }
     if (self.assertIdle) self.assertIdle(w.id, read)
+    // Use only the registered wiki and host configuration for skill operations.
+    if (parts[0] === "skills" && parts.length === 2) {
+      var action = parts[1]
+      var writing = MiniASkillLibrary.writes.includes(action)
+      WikiStudio.assert((writing || MiniASkillLibrary.reads.includes(action)) &&
+        (req.method === "POST" || read && !writing), 400, "invalid_operation", "Invalid skill operation")
+      WikiStudio.authorize(role, ["installed", "importPreview", "importApply", "export"].includes(action) ? "admin" :
+        writing ? "editor" : "viewer", writing ? w : __)
+      if (writing) {
+        WikiStudio.assert(!WikiStudio.pending(w.root).length, 423, "recovery_pending", "Recover pending operations first")
+        if (["move", "delete"].includes(action)) WikiStudio.snapshot(self.config, w, "skill-" + WikiStudio.id())
+      }
+      return self.manager(w, writing, function(wm) {
+        var result
+        try {
+          result = MiniASkillLibrary.run(wm, action, read ? q : body, self.config)
+        } catch(e) {
+          var error = String(e.message || e)
+          WikiStudio.fail(/changed|already exists/.test(error) ? 409 : 422, "skill_error", error)
+        }
+        WikiStudio.assert(result && result.ok !== false, 422, "skill_error", result && result.error || "Skill operation failed")
+        return result
+      })
+    }
     if (route === "children" && read) {
       var path = q.path || "", folder = path ? WikiStudio.safeFile(w.root,path,false) : w.root
       WikiStudio.assert(new java.io.File(folder).isDirectory(),404,"folder_not_found","Folder not found")
