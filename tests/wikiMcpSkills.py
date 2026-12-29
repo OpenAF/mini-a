@@ -35,7 +35,7 @@ MODERN = {
 
 
 @contextmanager
-def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None):
+def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None, timeout=25):
     args = [str(REPO / "mcps" / (descriptor + ".yaml")), "wikiroot=" + str(root or work / "wiki"),
             "label=Team Handbook", "wikiretrievalv2=false", "toolPrefix=kb-", *extra]
     if transport == "http":
@@ -61,7 +61,7 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
             if modern:
                 params["_meta"] = MODERN
             payload = json.dumps(dict(jsonrpc="2.0", id=counter, method=method, params=params)).encode()
-            deadline = time.monotonic() + 25
+            deadline = time.monotonic() + timeout
             if transport == "http":
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/mcp", data=payload,

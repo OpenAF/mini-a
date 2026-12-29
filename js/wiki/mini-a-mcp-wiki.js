@@ -349,7 +349,7 @@ function __miniAMcpWikiPageCooldownHash(path) {
   return sha1(manager._getBackendIdentity() + "|" + local)
 }
 
-MiniAMcpWikiRestriction.prototype.issue = function(path, passage) {
+MiniAMcpWikiRestriction.prototype.issue = function(path, passage, consumed) {
   this._purge()
   var hash = __miniAMcpWikiPageCooldownHash(path), pinnedRevision = isMap(passage) ? passage.revision : __
   if (global.__wikiManager && global.__wikiManager._retrievalV2 && !global.__wikiManager._retrievalV2.closed && !isMap(passage)) {
@@ -357,7 +357,11 @@ MiniAMcpWikiRestriction.prototype.issue = function(path, passage) {
     if (!revisionDescriptor || revisionDescriptor.error) return __
     pinnedRevision = revisionDescriptor.revision
   }
-  if (this._cooldownActive(hash)) return __
+  // Only a consumed grant can rotate within its existing cooldown and revision.
+  if (isDef(consumed)) {
+    if (consumed.wiki !== this.wikiId || consumed.path !== path || consumed.pageIdentity !== hash ||
+        consumed.revision !== pinnedRevision || !(consumed.expires > Date.now())) return __
+  } else if (this._cooldownActive(hash)) return __
   var ref = sha256(this.stateId + "|" + nowNano() + "|" + genUUID()).substring(0, 32)
   var refExpires = Date.now() + this.policy.refTtl * 1000
   var cooldownExpires = Date.now() + this.policy.pageCooldown * 1000
@@ -747,14 +751,22 @@ function __miniAMcpWikiGuideSkill(guide, mcp) {
   return { name: name, files: files }
 }
 
+// Keep legacy transports and older oJob-common installations tools-only.
+function __miniAMcpSkillSupport(args, enabled) {
+  var modern = isDef(args.modern) ? args.modern : getEnv("OJOB_MCP_MODERN")
+  if (toBoolean(modern) !== true || toBoolean(enabled) === false) return
+  ow.loadServer()
+  var mcp = ow.server.mcp
+  if (isMap(mcp) && isFunction(mcp.createSkillCatalog) && isFunction(mcp.withSkills) &&
+      isFunction(mcp.parseSkillFrontmatter) && isFunction(ow.oJob.getJob) &&
+      isMap(ow.oJob.getJob("Prepare MCP Skills"))) return mcp
+}
+
 // Serve the descriptor's own skills only when both MCP layers support publishing.
 function __miniAMcpWikiSkills(args, info, safe) {
   info.skills = []
-  var modern = isDef(args.modern) ? args.modern : getEnv("OJOB_MCP_MODERN")
-  if (toBoolean(modern) !== true || toBoolean(args.wikimcpskills) === false) return
-  ow.loadServer()
-  var mcp = ow.server.mcp
-  if (!isFunction(mcp.createSkillCatalog) || !isMap(ow.oJob.getJob("Prepare MCP Skills"))) return
+  var mcp = __miniAMcpSkillSupport(args, args.wikimcpskills)
+  if (!mcp) return
   if (safe) {
     var name = "mini-a-wiki-safe-retrieval"
     var procedure = info.restriction.enabled

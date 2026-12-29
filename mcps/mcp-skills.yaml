@@ -2,6 +2,12 @@
 help:
   text   : A standalone STDIO/HTTP MCP virtual skill-library server (read-only). Backed by the same wiki engine as mcp-wiki.yaml -- see docs/VIRTUAL-SKILLS.md.
   expects:
+  - name     : skillsmcpskills
+    desc     : Enable trusted retrieval guidance on supported modern MCP servers (default true)
+    mandatory: false
+  - name     : skillsmcpguide
+    desc     : Optional visible wiki-relative Markdown retrieval guide with Agent Skills frontmatter (single file only)
+    mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
     example  : "8890"
@@ -114,7 +120,7 @@ todo:
   - (httpdStart   ): "${onport:-8890}"
   - (httpdHealthz ): "${onport:-8890}"
   - (httpdMetrics ): "${onport:-8890}"
-  - (httpdMCP     ): "${onport:-8890}"
+  - (virtualHttpMCP): "${onport:-8890}"
     ((toolPrefix )): "${toolPrefix:-}"
     ((tplDesc    )): true
     ((description)): &MCPSERVER
@@ -303,7 +309,7 @@ todo:
       related  : Skills related
       compose  : Skills compose
   ((else)):
-  - (stdioMCP  ): *MCPSERVER
+  - (virtualStdioMCP): *MCPSERVER
     ((toolPrefix)): "${toolPrefix:-}"
     ((tplDesc   )): true
     ((fnsMeta   )): *MCPFNSMETA
@@ -326,6 +332,37 @@ include:
 - oJobMCP.yaml
 
 jobs:
+- name: Start Virtual HTTP MCP
+  typeArgs:
+    shortcut:
+      name  : virtualHttpMCP
+      keyArg: port
+      args  :
+        description: description
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Virtual MCP Skills
+  to  : HTTP MCP Server
+
+- name: Start Virtual STDIO MCP
+  typeArgs:
+    shortcut:
+      name  : virtualStdioMCP
+      keyArg: description
+      args  :
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Virtual MCP Skills
+  to  : STDIO MCP Server
+
+- name: Set Virtual MCP Skills
+  exec: | #js
+    args.skills = global.__miniAMcpWiki.skills
+
 - name : Init
   check:
     in:
@@ -367,6 +404,7 @@ jobs:
     __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
     loadLib(__miniAPath("js/skills/mini-a-mcp-skills.js"))
     __miniAMcpSkillsInit(args, {
+      safe: false,
       access   : "ro",
       readonly : true,
       agenticRetrieval: true,

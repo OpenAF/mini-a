@@ -486,6 +486,7 @@ files:
 - skills/mini-a-shell/references/spill.md
 - skills/mini-a-skill-authoring/SKILL.md
 - skills/mini-a-skill-authoring/references/formats.md
+- skills/mini-a-virtual-skills/SKILL.md
 - skills/mini-a-visual-output/SKILL.md
 - skills/mini-a-visual-output/references/chartjs.md
 - skills/mini-a-visual-output/references/latex-math.md
@@ -706,7 +707,7 @@ filesHash:
   js/skills/.openaf_precompiled/mini-a-plugins_js.jar: 83f9851dbe4dba8ddfdd1865c21eb1e23901cadb
   js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar: bbce3f71bbaa8ea9e5150d12ca179bdcbcc1e47f
   js/skills/.openaf_precompiled/mini-a-skills_js.jar: ae512c6199bcdf44e61f129a777b5084bd12b5b3
-  js/skills/mini-a-mcp-skills.js: 36b3790c0303922ae5742bacbf887295300ff285
+  js/skills/mini-a-mcp-skills.js: bced3f277631aad733fb12ad68e51ffacf816ab4
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
   js/skills/mini-a-plugin-manager.js: 75f8731758fe933e424665622b5356bf07005cda
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
@@ -824,7 +825,7 @@ filesHash:
   js/wiki/mini-a-ingest-outbound.js: 7434d82ae61b375d8962100acf637f756057f879
   js/wiki/mini-a-ingest-sources.js: cb038612f975f468c55fc785fdd6f4225cdaec65
   js/wiki/mini-a-ingest.js: d25bfe78e240d7cc6107e7f5c380c50ad98ca70d
-  js/wiki/mini-a-mcp-wiki.js: fad41d6174401d1d37386992eb5e8a52c2feb50f
+  js/wiki/mini-a-mcp-wiki.js: 97b17ff50858db61bb985560bf55e830e170fa90
   js/wiki/mini-a-office-parts.js: 775a9f35eb18ab22b70872561a1fa6ace372334c
   js/wiki/mini-a-source-links.js: ab0c326df3daf38746587aef24acfe9894f6f77c
   js/wiki/mini-a-wiki-embeddings.js: 258805ed2e05b125c6d48081869036f09fc75070
@@ -864,8 +865,8 @@ filesHash:
   mcps/mcp-rss.yaml: 42413cd8146ce049d9e8aeb82265be23ef17213e
   mcps/mcp-s3.yaml: ed029b4cb9c54e396c6d551abdc578e7e337abd7
   mcps/mcp-shell.yaml: cfadb9aa818a81045424bc9012892c5702c5b97e
-  mcps/mcp-skills-safe.yaml: 1dad943a930246fbe1ef3dc81e815a1b6d8abb39
-  mcps/mcp-skills.yaml: 75a2256bdfaaaf2f5e670c576ff3462893178f85
+  mcps/mcp-skills-safe.yaml: a3799bbfe0c7fa70646b6a9e65fdf00db0065c5f
+  mcps/mcp-skills.yaml: 3a51c8faa162179c6138d8d51b815ce10c17d0b4
   mcps/mcp-ssh.yaml: 3a6003d57c345d0503654355c24865e1efc0debe
   mcps/mcp-telco.yaml: ec228f93cf7bfa9dfe73a2417d45370327463cdb
   mcps/mcp-time.yaml: 8df5af4746cfa16a7b4c6020d232adbc6d2f76c3
@@ -944,6 +945,7 @@ filesHash:
   skills/mini-a-shell/references/spill.md: eafa6eb155c4be7e44d2d162bf692aed5f921d8c
   skills/mini-a-skill-authoring/SKILL.md: 981ef8d1339c08a259d8c8390274c237028c6f59
   skills/mini-a-skill-authoring/references/formats.md: 1598f2b6c244334d305bcd9b57e87f5627260403
+  skills/mini-a-virtual-skills/SKILL.md: 3b8c07835dca69aa1483eea34bf16dd5ff13f896
   skills/mini-a-visual-output/SKILL.md: f957347549231299265ad1265ecc93947ed3a77f
   skills/mini-a-visual-output/references/chartjs.md: 44e104f47cf3dd01f50e7a4a3054933ae002be3a
   skills/mini-a-visual-output/references/latex-math.md: 5521a67b4c74a9f23c2bac656a911217682157bc

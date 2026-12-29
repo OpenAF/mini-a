@@ -2,6 +2,9 @@
 help:
   text   : A standalone STDIO/HTTP MCP virtual skill-library server with restricted retrieval only (opaque references, bounded excerpts, budgeted; safe for untrusted clients). See docs/VIRTUAL-SKILLS.md.
   expects:
+  - name     : skillsmcpskills
+    desc     : Enable trusted retrieval guidance on supported modern MCP servers (default true)
+    mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
     example  : "8891"
@@ -141,7 +144,7 @@ todo:
   - (httpdStart   ): "${onport:-8891}"
   - (httpdHealthz ): "${onport:-8891}"
   - (httpdMetrics ): "${onport:-8891}"
-  - (httpdMCP     ): "${onport:-8891}"
+  - (virtualHttpMCP): "${onport:-8891}"
     ((toolPrefix )): "${toolPrefix:-}"
     ((tplDesc    )): true
     ((description)): &MCPSERVER
@@ -257,7 +260,7 @@ todo:
       read   : Skills read
       related: Skills related
   ((else)):
-  - (stdioMCP  ): *MCPSERVER
+  - (virtualStdioMCP): *MCPSERVER
     ((toolPrefix)): "${toolPrefix:-}"
     ((tplDesc   )): true
     ((fnsMeta   )): *MCPFNSMETA
@@ -280,6 +283,37 @@ include:
 - oJobMCP.yaml
 
 jobs:
+- name: Start Virtual HTTP MCP
+  typeArgs:
+    shortcut:
+      name  : virtualHttpMCP
+      keyArg: port
+      args  :
+        description: description
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Virtual MCP Skills
+  to  : HTTP MCP Server
+
+- name: Start Virtual STDIO MCP
+  typeArgs:
+    shortcut:
+      name  : virtualStdioMCP
+      keyArg: description
+      args  :
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Virtual MCP Skills
+  to  : STDIO MCP Server
+
+- name: Set Virtual MCP Skills
+  exec: | #js
+    args.skills = global.__miniAMcpWiki.skills
+
 - name : Init
   check:
     in:
@@ -334,6 +368,7 @@ jobs:
     var restrictOff = isString(args.wikirestrictprofile) && args.wikirestrictprofile.trim().toLowerCase() === "off"
     args.wikirestrict = !restrictOff
     var info = __miniAMcpSkillsInit(args, {
+      safe: true,
       access                   : "ro",
       readonly                 : true,
       allowRestrictedGraphHints: args.usewikigraph === true,
