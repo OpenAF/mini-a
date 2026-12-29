@@ -157,11 +157,18 @@ MiniAWikiMan.prototype.skillImport = function() {
     if (!this.yes("Exclude unsupported files?")) return
     p.skipUnsupported = true
   }
+  // Choose new skills in one pass. Each conflict still needs its own review.
+  var additions = plan.items.filter(item => item.status === "new")
+  var chosen = additions.length ? this.skillSelection(additions, item => item.source + " → " + item.path) : []
   p.choices = []
   p.revision = plan.revision
   for (var item of plan.items) {
+    if (item.status === "new") {
+      p.choices.push(chosen.includes(item) ? "add" : "skip")
+      continue
+    }
     this.show(item)
-    var options = item.status === "new" ? ["Add", "Skip"] : ["Skip", "Copy as " + item.copy]
+    var options = ["Skip", "Copy as " + item.copy]
     if (item.status === "changed") options.push("Replace")
     if (item.status === "identical") {
       p.choices.push("skip")

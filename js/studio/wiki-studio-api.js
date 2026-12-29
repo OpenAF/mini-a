@@ -248,7 +248,11 @@ WikiStudioServer.prototype.dispatch = function(req) {
         ;[false, true].forEach(function(advanced) {
           var key = w.id + ":" + advanced, server = servers[key]
           if (!server) return
-          if (req.method === "DELETE" && body.advanced === advanced) { server.process.destroy(); server.process.waitFor(); delete servers[key]; return }
+          if (req.method === "DELETE" && body.advanced === advanced) {
+            WikiStudio.stopTestProcess(server.process)
+            delete servers[key]
+            return
+          }
           if (!server.process.isAlive()) { delete servers[key]; return }
           items.push({ advanced: advanced, url: server.url, mode: server.mode })
         })
@@ -602,6 +606,24 @@ WikiStudioServer.prototype.handle = function(ex) {
   } finally { ex.close() }
 }
 
+// ojob may be a shell wrapper waiting for the Web JVM. Stop both within a bounded interval.
+WikiStudio.stopTestProcess = function(child) {
+  if (!child.isAlive()) return
+  var processes = []
+  child.descendants().forEach(process => processes.push(process))
+  processes.reverse().forEach(process => process.destroy())
+  child.destroy()
+  var deadline = Date.now() + 3000
+  while ((child.isAlive() || processes.some(process => process.isAlive())) && Date.now() < deadline) {
+    java.lang.Thread.sleep(50)
+  }
+  processes.forEach(function(process) {
+    if (process.isAlive()) process.destroyForcibly()
+  })
+  if (child.isAlive()) child.destroyForcibly()
+  child.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+}
+
 // Limit the utility surface to the tools requested for this test.
 WikiStudio.skillTestArgs = function(mode, root) {
   var tools = mode === "both" ? "wiki,skillwiki" : mode === "skills" ? "skillwiki" : "wiki"
@@ -648,10 +670,13 @@ WikiStudioServer.prototype.testWiki = function(w, body, role) {
         java.lang.Thread.sleep(250)
       }
       WikiStudio.assert(ready, 503, "test_start_failed", "Test server did not start within 30 seconds")
-      java.lang.Runtime.getRuntime().addShutdownHook(new java.lang.Thread(function() { child.destroy() }))
+      java.lang.Runtime.getRuntime().addShutdownHook(new java.lang.Thread(function() { WikiStudio.stopTestProcess(child) }))
       self.testServers[key] = { process: child, url: url, tuning: tuning, mode: mode, identity: w.identity }
       return { url: url, mode: mode }
-    } catch(e) { child.destroy(); throw e }
+    } catch(e) {
+      WikiStudio.stopTestProcess(child)
+      throw e
+    }
   })
 }
 

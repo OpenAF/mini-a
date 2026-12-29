@@ -576,7 +576,9 @@ function __miniASkillResolveDependency(wm, dependency, options, logFn) {
     return isMap(direct) && !isDef(direct.error) ? direct : __
   }
   var identifier = dependency.indexOf("skill:") === 0 ? dependency.substring(6) : dependency
-  var candidates = __miniASkillSearch(wm, { query: identifier, wiki: opts.wiki, limit: 12 }, logFn)
+  var candidates = __miniASkillSearch(wm, {
+    query: identifier, wiki: opts.wiki, limit: 12, _skipSemantic: opts._skipSemantic === true
+  }, logFn)
   var exact = candidates.filter(function(candidate) {
     return candidate.name === identifier || candidate.skillId === dependency || candidate.skillId === "skill:" + identifier
   })

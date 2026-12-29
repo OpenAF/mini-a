@@ -806,6 +806,7 @@ MiniAWikiManager.prototype._buildPageRecord = function(path, raw, parsed) {
       // ── skill-aware (additive; empty/absent on ordinary knowledge pages) ──
       schema     : isString(meta.schema) ? meta.schema : "",
       skillId    : isString(meta.id) ? meta.id : "",
+      skillDependencies: [].concat(meta.depends_on || [], meta.dependsOn || [], meta.dependencies || []).filter(value => isString(value)),
       name       : isString(meta.name) ? meta.name : "",
       intent     : isArray(intentRaw) ? clone(intentRaw) : (isString(intentRaw) ? [intentRaw] : []),
       appliesTo  : isArray(appliesToRaw) ? clone(appliesToRaw) : (isString(appliesToRaw) ? [appliesToRaw] : []),

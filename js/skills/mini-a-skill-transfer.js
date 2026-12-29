@@ -226,16 +226,12 @@ function MiniASkillTransfer(wm, action, p, host) {
     var left = before.split("\n")
     var right = after.split("\n")
     var first = 0
-    while (left.length && right.length && left[0] === right[0]) {
-      first++
-      left.shift()
-      right.shift()
-    }
-    while (left.length && right.length && left[left.length - 1] === right[right.length - 1]) {
+    while (first < left.length && first < right.length && left[first] === right[first]) first++
+    while (left.length > first && right.length > first && left[left.length - 1] === right[right.length - 1]) {
       left.pop()
       right.pop()
     }
-    return ["Line " + (first + 1)].concat(left.map(s => "- " + s), right.map(s => "+ " + s)).join("\n")
+    return ["Line " + (first + 1)].concat(left.slice(first).map(s => "- " + s), right.slice(first).map(s => "+ " + s)).join("\n")
   }
 
   // Bind the review to all inputs and destinations, including supporting pages.
@@ -243,11 +239,15 @@ function MiniASkillTransfer(wm, action, p, host) {
     var catalog = library.inventory(wm)
     var versions = []
     var used = Object.create(null)
+    // Reserve all incoming names before suggesting copy destinations.
+    docs.forEach(function(doc) {
+      ensure(!used[doc.meta.name], "Duplicate skill " + doc.meta.name)
+      used[doc.meta.name] = true
+    })
     var items = docs.map(function(doc) {
       var name = doc.meta.name
       var matches = catalog.items.filter(i => !i.path.startsWith("@") && (i.name === name || doc.meta.id && i.id === doc.meta.id))
-      ensure(matches.length <= 1 && !used[name], "Ambiguous skill " + name)
-      used[name] = true
+      ensure(matches.length <= 1, "Ambiguous skill " + name)
       var path = matches.length ? matches[0].path : "skills/" + name + "/skill.md"
       var old = matches.length ? library.read(wm, path) : null
       var owned = old ? old.meta.skill_files || [] : []

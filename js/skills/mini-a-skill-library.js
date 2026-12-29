@@ -124,11 +124,15 @@ var MiniASkillLibrary = (function() {
     item.errors = check.issues
     if (!doc.body.trim()) item.errors.push("Instructions are empty")
     check.dependsOn.forEach(function(key) {
-      var found = /^wiki:/.test(key) ? catalog.items.filter(i => i.ref === key) : catalog.names[key]
+      var found = /^wiki:/.test(key) ? catalog.items.filter(i => i.ref === key) :
+        catalog.items.filter(i => i.name === key.replace(/^skill:/, "") || i.id === key || i.id === "skill:" + key)
       if (!found || found.length !== 1) item.warnings.push("Missing or ambiguous prerequisite " + key)
     })
     var target = locate(wm, doc.path)
     var prefix = doc.path.substring(0, doc.path.length - target.path.length)
+    if (isArray(doc.meta.skill_files)) doc.meta.skill_files.forEach(function(file) {
+      if (!file || !catalog.paths[prefix + file.path]) item.warnings.push("Missing resource " + (file && file.path || "path"))
+    })
     target.wm._extractLinkEntries(doc.body).forEach(function(entry) {
       var link = entry.raw.split("#")[0]
       if (!link || /^(?!wiki:)[a-z]+:|^\/\//i.test(link)) return
@@ -142,13 +146,19 @@ var MiniASkillLibrary = (function() {
     var catalog = inventory(wm)
     var query = String(p.query || "").toLowerCase()
     var tags = []
+    var offset = Math.max(0, Number(p.offset) || 0)
+    var limit = Math.min(100, Math.max(1, Number(p.limit) || 25))
+    var matched = 0
     var items = catalog.items.filter(function(item) {
       item.tags.forEach(function(tag) {
         if (tags.indexOf(tag) < 0) tags.push(tag)
       })
       if (p.tag && !item.tags.includes(p.tag)) return false
       if (![item.name, item.path, item.description, item.tags.join(" ")].join(" ").toLowerCase().includes(query)) return false
-      if (full || p.status) {
+      // Validate just the current page unless the filter requires a complete check.
+      var visible = matched >= offset && matched < offset + limit
+      matched++
+      if (full || p.status || visible) {
         try {
           validate(wm, read(wm, item.path), catalog, item)
         } catch(e) {
@@ -158,8 +168,6 @@ var MiniASkillLibrary = (function() {
       item.status = item.errors.length ? "Invalid" : item.warnings.length ? "Warning" : "Ready"
       return !p.status || item.status === p.status
     })
-    var offset = Math.max(0, Number(p.offset) || 0)
-    var limit = Math.min(100, Math.max(1, Number(p.limit) || 25))
     return { summary: catalog.summary, tags: tags.sort(), total: items.length, offset: offset,
       items: items.slice(offset, offset + limit), issues: items.filter(item => item.status !== "Ready").length }
   }
@@ -227,7 +235,7 @@ var MiniASkillLibrary = (function() {
     locate(wm, p.ref.slice(5))
     var descriptor = provider.open(p.ref, { cacheTtlMs: 0 })
     requireValue(descriptor && !descriptor.error, "Skill is unavailable")
-    var composition = provider.compose(p.ref, { cacheTtlMs: 0, limit: 8 })
+    var composition = provider.compose(p.ref, { cacheTtlMs: 0, limit: 8, _skipSemantic: true })
     var out = { skill: descriptor, prerequisites: composition.dependencies, unresolved: composition.unresolved,
       omitted: composition.omitted, invocation: "$" + p.ref + (p.args ? " " + p.args : "") }
     if (p.section) out.section = provider.read(p.ref, { section: p.section, maxChars: 4000, cacheTtlMs: 0 })
@@ -257,10 +265,14 @@ var MiniASkillLibrary = (function() {
         doc.details = provider.open("wiki:" + p.path, { cacheTtlMs: 0 })
         doc.validation = validate(wm, doc, catalog, { warnings: [] })
         doc.dependents = catalog.items.filter(function(item) {
-          var meta = read(wm, item.path).meta
-          return __miniASkillDependencyValues(meta).some(key => [doc.meta.name, doc.meta.id, "wiki:" + p.path].includes(key))
+          var source = locate(wm, item.path)
+          var record = source.wm._metaFor(source.path)
+          // Older metadata shards predate dependency fields.
+          var meta = isArray(record.skillDependencies) ? { depends_on: record.skillDependencies } : read(wm, item.path).meta
+          return __miniASkillDependencyValues(meta).some(key => [doc.meta.name, "skill:" + doc.meta.name, doc.meta.id, "wiki:" + p.path].includes(key))
         }).map(item => item.path)
-        doc.backlinks = wm.backlinks(p.path).backlinks || []
+        var source = locate(wm, p.path)
+        doc.backlinks = source.wm.backlinks(source.path).backlinks || []
       }
       return doc
     }

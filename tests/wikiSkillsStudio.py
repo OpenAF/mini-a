@@ -9,6 +9,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from playwright.sync_api import expect, sync_playwright
@@ -66,6 +67,9 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             finally:
                 api(route, dict(advanced=False), "DELETE")
             assert not api(route)["items"]
+            with socket.socket() as probe:
+                probe.settimeout(2)
+                assert probe.connect_ex(("127.0.0.1", urllib.parse.urlsplit(first["url"]).port)) != 0, "Web child still listening"
             print("PASS Studio model-backed test server lifecycle")
             raise SystemExit(0)
         with sync_playwright() as pw:
@@ -115,6 +119,16 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             with zipfile.ZipFile(downloaded.value.path()) as archive:
                 assert "review/SKILL.md" in archive.namelist()
                 assert "mini-a-files/references/names.md" in archive.namelist()
+            # Reopen the download as a browser upload. Both skills should be skipped.
+            click("Import skills")
+            page.get_by_label("Browser upload").set_input_files({
+                "name": "review.zip", "mimeType": "application/zip", "buffer": downloaded.value.path().read_bytes()
+            })
+            click("Preview import")
+            page.get_by_text("review · identical", exact=True).wait_for()
+            page.get_by_text("mini-a-files · identical", exact=True).wait_for()
+            expect(page.get_by_role("button", name="Import selected")).to_have_count(0)
+            click("Back to skills")
             click("Try a task")
             page.get_by_label("Task or keywords").fill("Check a change")
             click("Find skills")

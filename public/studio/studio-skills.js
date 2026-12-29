@@ -9,7 +9,8 @@ async function studioSkills(content, path) {
   var filters = { offset: 0, limit: 25 }
   var validating = false
   var starter = "# When to use\n\n# Procedure\n1. \n\n# Acceptance checks\n"
-  var reason = writeReason()
+  var reason = writeReason() || (studioSession.role === "viewer" ? "Editing requires an editor" : "")
+  var transferReason = studioSession.role === "admin" ? "" : "Import and export require an administrator"
 
   function active() {
     return version === navigationVersion && host.isConnected
@@ -66,13 +67,15 @@ async function studioSkills(content, path) {
     var name = field(form, "Skill name", undefined, (meta.name || "") + (copy ? "-copy" : ""))
     var description = field(form, "Description", undefined, meta.description || "")
     var tags = field(form, "Tags (comma separated)", undefined, [meta.tags || []].flat().join(", "))
-    var intent = field(form, "Example intents (one per line or comma separated)", undefined, [meta.intent || meta.intents || []].flat().join(", "))
+    var intent = field(form, "Example intents (comma separated)", undefined, [meta.intent || meta.intents || []].flat().join(", "))
     var body = area(form, "Instructions (Markdown)", doc?.body ?? starter, 12)
     var advanced = advancedOptions(form)
     var destination = field(advanced, "Wiki page path", undefined, creating ? "" : doc.path)
     destination.disabled = !creating
     el("p", "Use YAML for id, inputs, depends_on, capabilities, compatibility, risk, trust and version. Changed form fields take precedence.", advanced)
     var yaml = area(advanced, "Front matter (YAML)", doc?.yaml || "type: skill", 8)
+    var originalBody = body.value
+    var originalYaml = yaml.value
     var initial = [name, description, tags, intent].map(input => input.value)
     var preview = el("div", undefined, host)
     var reviewed
@@ -85,8 +88,11 @@ async function studioSkills(content, path) {
       if (intent.value !== initial[3]) changes[meta.intents && !meta.intent ? "intents" : "intent"] = intent.value.split(",").map(s => s.trim()).filter(Boolean)
       if (copy && meta.id) changes.id = "skill:" + changes.name
       var slug = name.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-")
-      return { path: destination.value || "skills/" + slug + "/skill.md", yaml: yaml.value,
-        body: body.value, fields: changes, convert: !!converting, expectedRevision: creating ? null : doc.revision }
+      // Textareas normalize CRLF. Preserve untouched source exactly.
+      return { path: destination.value || "skills/" + slug + "/skill.md",
+        yaml: doc?.yaml && yaml.value === originalYaml ? doc.yaml : yaml.value,
+        body: doc && body.value === originalBody ? doc.body : body.value,
+        fields: changes, convert: !!converting, expectedRevision: creating ? null : doc.revision }
     }
 
     form.oninput = function() {
@@ -142,7 +148,13 @@ async function studioSkills(content, path) {
     notes(host, doc.validation)
     el("p", doc.meta.description || "", host)
     el("pre", doc.body, host)
-    technical(doc.details, host, "Metadata, headings and resources")
+    if (Array.isArray(doc.meta.skill_files)) {
+      var resources = disclosure(host, "Supporting files")
+      doc.meta.skill_files.forEach(function(file) {
+        action(resources, file.name, () => navigate("Pages", true, file.path), "", "pages")
+      })
+    }
+    technical(doc.details, host, "Metadata and headings")
     var impacts = doc.dependents.concat(doc.backlinks.map(item => item.path))
     el("p", "Referenced by " + (impacts.join(", ") || "no other pages"), host)
     var box = disclosure(host, "Rename / move or delete")
@@ -283,7 +295,7 @@ async function studioSkills(content, path) {
       var items = paths || Array.from(selected)
       if (!items.length) throw new Error("Select at least one skill.")
       return download(items, format.selectedIndex ? "yaml" : "markdown")
-    }, "", "download")
+    }, transferReason, "download")
   }
 
   // No model, embeddings, tools or scripts run when a user tries a task.
@@ -348,12 +360,16 @@ async function studioSkills(content, path) {
   // Selection persists across pages, but a new search starts a fresh selection.
   async function browse() {
     var data = await call(validating ? "validate" : "list", filters, true)
+    if (filters.offset && filters.offset >= data.total) {
+      filters.offset = Math.max(0, Math.ceil(data.total / filters.limit) - 1) * filters.limit
+      return browse()
+    }
     host.replaceChildren()
     el("p", data.summary.kind + " · " + studioCount(data.summary.count, "skill"), host).className = "badge"
     var tools = row(host)
     action(tools, data.summary.count ? "New skill" : "Create first skill", () => edit(null, false), reason)
     action(tools, "Try a task", () => trial(), "", "play")
-    action(tools, "Import skills", importSkills, reason, "sources")
+    action(tools, "Import skills", importSkills, reason || transferReason, "sources")
     action(tools, validating ? "Back to list" : "Validate library", function() {
       validating = !validating
       filters.offset = 0
@@ -388,6 +404,7 @@ async function studioSkills(content, path) {
     data.items.forEach(function(item) {
       var card = el("section", undefined, host)
       var line = row(card)
+      line.classList.add("skill-title")
       var mark = check(line, "")
       mark.setAttribute("aria-label", "Select " + item.name)
       mark.checked = selected.has(item.path)
@@ -415,6 +432,13 @@ async function studioSkills(content, path) {
   }
 
   el("p", "Loading skills…", host)
-  if (path) return inspect(path)
-  return browse()
+  try {
+    if (path) await inspect(path)
+    else await browse()
+  } catch (error) {
+    if (!active()) return
+    host.replaceChildren()
+    el("p", error.message, host).className = "error"
+    action(host, "Reload skills", browse)
+  }
 }

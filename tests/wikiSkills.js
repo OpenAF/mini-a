@@ -39,6 +39,24 @@ try {
   var current = execute("inspect", p)
   execute("move", { path: p.path, destination: "changed.md", expectedRevision: current.revision })
   execute("delete", { path: "changed.md", confirmation: "changed.md", expectedRevision: execute("inspect", { path: "changed.md" }).revision })
+  var convert = { path: "a0.md", convert: true, fields: { name: "convert" }, body: "knowledge", yaml: "",
+    expectedRevision: execute("inspect", { path: "a0.md" }).revision }
+  execute("save", convert)
+  check(execute("inspect", convert).skill, "conversion")
+  var mountRoot = String(java.nio.file.Files.createTempDirectory("mini-a-library-mount-").toFile().getCanonicalPath())
+  try {
+    io.writeFileString(mountRoot + "/mounted.md", "---\ntype: skill\nname: mounted\n---\nRead only")
+    runner = new MiniAWikiOps({ wikiroot: root, wikiaccess: "ro", wikiretrievalv2: false,
+      wikimounts: [{ name: "external", backend: "fs", root: mountRoot }] })
+    check(execute("summary").count === 3, "mounted inventory")
+    var entry = execute("inspect", { path: "@external/mounted.md" })
+    check(entry.body === "Read only", "inspect mount")
+    execute("delete", { path: entry.path, confirmation: entry.path, expectedRevision: entry.revision }, true)
+    execute("save", { path: "another.md", expectedRevision: null, fields: { name: "another" }, body: "Text", yaml: "" }, true)
+    check(!io.fileExists(root + "/another.md") && io.fileExists(mountRoot + "/mounted.md"), "read-only protected")
+  } finally {
+    io.rm(mountRoot)
+  }
   print("PASS " + checks + " skill management checks")
 } finally {
   io.rm(root)
