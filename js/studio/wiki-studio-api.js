@@ -250,7 +250,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
           if (!server) return
           if (req.method === "DELETE" && body.advanced === advanced) { server.process.destroy(); server.process.waitFor(); delete servers[key]; return }
           if (!server.process.isAlive()) { delete servers[key]; return }
-          items.push({advanced:advanced,url:server.url})
+          items.push({ advanced: advanced, url: server.url, mode: server.mode })
         })
         return {items:items}
       })
@@ -602,10 +602,23 @@ WikiStudioServer.prototype.handle = function(ex) {
   } finally { ex.close() }
 }
 
+// Limit the utility surface to the tools requested for this test.
+WikiStudio.skillTestArgs = function(mode, root) {
+  var tools = mode === "both" ? "wiki,skillwiki" : mode === "skills" ? "skillwiki" : "wiki"
+  return ["usewiki=" + (mode !== "skills"), "useskillswiki=" + (mode !== "wiki"),
+    "useutils=true", "utilsallow=" + tools, (mode === "skills" ? "skillwikiroot=" : "wikiroot=") + root]
+}
+
 // Test servers inherit model credentials through the environment, never the response.
 WikiStudioServer.prototype.testWiki = function(w, body, role) {
   WikiStudio.authorize(role, "admin")
-  WikiStudio.fields(body, ["advanced", "tuning"])
+  WikiStudio.fields(body, ["advanced", "tuning", "mode"])
+  var mode = isDef(body.mode) ? body.mode : "auto"
+  WikiStudio.assert(["auto", "wiki", "both", "skills"].includes(mode), 400, "invalid_mode", "Choose a wiki test mode")
+  if (mode === "auto") {
+    var summary = this.wikiRoute({ method: "GET", query: {} }, w, ["skills", "summary"], role)
+    mode = summary.count > 0 ? "both" : "wiki"
+  }
   var tuning = this.resolveTuning(w, "test", body.tuning || {})
   WikiStudio.assert(isBoolean(body.advanced), 400, "invalid_options", "Advanced must be boolean")
   WikiStudio.assert(WikiStudio.modelAvailability().actions.test, 422, "model_required", "Configure OAF_MODEL before testing a wiki")
@@ -614,12 +627,15 @@ WikiStudioServer.prototype.testWiki = function(w, body, role) {
     self.testServers = self.testServers || {}
     var key = w.id + ":" + body.advanced, existing = self.testServers[key]
     if (existing && existing.process.isAlive()) {
+      WikiStudio.assert(existing.mode === mode && existing.identity === w.identity, 409, "test_mode_changed", "Stop this test server before changing its wiki or tools")
       WikiStudio.assert(JSON.stringify(existing.tuning || {}) === JSON.stringify(tuning), 409, "test_settings_changed", "Stop server to apply changed settings")
-      return {url: existing.url}
+      return { url: existing.url, mode: mode }
     }
     var socket = new java.net.ServerSocket(0), port = socket.getLocalPort(); socket.close()
     var token = WikiStudio.id() + WikiStudio.id(), command = new java.util.ArrayList()
-    ;[String(getOpenAFPath()) + "/ojob", self.config.base + "/mini-a-web.yaml", "onport=" + port, "usewiki=true", "wikiroot=" + w.root, "wikiaccess=ro", "wikiretrievalv2=true", "useshell=false", "webadvanced=" + body.advanced, "webtoken=" + token].forEach(function(arg) { command.add(String(arg)) })
+    var launch = [String(getOpenAFPath()) + "/ojob", self.config.base + "/mini-a-web.yaml", "onport=" + port,
+      "wikiaccess=ro", "wikiretrievalv2=true", "useshell=false", "webadvanced=" + body.advanced, "webtoken=" + token]
+    launch.concat(WikiStudio.skillTestArgs(mode, w.root)).forEach(arg => command.add(String(arg)))
     Object.keys(tuning).sort().forEach(function(key) { command.add(key + "=" + tuning[key]) })
     var builder = new java.lang.ProcessBuilder(command).directory(new java.io.File(self.config.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
     if (self.tokenUsage) self.tokenUsage.attach(builder)
@@ -633,8 +649,8 @@ WikiStudioServer.prototype.testWiki = function(w, body, role) {
       }
       WikiStudio.assert(ready, 503, "test_start_failed", "Test server did not start within 30 seconds")
       java.lang.Runtime.getRuntime().addShutdownHook(new java.lang.Thread(function() { child.destroy() }))
-      self.testServers[key] = {process:child,url:url,tuning:tuning}
-      return {url:url}
+      self.testServers[key] = { process: child, url: url, tuning: tuning, mode: mode, identity: w.identity }
+      return { url: url, mode: mode }
     } catch(e) { child.destroy(); throw e }
   })
 }

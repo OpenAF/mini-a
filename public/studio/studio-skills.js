@@ -135,6 +135,7 @@ async function studioSkills(content, path) {
     action(tools, "Back to skills", browse, "", "back")
     action(tools, "Edit", () => edit(doc, false), reason)
     action(tools, "Duplicate", () => edit(doc, true), reason)
+    action(tools, "Test skill", () => trial("wiki:" + target), "", "play")
     exportsFor(tools, [target])
     el("h3", doc.meta.name || target, host)
     el("p", target, host).className = "muted"
@@ -285,6 +286,65 @@ async function studioSkills(content, path) {
     }, "", "download")
   }
 
+  // No model, embeddings, tools or scripts run when a user tries a task.
+  function trial(ref) {
+    host.replaceChildren()
+    action(host, "Back to skills", browse, "", "back")
+    el("h3", "Try a task", host)
+    el("p", "Preview discovery and arguments without running the skill or calling a model.", host)
+    var task = field(host, "Task or keywords")
+    var method = field(host, "Match using", ["Recommend", "Search"])
+    var results = el("div", undefined, host)
+    var detail = el("section", undefined, host)
+
+    async function show(reference) {
+      var result = await call("try", { ref: reference })
+      detail.replaceChildren()
+      el("h4", result.skill.name, detail)
+      el("p", result.skill.summary, detail)
+      notes(detail, { errors: result.skill.validation.issues, warnings: result.unresolved.map(key => "Unresolved prerequisite " + key) })
+      technical(result.skill, detail, "Metadata and headings")
+      technical(result.prerequisites, detail, "Prerequisites" + (result.omitted ? " · " + result.omitted + " more" : ""))
+      if (result.skill.headings.length) {
+        var section = field(detail, "Section", result.skill.headings)
+        var excerpt = el("pre", "", detail)
+        action(detail, "Read section", async function() {
+          var piece = await call("try", { ref: reference, section: section.value })
+          excerpt.textContent = piece.section.error || piece.section.body + (piece.section.truncated ? "\n…" : "")
+        })
+      }
+      var args = field(detail, "Sample arguments")
+      var invocation = field(detail, "Explicit Mini-A prompt", undefined, result.invocation)
+      invocation.readOnly = true
+      invocation.onclick = () => invocation.select()
+      var rendered = el("pre", "", detail)
+      args.oninput = function() {
+        invocation.value = "$" + reference + " " + args.value
+        rendered.textContent = ""
+      }
+      action(detail, "Render preview", async function() {
+        var value = args.value
+        var sample = await call("try", { ref: reference, args: value })
+        if (value === args.value) rendered.textContent = sample.rendered
+      })
+    }
+
+    var start = action(host, "Find skills", async function() {
+      var data = await call("try", { task: task.value, search: method.selectedIndex === 1 })
+      results.replaceChildren()
+      detail.replaceChildren()
+      if (!data.items.length) el("p", "No matches. Try a name, intent or tag and check the wiki index.", results)
+      data.items.forEach(function(item, index) {
+        var line = row(results)
+        action(line, (index + 1) + ". " + item.name, () => show(item.ref))
+        el("span", Number(item.score).toFixed(2) + " · " + item.ref, line)
+      })
+    })
+    host.insertBefore(start, results)
+    if (ref) return show(ref)
+    task.focus()
+  }
+
   // Selection persists across pages, but a new search starts a fresh selection.
   async function browse() {
     var data = await call(validating ? "validate" : "list", filters, true)
@@ -292,6 +352,7 @@ async function studioSkills(content, path) {
     el("p", data.summary.kind + " · " + studioCount(data.summary.count, "skill"), host).className = "badge"
     var tools = row(host)
     action(tools, data.summary.count ? "New skill" : "Create first skill", () => edit(null, false), reason)
+    action(tools, "Try a task", () => trial(), "", "play")
     action(tools, "Import skills", importSkills, reason, "sources")
     action(tools, validating ? "Back to list" : "Validate library", function() {
       validating = !validating

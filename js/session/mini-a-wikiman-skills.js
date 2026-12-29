@@ -81,8 +81,9 @@ MiniAWikiMan.prototype.skillBrowse = function() {
       backlinks: doc.backlinks, dependents: doc.dependents })
     var writable = item.path.charAt(0) !== "@" && !this.runner().unavailable(this.runner().spec("skills.save"))
     var actions = writable ? ["Edit", "Rename / move", "Duplicate", "Delete skill"] : []
-    actions.push("Export skills", "Back")
+    actions.push("Test skill", "Export skills", "Back")
     var op = actions[this.choose(item.name, actions)]
+    if (op === "Test skill") this.skillTry(item.ref)
     if (op === "Export skills") this.skillExport(doc.path)
     if (op === "Edit" || op === "Duplicate") this.skillEdit(doc, op === "Duplicate")
     if (op === "Rename / move") {
@@ -99,7 +100,7 @@ MiniAWikiMan.prototype.skillBrowse = function() {
 // Operation names stay separate from the terminal decorations.
 MiniAWikiMan.prototype.skills = function() {
   while (true) {
-    var actions = ["Browse and search", "Validate library", "Export skills"]
+    var actions = ["Browse and search", "Validate library", "Try a task", "Export skills"]
     var runner = this.runner()
     var blocked = runner.unavailable(runner.spec("skills.save"))
     if (!blocked) actions.push("Create skill", "Convert page to skill", "Import skills")
@@ -111,6 +112,7 @@ MiniAWikiMan.prototype.skills = function() {
       if (op === "Browse and search") this.skillBrowse()
       if (op === "Export skills") this.skillExport()
       if (op === "Import skills") this.skillImport()
+      if (op === "Try a task") this.skillTry()
       if (op === "Create skill") this.skillEdit()
       if (op === "Convert page to skill") this.skillEdit(this.skillRequest("inspect", { path: this.input("Existing wiki page") }))
       if (op === "Validate library") {
@@ -189,4 +191,29 @@ MiniAWikiMan.prototype.skillExport = function(path) {
   if (pick < 0 || pick === 2) return
   var output = this.input("New ZIP path")
   this.show(this.skillRequest("export", { paths: paths, output: output, format: pick ? "yaml" : "markdown" }))
+}
+
+// Inspect recommendations or a selected skill without activating it.
+MiniAWikiMan.prototype.skillTry = function(ref) {
+  if (!ref) {
+    var task = this.input("Task or keywords")
+    var method = this.choose("Match using", ["Recommend", "Search", "Back"])
+    if (method < 0 || method > 1) return
+    var items = this.skillRequest("try", { task: task, search: method === 1 }).items
+    if (!items.length) return this.show("No matches. Try a keyword or check the wiki index.")
+    var pick = this.choose("Ranked skills", items.map(i => i.name + " · " + i.score.toFixed(2) + " · " + i.ref).concat(["Back"]))
+    if (!items[pick]) return
+    ref = items[pick].ref
+  }
+  var result = this.skillRequest("try", { ref: ref })
+  this.show(result)
+  while (true) {
+    var actions = ["Render preview"].concat(result.skill.headings, ["Back"])
+    var selected = this.choose("Preview only · no execution", actions)
+    if (selected < 0 || selected === actions.length - 1) return
+    if (selected === 0) {
+      var sample = this.skillRequest("try", { ref: ref, args: this.input("Sample arguments", "") })
+      this.show({ prompt: sample.invocation, rendered: sample.rendered })
+    } else this.show(this.skillRequest("try", { ref: ref, section: actions[selected] }).section)
+  }
 }

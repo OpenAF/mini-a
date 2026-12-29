@@ -1837,6 +1837,22 @@ async function showView(name, content, pane, path) {
     if (name === "Overview") {
       var test = el("disclosure", undefined, content)
       el("disclosure-toggle", "Test this wiki", test)
+      var libraryMode = skillModeSelector(test)
+      var hint = el("p", "Checking for virtual skills…", test)
+      var overview = SummaryCache.entry(currentWiki.id)
+      function describeTest() {
+        var summary = overview.snapshot?.reports[0]?.value?.studio?.skills
+        if (!summary || typeof summary.count !== "number") {
+          hint.textContent = "Automatic mode checks for virtual skills when launching the test."
+          return
+        }
+        var effective = libraryMode() === "auto" ? (summary.count ? "both" : "wiki") : libraryMode()
+        hint.textContent = summary.kind + " · " + studioCount(summary.count, "skill") + " · " + skillModeLabel(effective) +
+          (effective !== "wiki" ? ". Try “Use skillwiki to recommend a skill for my task” or copy a $wiki: prompt from Skills. Automatic detection enables the tool, while the model decides when to use it." : "")
+      }
+      overview.listeners.add({ host: hint, update: describeTest })
+      libraryMode.input.onchange = describeTest
+      describeTest()
       button(test, "Build web command", () => webCommandWizard(currentWiki.id), "open")
       const session = studioSession || await StudioApi.request("session");
       if (session.canTestWiki) {
@@ -1849,7 +1865,7 @@ async function showView(name, content, pane, path) {
           if (!result.items.length) el("p", "No running test servers for this wiki.", servers);
           result.items.forEach(server => {
             const row = el("div", undefined, servers); row.className = "row";
-            const link = el("a", server.advanced ? "Open test (Advanced view)" : "Open test (Simple view)", row);
+            const link = el("a", (server.advanced ? "Open test (Advanced view)" : "Open test (Simple view)") + " · " + skillModeLabel(server.mode), row);
             link.href = server.url; link.target = "_blank"; link.rel = "noopener noreferrer";
             button(row, "Stop server", async () => { await StudioApi.wiki("test", "DELETE", {advanced:server.advanced}); await refreshTestServers(); });
           });
@@ -1864,7 +1880,7 @@ async function showView(name, content, pane, path) {
           const tab = window.open("about:blank", "_blank");
           if (!tab) throw new Error("Allow pop-ups for Studio to open the wiki test.");
           tab.opener = null; tab.document.body.textContent = "Starting Mini-A Web…";
-          try { const result = await StudioApi.wiki("test", "POST", {advanced:advanced.checked,tuning:launch.values()}); tab.location.replace(result.url); await refreshTestServers(); }
+          try { const result = await StudioApi.wiki("test", "POST", { advanced: advanced.checked, tuning: launch.values(), mode: libraryMode() }); tab.location.replace(result.url); await refreshTestServers(); }
           catch(error) { tab.close(); throw error; }
         }, "open");
       } else {
@@ -5730,13 +5746,31 @@ async function backupsView(content) {
   const sizes={};backups.slice(0,10).forEach(b=>sizes[date(b.createdAt)+" · "+b.id.slice(0,8)]=Math.round(b.size/1024));metricChart(content,"Storage used by the 10 most recent snapshots",sizes,"KiB");
 }
 
+// Show one set of test modes in the Overview and command builder.
+function skillModeLabel(mode) {
+  return { auto: "Automatic", both: "Wiki + Skills", skills: "Skills only", wiki: "Wiki only" }[mode]
+}
+
+function skillModeSelector(parent) {
+  var modes = ["auto", "wiki", "both", "skills"]
+  var input = field(parent, "Test mode", modes.map(skillModeLabel))
+  var selected = function() { return modes[input.selectedIndex] || "auto" }
+  selected.input = input
+  return selected
+}
+
 // Quote complete argv values for macOS/Linux shells, including apostrophes.
 function studioShellQuote(value) { return "'" + String(value).replace(/'/g, "'\"'\"'") + "'"; }
-function studioWebCommand(job, wikis, mode, port, advanced, tuning) {
-  const args = [job, "mode=" + mode, "onport=" + port, "usewiki=true", "wikiaccess=ro", "wikiretrievalv2=true", "useshell=false", "webadvanced=" + advanced];
+function studioWebCommand(job, wikis, mode, port, advanced, tuning, libraryMode) {
+  var library = !libraryMode || libraryMode === "auto" ? (wikis.some(w => w.skillCount > 0) ? "both" : "wiki") : libraryMode
+  var tools = library === "both" ? "wiki,skillwiki" : library === "skills" ? "skillwiki" : "wiki"
+  var prefix = library === "skills" ? "skillwiki" : "wiki"
+  var args = [job, "mode=" + mode, "onport=" + port, "usewiki=" + (library !== "skills"),
+    "useskillswiki=" + (library !== "wiki"), "useutils=true", "utilsallow=" + tools,
+    "wikiaccess=ro", "wikiretrievalv2=true", "useshell=false", "webadvanced=" + advanced]
   Object.keys(tuning || {}).forEach(function(key) { args.push(key + "=" + tuning[key]) });
-  if (wikis.length === 1) args.push("wikiroot=" + wikis[0].root);
-  else args.push("wikimounts=" + JSON.stringify(wikis.map(w => ({name:w.id, backend:"fs", root:w.root}))));
+  if (wikis.length === 1) args.push(prefix + "root=" + wikis[0].root);
+  else args.push(prefix + "mounts=" + JSON.stringify(wikis.map(w => ({name:w.id, backend:"fs", root:w.root}))));
   return "ojob " + args.map(studioShellQuote).join(" ");
 }
 async function webCommandWizard(selectedId) {
@@ -5749,6 +5783,8 @@ async function webCommandWizard(selectedId) {
   const choices = wikis.map(wiki => { const input = check(dialog, wiki.name + " (" + wiki.id + ")"); input.checked = wiki.id === selectedId; return {wiki,input}; });
   if (!wikis.length) el("p", "Register a wiki first to build a command.", dialog);
   el("p", "2. Choose launch options.", dialog);
+  var testMode = skillModeSelector(dialog)
+  var revision = 0
   const mode = field(dialog, "Mode", ["webini", "web"]), port = field(dialog, "Port"); port.type = "number"; port.min = "1"; port.max = "65535"; port.value = "8888";
   var launch = await workflowTuning(dialog, "test", { maxsteps: "Maximum consecutive non-success steps", maxcontext: "Context tokens" }, selectedId);
   const advanced = check(launch.box, "Enable Advanced view (trusted console controls)");
@@ -5757,9 +5793,25 @@ async function webCommandWizard(selectedId) {
   const status = el("p", "", dialog); status.setAttribute("role", "status");
   const copy = button(dialog, "Copy command", async () => { try { await navigator.clipboard.writeText(preview.value); status.textContent = "Command copied."; } catch (_) { preview.focus(); preview.select(); status.textContent = "Select Copy from your browser or press Command-C / Ctrl-C."; } }, "save");
   button(dialog, "Close", () => dialog.close(), "cross");
-  function update() {
+  async function update() {
+    var ticket = ++revision
     const selected = choices.filter(c => c.input.checked).map(c => c.wiki), valid = selected.length > 0 && /^\d+$/.test(port.value) && Number(port.value) >= 1 && Number(port.value) <= 65535;
-    copy.disabled = !valid; preview.value = valid ? studioWebCommand(session.webJob, selected, mode.value, port.value, advanced.checked, launch.values()) : "";
+    copy.disabled = true
+    preview.value = ""
+    if (valid && testMode() === "auto") {
+      status.textContent = "Checking selected wikis for skills…"
+      try {
+        for (var wiki of selected) {
+          if (typeof wiki.skillCount !== "number") wiki.skillCount = (await StudioApi.request("wikis/" + encodeURIComponent(wiki.id) + "/skills/summary")).count
+          if (ticket !== revision || !dialog.isConnected) return
+        }
+      } catch (error) {
+        if (ticket === revision) status.textContent = "Cannot detect skills. Select an explicit test mode. " + error.message
+        return
+      }
+    }
+    copy.disabled = !valid
+    preview.value = valid ? studioWebCommand(session.webJob, selected, mode.value, port.value, advanced.checked, launch.values(), testMode()) : ""
     status.textContent = valid ? "After startup, open http://localhost:" + port.value + (advanced.checked ? " using the generated access URL printed in your terminal." : ".") : "Select at least one wiki and a port between 1 and 65535.";
   }
   dialog.addEventListener("input", update); dialog.addEventListener("change", update);

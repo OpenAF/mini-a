@@ -3,6 +3,7 @@ import json
 import zipfile
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -10,7 +11,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 base = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as tmp:
@@ -20,6 +21,8 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
     token = uuid.uuid4().hex
     env = {k: v for k, v in os.environ.items() if not k.startswith("OAF_")}
     env["STUDIO_TOKEN"] = token
+    if os.getenv("SKILLS_LIVE"):
+        env["OAF_MODEL"] = os.environ["OAF_MODEL"]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -30,11 +33,11 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
                              "studioallowroots=" + json.dumps([str(root.parent)])],
                             env=env, cwd=home, stdout=log.open("w"), stderr=subprocess.STDOUT, start_new_session=True)
 
-    def api(path, body=None):
+    def api(path, body=None, method=None):
         data = json.dumps(body).encode() if body is not None else None
-        req = urllib.request.Request(url + "/api/v1/" + path, data=data,
+        req = urllib.request.Request(url + "/api/v1/" + path, data=data, method=method,
                                      headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-        return json.load(urllib.request.urlopen(req, timeout=30))
+        return json.load(urllib.request.urlopen(req, timeout=50))
 
     try:
         for i in range(180):
@@ -46,6 +49,25 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
                     raise RuntimeError(log.read_text().replace(token, "[redacted]"))
                 time.sleep(.5)
         api("wikis", dict(id="demo", name="Demo", root=str(root), access="rw"))
+        if os.getenv("SKILLS_LIVE"):
+            # Only synthetic content. Verify process reuse and the stop-before-mode-change guard.
+            (root / "demo.md").write_text("---\ntype: skill\nname: demo\n---\n# Procedure\nHello")
+            route = "wikis/demo/test"
+            request = dict(advanced=False, mode="auto")
+            try:
+                first = api(route, request)
+                assert first["mode"] == "both" and first == api(route, request)
+                assert api(route)["items"][0]["mode"] == "both"
+                try:
+                    api(route, dict(advanced=False, mode="skills"))
+                    raise AssertionError("Reused server with wrong tools")
+                except urllib.error.HTTPError as error:
+                    assert error.code == 409
+            finally:
+                api(route, dict(advanced=False), "DELETE")
+            assert not api(route)["items"]
+            print("PASS Studio model-backed test server lifecycle")
+            raise SystemExit(0)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="chrome", headless=True)
             page = browser.new_page()
@@ -93,6 +115,23 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             with zipfile.ZipFile(downloaded.value.path()) as archive:
                 assert "review/SKILL.md" in archive.namelist()
                 assert "mini-a-files/references/names.md" in archive.namelist()
+            click("Try a task")
+            page.get_by_label("Task or keywords").fill("Check a change")
+            click("Find skills")
+            click("1. review")
+            page.get_by_label("Sample arguments").fill("example")
+            click("Render preview")
+            page.get_by_text("Review example", exact=False).wait_for()
+            click("Overview")
+            click("Test this wiki")
+            page.get_by_text("Wiki + Skills", exact=False).filter(visible=True).first.wait_for()
+            click("Build web command")
+            preview = page.get_by_label("Command preview")
+            expect(preview).to_have_value(re.compile(".*useskillswiki=true.*"), timeout=30000)
+            assert "utilsallow=wiki,skillwiki" in preview.input_value()
+            page.get_by_role("dialog").get_by_role("combobox", name="Test mode").select_option(label="Skills only")
+            assert "skillwikiroot=" in preview.input_value() and "usewiki=false" in preview.input_value()
+            click("Close")
             assert not errors, errors
             browser.close()
             print("PASS Studio skills browser checks")

@@ -214,9 +214,38 @@ var MiniASkillLibrary = (function() {
     }
   }
 
+  // Match runtime lexical ranking and bounded reads. Never send the task to a model.
+  function trySkill(wm, p) {
+    var provider = new MiniAWikiSkillProvider(wm)
+    if (!p.ref) {
+      requireValue(isString(p.task) && p.task.trim().length, "Enter a task")
+      var options = { limit: 10, skillsembeddings: "off", _skipSemantic: true }
+      if (p.search === true) return { items: provider.search(Object.assign(options, { query: p.task })) }
+      return { items: provider.recommend(Object.assign(options, { task: p.task })) }
+    }
+    requireValue(isString(p.ref) && p.ref.startsWith("wiki:"), "Use a wiki skill reference")
+    locate(wm, p.ref.slice(5))
+    var descriptor = provider.open(p.ref, { cacheTtlMs: 0 })
+    requireValue(descriptor && !descriptor.error, "Skill is unavailable")
+    var composition = provider.compose(p.ref, { cacheTtlMs: 0, limit: 8 })
+    var out = { skill: descriptor, prerequisites: composition.dependencies, unresolved: composition.unresolved,
+      omitted: composition.omitted, invocation: "$" + p.ref + (p.args ? " " + p.args : "") }
+    if (p.section) out.section = provider.read(p.ref, { section: p.section, maxChars: 4000, cacheTtlMs: 0 })
+    if (isDef(p.args)) {
+      requireValue(isString(p.args) && p.args.length <= 2048, "Arguments exceed 2048 characters")
+      var parsed = __miniAParseSkillArgs(p.args)
+      requireValue(parsed.ok, parsed.error)
+      var resolved = provider.resolve(p.ref, { maxChars: 32000, cacheTtlMs: 0 })
+      requireValue(resolved && !resolved.error && !resolved.truncated, "Full template unavailable. Inspect sections instead.")
+      out.rendered = __miniARenderSkillTemplate(resolved.bodyTemplate, parsed)
+    }
+    return out
+  }
+
   // Dispatch a fixed set of operations. Paths and credentials come from the host.
   api.run = function(wm, action, p, host) {
     p = p || {}
+    if (action === "try") return trySkill(wm, p)
     if (action === "summary") return inventory(wm).summary
     if (action === "list" || action === "validate") return list(wm, p, action === "validate")
     if (action === "preview") return draft(wm, p)

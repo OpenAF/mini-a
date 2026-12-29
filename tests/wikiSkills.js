@@ -21,6 +21,9 @@ try {
   execute("save", p)
   execute("save", p, true)
   check(execute("summary").kind === "Skills library", "skills")
+  var trial = execute("try", { ref: "wiki:" + p.path, args: "test-value", section: "Procedure" })
+  check(trial.rendered.includes("test-value") && trial.section.body.includes("Review"), "preview")
+  check(execute("try", { task: "Review changes" }).items[0].name === "change", "recommend")
   var original = execute("inspect", p)
   p.expectedRevision = original.revision
   p.yaml = original.yaml
