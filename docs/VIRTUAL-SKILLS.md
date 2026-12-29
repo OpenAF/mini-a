@@ -177,14 +177,111 @@ relative/`wiki:`-style links -- `open()` lists them cheaply via `links`, and
 `read()`/`skills-read` can follow them through the same wiki mechanism as any
 other page. They are never eagerly concatenated into the skill body.
 
-### Importing local skills
+## Manage skills in Wiki Studio and WikiMan
 
-Copying a local `SKILL.yaml` into a wiki is not an import operation. Convert it to
-a Markdown page with skill front matter and put the procedure in the Markdown
-body. Keep supporting documents as linked wiki pages; embedded local `refs` are
-not automatically expanded by the virtual provider.
+Open **Skills** for any registered wiki in Studio or select **🧩 Skills** in
+WikiMan. Both work without a model. Start with a writable primary to make edits.
 
-### Relationships
+```bash
+mini-a wikiman=true wikiroot=/data/wikis/main wikiaccess=rw \
+  wikilocalskillroots='["/data/local-skills"]'
+
+ojob mini-a-wiki-studio.yaml studiohome=/data/studio \
+  studioallowroots='["/data/wikis"]' wikilocalskillroots='["/data/local-skills"]'
+```
+
+The optional `wikilocalskillroots` array authorizes browsing installed skills
+under those absolute directories. It defaults to empty. Choose dedicated skill
+directories. Studio requires the administrator role for the picker, imports and exports. WikiMan also enforces
+`fileallow`. These settings grant no runtime tools and do not install anything.
+
+**Overview** and the WikiMan summary classify the selected library from page
+metadata. A wiki with skills and knowledge pages is mixed. Generated control
+pages and managed skill resources do not count as ordinary knowledge. No marker
+file or migration is needed. Check search readiness separately with **Try a task**.
+
+### Create and maintain a skill
+
+1. Choose **Create first skill** or **New skill** in Studio, or **Create skill**
+   in WikiMan. Give it a portable lowercase name such as `review-change`.
+2. Fill in the description, tags, example intents and Markdown instructions.
+   The default path is `skills/review-change/skill.md`. Use advanced YAML or
+   WikiMan's configured editor for prerequisites, metadata and custom fields.
+3. Preview the page and save it. To reuse an existing page choose **Convert to
+   skill** in Pages, or **Convert page to skill** in WikiMan. Review the
+   conversion before saving.
+4. Use **Validate library** to find missing instructions, ambiguous names,
+   unresolved dependencies and broken references. Review links and dependents
+   before renaming a skill or moving its page. A move changes the wiki path.
+   Edit the name or stable ID separately and review any affected dependencies.
+   Deleting a skill retains its supporting pages.
+
+Mounts stay read-only. Existing skill pages keep their original locations.
+After a revision conflict, reload and merge the new content before saving.
+Stop other writers during structural changes and batch imports.
+
+### Import and export local skills
+
+In Studio choose **Import skills** and select browser files, a folder, a ZIP
+or installed skills on the server. In WikiMan enter a local file, directory or
+ZIP path, or select entries from approved directories. Enter `*` in WikiMan to select all new skills. Use a folder or archive
+to preserve relative paths. Each skill directory uses Mini-A's normal template
+precedence (`SKILL.yaml`, `SKILL.yml`, `SKILL.json`, `SKILL.md`, `skill.md`).
+
+Review the proposed pages and resource changes. Identical skills are skipped.
+For a changed skill, inspect the diff and choose **Skip**, **Replace** or
+**Copy**. A protected destination allows a copy or skip. The writer checks
+the reviewed versions again. Batch import requires a writable filesystem
+primary. If interrupted after writing starts, stop other users and use
+**Pages & structure → Restore pending folder snapshot** in WikiMan with the
+reported recovery ID. This restores the complete pre-import wiki.
+
+Markdown guides and UTF-8 examples, including scripts, become non-executing
+`type: skill-resource` pages. The `skill_files` mapping retains local names.
+Embedded references and supplied files are linked on demand. No shell is
+invoked. Hidden files and disabled skill directories are excluded. Review
+unsupported binary files before excluding them. Unsafe paths, archive links
+and oversized files are rejected. Keep batches within 2,000 files, 1 MiB per
+wiki page and 20 MiB in total, including any generated metadata.
+
+Select skills or **Select all matching**, choose **Markdown folders** or
+**Self-contained YAML**, then export. Studio downloads a ZIP to the browser.
+WikiMan writes to a new ZIP path. Each folder contains a local template and
+its managed supporting files, or a YAML document with embedded refs. Ordinary
+wiki links remain links. Export never recursively copies arbitrary linked pages.
+Review imported content before manually installing exported skills.
+
+### Try a task
+
+Choose **Try a task** and enter a description such as `review a change`. Compare
+**Recommend** with **Search**, open a ranked result, inspect its prerequisites
+and read a section. **Render preview** substitutes example arguments without
+running instructions. The preview uses the lexical provider without embeddings
+or a language model. To test real consultation, copy the explicit prompt such
+as `$wiki:skills/review-change/skill.md example` into a skill-enabled session.
+Studio's [Web test](WIKI-STUDIO.md#test-a-wiki-in-mini-a-web) enables both tools
+automatically when it detects skills.
+
+### Automation
+
+The same operations are available through WikiOps. For example, run
+
+```bash
+ojob utils/wikiOps.yaml wikiroot=/data/wikis/main operation=skills.list \
+  params='{"query":"review","limit":25,"offset":0}'
+ojob utils/wikiOps.yaml wikiroot=/data/wikis/main operation=skills.try \
+  params='{"ref":"wiki:skills/review-change/skill.md","args":"sample"}'
+```
+
+Studio exposes `/api/v1/wikis/{id}/skills/{action}`. Read actions include
+`summary`, `list`, `inspect`, `validate` and `installed`. Use POST for `try`,
+`preview`, `save`, `move`, `delete`, `importPreview`, `importApply` and `export`.
+The corresponding WikiOps IDs start with `skills.`. Mutations require write
+access and WikiOps confirmation. A save uses the inspected `expectedRevision`
+or null for a new page. Batch apply carries the preview revision and one
+choice per skill. Avoid putting private instructions on a shell command line.
+
+## Relationships
 
 Skill-to-skill relationships (`requires`, `related`, `supersedes`, `uses`,
 `alternative`, ...) are expressed the same way any other wiki relationship is:
@@ -566,10 +663,7 @@ latency against your own corpus before sizing a deployment.
 
 ## What's intentionally deferred
 
-- **Materialization/export** (`skills-materialize`, turning a selected remote
-  skill into a portable local `SKILL.md`/`SKILL.yaml`, or a group of skills into
-  an Agent Plugin pack) is future work. `resolve()` already produces the
-  intermediate normalized shape a materializer would serialize.
+- Packaging exported skills as an Agent Plugin.
 - **Semantic/vector retrieval, skill quality signals (success/failure counts,
   ratings), recursive dependency execution, adaptive paging, signed skills.** The ranking
   function and normalized model are structured so each can be added without

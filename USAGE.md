@@ -109,7 +109,13 @@ mini-a extraskills=/path/to/shared-skills,/path/to/project-skills
 
 ### Virtual skills
 
-For a wiki-backed library, enable **virtual skills** separately:
+Manage wiki skills in **Wiki Studio → Skills** or run
+`mini-a wikiman=true wikiroot=/path/to/wiki wikiaccess=rw` and select **Skills**.
+Both interfaces support editing, validation, model-free task previews and
+[batch import and export](docs/VIRTUAL-SKILLS.md#manage-skills-in-wiki-studio-and-wikiman).
+Studio's automatic Web test enables both wiki tools when it detects skills.
+
+To consult a wiki-backed library in a regular Mini-A session, enable **virtual skills** separately.
 
 ```bash
 opack exec mini-a useskillswiki=true skillwikiroot=/absolute/path/to/team-skills

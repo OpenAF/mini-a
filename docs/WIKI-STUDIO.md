@@ -695,11 +695,38 @@ restore recovery and full browser/provider absorption/reorg coverage. The in-app
 browser Blob-frame limitation is reported above. CRDT, scheduling, a new database
 and an exact LLM reorg pre-approval plan are intentional non-goals.
 
+### Manage virtual skills
+
+Open **Skills** to search and validate the library, create or edit a skill, or
+try a task without a model. Use **Convert to skill** in Pages for existing
+Markdown. Administrators can import and export batches with supporting files.
+For the installed skill picker, set `wikilocalskillroots` at Studio startup to a
+JSON array of dedicated directories. The default list is empty. See the
+[Studio and WikiMan guide](VIRTUAL-SKILLS.md#manage-skills-in-wiki-studio-and-wikiman)
+for the import review, duplicate handling, recovery and local formats.
+
 ### Test a wiki in Mini-A Web
+
+**Test mode** defaults to **Automatic** in Overview and **Build web command**.
+A recognized skill in any selected wiki enables **Wiki + Skills**. Other wikis
+default to **Wiki only**. Select either mode explicitly or choose **Skills only**
+to test discovery without the ordinary wiki tool.
+
+| Selection | Utility allowlist | Location |
+| --- | --- | --- |
+| Wiki only | `wiki` | `wikiroot` or `wikimounts` |
+| Wiki + Skills | `wiki,skillwiki` | The same wiki manager serves both tools |
+| Skills only | `skillwiki` | `skillwikiroot` or `skillwikimounts` |
+
+Both skills modes set `useskillswiki=true`. The model decides whether to consult
+the library. For a direct check, copy the explicit `$wiki:` prompt from Skills.
+Administrator requests to `POST /api/v1/wikis/{id}/test` accept `mode` values
+`auto`, `wiki`, `both` and `skills`. The response reports the effective mode.
+Stop a running test before changing tools or tuning.
 
 The wiki Overview enables **Open wiki test in new tab** when Studio can resolve `OAF_MODEL`. **Enable Advanced view** is an explicit, unchecked opt-in for trusted console controls. The child server inherits model configuration and opens the selected wiki with `wikiaccess=ro`, retrieval v2 enabled, and `useshell=false`. Each wiki/view-mode pair reuses its running test server; child servers stop when the Studio process exits normally. Allow browser pop-ups for Studio. Startup reports an error if the server does not listen within 30 seconds.
 
-**Build web command**, available on the wiki dashboard and Overview, opens a command-preview wizard even without a configured model. Select one or more registered wikis, choose a port and mode (`webini` by default), and optionally enable Advanced view. A single wiki uses `wikiroot`; multiple wikis use named read-only `wikimounts`. The copyable `ojob` command uses this installation's `mini-a-web.yaml` and quotes arguments for macOS/Linux shells. Run it in a terminal with `OAF_MODEL` configured. Generating or copying the command does not execute it.
+**Build web command**, available on the wiki dashboard and Overview, opens a command-preview wizard even without a configured model. Select one or more registered wikis, choose a port and mode (`webini` by default), and optionally enable Advanced view. A single wiki uses its root and multiple wikis use named read-only mounts. The copyable `ojob` command uses this installation's `mini-a-web.yaml` and quotes arguments for macOS/Linux shells. Run it in a terminal with `OAF_MODEL` configured. Generating or copying the command does not execute it.
 
 
 ## Task-oriented workspace

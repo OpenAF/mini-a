@@ -3,6 +3,9 @@ help:
     Run the same wiki operations as mini-a wikiman=true without interactive menus.
     ojob utils/wikiOps.yaml operation=wiki.lint wikiroot=/path/to/wiki
     ojob utils/wikiOps.yaml operation=wiki.reindex wikiroot=/path/to/wiki wikiaccess=rw confirm=true
+    ojob utils/wikiOps.yaml operation=skills.list wikiroot=/path/to/wiki
+    Use skills.summary, skills.inspect, skills.validate and skills.try for model-free checks.
+    See docs/VIRTUAL-SKILLS.md for edits, batch import review and ZIP export.
     Enable wikiontology=true for ontology.status, ontology.query, ontology.reconcile,
     ontology.gaps, ontology.review and ontology.investigate (one separately authorized online tick).
     For ontology.advise set wikiontology=true wikiontologyadvisor=true. A dry run
