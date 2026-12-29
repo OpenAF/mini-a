@@ -81,8 +81,9 @@ MiniAWikiMan.prototype.skillBrowse = function() {
       backlinks: doc.backlinks, dependents: doc.dependents })
     var writable = item.path.charAt(0) !== "@" && !this.runner().unavailable(this.runner().spec("skills.save"))
     var actions = writable ? ["Edit", "Rename / move", "Duplicate", "Delete skill"] : []
-    actions.push("Back")
+    actions.push("Export skills", "Back")
     var op = actions[this.choose(item.name, actions)]
+    if (op === "Export skills") this.skillExport(doc.path)
     if (op === "Edit" || op === "Duplicate") this.skillEdit(doc, op === "Duplicate")
     if (op === "Rename / move") {
       var to = this.input("New path (edit the name separately)")
@@ -98,16 +99,18 @@ MiniAWikiMan.prototype.skillBrowse = function() {
 // Operation names stay separate from the terminal decorations.
 MiniAWikiMan.prototype.skills = function() {
   while (true) {
-    var actions = ["Browse and search", "Validate library"]
+    var actions = ["Browse and search", "Validate library", "Export skills"]
     var runner = this.runner()
     var blocked = runner.unavailable(runner.spec("skills.save"))
-    if (!blocked) actions.push("Create skill", "Convert page to skill")
+    if (!blocked) actions.push("Create skill", "Convert page to skill", "Import skills")
     else this.show(blocked)
     actions.push("Back")
     var op = actions[this.choose("Virtual skills", actions)]
     if (!op || op === "Back") return
     try {
       if (op === "Browse and search") this.skillBrowse()
+      if (op === "Export skills") this.skillExport()
+      if (op === "Import skills") this.skillImport()
       if (op === "Create skill") this.skillEdit()
       if (op === "Convert page to skill") this.skillEdit(this.skillRequest("inspect", { path: this.input("Existing wiki page") }))
       if (op === "Validate library") {
@@ -122,4 +125,68 @@ MiniAWikiMan.prototype.skills = function() {
       if (String(e.message || e) !== "cancelled") this.show(String(e.message || e))
     }
   }
+}
+
+// A numbered selection also works with console adapters that only support single choices.
+MiniAWikiMan.prototype.skillSelection = function(items, label) {
+  items.forEach((item, index) => this.show((index + 1) + ". " + label(item)))
+  if (!items.length) return []
+  var input = this.input("Choose numbers separated by commas or * for all")
+  if (input.trim() === "*") return items
+  var numbers = input.split(",").map(s => s.trim())
+  if (numbers.some(n => !/^[1-9][0-9]*$/.test(n) || !items[Number(n) - 1])) throw new Error("Choose listed numbers")
+  return items.filter((item, index) => numbers.includes(String(index + 1)))
+}
+
+// Keep the approved source selector, re-read it and verify the review revision on apply.
+MiniAWikiMan.prototype.skillImport = function() {
+  var pick = this.choose("Import skills", ["File, directory or ZIP", "Installed skills", "Back"])
+  if (pick < 0 || pick === 2) return
+  var p = {}
+  if (pick === 1) {
+    var entries = this.skillRequest("installed").items
+    if (!entries.length) return this.show("Set wikilocalskillroots to a JSON array of approved skill directories.")
+    p.installed = this.skillSelection(entries, item => item.name + " · directory " + item.root).map(item => item.id)
+    if (!p.installed.length) return
+  } else p.source = this.input("Local path")
+  var plan = this.skillRequest("importPreview", p)
+  this.show({ skills: plan.items.length, unsupported: plan.unsupported })
+  if (plan.unsupported.length) {
+    if (!this.yes("Exclude unsupported files?")) return
+    p.skipUnsupported = true
+  }
+  p.choices = []
+  p.revision = plan.revision
+  for (var item of plan.items) {
+    this.show(item)
+    var options = item.status === "new" ? ["Add", "Skip"] : ["Skip", "Copy as " + item.copy]
+    if (item.status === "changed") options.push("Replace")
+    if (item.status === "identical") {
+      p.choices.push("skip")
+      continue
+    }
+    var choice = this.choose(item.name, options.concat(["Back"]))
+    if (choice < 0 || choice >= options.length) return
+    p.choices.push(options[choice].toLowerCase().split(" ")[0])
+  }
+  if (p.choices.some(c => c !== "skip") && this.yes("Apply these reviewed changes?")) this.show(this.skillRequest("importApply", p, true))
+}
+
+// A download never installs the exported skills.
+MiniAWikiMan.prototype.skillExport = function(path) {
+  var paths = [path]
+  if (!path) {
+    var query = this.input("Search (blank lists all)", "")
+    var items = []
+    do {
+      var page = this.skillRequest("list", { query: query, limit: 100, offset: items.length })
+      items = items.concat(page.items)
+    } while (items.length < page.total && page.items.length)
+    paths = this.skillSelection(items, item => item.name + " · " + item.path).map(item => item.path)
+  }
+  if (!paths.length) return
+  var pick = this.choose("Export format", ["Markdown folders", "Self-contained YAML", "Back"])
+  if (pick < 0 || pick === 2) return
+  var output = this.input("New ZIP path")
+  this.show(this.skillRequest("export", { paths: paths, output: output, format: pick ? "yaml" : "markdown" }))
 }

@@ -1,5 +1,6 @@
 """Exercise the actual Studio, wiki files and Chrome against disposable data."""
 import json
+import zipfile
 import os
 from pathlib import Path
 import signal
@@ -25,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
     log = home / "log"
     proc = subprocess.Popen(["ojob", str(base / "mini-a-wiki-studio.yaml"), "openbrowser=false",
                              "onport=" + url.split(":")[-1], "studiohome=" + str(home / "state"),
+                             "wikilocalskillroots=" + json.dumps([str(base / "skills")]),
                              "studioallowroots=" + json.dumps([str(root.parent)])],
                             env=env, cwd=home, stdout=log.open("w"), stderr=subprocess.STDOUT, start_new_session=True)
 
@@ -49,7 +51,7 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             page = browser.new_page()
             page.set_default_timeout(30000)
             errors = []
-            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("pageerror", lambda error: (print(error), errors.append(str(error))))
             page.on("response", lambda r: print(r.status, r.url.split("?")[0]) if r.status >= 400 else None)
             page.goto(url + "/#token=" + token)
 
@@ -77,6 +79,20 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
                 if os.getenv("SKILLS_CAPTURE"):
                     page.screenshot(path=os.environ["SKILLS_CAPTURE"] + "/" + theme + ".png")
             assert api("wikis/demo/skills/summary")["count"] == 1
+            click("Import skills")
+            page.get_by_role("combobox", name="Source", exact=True).select_option(label="Installed skills")
+            page.get_by_label("mini-a-files · directory 1").check()
+            click("Preview import")
+            click("Import selected")
+            click("Confirm")
+            page.get_by_role("button", name="mini-a-files", exact=True).wait_for()
+            click("Select all matching")
+            page.get_by_text("2 selected", exact=True).wait_for()
+            with page.expect_download() as downloaded:
+                click("Export selected")
+            with zipfile.ZipFile(downloaded.value.path()) as archive:
+                assert "review/SKILL.md" in archive.namelist()
+                assert "mini-a-files/references/names.md" in archive.namelist()
             assert not errors, errors
             browser.close()
             print("PASS Studio skills browser checks")

@@ -135,6 +135,7 @@ async function studioSkills(content, path) {
     action(tools, "Back to skills", browse, "", "back")
     action(tools, "Edit", () => edit(doc, false), reason)
     action(tools, "Duplicate", () => edit(doc, true), reason)
+    exportsFor(tools, [target])
     el("h3", doc.meta.name || target, host)
     el("p", target, host).className = "muted"
     notes(host, doc.validation)
@@ -160,6 +161,130 @@ async function studioSkills(content, path) {
     }, reason)
   }
 
+  // Import selected files as bytes. The server verifies format, paths and source revisions.
+  async function importSkills() {
+    var installed = await call("installed", {}, true)
+    host.replaceChildren()
+    action(host, "Back to skills", browse, "", "back")
+    el("h3", "Import skills", host)
+    var source = field(host, "Source", ["Files or ZIP", "Folder", "Installed skills"])
+    var picker = el("div", undefined, host)
+    var review = el("div", undefined, host)
+    var selectedLocal = []
+    var input
+
+    function chooseSource() {
+      picker.replaceChildren()
+      review.replaceChildren()
+      if (source.selectedIndex === 2) {
+        if (!installed.items.length) el("p", "Start Studio with wikilocalskillroots set to a JSON array of approved skill directories.", picker)
+        selectedLocal = installed.items.map(function(item) {
+          return { item: item, control: check(picker, item.name + " · directory " + item.root) }
+        })
+      } else {
+        el("p", "Select SKILL.md, YAML or JSON files. Use a folder or ZIP for supporting files. Up to 1 MiB per file and 20 MiB per batch.", picker)
+        input = field(picker, "Browser upload")
+        input.type = "file"
+        input.multiple = true
+        if (source.selectedIndex === 1) input.setAttribute("webkitdirectory", "")
+      }
+    }
+    source.onchange = chooseSource
+    picker.onchange = () => review.replaceChildren()
+    chooseSource()
+
+    async function upload(file) {
+      var bytes = new Uint8Array(await file.arrayBuffer())
+      var data = ""
+      for (var i = 0; i < bytes.length; i += 32768) data += String.fromCharCode(...bytes.subarray(i, i + 32768))
+      return { name: file.webkitRelativePath || file.name, data: btoa(data) }
+    }
+
+    var preview = action(host, "Preview import", async function() {
+      source.disabled = true
+      picker.inert = true
+      review.replaceChildren()
+      try {
+        var request
+        if (source.selectedIndex === 2) {
+          request = { installed: selectedLocal.filter(entry => entry.control.checked).map(entry => entry.item.id) }
+        } else {
+          var files = Array.from(input.files)
+          if (files.reduce((sum, file) => sum + file.size, 0) > 20971520) throw new Error("Choose a batch of at most 20 MiB.")
+          request = { files: await Promise.all(files.map(upload)) }
+        }
+        var plan = await call("importPreview", request)
+        var skip
+        if (plan.unsupported.length) {
+          el("p", "Unsupported files · " + plan.unsupported.join(", "), review).className = "error"
+          skip = check(review, "Exclude these files and continue")
+        }
+        el("h4", studioCount(plan.items.length, "skill") + " to review", review)
+        var choices = plan.items.map(function(item) {
+          var card = el("section", undefined, review)
+          el("strong", item.name + " · " + item.status, card)
+          el("p", item.source + " → " + item.path, card)
+          item.changes.forEach(function(change) {
+            var title = change.status + " · " + change.path
+            if (change.diff) el("pre", change.diff, disclosure(card, title))
+            else el("p", title, card)
+          })
+          if (item.status === "identical") return null
+          return field(card, "Action for " + item.name, item.status === "new" ? ["Add", "Skip"] :
+            ["Skip", "Copy as " + item.copy].concat(item.status === "changed" ? ["Replace"] : []))
+        })
+        if (choices.some(Boolean)) action(review, "Import selected", async function() {
+          request.choices = choices.map(choice => choice ? choice.value.toLowerCase().split(" ")[0] : "skip")
+          request.revision = plan.revision
+          request.skipUnsupported = !!skip?.checked
+          if (!request.choices.some(c => c !== "skip")) throw new Error("Select at least one skill.")
+          if (!(await askConfirmation("Apply the reviewed changes to " + currentWiki.name + "?"))) return
+          var result = await call("importApply", request)
+          message("Imported " + studioCount(result.written.length, "page"))
+          await browse()
+        })
+      } finally {
+        source.disabled = false
+        picker.inert = false
+      }
+    })
+    host.insertBefore(preview, review)
+  }
+
+  async function download(paths, format) {
+    var result = await call("export", { paths: paths, format: format })
+    var bytes = Uint8Array.from(atob(result.data), c => c.charCodeAt(0))
+    var url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }))
+    var link = el("a", undefined, host)
+    link.href = url
+    link.download = currentWiki.id + "-skills.zip"
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
+
+  // Fetch all matching paths explicitly, without relying on search's ranked result cap.
+  async function selectAll() {
+    var offset = 0
+    var paths = []
+    do {
+      var page = await call("list", Object.assign({}, filters, { offset: offset, limit: 100 }), true)
+      page.items.forEach(item => paths.push(item.path))
+      offset += page.items.length
+    } while (offset < page.total && page.items.length)
+    selected = new Set(paths)
+    await browse()
+  }
+
+  function exportsFor(parent, paths) {
+    var format = field(parent, "Export format", ["Markdown folders", "Self-contained YAML"])
+    action(parent, "Export selected", function() {
+      var items = paths || Array.from(selected)
+      if (!items.length) throw new Error("Select at least one skill.")
+      return download(items, format.selectedIndex ? "yaml" : "markdown")
+    }, "", "download")
+  }
+
   // Selection persists across pages, but a new search starts a fresh selection.
   async function browse() {
     var data = await call(validating ? "validate" : "list", filters, true)
@@ -167,6 +292,7 @@ async function studioSkills(content, path) {
     el("p", data.summary.kind + " · " + studioCount(data.summary.count, "skill"), host).className = "badge"
     var tools = row(host)
     action(tools, data.summary.count ? "New skill" : "Create first skill", () => edit(null, false), reason)
+    action(tools, "Import skills", importSkills, reason, "sources")
     action(tools, validating ? "Back to list" : "Validate library", function() {
       validating = !validating
       filters.offset = 0
@@ -187,9 +313,28 @@ async function studioSkills(content, path) {
       if (event.key === "Enter") find.click()
     }
     if (!data.items.length && data.summary.count) el("p", "No matching skills.", host)
+    var count
+    if (data.total) {
+      var batch = row(host)
+      action(batch, "Select all matching", selectAll)
+      action(batch, "Clear selection", function() {
+        selected.clear()
+        return browse()
+      })
+      count = el("span", selected.size + " selected", batch)
+      exportsFor(batch)
+    }
     data.items.forEach(function(item) {
       var card = el("section", undefined, host)
       var line = row(card)
+      var mark = check(line, "")
+      mark.setAttribute("aria-label", "Select " + item.name)
+      mark.checked = selected.has(item.path)
+      mark.onchange = function() {
+        if (mark.checked) selected.add(item.path)
+        else selected.delete(item.path)
+        count.textContent = selected.size + " selected"
+      }
       action(line, item.name, () => inspect(item.path), "", "open")
       el("span", item.status, line).className = "badge"
       el("p", item.description || item.path, card)

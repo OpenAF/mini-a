@@ -202,7 +202,7 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       return self.manager(w, writing, function(wm) {
         var result
         try {
-          result = MiniASkillLibrary.run(wm, action, read ? q : body, self.config)
+          result = MiniASkillLibrary.run(wm, action, read ? q : body, { studio: true, wikilocalskillroots: self.config.wikilocalskillroots })
         } catch(e) {
           var error = String(e.message || e)
           WikiStudio.fail(/changed|already exists/.test(error) ? 409 : 422, "skill_error", error)

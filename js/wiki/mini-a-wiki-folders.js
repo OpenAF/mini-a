@@ -48,6 +48,19 @@ var __miniAWikiFolder = {
     var channel = java.nio.channels.FileChannel.open(file.toPath(), java.nio.file.StandardOpenOption.READ)
     try { channel.force(true) } finally { channel.close() }
   },
+  // Share the verified recovery format with multi-page skill imports.
+  snapshot: function(root, inventory, opts) {
+    var id = String(java.util.UUID.randomUUID())
+    var snapshot = root + ".mini-a-folder-recovery/" + id
+    __miniAWikiFolder.noLinks(snapshot)
+    new java.io.File(snapshot).mkdirs()
+    java.nio.file.Files.setPosixFilePermissions(new java.io.File(root + ".mini-a-folder-recovery").toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+    java.nio.file.Files.setPosixFilePermissions(new java.io.File(snapshot).toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+    if (isFunction(opts.onProgress)) opts.onProgress("Creating and verifying recovery snapshot")
+    __miniAWikiFolder.copy(root, snapshot, inventory)
+    if (__miniAWikiFolder.revision(__miniAWikiFolder.scan(snapshot)) !== __miniAWikiFolder.revision(inventory)) throw new Error("folder-snapshot-incomplete")
+    return { id: id, snapshot: snapshot }
+  },
   copy: function(root, destination, entries) {
     var self = this
     Object.keys(entries).sort().forEach(function(p) {
@@ -318,14 +331,9 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
     ;[state.pages, state.summaries.pages, state.summaries.sections].forEach(function(map) { Object.keys(map || {}).forEach(function(p) { if (affected(p) || p === "" || p === "index.md" || entries.some(function(en) { var sec = p.replace(/\/$/, "") + "/"; return en.from.indexOf(sec) === 0 || en.to !== null && en.to.indexOf(sec) === 0 }) || (map[p].passageSupports || []).some(function(ref) { return affected(ref.page) })) delete map[p] }) })
     ;["facts", "concepts"].forEach(function(kind) { Object.keys(state[kind] || {}).forEach(function(k) { if ((state[kind][k].passageSupports || []).some(function(ref) { return affected(ref.page) })) state[kind][k].invalidated = true }) })
     ;[state.dependencies, state.derivativeRegistry.byPage].forEach(function(map) { Object.keys(map || {}).forEach(function(p) { if (affected(p)) delete map[p] }) })
-    var id = String(java.util.UUID.randomUUID()), snapshot = root + ".mini-a-folder-recovery/" + id
-    __miniAWikiFolder.noLinks(snapshot)
-    new java.io.File(snapshot).mkdirs()
-    java.nio.file.Files.setPosixFilePermissions(new java.io.File(root + ".mini-a-folder-recovery").toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
-    java.nio.file.Files.setPosixFilePermissions(new java.io.File(snapshot).toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
-    if (isFunction(opts.onProgress)) opts.onProgress("Creating and verifying recovery snapshot")
-    __miniAWikiFolder.copy(root, snapshot, plan.inventory)
-    if (__miniAWikiFolder.revision(__miniAWikiFolder.scan(snapshot)) !== __miniAWikiFolder.revision(plan.inventory)) throw new Error("folder-snapshot-incomplete")
+    var saved = __miniAWikiFolder.snapshot(root, plan.inventory, opts)
+    var id = saved.id
+    var snapshot = saved.snapshot
     var backup = isFunction(opts.snapshot) ? opts.snapshot() : null
     if (this._transferPlan(entries, {codePrefix:prefix}).preview.revision !== plan.preview.revision || __miniAWikiFolder.revision(__miniAWikiFolder.scan(root)) !== __miniAWikiFolder.revision(plan.inventory)) throw new Error("folder-changed-during-snapshot")
     journal = {version:1,id:id,root:root,source:from,destination:to,entries:entries,snapshot:snapshot,backupId:backup && backup.id,phase:"prepared",inventory:plan.inventory,mapping:plan.mapping,preview:plan.preview}
@@ -404,4 +412,18 @@ MiniAWikiManager.prototype.restoreFolder = function(id) {
     return {ok:true,restored:true,recoveryId:id,warning:"Reopen the wiki to use restored indexes"}
   } catch(e) { return {ok:false,error:__miniAErrMsg(e),recovery_pending:true} }
   finally { if (lock) lock.release() }
+}
+
+// Called under the manager writer lock. Standard folder recovery restores the complete wiki.
+MiniAWikiManager.prototype._beginSkillImport = function() {
+  var root = this._backend.root
+  var inventory = __miniAWikiFolder.scan(root)
+  var saved = __miniAWikiFolder.snapshot(root, inventory, {})
+  if (__miniAWikiFolder.revision(__miniAWikiFolder.scan(root)) !== __miniAWikiFolder.revision(inventory)) {
+    throw new Error("Wiki changed during import snapshot")
+  }
+  var path = root + "/.mini-a-wiki-folders/pending.json"
+  __miniAWikiMaintenanceJson(path, { version: 1, root: root, id: saved.id, snapshot: saved.snapshot,
+    inventory: inventory, phase: "skill-import", entries: [], mapping: {}, preview: {} })
+  return { path: path, id: saved.id }
 }

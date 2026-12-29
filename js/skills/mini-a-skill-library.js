@@ -236,6 +236,10 @@ var MiniASkillLibrary = (function() {
       return doc
     }
     if (["save", "move", "delete"].includes(action)) return mutate(wm, action, p)
+    if (["installed", "importPreview", "importApply", "export"].includes(action)) {
+      loadLib(__miniAPath("js/skills/mini-a-skill-transfer.js"))
+      return MiniASkillTransfer(wm, action, p, host || {})
+    }
     throw new Error("Unknown skill operation " + action)
   }
 

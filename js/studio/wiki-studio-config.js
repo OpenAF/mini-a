@@ -106,7 +106,7 @@ var wikiStudioConfig = function(args, base) {
   var maxStageBytes = Number(isDef(args.studiomaxstagebytes) ? args.studiomaxstagebytes : 268435456)
   WikiStudio.assert(maxStageBytes >= 1 && maxStageBytes <= 9007199254740991 && Math.floor(maxStageBytes) === maxStageBytes,
     400, "invalid_config", "studiomaxstagebytes must be a positive safe integer")
-  var c = { maxSourceBytes: maxSourceBytes, maxOfficeSourceBytes: maxOfficeSourceBytes, maxBatchBytes: maxBatchBytes, maxStageBytes: maxStageBytes, home: home, roots: roots, host: listener.host, origin: listener.origin, port: listener.port, token: listener.token, openBrowser: !(args.openbrowser === false || String(args.openbrowser) === "false"), graphNonce: WikiStudio.id(), maxPageBytes: 1048576, maxBodyBytes: 2097152, workers: 2, base: __miniAPath(".", base) }
+  var c = { wikilocalskillroots: args.wikilocalskillroots, maxSourceBytes: maxSourceBytes, maxOfficeSourceBytes: maxOfficeSourceBytes, maxBatchBytes: maxBatchBytes, maxStageBytes: maxStageBytes, home: home, roots: roots, host: listener.host, origin: listener.origin, port: listener.port, token: listener.token, openBrowser: !(args.openbrowser === false || String(args.openbrowser) === "false"), graphNonce: WikiStudio.id(), maxPageBytes: 1048576, maxBodyBytes: 2097152, workers: 2, base: __miniAPath(".", base) }
 
   c.browseUri = browseUri
 

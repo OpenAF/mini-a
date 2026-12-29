@@ -924,6 +924,7 @@ function MiniAInteractiveSession(args, adapter) {
     wikiartifactrefreshsecs: { type: "number", default: 0, description: "Recheck HTTP or bundled-S3 wiki artifacts between requests (0 disables)." },
     wikilintstaleddays: { type: "number", default: 90, description: "Default stale-page threshold in days for wiki lint." },
     wikilintresultlimit: { type: "number", default: 0, description: "Default maximum lint issues returned to an agent (0 returns all; dream reorg defaults to 25)." },
+    wikilocalskillroots: { type: "string", description: "Approved local skill directories for WikiMan import (JSON array)." },
     wikitarget     : { type: "string", description: "Initial read-only mount selected by wikiman (otherwise the primary)." },
     wikimounts     : { type: "string", dataEditor: "array", description: "SLON/JSON array of read-only wiki mounts; fs roots may be directories or local .zip/.okt archives." },
     wikimountshint : { type: "boolean", default: false, description: "Opt-in: list mounted wikis (name, label, description) in the system prompt so the model knows which topics they cover." },

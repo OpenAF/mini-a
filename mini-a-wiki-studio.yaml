@@ -25,6 +25,9 @@ help:
     desc     : "Directory for Studio state, registry, jobs, backups and audit logs (default: ~/.openaf-mini-a/wiki-studio)"
     example  : "/data/studio"
     mandatory: false
+  - name     : wikilocalskillroots
+    desc     : "Approved local skill directories for administrator import (JSON array, default empty)"
+    mandatory: false
   - name     : studioallowroots
     desc     : "JSON or SLON array of existing dedicated parent directories allowed to contain wiki roots (default: []). Use canonical paths outside Studio home. System and hidden directories are rejected."
     example  : '["/data/wikis"]'

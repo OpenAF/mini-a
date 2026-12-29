@@ -609,6 +609,11 @@ function __miniALoadSkillTemplateDocument(templatePath, fileAccess) {
   if (fileAccess) templatePath = fileAccess.assert(templatePath)
   var raw = io.readFileString(templatePath)
   if (!isString(raw)) raw = String(raw || "")
+  return __miniAParseSkillTemplateDocument(templatePath, raw)
+}
+
+// Browser uploads and local files must interpret identical skill documents alike.
+function __miniAParseSkillTemplateDocument(templatePath, raw) {
   var format = __miniASkillTemplateFormatFromPath(templatePath)
 
   if (format === "markdown") {

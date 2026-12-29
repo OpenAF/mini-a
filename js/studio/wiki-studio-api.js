@@ -555,7 +555,9 @@ WikiStudioServer.prototype.handle = function(ex) {
       else if (this.streamEvents && /^\/api\/v1\/jobs\/[a-z0-9-]+\/events$/.test(path) && method === "GET") { this.streamEvents(req, ex); return }
       else {
         var stream = ex.getRequestBody(), out = new java.io.ByteArrayOutputStream(), buffer = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, 8192), n, size = 0
-        try { while ((n = stream.read(buffer)) !== -1) { size += n; WikiStudio.assert(size <= c.maxBodyBytes, 413, "payload_limit", "Request exceeds byte limit"); out.write(buffer, 0, n) } } finally { stream.close() }
+        // Skill batches transport bounded base64 data, including selected directories.
+        var maxBody = /^\/api\/v1\/wikis\/[^/]+\/skills\/import(Preview|Apply)$/.test(path) && role === "admin" ? 31457280 : c.maxBodyBytes
+        try { while ((n = stream.read(buffer)) !== -1) { size += n; WikiStudio.assert(size <= maxBody, 413, "payload_limit", "Request exceeds byte limit"); out.write(buffer, 0, n) } } finally { stream.close() }
         if (size) {
           WikiStudio.assert(/^application\/json(?:;|$)/i.test(headers["content-type"] || ""), 415, "content_type", "Use application/json")
           try { req.body = JSON.parse(String(out.toString("UTF-8"))) } catch(e) { WikiStudio.fail(400, "invalid_json", "Malformed JSON") }
@@ -590,6 +592,7 @@ WikiStudioServer.prototype.handle = function(ex) {
     var bytes = WikiStudio.bytes(mime.indexOf("application/json") === 0 ? JSON.stringify(result) : result)
     // A listener can allow larger responses on individual routes.
     var limit = c.responseLimits && Object.prototype.hasOwnProperty.call(c.responseLimits, path) ? c.responseLimits[path] : 8388608
+    if (/^\/api\/v1\/wikis\/[^/]+\/skills\/(export|importPreview)$/.test(path)) limit = 31457280
     if (bytes.length > limit) {
       status = 413
       mime = "application/json"
