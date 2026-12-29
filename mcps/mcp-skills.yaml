@@ -25,6 +25,9 @@ help:
   - name     : wikiguide
     desc     : Primary wiki-relative guide for domain entries with guide=true (reads skill_terms only)
     mandatory: false
+  - name     : skillsmcpdirect
+    desc     : Request unlisted resources (default false). Unsupported on OpenAF t8, which retains virtual refs.
+    mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
     example  : "8890"

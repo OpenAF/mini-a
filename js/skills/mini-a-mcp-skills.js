@@ -36,6 +36,11 @@ function __miniAMcpSkillsInit(args, options) {
     return info
   }
 
+  // t8 resolves skills/get only against its static catalog. Never mint dead URIs.
+  if (toBoolean(args.skillsmcpdirect) === true) {
+    printErrnl("[mcp-skills] Direct lookup requires an authorized OpenAF resolver. Use open/read with the returned ref.")
+  }
+
   // A fixed single file prevents adjacent wiki pages from entering the manifest.
   var source = __miniAPath("skills/mini-a-virtual-skills")
   if (isDef(args.skillsmcpguide) && __miniAMcpPublicationAllowed(args)) {
