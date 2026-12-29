@@ -193,7 +193,7 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       var writing = MiniASkillLibrary.writes.includes(action)
       WikiStudio.assert((writing || MiniASkillLibrary.reads.includes(action)) &&
         (req.method === "POST" || read && !writing), 400, "invalid_operation", "Invalid skill operation")
-      WikiStudio.authorize(role, ["installed", "importPreview", "importApply", "export"].includes(action) ? "admin" :
+      WikiStudio.authorize(role, ["guideReview", "guidePreview", "guides", "installed", "importPreview", "importApply", "export"].includes(action) ? "admin" :
         writing ? "editor" : "viewer", writing ? w : __)
       if (writing) {
         WikiStudio.assert(!WikiStudio.pending(w.root).length, 423, "recovery_pending", "Recover pending operations first")

@@ -758,7 +758,7 @@ function __miniAMcpSkillSupport(args, enabled) {
   ow.loadServer()
   var mcp = ow.server.mcp
   if (isMap(mcp) && isFunction(mcp.createSkillCatalog) && isFunction(mcp.withSkills) &&
-      isFunction(mcp.parseSkillFrontmatter) && isFunction(ow.oJob.getJob) &&
+      isFunction(mcp.parseSkillFrontmatter) && isDef(ow.oJob) && isFunction(ow.oJob.getJob) &&
       isMap(ow.oJob.getJob("Prepare MCP Skills"))) return mcp
 }
 
@@ -820,6 +820,11 @@ function __miniAMcpWikiInit(args, options) {
   }
   var cfg = __miniAWikiPrimaryConfig(__miniAMcpWikiBuildConfig(args, options), args.wikiroot, args.wikimounts)
   cfg.agenticRetrieval = options.agenticRetrieval === true
+  // Modern skill discovery never needs an empty-library scan or mount counts.
+  if (options.boundedStartup === true && cfg.access === "ro") {
+    cfg.skipBootstrap = true
+    cfg.deferMountCounts = true
+  }
   if (restricted) {
     cfg.access = "ro"
     // Restricted retrieval never enables graph traversal implicitly. The safe
@@ -873,7 +878,7 @@ function __miniAMcpWikiInit(args, options) {
   if (isDef(localRoot) && !missingRoot) {
     if (global.__wikiTool._initialized !== true) {
       printErrnl("[" + logPrefix + "] Could not open wiki path: " + localRoot + ". Check that it is readable and is a wiki directory or a supported ZIP/OKT archive." + rootHint)
-    } else {
+    } else if (!cfg.deferMountCounts) {
       try {
         if (global.__wikiManager._safeListPages("").length === 0) {
           printErrnl("[" + logPrefix + "] No wiki Markdown pages found at: " + localRoot + "." + rootHint)

@@ -377,6 +377,13 @@ weight, nothing else changes.
 
 ## Using it as an MCP server
 
+On a supported OpenAF installation, add `modern=true` to advertise a native
+[retrieval guide](NATIVE-SKILLS.md). The safe server has its own instructions.
+Use `skillsmcpskills=false` for tools only. Curated packages and approved domain
+guides require separate selections on the standard server. Publication makes
+a selected package available to every authorized client of that server.
+See the [comparison and test commands](NATIVE-SKILLS-BENCHMARK.md).
+
 ```bash
 ojob mcps/mcp-skills.yaml \
   onport=8890 \
@@ -387,8 +394,9 @@ ojob mcps/mcp-skills.yaml \
 ```
 
 Tools exposed, regardless of corpus size: `context`, `search`, `recommend`,
-`open`, `read`, `related`, `compose`. Every result is compact metadata; only `read()`
-returns skill text, and only the bounded section/range asked for.
+`open`, `read`, `related`, `compose`. Among these tools only `read()`
+returns skill text, limited to the requested section or range. A separately
+published native package also supports MCP resource reads.
 
 A generic MCP client (Claude Code, Codex, OpenCode, agy, or any other
 MCP-capable agent) needs nothing beyond a normal MCP connection to this server --

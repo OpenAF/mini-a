@@ -105,6 +105,24 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
                 if os.getenv("SKILLS_CAPTURE"):
                     page.screenshot(path=os.environ["SKILLS_CAPTURE"] + "/" + theme + ".png")
             assert api("wikis/demo/skills/summary")["count"] == 1
+            click("Domain guides")
+            page.get_by_label("Domain identifier").fill("changes")
+            page.get_by_label("Skill paths").fill("skills/review/skill.md")
+            click("Generate preview")
+            page.get_by_label("Reviewed terms").fill("changes,review")
+            page.get_by_label("Reviewer", exact=True).fill("Test reviewer")
+            for theme, width in [("light", 1280), ("dark", 390)]:
+                page.emulate_media(color_scheme=theme)
+                page.set_viewport_size({"width": width, "height": 850})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if os.getenv("SKILLS_CAPTURE"):
+                    page.evaluate("window.scrollTo(0,0)")
+                    page.wait_for_timeout(4500)
+                    page.screenshot(path=os.environ["SKILLS_CAPTURE"] + "/guide-" + theme + ".png", full_page=True)
+            click("Approve guide")
+            click("Confirm")
+            page.get_by_role("button", name="changes · approved", exact=True).wait_for()
+            click("Back to skills")
             click("Import skills")
             page.get_by_role("combobox", name="Source", exact=True).select_option(label="Installed skills")
             page.get_by_label("mini-a-files · directory 1").check()

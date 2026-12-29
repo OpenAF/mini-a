@@ -103,7 +103,7 @@ MiniAWikiMan.prototype.skills = function() {
     var actions = ["Browse and search", "Validate library", "Try a task", "Export skills"]
     var runner = this.runner()
     var blocked = runner.unavailable(runner.spec("skills.save"))
-    if (!blocked) actions.push("Create skill", "Convert page to skill", "Import skills")
+    if (!blocked) actions.push("Create skill", "Convert page to skill", "Import skills", "Domain guides")
     else this.show(blocked)
     actions.push("Back")
     var op = actions[this.choose("Virtual skills", actions)]
@@ -112,6 +112,7 @@ MiniAWikiMan.prototype.skills = function() {
       if (op === "Browse and search") this.skillBrowse()
       if (op === "Export skills") this.skillExport()
       if (op === "Import skills") this.skillImport()
+      if (op === "Domain guides") this.skillGuides()
       if (op === "Try a task") this.skillTry()
       if (op === "Create skill") this.skillEdit()
       if (op === "Convert page to skill") this.skillEdit(this.skillRequest("inspect", { path: this.input("Existing wiki page") }))
@@ -223,4 +224,29 @@ MiniAWikiMan.prototype.skillTry = function(ref) {
       this.show({ prompt: sample.invocation, rendered: sample.rendered })
     } else this.show(this.skillRequest("try", { ref: ref, section: actions[selected] }).section)
   }
+}
+
+// Confirm a reviewed revision separately from the server operator's publication selection.
+MiniAWikiMan.prototype.skillGuides = function() {
+  var items = this.skillRequest("guides").items
+  var choices = items.map(item => item.id + " · " + item.status + " · v" + item.version + (item.stale ? " · stale" : ""))
+  var selected = this.choose("Domain guides", choices.concat(["New guide", "Back"]))
+  if (selected < 0 || selected > items.length) return
+  var previous = items[selected]
+  var request = { id: previous ? previous.id : this.input("Domain identifier") }
+  var paths = this.input("Local skill paths (comma separated)", previous ? previous.paths.join(",") : "")
+  request.paths = paths.split(",").map(s => s.trim()).filter(Boolean)
+  request.ontology = this.yes("Use available ontology classes?")
+  request.graph = this.yes("Use graph communities and mounted neighbors?")
+  var draft = this.skillRequest("guidePreview", request)
+  this.show(draft)
+  var pick = this.choose("Review " + request.id, ["Save draft", "Approve guide", "Reject guide", "Back"])
+  if (pick < 0 || pick > 2) return
+  request.status = ["draft", "approved", "rejected"][pick]
+  request.terms = this.input("Reviewed terms (comma separated)", draft.terms.join(",")).split(",").map(s => s.trim()).filter(Boolean)
+  request.author = this.input("Reviewer")
+  request.snapshot = draft.snapshot
+  this.show({ id: request.id, terms: request.terms, status: request.status })
+  if (!this.yes("Supersede the prior revision? Publication requires separate MCP configuration.")) return
+  this.show(this.skillRequest("guideReview", request, true))
 }

@@ -22,8 +22,7 @@ var MiniANativeSkills = (function() {
     var selected = wm.resolveWikiSelection(wiki)
     check(selected.ok && selected.targets.length === 1 && __miniASkillRef(wiki, local) === ref, "Unknown selection")
     var manager = selected.targets[0].manager
-    check(!manager._catalog && !manager._isSearchExcludedPath(local) &&
-      __miniAWikiNormalizePath(local, { requireMarkdown: true }) === local, "Invalid source")
+    MiniASkillLibrary.publicationPath(manager, local)
     return { manager: manager, path: local, wiki: wiki }
   }
 
@@ -31,10 +30,14 @@ var MiniANativeSkills = (function() {
   function materialize(wm, ref) {
     var t = target(wm, ref)
     var doc = MiniASkillLibrary.read(t.manager, t.path)
+    MiniASkillLibrary.servingPage(t.manager, t.path, doc)
     var meta = doc.meta
     var validation = __miniASkillValidation(meta)
     check(validation.valid && doc.body.trim() && isString(meta.description) && meta.description.trim() &&
       meta.description.length <= 1024 && meta.name.length <= 256, "Invalid skill metadata")
+    check((isUnDef(meta.risk) || isString(meta.risk) && ["low", "medium", "high"].includes(meta.risk.toLowerCase())) &&
+      (isUnDef(meta.compatibility) || isMap(meta.compatibility)) && (isUnDef(meta.requires) || isMap(meta.requires)) &&
+      (isUnDef(meta.tags) || isArray(meta.tags) && meta.tags.every(isString)), "Invalid metadata types")
     check(!toBoolean(meta["disable-model-invocation"] || meta.disableModelInvocation || meta.disable_model_invocation),
       "Automatic invocation disabled")
     var record = t.manager._buildPageRecord(t.path, doc.raw, doc).record
@@ -47,11 +50,15 @@ var MiniANativeSkills = (function() {
       check(isArray(mappings) && mappings.length <= 32, "Invalid resource list")
       mappings.forEach(function(mapping) {
         var key = MiniASkillLibrary.safePath(mapping.name, true)
-        check(/^references\/[A-Za-z0-9_./-]+\.md$/.test(key) && mapping.path === folder + key &&
-          !t.manager._isSearchExcludedPath(mapping.path), "Invalid resource")
+        check(/^references\/[A-Za-z0-9_./-]+\.md$/.test(key) && mapping.path === folder + key, "Invalid resource")
+        MiniASkillLibrary.publicationPath(t.manager, mapping.path)
       })
     }
-    var body = __miniASkillResourceText(t.manager, t.path, doc, String, function(key, text) {
+    var remaining = 1048576
+    var body = __miniASkillResourceText(t.manager, t.path, doc, String, function(key, text, path, resource) {
+      MiniASkillLibrary.servingPage(t.manager, path, resource)
+      remaining -= af.fromString2Bytes(text, "UTF-8").length
+      check(remaining >= 0, "Oversized attachments")
       files[key] = text
     })
 
@@ -75,8 +82,10 @@ var MiniANativeSkills = (function() {
   // Recheck the whole bounded package on every read, including reference-only reads.
   function provider(wm, ref, item) {
     var fingerprint = sha256(JSON.stringify(item))
+    var owner = target(wm, ref).manager
     return { catalog: [item], read: function(request) {
       check(wm === global.__wikiManager && !global.__miniAMcpWiki.restriction.enabled, "Server changed")
+      check(target(wm, ref).manager === owner, "Mount changed")
       var live = materialize(wm, ref)
       check(sha256(JSON.stringify(live.item)) === fingerprint, "Stale package")
       return live.files[request.path]
@@ -141,9 +150,16 @@ var MiniANativeSkills = (function() {
         var label = target.mounted ? target.mount.label : args.label
         var domain = spec.domain || spec.ontology || label || target.name
         var terms = spec.terms || []
-        if (spec.guide === true) {
+        if (isDef(spec.review)) {
+          check(isUnDef(spec.terms) && isUnDef(spec.guide) && isUnDef(spec.domain) &&
+            isUnDef(spec.ontology) && isString(spec.revision), "Expected a pinned approval")
+          loadLib(__miniAPath("js/skills/mini-a-skill-guides.js"))
+          domain = spec.review
+          terms = MiniASkillGuides.approved(target.manager, spec.review, spec.revision)
+        } else if (spec.guide === true) {
           var guide = guides[target.name]
           check(guide && guide.manager === target.manager, "Missing guide")
+          MiniASkillLibrary.publicationPath(target.manager, guide.entry)
           var page = target.manager.read(guide.entry)
           check(page && isArray(page.meta.skill_terms), "Missing skill terms")
           terms = page.meta.skill_terms
@@ -164,6 +180,18 @@ var MiniANativeSkills = (function() {
         ]
         var meta = { name: name, description: "Find " + domain + " procedures in the " + target.name + " virtual skill library." }
         var source = { name: name, files: { "SKILL.md": ["---", JSON.stringify(meta), "---"].concat(instructions).join("\n") } }
+        if (isDef(spec.review)) {
+          var text = source.files["SKILL.md"]
+          var bytes = af.fromString2Bytes(text, "UTF-8")
+          var file = { path: "SKILL.md", size: bytes.length, digest: "sha256:" + sha256(bytes) }
+          source = { catalog: [{ name: name, frontmatter: meta, files: [file] }], read: function() {
+            var selected = wm.resolveWikiSelection(target.name)
+            check(wm === global.__wikiManager && selected.ok && selected.targets[0].manager === target.manager &&
+              !global.__miniAMcpWiki.restriction.enabled, "Server changed")
+            MiniASkillGuides.approved(target.manager, spec.review, spec.revision)
+            return text
+          } }
+        }
         mcp.createSkillCatalog([source])
         info.skills.push(source)
         names[name] = true

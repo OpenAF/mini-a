@@ -16,8 +16,11 @@ skill_files:
     (other / "duplicate.md").write_text(PAGE)
     (wiki / "invalid.md").write_text(PAGE.replace("name: inspect-device", "name: []"))
     (wiki / "missing.md").write_text(source.read_text())
+    if not (wiki / "alias.md").is_symlink():
+        (wiki / "alias.md").symlink_to(source)
+        (wiki / "external.md").symlink_to(other / "duplicate.md")
     refs = ["wiki:ops/skill.md", "wiki:@two/duplicate.md", "wiki:ops/skill.md", "wiki:invalid.md",
-            "wiki:missing.md", "wiki:../second/duplicate.md", "wiki:@unknown/duplicate.md", "wiki:*"]
+            "wiki:missing.md", "wiki:alias.md", "wiki:external.md", "wiki:../second/duplicate.md", "wiki:@unknown/duplicate.md", "wiki:*"]
     opts = ("modern=true", "skillsmcppublish=" + json.dumps(refs, separators=(",", ":")),
             'wikimounts=[{"name":"two","root":"' + str(other) + '"}]')
     with server(work, "mcp-skills", transport, opts, timeout=120) as rpc:

@@ -357,6 +357,72 @@ async function studioSkills(content, path) {
     task.focus()
   }
 
+  // Only an administrator can edit domain vocabulary. Publication is a separate operator decision.
+  async function guides() {
+    var catalog = await call("guides", {}, true)
+    host.replaceChildren()
+    action(host, "Back to skills", browse, "", "back")
+    el("h3", "Domain guides", host)
+    el("p", "Review search terms from selected skills. Approval creates a revision for an operator to publish on a standard MCP server.", host)
+    var list = row(host)
+    if (!catalog.items.length) el("p", "No guides yet. Choose up to eight local skill paths.", list)
+    var id = field(host, "Domain identifier")
+    var paths = area(host, "Skill paths (one per line)", Array.from(selected).join("\n"), 3)
+    var ontology = field(host, "Ontology classes", ["Skip", "Include"])
+    var graph = field(host, "Graph communities and mounted neighbors", ["Skip", "Include"])
+    var output = el("div", undefined, host)
+    var revision = 0
+
+    // Invalidate an old preview immediately when its evidence selection changes.
+    function invalidate() {
+      revision++
+      output.replaceChildren()
+    }
+    for (var input of [id, paths, ontology, graph]) input.addEventListener("input", invalidate)
+
+    async function preview() {
+      invalidate()
+      var request = { id: id.value.trim(), paths: paths.value.split("\n").map(s => s.trim()).filter(Boolean),
+        ontology: ontology.value === "Include", graph: graph.value === "Include" }
+      var current = revision
+      var draft = await call("guidePreview", request)
+      if (current !== revision) return
+      el("h4", draft.id + " · " + draft.status + " · v" + draft.version + (draft.stale ? " · stale" : ""), output)
+      el("p", "Suggested terms — " + draft.generated.join(", "), output)
+      technical({ sources: draft.evidence, relationships: draft.reasons, history: draft.history }, output, "Evidence and review history")
+      var terms = field(output, "Reviewed terms (comma separated)", undefined, draft.terms.join(", "))
+      var author = field(output, "Reviewer")
+      var controls = row(output)
+
+      // Submit the exact preview token and preserve the form when validation fails.
+      function decision(label, status) {
+        action(controls, label, async function() {
+          if (!(await askConfirmation(label + " for " + draft.id + "? This supersedes its previous revision."))) return
+          if (!active() || current !== revision) return
+          var result = await call("guideReview", Object.assign({}, request, { status: status, snapshot: draft.snapshot,
+            author: author.value, terms: terms.value.split(",").map(s => s.trim()).filter(Boolean) }))
+          await guides()
+          el("p", result.id + " · " + result.status + " · v" + result.version, host)
+          if (result.status === "approved") technical({ wiki: "primary", review: result.id, revision: result.revision }, host, "MCP domain selection")
+        }, reason)
+      }
+      decision("Save draft", "draft")
+      decision("Approve guide", "approved")
+      decision("Reject guide", "rejected")
+    }
+
+    catalog.items.forEach(function(item) {
+      action(list, item.id + " · " + item.status + (item.stale ? " · stale" : ""), function() {
+        id.value = item.id
+        paths.value = item.paths.join("\n")
+        ontology.value = item.options.ontology ? "Include" : "Skip"
+        graph.value = item.options.graph ? "Include" : "Skip"
+        return preview()
+      })
+    })
+    host.insertBefore(action(host, "Generate preview", preview), output)
+  }
+
   // Selection persists across pages, but a new search starts a fresh selection.
   async function browse() {
     var data = await call(validating ? "validate" : "list", filters, true)
@@ -369,6 +435,7 @@ async function studioSkills(content, path) {
     var tools = row(host)
     action(tools, data.summary.count ? "New skill" : "Create first skill", () => edit(null, false), reason)
     action(tools, "Try a task", () => trial(), "", "play")
+    action(tools, "Domain guides", guides, studioSession.role === "admin" ? "" : "Guide review requires an administrator")
     action(tools, "Import skills", importSkills, reason || transferReason, "sources")
     action(tools, validating ? "Back to list" : "Validate library", function() {
       validating = !validating

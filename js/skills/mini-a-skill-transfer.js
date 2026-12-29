@@ -406,7 +406,7 @@ function __miniASkillResourceText(wm, path, doc, relative, accept) {
     }
     refs[key] = text
     body = body.split("[[" + mapping.path + "|@" + key + "]]").join("@" + key)
-    accept(key, text, mapping.path)
+    accept(key, text, mapping.path, resource)
   })
   return body
 }

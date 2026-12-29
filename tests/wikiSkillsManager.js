@@ -66,6 +66,14 @@ try {
   answers = ["three", "", "Check three", "", "", 1, "Verify {{args}}", 1]
   manager.skillEdit()
   check(manager.skillRequest("summary").count === 3 && !manager.history.length, "Save and history")
+
+  // Approval stores a revision. Cancelling leaves the review log empty.
+  answers = [0, "devices", "skills/three/skill.md", 0, 0, 3]
+  manager.skillGuides()
+  check(!manager.skillRequest("guides").items.length, "Cancelled preview")
+  answers = [0, "devices", "skills/three/skill.md", 0, 0, 1, "review", "Reviewer", 1]
+  manager.skillGuides()
+  check(manager.skillRequest("guides").items[0].status === "approved", "Reviewed guide")
   print("PASS WikiMan skill selection, cancellation, round trip and guided creation")
 } finally {
   io.rm(home)

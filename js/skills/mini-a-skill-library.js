@@ -4,8 +4,8 @@ loadLib(__miniAPath("js/skills/mini-a-skills.js"))
 
 var MiniASkillLibrary = (function() {
   var api = {}
-  api.reads = ["summary", "list", "inspect", "validate", "preview", "try", "installed", "importPreview", "export"]
-  api.writes = ["save", "move", "delete", "importApply"]
+  api.reads = ["guides", "guidePreview", "summary", "list", "inspect", "validate", "preview", "try", "installed", "importPreview", "export"]
+  api.writes = ["guideReview", "save", "move", "delete", "importApply"]
 
   // Reject ambiguous targets before the manager gets a path.
   function requireValue(ok, message) {
@@ -84,6 +84,33 @@ var MiniASkillLibrary = (function() {
     doc.revision = sha256(page.raw)
     doc.skill = __miniASkillIsSkillMeta(doc.meta)
     doc.raw = page.raw
+    return doc
+  }
+
+  // Publication may not follow aliases into a different page or mount.
+  function publicationPath(wm, path) {
+    var source = locate(wm, path)
+    var manager = source.wm
+    var local = source.path
+    requireValue(!manager._catalog && !manager._isSearchExcludedPath(local) && !local.trim().startsWith("@") &&
+      __miniAWikiNormalizePath(local, { requireMarkdown: true }) === local, "Invalid source")
+    if (manager._backendType === "fs" && !manager._archiveRoot) {
+      var file = new java.io.File(manager._backend.root, local)
+      requireValue(String(file.getCanonicalPath()) === String(file.getAbsolutePath()) && file.isFile() &&
+        manager._fileAccess.allows(String(file.getCanonicalPath())) && file.length() <= 1048576, "Invalid publication file")
+    }
+    return path
+  }
+
+  // Server publication must agree with the live serving generation, including withdrawals.
+  function servingPage(wm, path, doc) {
+    var source = locate(wm, path)
+    var manager = source.wm
+    manager._refreshRetrievalMode()
+    if (manager._retrievalV2) {
+      var descriptor = manager.open(source.path)
+      requireValue(descriptor && !descriptor.error && descriptor.revision === sha1(doc.raw), "Unpublished or stale source")
+    }
     return doc
   }
 
@@ -253,6 +280,10 @@ var MiniASkillLibrary = (function() {
   // Dispatch a fixed set of operations. Paths and credentials come from the host.
   api.run = function(wm, action, p, host) {
     p = p || {}
+    if (["guides", "guidePreview", "guideReview"].includes(action)) {
+      loadLib(__miniAPath("js/skills/mini-a-skill-guides.js"))
+      return MiniASkillGuides.run(wm, action, p)
+    }
     if (action === "try") return trySkill(wm, p)
     if (action === "summary") return inventory(wm).summary
     if (action === "list" || action === "validate") return list(wm, p, action === "validate")
@@ -287,6 +318,8 @@ var MiniASkillLibrary = (function() {
   api.inventory = inventory
   api.safePath = safePath
   api.read = read
+  api.publicationPath = publicationPath
+  api.servingPage = servingPage
   api.render = render
   api.split = split
   api.require = requireValue

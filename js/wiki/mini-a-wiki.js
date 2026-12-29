@@ -567,7 +567,7 @@ var __miniAWikiCreatePrimary = function(cfg, loggerFn, auditFn) {
   ;(cfg.__primaryMounts || []).forEach(function(mc) {
     var result = manager.attach(mc.name, merge({}, mc))
     if (!result.ok) manager._logFn("warn", "mount failed for @" + mc.name + ": " + result.error)
-    else manager._logFn("info", "mounted @" + mc.name + " (" + result.pages + " pages)")
+    else manager._logFn("info", "mounted @" + mc.name + (isNumber(result.pages) ? " (" + result.pages + " pages)" : ""))
   })
   return manager
 }
@@ -6541,9 +6541,11 @@ MiniAWikiManager.prototype.attach = function(name, config) {
   cfg.wikiMountName = name
   try {
     cfg.fileallow = this._config.fileallow
+    var deferred = this._config.deferMountCounts === true && this._access === "ro"
+    if (deferred) cfg.skipBootstrap = true
     var manager = new MiniAWikiManager(cfg, this._logFn, this._auditFn)
     if (this._usage) manager._setUsage(this._usage)
-    var count   = manager._safeListPages("").length
+    var count = deferred ? __ : manager._safeListPages("").length
     this._mounts = this._mounts.filter(function(m) {
       if (m.name !== name) return true
       try { if (isObject(m.graph)) m.graph.close() } catch(closeGraphError) {}

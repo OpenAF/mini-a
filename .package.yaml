@@ -86,6 +86,7 @@ files:
 - docs/GRAPH-BUILDS.md
 - docs/LEARN.md
 - docs/MCPPROXY-FEATURE.md
+- docs/NATIVE-SKILLS-BENCHMARK.md
 - docs/NATIVE-SKILLS.md
 - docs/OPTIMIZATIONS.md
 - docs/PATH-INPUT-AUDIT.md
@@ -253,6 +254,7 @@ files:
 - js/skills/mini-a-plugin-acquisition.js
 - js/skills/mini-a-plugin-manager.js
 - js/skills/mini-a-plugins.js
+- js/skills/mini-a-skill-guides.js
 - js/skills/mini-a-skill-runtime.js
 - js/skills/mini-a-skill-transfer.js
 - js/skills/mini-a-skill-library.js
@@ -554,13 +556,14 @@ filesHash:
   docs/GRAPH-BUILDS.md: c8a1a8f0687d234ed324da12c52c3cd196bc3026
   docs/LEARN.md: 410830c26cc8d33b79ddebfc6abc38f706c71b02
   docs/MCPPROXY-FEATURE.md: 5a73fe4914c7657bcc22c251456c8287a36bd556
-  docs/NATIVE-SKILLS.md: 59ae12ee97b74f64dba9676f1481026a181b8813
+  docs/NATIVE-SKILLS-BENCHMARK.md: 0a3d982db1a6f77f16821c5eaad2be09ae0e77cd
+  docs/NATIVE-SKILLS.md: 644f6baebdf7f94104ee2ad99040d5f471653946
   docs/OPTIMIZATIONS.md: d8e28a77194c868c6cef46dcb427f889c67430a9
   docs/PATH-INPUT-AUDIT.md: c60344113509b557610fc0124490d1a747a1bb2e
   docs/REPLY-JSON.md: 9dd6747356eb044924928dd08737a01e162e5f5c
   docs/SKILLS-YAML-FORMAT.md: 7457c1d133dea0e6ba860826339b2e8f7a23db94
   docs/SUPERVISED.md: 30d6a276f66d4319d3c66f7ad066a2df54c088a8
-  docs/VIRTUAL-SKILLS.md: ea0be88a56222a80629987a22d237b06f3ec9196
+  docs/VIRTUAL-SKILLS.md: 062a3cdb8dccb2aceb23896c0572da9376a11556
   docs/WEB-EMBED.md: d14cacb3559afb9923d23b8d4a35b392830f68ec
   docs/WEB-HANDOFF.md: ff8989dd84858b06d9a30d4efceb6c7c361312dd
   docs/WHATS-NEW.md: 6e21b008dd72cfead25f6676782e4b39d5b0509b
@@ -709,21 +712,22 @@ filesHash:
   js/session/mini-a-modelman.js: 940c03c9d13d5fc0476117b2eb9cf822cf518bc6
   js/session/mini-a-session.js: 8338148d2dd50205a2d0c579230a8fa952180242
   js/session/mini-a-wikiman.js: e46bdfd439ee0023cc24db123906d5447aefaead
-  js/session/mini-a-wikiman-skills.js: 0ea9283e757634080d36b413ca378c2bc9c015a1
+  js/session/mini-a-wikiman-skills.js: 3cd920e95fb64e970face6519210fb2dc9114eb1
   js/skills/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
   js/skills/.openaf_precompiled/mini-a-plugin-acquisition_js.jar: 202428fa18c41624cd10fa8fb69eee57493911f9
   js/skills/.openaf_precompiled/mini-a-plugin-manager_js.jar: 9815780d7bdc4fdce8a5c6b2f0c169cfa98b3b77
   js/skills/.openaf_precompiled/mini-a-plugins_js.jar: 83f9851dbe4dba8ddfdd1865c21eb1e23901cadb
   js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar: bbce3f71bbaa8ea9e5150d12ca179bdcbcc1e47f
   js/skills/.openaf_precompiled/mini-a-skills_js.jar: ae512c6199bcdf44e61f129a777b5084bd12b5b3
-  js/skills/mini-a-mcp-skills.js: 3992feede1e988300452a2cd3b250c62d254172f
-  js/skills/mini-a-native-skills.js: ed0e6a3599823c5e9486591af1498c9356e95951
+  js/skills/mini-a-mcp-skills.js: 3e7172182d5fe1cf904f579d6598a0bc6a0072d7
+  js/skills/mini-a-native-skills.js: 3b758840b7d5fd44675f9bc05b16e461d4a05555
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
   js/skills/mini-a-plugin-manager.js: 75f8731758fe933e424665622b5356bf07005cda
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
+  js/skills/mini-a-skill-guides.js: 634cc4d09a0d91d0ea8a0f21e54f040d123062da
   js/skills/mini-a-skill-runtime.js: 8ed79ce62ff503eb9b14cd106b849f5aced6cfc8
-  js/skills/mini-a-skill-transfer.js: af1ab475891b32e96fd5b9b3fa290c7db41d47d8
-  js/skills/mini-a-skill-library.js: 3de7c43f422d56953284678730109e588a3deb17
+  js/skills/mini-a-skill-transfer.js: 8b87a5bc2c1b7d573081f4b0d3ff0231526d7aae
+  js/skills/mini-a-skill-library.js: 6c2fb292b30ee23bb49d46d55244ea4b526f29b7
   js/skills/mini-a-skills.js: b2381b0ad0e5e24a927e821322befd05c31d17e0
   js/studio/.openaf_precompiled/.t8-20261214-j2: da39a3ee5e6b4b0d3255bfef95601890afd80709
   js/studio/.openaf_precompiled/wiki-studio-api_js.jar: d77055d8f4af7bc7745a219fa0e5c860c31ac252
@@ -755,7 +759,7 @@ filesHash:
   js/studio/wiki-studio-mcp.js: 4a1714f4a9c116744ce60f3a40ee5b89662f36e7
   js/studio/wiki-studio-operations.js: 75b0b454414f161cb6b75e93e593ad1d7186169f
   js/studio/wiki-studio-outbound.js: d3f50ce09c7047679f34fd41798e4e6e41f0f080
-  js/studio/wiki-studio-pages.js: 096017efb9c80624b18de19b6ded7cb290303099
+  js/studio/wiki-studio-pages.js: 8f383859a36c8ee1ab5600987a7f5b9c4e997428
   js/studio/wiki-studio-registry.js: 8d96e3a5241d64522c15fc96a932619ae4204856
   js/studio/wiki-studio-sources.js: 46be2275a45fe875b337b8af6e92a3445ff9693a
   js/studio/wiki-studio-usage.js: 56d283af554adf93b757182f5e1c68c581a8de98
@@ -838,7 +842,7 @@ filesHash:
   js/wiki/mini-a-ingest-outbound.js: 7434d82ae61b375d8962100acf637f756057f879
   js/wiki/mini-a-ingest-sources.js: cb038612f975f468c55fc785fdd6f4225cdaec65
   js/wiki/mini-a-ingest.js: d25bfe78e240d7cc6107e7f5c380c50ad98ca70d
-  js/wiki/mini-a-mcp-wiki.js: 97b17ff50858db61bb985560bf55e830e170fa90
+  js/wiki/mini-a-mcp-wiki.js: 6ff2dde23ce4436077100581c2d1ffbeab880c00
   js/wiki/mini-a-office-parts.js: 775a9f35eb18ab22b70872561a1fa6ace372334c
   js/wiki/mini-a-source-links.js: ab0c326df3daf38746587aef24acfe9894f6f77c
   js/wiki/mini-a-wiki-embeddings.js: 258805ed2e05b125c6d48081869036f09fc75070
@@ -848,7 +852,7 @@ filesHash:
   js/wiki/mini-a-wiki-maintenance.js: 91eac65b125a9e7ad910606bdab77e73af028357
   js/wiki/mini-a-wiki-ontology.js: 52c749f57fd611e943a6062c53ac9144442f0b72
   js/wiki/mini-a-wiki-retrieval.js: 24a5fe16c84983f9b12a6754a8efa82ceabe3088
-  js/wiki/mini-a-wiki.js: 7bb74f57a4db75625554fba176c91666b718a64b
+  js/wiki/mini-a-wiki.js: 401bc9923ed781ab5195dd83795282631c471c2a
   js/wiki/mini-a-wikiops.js: ed5958cc87ab4aad81fd1307abfa7939ce4d57fc
   mcps/.mcp-db.pid: a4c7c2d47edf29585404b1ea19320eaeaa36a421
   mcps/CREATING.md: 96bae262502f3fc47b4431a4234253f03cc3366a
@@ -941,7 +945,7 @@ filesHash:
   public/studio/studio-browse.js: cecbaf8594e6d646609640800297ac4e29bb374b
   public/studio/studio-mcp.js: 23efb5f6208b21b5ede5c289b4422fb6d27323fb
   public/studio/studio-ontology.js: a1a7264c411cad3d8860e806a3459c4dad21ee76
-  public/studio/studio-skills.js: b1881ea59e310fd0da08bd42960be27ea7a547d9
+  public/studio/studio-skills.js: 789214dec9664986ac046e860b1d39ac5a329116
   public/studio/studio-theme.js: d0bb78aac74e6f11265928d84e195982f0efe688
   public/studio/studio.css: c4f650555404820619366da890c45d8c377653ee
   public/studio/studio.js: acd0d969c0620493809c3bd2224962f824d7a0cd
@@ -987,5 +991,5 @@ filesHash:
   utils/wikiGraph.yaml: 71bc4bed7b76550b1f2fcff3a5c915a81e4470e3
   utils/wikiHydrate.yaml: 424ce07573a236b38e8af99710159bcc89cacac0
   utils/wikiJobsLib.js: 633ae35aca764fa5e8f88fd4d3bfdb32ee4ce44f
-  utils/wikiOps.yaml: 0298cbdb230624c6d9988e611cacf98b0cac8e42
+  utils/wikiOps.yaml: 158687fa11ea75ffb3323c9dd1d91b5b0f5a201d
   utils/wikiQuery.yaml: 1ea83cb38075f45a3225e5a6c15707fd91e17a84

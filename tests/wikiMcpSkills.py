@@ -6,6 +6,7 @@ Use --legacy-only to exercise a tools-only runtime.
 """
 from contextlib import contextmanager
 from functools import partial
+from itertools import count
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -35,7 +36,7 @@ MODERN = {
 
 
 @contextmanager
-def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None, timeout=25):
+def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None, timeout=25, headers=None):
     args = [str(REPO / "mcps" / (descriptor + ".yaml")), "wikiroot=" + str(root or work / "wiki"),
             "label=Team Handbook", "wikiretrievalv2=false", "toolPrefix=kb-", *extra]
     if transport == "http":
@@ -52,20 +53,21 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
         process = subprocess.Popen(launcher + args, cwd=work, env=env, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=diagnostics, bufsize=0,
                                    start_new_session=True)
-        counter = 0
+        counter = count(1)
 
         def rpc(method, params=None, modern=True, failure=False):
-            nonlocal counter
-            counter += 1
+            call_id = next(counter)
             params = dict(params or {})
             if modern:
                 params["_meta"] = MODERN
-            payload = json.dumps(dict(jsonrpc="2.0", id=counter, method=method, params=params)).encode()
+            payload = json.dumps(dict(jsonrpc="2.0", id=call_id, method=method, params=params)).encode()
             deadline = time.monotonic() + timeout
             if transport == "http":
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/mcp", data=payload,
                     headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+                for key, value in (headers or {}).items():
+                    req.add_header(key, value)
                 # Modern HTTP routing headers must mirror the JSON-RPC envelope.
                 if modern:
                     req.add_header("MCP-Protocol-Version", MODERN["io.modelcontextprotocol/protocolVersion"])
@@ -74,10 +76,11 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                         req.add_header("Mcp-Name", params["name" if method == "tools/call" else "uri"])
                 while True:
                     try:
-                        with urllib.request.urlopen(req, timeout=8) as response:
+                        with urllib.request.urlopen(req, timeout=8 if timeout == 25 else timeout) as response:
                             body = response.read().decode()
                         wire = next((line[5:] for line in body.splitlines() if line.startswith("data:")), body)
                         result = json.loads(wire)
+                        assert result["id"] == call_id, method
                         break
                     except urllib.error.URLError:
                         if process.poll() is not None or time.monotonic() >= deadline:
@@ -94,7 +97,7 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                         result = json.loads(line)
                     except ValueError:
                         continue
-                    if result.get("id") == counter:
+                    if result.get("id") == call_id:
                         break
                 else:
                     raise TimeoutError(method)

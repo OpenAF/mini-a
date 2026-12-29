@@ -16,9 +16,10 @@ loadLib(__miniAPath("js/skills/mini-a-skills.js"))
 // wiki (fs/s3/s3fs/es/http, with or without mounts, with or without the graph)
 // works unchanged; pages without skill frontmatter simply never match type="skill".
 function __miniAMcpSkillsInit(args, options) {
+  var mcp = __miniAMcpSkillSupport(args, args.skillsmcpskills)
+  options = Object.assign({}, options, { boundedStartup: !!mcp })
   var info = __miniAMcpWikiInit(args, options)
   info.skills = []
-  var mcp = __miniAMcpSkillSupport(args, args.skillsmcpskills)
   if (!mcp) return info
 
   // The safe descriptor owns its instructions even when its operator disables grants.
@@ -42,18 +43,36 @@ function __miniAMcpSkillsInit(args, options) {
   }
 
   // A fixed single file prevents adjacent wiki pages from entering the manifest.
-  var source = __miniAPath("skills/mini-a-virtual-skills")
+  function singleGuide(raw, file) {
+    var meta = mcp.parseSkillFrontmatter(af.fromString2Bytes(raw, "UTF-8"), file)
+    if (!isMap(meta) || !isString(meta.name) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.name) ||
+        meta.name.length > 64 || !isString(meta.description) || !meta.description.trim() || meta.description.length > 1024 ||
+        !raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "").trim()) throw new Error("Invalid guide")
+    var single = { name: meta.name, files: { "SKILL.md": raw } }
+    mcp.createSkillCatalog([single])
+    return single
+  }
+
+  var source
   if (isDef(args.skillsmcpguide) && __miniAMcpPublicationAllowed(args)) {
     try {
       var guide = __miniAMcpWikiGuides(global.__wikiManager, args.skillsmcpguide).primary
-      if (!guide || guide.folder || global.__wikiManager._isSearchExcludedPath(guide.entry)) throw new Error("Invalid guide")
-      var page = guide.manager.read(guide.entry)
-      var meta = mcp.parseSkillFrontmatter(af.fromString2Bytes(page.raw, "UTF-8"), guide.entry)
-      var custom = { name: meta.name, files: { "SKILL.md": page.raw } }
-      mcp.createSkillCatalog([custom])
-      source = custom
+      if (!guide || guide.folder || guide.entry !== args.skillsmcpguide || /^@/.test(guide.entry) ||
+          guide.manager._isSearchExcludedPath(guide.entry)) throw new Error("Invalid guide")
+      loadLib(__miniAPath("js/skills/mini-a-skill-library.js"))
+      MiniASkillLibrary.publicationPath(guide.manager, guide.entry)
+      source = singleGuide(guide.manager.read(guide.entry).raw, guide.entry)
     } catch (error) {
       printErrnl("[mcp-skills] Invalid skillsmcpguide. Using the bundled guide.")
+    }
+  }
+  if (!source) {
+    try {
+      var bundled = __miniAPath("skills/mini-a-virtual-skills/SKILL.md")
+      source = singleGuide(io.readFileString(bundled), bundled)
+    } catch (error) {
+      printErrnl("[mcp-skills] Bundled guidance unavailable. Using tools only.")
+      return info
     }
   }
   info.skills.push(source)
@@ -68,7 +87,7 @@ function __miniAMcpSkillsInit(args, options) {
 // Catalog methods have no per-tool authorization context on t8.
 function __miniAMcpPublicationAllowed(args) {
   return isUnDef(args.oauth) && isUnDef(args.authapiurl) &&
-    ["TOOLS_INCLUDE", "TOOLS_EXCLUDE", "OAUTH_TOOL_SCOPES", "OAUTH_RESOURCE_SCOPES", "AUTH_API_URL"]
+    ["TOOLS_INCLUDE", "TOOLS_EXCLUDE", "OAUTH_ISSUER", "OAUTH_RESOURCE", "OAUTH_TOOL_SCOPES", "OAUTH_RESOURCE_SCOPES", "AUTH_API_URL"]
       .every(key => !getEnv("OJOB_MCP_" + key))
 }
 
@@ -149,7 +168,7 @@ function __miniAMcpSkillsRestrictedSearch(args) {
     if (state._cooldownActive(__miniAMcpWikiPageCooldownHash(fullPath))) continue
     var title = __miniAMcpRestrictedSkillTitle(hit.title, fullPath, state.policy.metaChars)
     var description = __miniAMcpWikiSafeChars(hit.summary, Math.max(0, state.policy.metaChars - title.length))
-    chars += title.length + description.length + REF_LEN
+    chars += title.length + description.length + REF_LEN + JSON.stringify([hit.tags, hit.risk]).length
     candidates.push({ path: fullPath, title: title, description: description, tags: hit.tags, risk: hit.risk })
   }
   if (!state.charge("search", chars)) return __miniAMcpWikiRestrictedBudgetError(state, "search", chars)
@@ -241,14 +260,27 @@ function __miniAMcpSkillsRestrictedRelated(args) {
   var raw
   try { raw = __miniASkillRelated(global.__wikiManager, grant.path, args) } catch(e) { raw = __ }
   if (!isObject(raw) || isDef(raw.error)) return __miniAMcpWikiRestrictedError("invalid-or-expired-reference")
-  function issueEntries(list) {
+
+  // Reserve the disclosure budget before minting any follow-up grants.
+  var chars = 0
+  function candidates(list) {
     return (isArray(list) ? list : []).map(function(e) {
       var p = isString(e.path) ? e.path : ""
       if (p.length === 0) return __
-      var ref = state.issue(p)
-      if (!ref) return __
-      return { title: __miniAMcpRestrictedSkillTitle(e.title, p, state.policy.metaChars), reference: ref }
+      var title = __miniAMcpRestrictedSkillTitle(e.title, p, state.policy.metaChars)
+      chars += title.length + 32
+      return { path: p, title: title }
     }).filter(function(e) { return isDef(e) })
   }
-  return { backlinks: issueEntries(raw.backlinks), graph: issueEntries(raw.graph), cross: issueEntries(raw.cross) }
+  var groups = [raw.backlinks, raw.graph, raw.cross].map(candidates)
+  if (!state.charge("search", chars)) return __miniAMcpWikiRestrictedBudgetError(state, "search", chars)
+  var results = groups.map(function(group) {
+    var issued = []
+    group.forEach(function(entry) {
+      var ref = state.issue(entry.path)
+      if (ref) issued.push({ title: entry.title, reference: ref })
+    })
+    return issued
+  })
+  return { backlinks: results[0], graph: results[1], cross: results[2] }
 }

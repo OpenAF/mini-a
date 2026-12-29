@@ -5,6 +5,10 @@ help:
     ojob utils/wikiOps.yaml operation=wiki.reindex wikiroot=/path/to/wiki wikiaccess=rw confirm=true
     ojob utils/wikiOps.yaml operation=skills.list wikiroot=/path/to/wiki
     Use skills.summary, skills.inspect, skills.validate and skills.try for model-free checks.
+    Use skills.guides and skills.guidePreview to review domain vocabulary. For example,
+    params='{"id":"devices","paths":["ops/skill.md"]}'. Use skills.guideReview with
+    the preview snapshot, author and status (draft, approved or rejected) plus wikiaccess=rw confirm=true.
+    See docs/NATIVE-SKILLS.md for revision pinning and approval examples.
     See docs/VIRTUAL-SKILLS.md for edits, batch import review and ZIP export.
     Enable wikiontology=true for ontology.status, ontology.query, ontology.reconcile,
     ontology.gaps, ontology.review and ontology.investigate (one separately authorized online tick).
