@@ -512,6 +512,7 @@ WikiStudioServer.prototype.handle = function(ex) {
       WikiStudio.assert(method === "GET", 405, "method_not_allowed", "Method not allowed")
       var assets = c.assets || {
         "/": ["index.html", "text/html"],
+        "/studio-skills.js": ["studio-skills.js", "text/javascript"],
         "/studio-ontology.js": ["studio-ontology.js", "text/javascript"],
         "/studio.js": ["studio.js", "text/javascript"],
         "/studio-browse.js": ["studio-browse.js", "text/javascript"],

@@ -1,0 +1,125 @@
+// Keep skill contents out of replay history. Confirm only fully assembled requests.
+MiniAWikiMan.prototype.skillRequest = function(action, params, confirmed) {
+  var runner = this.runner()
+  var spec = runner.spec("skills." + action, params || {})
+  var result = runner.execute(spec, { confirm: confirmed === true })
+  if (result.ok === false) throw new Error(result.error)
+  return result
+}
+
+// The editor receives a copy. Nothing reaches the wiki until the final review.
+MiniAWikiMan.prototype.skillEdit = function(doc, copy) {
+  var meta = doc ? doc.meta : {}
+  var create = !doc || copy
+  var name = this.input("Skill name", (meta.name || "") + (copy ? "-copy" : ""))
+  var fields = { name: name }
+  if (copy && meta.id) fields.id = "skill:" + name
+  var slug = name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")
+  var path = create ? this.input("Wiki path", "skills/" + slug + "/skill.md") : doc.path
+  var description = this.input("Description", meta.description || "")
+  if (description !== (meta.description || "")) fields.description = description
+  var self = this
+  ;["tags", meta.intents && !meta.intent ? "intents" : "intent"].forEach(function(key) {
+    var previous = [].concat(meta[key] || []).join(", ")
+    var value = self.input(key + " (comma separated)", previous)
+    if (value !== previous) fields[key] = value.split(",").map(s => s.trim()).filter(Boolean)
+  })
+  var p = { path: path, expectedRevision: create ? null : doc.revision, fields: fields,
+    yaml: doc ? doc.yaml : "type: skill", body: doc ? doc.body : "# When to use\n\n# Procedure\n1. \n\n# Acceptance checks\n",
+    convert: !!doc && !doc.skill }
+  while (true) {
+    var pick = this.choose("Instructions", ["Preview current draft", "Enter procedure", "Import content file", "Open configured external editor", "Back"])
+    if (pick < 0 || pick === 4) return
+    try {
+      if (pick === 1) p.body = "# Procedure\n" + this.input("Procedure")
+      if (pick === 2) p.body = io.readFileString(this._fileAccess.assert(this.input("Markdown body file")))
+      if (pick === 3) {
+        var file = String(io.createTempFile("mini-a-skill-", ".md"))
+        this.tempFiles.push(file)
+        io.writeFileString(file, MiniASkillLibrary.render(p.yaml, p.body, p.fields))
+        var argv = MiniAWikiMan.editorArgs(String(this.args.editor || getEnv("EDITOR") || "vi"))
+        var args = new java.util.ArrayList()
+        argv.concat([file]).forEach(arg => args.add(arg))
+        if (new java.lang.ProcessBuilder(args).inheritIO().start().waitFor() !== 0) throw new Error("Editor failed")
+        var edited = MiniASkillLibrary.split(io.readFileString(file))
+        p.body = edited.body
+        p.yaml = edited.yaml
+        p.fields = {}
+      }
+      var review = this.skillRequest("preview", p)
+      this.show(review)
+      if (!review.errors.length && this.yes("Save this skill to " + path + "?")) {
+        this.show(this.skillRequest("save", p, true))
+        return
+      }
+    } catch(e) {
+      if (String(e.message || e) === "cancelled") return
+      this.show(String(e.message || e))
+    }
+  }
+}
+
+// Browse one bounded page at a time and preserve exact mount-qualified references.
+MiniAWikiMan.prototype.skillBrowse = function() {
+  var p = { query: this.input("Search (blank lists all)", ""), limit: 15, offset: 0 }
+  while (true) {
+    var data = this.skillRequest("list", p)
+    var labels = data.items.map(item => item.name + " · " + item.path + " · " + item.status)
+    if (!labels.length) this.show("No matching skills.")
+    if (p.offset) labels.push("Previous")
+    if (p.offset + p.limit < data.total) labels.push("Next")
+    labels.push("Back")
+    var index = this.choose("Skills · " + data.total, labels)
+    if (index < 0 || index === labels.length - 1) return
+    if (!data.items[index]) {
+      p.offset += labels[index] === "Next" ? p.limit : -p.limit
+      continue
+    }
+    var item = data.items[index]
+    var doc = this.skillRequest("inspect", { path: item.path })
+    this.show({ path: doc.path, metadata: doc.meta, instructions: doc.body, validation: doc.validation,
+      backlinks: doc.backlinks, dependents: doc.dependents })
+    var writable = item.path.charAt(0) !== "@" && !this.runner().unavailable(this.runner().spec("skills.save"))
+    var actions = writable ? ["Edit", "Rename / move", "Duplicate", "Delete skill"] : []
+    actions.push("Back")
+    var op = actions[this.choose(item.name, actions)]
+    if (op === "Edit" || op === "Duplicate") this.skillEdit(doc, op === "Duplicate")
+    if (op === "Rename / move") {
+      var to = this.input("New path (edit the name separately)")
+      if (this.yes("Move " + doc.path + " to " + to + "?")) this.show(this.skillRequest("move", { path: doc.path, expectedRevision: doc.revision, destination: to }, true))
+    }
+    if (op === "Delete skill" && this.yes("Delete " + doc.path + "? Supporting pages will remain.")) {
+      var confirmation = this.input("Type the exact page path")
+      if (confirmation === doc.path) this.show(this.skillRequest("delete", { path: doc.path, expectedRevision: doc.revision, confirmation: confirmation }, true))
+    }
+  }
+}
+
+// Operation names stay separate from the terminal decorations.
+MiniAWikiMan.prototype.skills = function() {
+  while (true) {
+    var actions = ["Browse and search", "Validate library"]
+    var runner = this.runner()
+    var blocked = runner.unavailable(runner.spec("skills.save"))
+    if (!blocked) actions.push("Create skill", "Convert page to skill")
+    else this.show(blocked)
+    actions.push("Back")
+    var op = actions[this.choose("Virtual skills", actions)]
+    if (!op || op === "Back") return
+    try {
+      if (op === "Browse and search") this.skillBrowse()
+      if (op === "Create skill") this.skillEdit()
+      if (op === "Convert page to skill") this.skillEdit(this.skillRequest("inspect", { path: this.input("Existing wiki page") }))
+      if (op === "Validate library") {
+        var offset = 0
+        do {
+          var result = this.skillRequest("validate", { offset: offset })
+          this.show({ total: result.total, issues: result.issues, findings: result.items.filter(item => item.status !== "Ready") })
+          offset += result.items.length
+        } while (offset < result.total && this.yes("Next page?"))
+      }
+    } catch(e) {
+      if (String(e.message || e) !== "cancelled") this.show(String(e.message || e))
+    }
+  }
+}

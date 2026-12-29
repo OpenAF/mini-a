@@ -792,3 +792,11 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 @media (pointer: coarse) {
   .family-choices .check-field, .family-panels button { min-height: 44px; }
 }
+
+/* Keep skill instructions, paths and reviews readable on a narrow screen. */
+.skill-workspace { min-width: 0; overflow-wrap: anywhere; }
+.skill-workspace textarea { width: 100%; max-width: 100%; min-height: 9rem; font-family: monospace; }
+.skill-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow: auto; }
+.skill-workspace .row { flex-wrap: wrap; }
+.skill-workspace .row > label { min-width: 0; max-width: 100%; }
+.skill-workspace [aria-busy="true"], .skill-workspace[aria-busy="true"] { cursor: progress; }

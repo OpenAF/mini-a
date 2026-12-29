@@ -313,7 +313,7 @@ function structuredResult(value, parent) {
   display()
 }
 
-const VIEW_ICONS = { "Ontology Families": "tree", Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" }
+const VIEW_ICONS = { Skills: "tree", "Ontology Families": "tree", Ontology: "ontology", Discovery: "graph", Import: "sources", Maintenance: "health", Activity: "jobs", Overview: "overview", Pages: "pages", Graph: "graph", Sources: "sources", Absorb: "absorb", Dreams: "dreams", Jobs: "jobs", Health: "health", Settings: "settings" }
 const BUTTON_ICONS = [[/^all wikis|^first page|^previous/i, "back"], [/cancel|unregister|^delete/i, "trash"], [/^add |^new |^create|^queue|^stage/i, "add"], [/^save/i, "save"], [/^revert|reload|^restore|^apply|rerun/i, "reset"], [/refresh|^search/i, "refresh"], [/download/i, "download"], [/^open|^inspect|^next|^use /i, "open"], [/^move|^rename/i, "move"], [/^preview|^generate/i, "play"], [/^snapshot/i, "snapshot"], [/^folder tree/i, "tree"], [/^status$/i, "info"], [/^show$/i, "open"], [/^resume$/i, "play"], [/\.md$/i, "pages"]];
 const STATE_ICONS = { completed: "check", succeeded: "check", done: "check", failed: "cross", error: "cross", cancelled: "stop", canceled: "stop", running: "jobs", queued: "clock" };
 // Inline status line; the header message chip keeps the latest non-empty message.
@@ -1387,7 +1387,7 @@ async function openWiki(wiki, target = "Pages", record = true, path, pane) {
   const alerts = el("div",undefined,host); alerts.id="wiki-alerts";
   const content = el("div", undefined, host); content.id = "view";
   // Keep the related knowledge views together before the wiki administration views.
-  ;["Overview", "Pages", "Import"].forEach(function(name) {
+  ;["Overview", "Pages", "Skills", "Import"].forEach(function(name) {
     navButton(nav, name, () => navigate(name)).dataset.view = name
   })
   if (wiki.discoveryManaged || wiki.discovery || wiki.investigations) {
@@ -1802,6 +1802,7 @@ async function familyView(content) {
 
 async function showView(name, content, pane, path) {
   withIcon(el("h3", name, content), VIEW_ICONS[name]);
+  if (name === "Skills") return studioSkills(content, path)
   if (name === "Pages") return pagesView(content, path, pane)
   if (currentWiki.families && name === "Import") {
     button(content, "Select a base before Import", () => navigate("Ontology Families"), "tree")
@@ -3510,6 +3511,10 @@ function drawEditor() {
     const toolbar = row(editor)
     if (!writeReason()) button(toolbar, "Edit", () => { editing = true; drawEditor() }, "edit")
     const list = document.getElementById("page-list")
+    var isSkill = String(page.metadata?.type || "").trim().toLowerCase() === "skill" || /^mini-a\.skill\//i.test(String(page.metadata?.schema || "").trim())
+    if (isSkill || !writeReason() && !/(^|\/)(index|log|agents)\.md$/i.test(page.path)) {
+      button(toolbar, isSkill ? "Open skill" : "Convert to skill", () => navigate("Skills", true, page.path), "tree")
+    }
     var reveal = button(toolbar, "Reveal in tree", () => list.reveal(page.path), "tree")
     reveal.classList.add("desktop-only")
     if (!writeReason()) {
@@ -4993,6 +4998,7 @@ function renderSummary(content, health, snapshot) {
   const metrics=row(content);metrics.classList.add("metrics");
   for (var [label, value, target, pane] of [
     ["Pages", info.studio.pageCount, "Pages"],
+    ...(info.studio.skills ? [["Skills · " + info.studio.skills.kind, info.studio.skills.count, "Skills"]] : []),
     [reports[1].status === "fulfilled" && !snapshot.lintFresh ? "Findings (last check)" : "Findings", lint.total_issues ?? lint.issues?.length ?? 0, "Maintenance", "Health"],
     ["Pending recovery", info.studio.pendingRecovery.length, "Maintenance", "Recovery"]
   ]) {

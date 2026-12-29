@@ -23,6 +23,8 @@ MiniAWikiMan.menuLabel = function(label) {
   var names = {
     "Ontology Families": "🌳",
     "Ontology": "🔗",
+    "Skills": "🧩", "Create skill": "✨", "Browse and search": "🔎", "Validate library": "🩺",
+    "Import skills": "📥", "Export skills": "📤", "Try a task": "🧪", "Convert page to skill": "📝",
     "Discovery": "🧭", "Inspect": "🔎", "Browse & organize": "📂", "Pages & structure": "📝", "Indexes & storage": "🗂️", "Graph": "🕸️",
     "Dream": "💤", "Ingestion & absorption": "📥", "Session": "⚙️", "Exit": "👋", "Back": "🔙",
     "Advanced options: off": "⚙️", "Advanced options: on": "⚙️", "Show last result details": "📋", "Show last command line": "💻", "No": "❌", "Yes": "✅", "fs": "📁", "s3": "☁️", "s3fs": "☁️", "es": "🔎", "http": "🌐",
@@ -1144,6 +1146,8 @@ MiniAWikiMan.prototype.showCurrentWiki = function() {
     header.root = selectedConfig.root || selectedConfig.url || selectedConfig.esurl || selectedConfig.bucket || "federation"
     header.backend = selectedConfig.__catalog ? "catalog" : selectedConfig.backend || "fs"
     header.access = selectedConfig.__catalog || /^(http|https)$/.test(header.backend) || /\.(zip|okt)$/i.test(String(selectedConfig.root || "")) ? "ro" : selectedConfig.access
+    var skills = this.skillRequest("summary")
+    header.skills = skills.count + " · " + skills.kind
     header.graph = toBoolean(selectedConfig.usegraph) === true
   } catch(headerError) { header.status = String(headerError.message || headerError) }
   this.separator()
@@ -1250,6 +1254,7 @@ MiniAWikiMan.prototype.organize = function() {
 MiniAWikiMan.prototype.run = function() {
   this.ui.print(ansiColor("BOLD", " ._ _ " + ansiColor("FG(41)", "o") + "._ " + ansiColor("FG(41)", "o") + "   _\n | | ||| ||~~(_|") + ansiColor("FG(218)", " Wiki operations manager"))
   var self = this, groups = ["Inspect", "Browse & organize", "Pages & structure", "Indexes & storage", "Graph", "Dream", "Ingestion & absorption", "Session", "Exit"]
+  groups.splice(groups.indexOf("Session"), 0, "Skills")
   if (MiniADiscoveryProfile.configured()) groups.splice(groups.indexOf("Session"), 0, "Discovery")
   else groups.splice(groups.indexOf("Session"), 0, "Discovery setup")
   if (!this.args.wikitarget && getEnv("MINIA_FAMILY_GRANTS")) groups.splice(groups.indexOf("Session"), 0, "Ontology Families")
@@ -1261,6 +1266,10 @@ MiniAWikiMan.prototype.run = function() {
       var selected = this.choose("Wiki operations", groups)
       if (selected < 0 || groups[selected] === "Exit") break
       try {
+        if (groups[selected] === "Skills") {
+          this.skills()
+          continue
+        }
         if (groups[selected] === "Session") { this.session(); continue }
         if (groups[selected] === "Discovery setup") { this.discoverySetup(); continue }
         if (groups[selected] === "Browse & organize") { this.organize(); continue }
@@ -1352,6 +1361,9 @@ MiniAWikiMan.prototype.graphBuildControls = function(runner, saveOnly) {
   }
   return saveOnly ? MiniAGraphBuild.preferences(options) : options
 }
+
+// Reattach these methods when the executable manager is reloaded.
+loadLib(__miniAPath("js/session/mini-a-wikiman-skills.js"), true)
 
 if (!toBoolean(global.__mini_a_wikiman_lib_mode)) {
   plugin("Console")
