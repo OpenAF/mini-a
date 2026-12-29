@@ -2020,6 +2020,7 @@ When using the interactive console (`mini-a` or `opack exec mini-a`):
 | `/compact [n]` | Summarize older messages, keep last n exchanges (default: 6) |
 | `/summarize [n]` | Generate full narrative summary, keep last n messages (default: 6) |
 | `/rewind [n]` | Undo the last n exchanges and remove them from conversation history (default: 1); cancels any active subtasks |
+| `/sources`, `/sources all`, `/sources N [open]` | List sources, include uncited records, inspect excerpt N or open its current wiki page |
 | `/last [md]` | Reprint the previous final answer (`md` emits raw Markdown) |
 | `/save <path>` | Save the last final answer to the provided file path |
 | `/history [n]` | Show the last n user goals (one per line) |
@@ -2505,6 +2506,9 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 | `wikiontologyadvisorseconds` | number | unset | Dream advisor model time budget in seconds (default 120) |
 | `wikiontologyingest` | boolean | unset | Refresh ontology after verified ingestion |
 | `wikiontologydream` | boolean | unset | Refresh ontology after offline Wiki Dream |
+| `citations` | string | `auto` | Show numbered sources for each answer. Use `always` for all evidence, `strict` to require resolved markers or `off` to disable collection. [Details](USAGE.md#checking-numbered-citations) |
+| `citationsfile` | string | unset | Batch JSON report path, separate from the answer |
+| `citationsenvelope` | boolean | false | Batch stdout JSON containing the answer and source records |
 | `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers. Without `wikiroot`, reads local mounted wikis |
 | `wikidiscoverygaps` | string | unset | Investigation queue: off (default), review or auto |
 | `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |

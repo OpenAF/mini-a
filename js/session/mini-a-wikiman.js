@@ -3,6 +3,7 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 
 // Guided wiki operations UI. No model is initialized to open these menus.
 loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+loadLib(__miniAPath("js/core/mini-a-citations.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 var MiniAWikiMan = function(args, ui) {
@@ -555,7 +556,15 @@ MiniAWikiMan.prototype.record = function(runner, spec, gates) {
   this.ui.print(ansiColor(result && result.ok === false ? "FG(196),BOLD" : "FG(41),BOLD",
     (result && result.ok === false ? "❌ Failed: " : "✅ Completed: ") + spec.operation))
   this.ui.print(ansiColor("FG(249),ITALIC", "⏱ " + record.elapsed_ms + " ms"))
-  this.show((spec.operation === "wiki.compact" || spec.operation === "dream.auto") ? record.result : MiniAWikiMan.summary(record.result))
+  // Show the answer and every locator without the generic preview's array truncation.
+  if (spec.operation === "wiki.answer" && result.ok && isArray(record.result.citations)) {
+    var registry = new MiniACitations("always")
+    var packet = registry.packet(record.result, true)
+    this.show(record.result.status + (record.result.partial ? " (partial)" : ""))
+    this.show(packet.answer + MiniACitations.list(registry.resolve(packet.answer)))
+  } else {
+    this.show((spec.operation === "wiki.compact" || spec.operation === "dream.auto") ? record.result : MiniAWikiMan.summary(record.result))
+  }
   if (spec.operation === "wiki.answer" && result.ok && result.guidance) {
     this.show({ unverifiedLead: result.guidance.steps.map(e => e.state + " · " + e.subject.value + " " + e.predicate + " " + e.object.value),
       relatedPassage: result.citations[result.guidance.relatedPassage - 1] })

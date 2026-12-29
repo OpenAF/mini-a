@@ -3,6 +3,8 @@
 <script src="showdown.min.js?raw=true"></script>
 <link rel="stylesheet" href="result-actions.css?raw=true">
 <script src="result-actions.js?raw=true"></script>
+
+<script src="citations.js?raw=true"></script>
 <link rel="stylesheet" href="diagram-preview.css?raw=true">
 <script src="diagram-preview.js?raw=true"></script>
 <!-- Chart.js + adapters/plugins: deterministic, version-aware loader -->
@@ -1261,6 +1263,31 @@
         animation: streamFadeIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
+    .citation-panel {
+        font-size: 0.9rem;
+        margin: 0.8rem 0 1.4rem;
+        padding: 0.65rem 0.9rem;
+        border: 1px solid var(--borderColor-default, #8886);
+        border-radius: 0.65rem;
+        overflow-wrap: anywhere;
+    }
+    .citation-panel details { padding: 0.6rem 0 0.2rem; }
+    .citation-panel summary { cursor: pointer; font-weight: normal; }
+    .citation-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
+    .citation-panel small { display: block; margin: 0.5rem 0; }
+    .citation-panel button, button.citation-link {
+        color: inherit;
+        background: transparent;
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid #8887;
+        border-radius: 0.4rem;
+        margin: 0.3rem;
+        padding: 0.35rem 0.55rem;
+    }
+    button.citation-link { border: none; margin: 0; padding: 0 0.1em; color: var(--color-accent-fg, #1974ce); text-decoration: underline; }
+    .citation-panel :focus-visible, button.citation-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
     .answer-activity {
         margin: 0.75rem 0;
         border: 1px solid var(--border);
@@ -1272,7 +1299,13 @@
         cursor: pointer;
         padding: 0.65rem 0.85rem;
         font-size: 0.9rem;
+    }
+    .citation-panel summary,
+    .answer-activity > summary {
         color: #737373;
+    }
+    .citation-panel > summary,
+    .answer-activity > summary {
         font-style: italic;
     }
     .activity-body {
@@ -2219,7 +2252,8 @@
                 sanitized.message = typeof ev.message === 'string' ? ev.message : JSON.stringify(ev.message);
             }
             if (typeof ev.displayMessage === 'string') sanitized.displayMessage = ev.displayMessage;
-            return sanitized;
+            if (ev.event === "final" && Array.isArray(ev.sources?.citations)) sanitized.sources = ev.sources
+            return sanitized
         }).filter(Boolean);
     }
 
@@ -2544,7 +2578,7 @@
                 throw new Error('No answer available to copy.');
             }
 
-            await copyToClipboard(lastAnswer);
+            await copyToClipboard(lastAnswer + MiniASources.footer(finalEvent?.sources))
 
             miniAConfirmCopy(document.getElementById('copyLastAnswerBtn'))
         } catch (error) {
@@ -2562,7 +2596,7 @@
                 sourceText = extractPlainTextFromHtml(html);
             }
 
-            const plainText = removeEventMarkerLines(sourceText).trim();
+            var plainText = removeEventMarkerLines(MiniASources.exportText(sourceText, getCurrentConversationEvents())).trim()
             if (!plainText) {
                 throw new Error('No conversation available to copy.');
             }
@@ -2617,7 +2651,7 @@
                 sourceText = extractPlainTextFromHtml(html);
             }
 
-            var markdownText = removeEventMarkerLines(sourceText).trim();
+            var markdownText = removeEventMarkerLines(MiniASources.exportText(sourceText, getCurrentConversationEvents())).trim()
             if (!markdownText) {
                 throw new Error('No conversation available to export.');
             }
@@ -2884,7 +2918,10 @@
 
         captureActivityDisclosures();
         lastRenderedHtml = processedHtml;
-        replaceResultsPreservingMermaid(processedHtml);
+        replaceResultsPreservingMermaid(processedHtml)
+        resultsDiv.querySelectorAll("section[data-source-answer]").forEach(function(section) {
+            MiniASources.attach(section, lastKnownHistory[Number(section.dataset.sourceAnswer)]?.sources)
+        })
         renderGeneratedFiles(resultsDiv, currentSessionUuid);
         restoreActivityDisclosures();
 
@@ -3017,6 +3054,12 @@
     }
 
     function renderConversationMarkdown(content) {
+        return MiniASources.conversation(content || "", lastKnownHistory, function(part) {
+            return renderConversationPart(normalizeRenderedConversationText(part))
+        })
+    }
+
+    function renderConversationPart(content) {
         // Activity is already escaped HTML, not Markdown. Showdown hashes its spans
         // and leaves internal tokens visible once its unhashing limit is reached.
         // Keep panels out of both Markdown conversion and diagram preprocessing.
@@ -3032,8 +3075,7 @@
         const nextContent = rawContent || '';
         if (nextContent === lastRenderedRaw) return;
 
-        const normalizedContent = normalizeRenderedConversationText(nextContent);
-        const htmlContent = renderConversationMarkdown(normalizedContent);
+        var htmlContent = renderConversationMarkdown(nextContent)
         await updateResultsContent(htmlContent);
         try { hljs.highlightAll(); } catch (e) { /* ignore */ }
         forceRenderChartBlocks();
@@ -5155,17 +5197,7 @@
             ? data.history
             : (Array.isArray(existing.events) ? existing.events : []);
 
-        const sanitizedEvents = sourceEvents
-            .map(ev => {
-                if (!ev || !ev.event) return null;
-                const sanitized = { event: ev.event };
-                if (typeof ev.message !== 'undefined' && ev.message !== null) {
-                    sanitized.message = typeof ev.message === 'string' ? ev.message : JSON.stringify(ev.message);
-                }
-                if (typeof ev.displayMessage === 'string') sanitized.displayMessage = ev.displayMessage;
-                return sanitized;
-            })
-            .filter(Boolean);
+        var sanitizedEvents = sanitizeHistoryEvents(sourceEvents)
 
         const firstPromptFromEvents = extractFirstUserPromptFromEvents(sanitizedEvents);
         const promptValue = firstPromptFromEvents || existing.prompt || prompt || '';
@@ -5209,14 +5241,7 @@
         if (!entry || !entry.uuid) return;
         const payload = {
             uuid: entry.uuid,
-            history: Array.isArray(entry.events) ? entry.events.map(ev => {
-                const sanitized = { event: ev.event };
-                if (typeof ev.message !== 'undefined' && ev.message !== null) {
-                    sanitized.message = typeof ev.message === 'string' ? ev.message : JSON.stringify(ev.message);
-                }
-                if (typeof ev.displayMessage === 'string') sanitized.displayMessage = ev.displayMessage;
-                return sanitized;
-            }) : []
+            history: sanitizeHistoryEvents(entry.events)
         };
 
         if (payload.history.length === 0) {

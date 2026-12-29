@@ -1818,11 +1818,18 @@ window.MiniAAdvancedUI = function(bridge) {
     var rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source)
     return rendered.svg
   }
-  function reader(text, raw = false, name = 'result.md') {
+  function reader(text, raw = false, name = 'result.md', sources) {
     const container = el('section', undefined, 'advanced-reader-container'), content = el('div');
     const controls = el('div', undefined, 'advanced-actions');
-    const draw = () => content.replaceChildren(raw ? el('pre', text) : markdown(text));
-    controls.append(button('Rendered / Raw', () => { raw = !raw; draw(); }), button('Copy', () => navigator.clipboard.writeText(text)), button('Download', () => download(text, name)));
+    var exported = text + (sources ? MiniASources.footer(sources) : "")
+    function draw() {
+      content.replaceChildren(raw ? el("pre", exported) : markdown(text))
+      if (sources && !raw) MiniASources.attach(content, sources)
+    }
+    controls.append(button("Rendered / Raw", function() {
+      raw = !raw
+      draw()
+    }), button("Copy", () => navigator.clipboard.writeText(exported)), button("Download", () => download(exported, name)))
     container.append(controls, content); draw();
     return container;
   }
@@ -2142,7 +2149,23 @@ window.MiniAAdvancedUI = function(bridge) {
   function renderBlock(block) {
     const value = block.value, meta = block.meta || {}, container = el('section',undefined,'advanced-result-block');
     if (block.type === 'markdown') { if (meta.ref) container.append(el('h4',meta.ref)); if (meta.path) container.append(el('h4',meta.path),breadcrumbs(meta.path)); if (meta.page) container.append(structuredMap(meta.page)); container.append(reader(String(value || ''))); }
-    else if (block.type === 'answer') { container.append(reader(String(value.answer || ''),meta.raw === true)); if (bridge.renderGeneratedFiles) bridge.renderGeneratedFiles(container, bridge.uuid()); const goal = el('details'); goal.append(el('summary','Previous goal'),el('pre',value.goal || '')); container.append(goal); }
+    else if (block.type === "answer" || block.type === "wiki-answer" && value.ok) {
+      var sources = value.sources
+      if (block.type === "wiki-answer") {
+        if (!sources) sources = { mode: "always", citations: (value.citations || []).map((row, i) => ({ ...row, number: i + 1, cited: true })) }
+        container.append(el("p", value.status + (value.partial ? " (partial)" : "")))
+      }
+      container.append(reader(String(value.answer || ""), meta.raw === true, "result.md", sources))
+      if (bridge.renderGeneratedFiles) bridge.renderGeneratedFiles(container, bridge.uuid())
+      if (value.goal) {
+        var goal = el("details")
+        goal.append(el("summary", "Previous goal"), el("pre", value.goal))
+        container.append(goal)
+      }
+      if (block.type === "wiki-answer") container.append(structuredMap(value))
+    } else if (block.type === "sources") {
+      MiniASources.attach(container, value, meta.all)
+    }
     else if (block.type === 'context') container.append(contextResult(value, meta));
     else if (block.type === 'graph') container.append(graphResult(value,meta));
     else if (block.type === 'recoveries') container.append(recoveryResult(value));
@@ -3088,7 +3111,7 @@ window.MiniAAdvancedUI = function(bridge) {
     if (activeScreen === 'help') { helpScreen(); secondarySection('Previous command results', () => resultPanel()); }
     else if (activeScreen === 'decide') decisionScreen()
     else if (activeScreen === 'prompts') { promptWorkspace(); }
-    else if (activeScreen === 'answer') { actions([['Refresh answer','/last'],['Raw answer','/last md']]); secondarySection('Save a copy on the server', () => commandForm('Save on server', file => file ? `/save ${quote(file)}` : '/save', ['Server path (default response.md)'])); }
+    else if (activeScreen === 'answer') { actions([['Refresh answer','/last'],['Raw answer','/last md'], ['All sources', '/sources all']]); secondarySection('Save a copy on the server', () => commandForm('Save on server', file => file ? `/save ${quote(file)}` : '/save', ['Server path (default response.md)'])); }
     else if (activeScreen === 'settings' || activeScreen === 'models') {
       settingsWorkspace();
     } else if (activeScreen==='debug') {

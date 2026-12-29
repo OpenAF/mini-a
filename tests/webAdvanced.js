@@ -202,6 +202,22 @@ try {
   confirmationAgent._shellBatch = true
   confirmationAgent._runCommand({command:'echo fixture',checkall:true})
   check(confirmationCount === 1, 'batch mode remains noninteractive and denies')
+  // Restore two uses of the same number from the disk journal without sharing a lookup.
+  var cited = advanced.get("cited")
+  ;["first.md", "second.md"].forEach(function(page) {
+    advanced.emit(cited, "answer", "Read [2]", {
+      mode: "auto", turn: genUUID(), citations: [{ number: 2, cited: true, page: page, excerpt: "Saved " + page }]
+    })
+  })
+  advanced.persist(cited, true)
+  cited.runtime.dispose()
+  delete global.__res.cited
+  var replay = new MiniAAdvanced({ homedir: testRoot, webadvancedpath: testRoot, usehistory: false }).get("cited")
+  check(global.__res.cited.length === 2, "Both cited answers restored")
+  check(global.__res.cited[0].sources.citations[0].page === "first.md", "First reference restored")
+  check(global.__res.cited[1].sources.citations[0].excerpt === "Saved second.md", "Second excerpt restored")
+  replay.runtime.dispose()
+
   global.__res.first = [{event:'final',message:'old'}]
   advanced.request({uuid:'first',action:'command',command:'/clear',requestId:'clear-history'});jobs.shift()()
   check(global.__res.first.length === 0, 'clear updates the shared web transcript')

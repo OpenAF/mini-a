@@ -1273,6 +1273,12 @@ help:
   - name     : wikiontologydream
     desc     : "Refresh the enabled ontology after Wiki Dream"
     mandatory: false
+  - name     : citations
+    desc     : Numbered sources for each answer (auto, always, strict or off). Defaults to auto.
+  - name     : citationsfile
+    desc     : Write the citation report to a separate JSON file.
+  - name     : citationsenvelope
+    desc     : Return a JSON object with the answer and source records.
   - name     : wikiunifiedretrieval
     desc     : "Use model-free cited answers for questions in Wiki sessions"
     mandatory: false
@@ -2132,6 +2138,9 @@ jobs:
         wikiontologyadvisorseconds: wikiontologyadvisorseconds
         wikiontologyingest: wikiontologyingest
         wikiontologydream: wikiontologydream
+        citations: citations
+        citationsfile: citationsfile
+        citationsenvelope: citationsenvelope
         wikiunifiedretrieval: wikiunifiedretrieval
         wikidiscoverygaps: wikidiscoverygaps
         wikiretrievalconfig: wikiretrievalconfig
@@ -2497,6 +2506,9 @@ jobs:
       wikiontologyadvisorseconds: toNumber.isNumber.default(__)
       wikiontologyingest: toBoolean.isBoolean.default(__)
       wikiontologydream: toBoolean.isBoolean.default(__)
+      citations: isString.default(__)
+      citationsfile: isString.default(__)
+      citationsenvelope: toBoolean.isBoolean.default(__)
       wikiunifiedretrieval: toBoolean.isBoolean.default(__)
       wikidiscoverygaps: isString.default(__)
       wikiretrievalconfig: isString.default(__)
@@ -2573,7 +2585,7 @@ jobs:
       print(JSON.stringify(__miniAWikiRepositoryCommand(args)))
       return
     }
-    log(`🎯 goal: ${args.goal}`)
+    if (!args.citationsenvelope) log(`🎯 goal: ${args.goal}`)
     MiniA.applyLibEnvDefault(args)
     var _ma = new MiniA()
     _ma._oneShotCli = true
@@ -2656,29 +2668,55 @@ jobs:
     }
     var _reflectionCutoff = now()
     var _r = __
+    var previousInfo = __logFormat.offInfo
     try {
       // Keep token streaming interactive only. Piped stdout receives the final
       // answer once below, without cursor control sequences or duplicate text.
       if (isFunction(_ma.setAnsiLogging)) _ma.setAnsiLogging(java.lang.System.console() !== null)
+      if (args.citationsenvelope === true) {
+        if (isDef(args.outfile)) throw new Error("Use citationsfile with outfile, or redirect the JSON envelope from stdout.")
+        setLog({ offInfo: true })
+        args.usestream = false
+        args.raw = true
+      }
       _ma.init(args)
-      _r = __miniAFinalResult(_ma.start(args), _ma.getOrigAnswer())
+      if (isDef(args.citationsfile)) {
+        var reportFile = _ma._filePath(args.citationsfile)
+        _ma._citationFile = reportFile
+        if (isDef(args.outfile) && _ma._filePath(args.outfile) === reportFile) throw new Error("Choose separate paths for citationsfile and outfile.")
+      }
+      try {
+        _r = __miniAFinalResult(_ma.start(args), _ma.getOrigAnswer())
+      } catch (error) {
+        if (!error.citationFailure) throw error
+        _ma._stopAgentResources()
+        printErr(error.message)
+        exit(1, true)
+      }
       if (_ma._hitl && _ma._hitl.status) {
         ow.oJob.output(_r, args)
         _ma._stopAgentResources()
         exit(_ma._hitl.status === "waiting_for_human" ? 2 : 1)
       }
+      var sources = _ma._citationReport || { citations: [], unresolvedCitations: [] }
+      if (args.conversation) _ma._saveAnswerSources(args.conversation, originalGoalText, _ma.getOrigAnswer() || _r, _ma._citationReport)
       var resultPreview = isString(_r) ? _r.substring(0, 2000) : (isDef(_r) ? stringify(_r, __, "").substring(0, 2000) : "")
       runHooks("after_goal", { MINI_A_GOAL: originalGoalText, MINI_A_RESULT: resultPreview })
       if (isUnDef(args.outfile)) {
         // Streaming is rendered by an interactive default sink only. Avoid
         // printing the returned answer a second time in that case; non-TTY
         // sinks deliberately fall back to this single final write.
-        if (args.usestream === true && _ma._streamOutputProduced === true) {
-          // already rendered
-        } else if (isObject(_r))
-          ow.oJob.output(_r, args)
-        else
-          print(_r)
+        if (args.citationsenvelope === true) {
+          if (args.format === "json" && isString(_r)) _r = JSON.parse(_r)
+          print(JSON.stringify(Object.assign({ answer: _r }, sources)))
+        } else {
+          if (!(args.usestream === true && _ma._streamOutputProduced === true)) {
+            if (isObject(_r)) ow.oJob.output(_r, args)
+            else print(_r)
+          }
+          var footer = MiniACitations.list(_ma._citationReport)
+          if (footer && !args.raw && args.format === "md" && !isDef(reportFile)) print(footer)
+        }
       }
       // Process at most one older job with a replayable destination.
       // Output is already available; no detached worker is left behind on exit.
@@ -2697,4 +2735,5 @@ jobs:
       try {
         if (isFunction(_ma._stopAgentResources)) _ma._stopAgentResources()
       } catch(ignoreAgentStop) {}
+      if (args.citationsenvelope) setLog({ offInfo: previousInfo === true })
     }

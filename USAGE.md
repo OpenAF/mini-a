@@ -407,6 +407,33 @@ Comma-separated directory options still use commas as separators, not spaces.
 
 Need to inspect available skills quickly? `/skills` prints all discovered skills (name, type, description, and source file), and `/skills <prefix>` filters the list.
 
+### Checking numbered citations
+
+Each answer has its own source list. In an answer ending in `[2][3]`, select **[2]** to see the second source for that answer. Another answer can assign **[2]** to a different passage. Mini-A records available wiki paths, line ranges, revisions, observation IDs, public URLs and bounded excerpts from the evidence supplied for the goal.
+
+- **Web, Simple and Advanced** — Click a number or expand **Sources**. **Copy reference** copies the locator. **Open original** appears for a supplied HTTP(S) link. **Open page** reads the current page through the active wiki session and warns if the saved revision differs. The preview is limited to 1,000 lines and 100,000 characters. After a session expires or when importing history, use the saved excerpt if the page is unavailable.
+- **Console, TUI and Advanced commands** — Use `/sources` for the latest list, `/sources 2` for its saved passage, `/sources 2 open` for the current wiki page, or `/sources all` for all recorded evidence, including uncited entries. `/last md` and `/save answer.md` include the list. The explicit `/wiki answer` and WikiMan answer operations also display their own numbered evidence.
+- **Batch** — Ordinary Markdown output includes the list once after the final answer, including when streaming. Raw and structured formats keep their payload intact. Request a separate report or a JSON envelope when a program needs the sources.
+
+| Setting | Effect on generated answers |
+|---|---|
+| `citations=auto` (default) | List cited records with their original numbers. Flag unmatched references when wiki retrieval was attempted or sources were recorded. Ordinary answers without retrieval stay unchanged. |
+| `citations=always` | Include uncited entries, or indicate that no sources were recorded. |
+| `citations=strict` | Buffer the answer. Require at least one resolved citation and reject any unmatched marker. A failed batch check exits with status 1 before writing the answer. |
+| `citations=off` | Disable automatic source collection and display. The model may still include literal bracketed numbers. |
+
+This setting controls source handling. Enable retrieval separately, for example with `usewiki=true wikiroot=./wiki wikiunifiedretrieval=true` on an indexed wiki. Mini-A can also number supported wiki tool results and structured MCP citation records. It cannot reconstruct arbitrary model references or recover mappings from older transcripts that contain only numbers. A matching number confirms the record exists. Read the passage to check whether it supports the claim.
+
+```sh
+mini-a goal="How do I enable ontology?" usewiki=true wikiroot=./wiki wikiunifiedretrieval=true
+mini-a goal="How do I enable ontology?" usewiki=true wikiroot=./wiki wikiunifiedretrieval=true citationsenvelope=true > result.json
+mini-a goal="List the options as JSON" usewiki=true wikiroot=./wiki wikiunifiedretrieval=true format=json outfile=options.json citationsfile=sources.json
+```
+
+`citationsenvelope=true` buffers stdout as a single JSON object with `answer`, `citations` and `unresolvedCitations`. Use stdout redirection with this option. `citationsfile` writes just the report to a separate JSON path and omits the inline list. Each record includes `number`, `type`, `cited` and the available source fields. For example, `jq '.citations[] | select(.number == 2)'` works on either file. Check `truncated` on the report and `clipped` on excerpts. Each goal retains up to 128 entries and 96,000 excerpt characters, with up to 16,000 per entry.
+
+Saved conversation metadata and JSON reports can contain **uncited excerpts** even in auto mode. Protect them like the underlying wiki. Web history and console resume retain recorded excerpts separately from the answer text. Markdown copies and exports include locators. A new search can produce different rankings, so use the original saved list to verify a past answer.
+
 ### Attaching Files in the Console
 
 The console supports inline file attachments using the `@path/to/file` syntax. When you include file references in your goal, Mini-A automatically reads and includes the file contents as part of the submitted goal.
@@ -5181,6 +5208,7 @@ The shared dispatcher covers these command families:
 | `/help` | Searchable Help with syntax, examples, aliases, prerequisites, discovered commands and skills; **Insert command** fills the composer without executing |
 | `/show [prefix]`, `/set`, `/unset`, `/toggle`, `/reset` | Settings filtered to the supplied prefix or affected parameter; existing validation, secret masking and server restrictions apply |
 | `/model [main\|lc\|val\|dec]`, `/models` | Models with the requested slot selected, or all slots; invalid slots report an error |
+| `/sources`, `/sources all`, `/sources N [open]` | Inspect numbered evidence for the last answer or read its current wiki page |
 | `/last [md]`, `/save [file]` | Answer reader with previous goal, Markdown/raw mode, Copy and browser Download; `/save` still writes on the server (default `response.md`) |
 | `/history [n]`, `/restore`, `/clear`, `/rewind [n]` | History with recent goals and Insert/Edit actions; saved-conversation Open picker; shared clear and rewind operations update the transcript |
 | `/context [details\|llm\|analyze\|vm]`, `/compact [n]`, `/summarize [n]` | Context measurements, history details, virtual memory and generated summaries |
@@ -5722,6 +5750,9 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `wikiontologyadvisorseconds` | number | unset | Dream advisor model time budget in seconds (default 120) |
 | `wikiontologyingest` | boolean | unset | Refresh ontology after verified ingestion |
 | `wikiontologydream` | boolean | unset | Refresh ontology after offline Wiki Dream |
+| `citations` | string | `auto` | [Check numbered citations](#checking-numbered-citations) with `auto`, `always`, `strict` or `off` |
+| `citationsfile` | string | unset | Batch JSON report path, separate from the answer |
+| `citationsenvelope` | boolean | false | Batch stdout JSON containing the answer and source records |
 | `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers. Without `wikiroot`, reads local mounted wikis |
 | `wikidiscoverygaps` | string | unset | Investigation queue: off (default), review or auto |
 | `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |

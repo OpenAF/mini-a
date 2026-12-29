@@ -227,6 +227,10 @@
     ]
   },
   "consoleHelpExclusions": {
+    "Batch stdout and JSON report destinations. Interactive clients use /sources and /save": [
+      "citationsenvelope",
+      "citationsfile"
+    ],
     "Job evaluation uses ojob mini-a.yaml eval=true": [
       "eval",
       "evalbaseline",

@@ -136,6 +136,7 @@ function MiniAInteractiveSession(args, adapter) {
   if (!adapter) plugin("Console")
   var miniABasePath = __miniASessionBundleRoot
   loadLib(miniABasePath + "/js/core/mini-a-common.js")
+  loadLib(__miniAPath("js/core/mini-a-citations.js"))
   loadLib(miniABasePath + "/js/core/mini-a-launcher.js")
   var agentLoadThread, agentLoadError
   function ensureAgentLoaded() {
@@ -621,7 +622,7 @@ function MiniAInteractiveSession(args, adapter) {
   var consoleReader         = __
   var commandHistory        = __
   var lastConversationStats = __
-  var slashCommands         = ["help", "set", "toggle", "unset", "show", "reset", "restore", "last", "save", "clear", "cls", "context", "compact", "summarize", "rewind", "history", "model", "models", "decide", "stats", "debug", "skills", "edit", "editor", "wiki", "graph", "dream", "ingest", "absorb", "delegate", "subtasks", "subtask", "exit", "quit"]
+  var slashCommands         = ["help", "set", "toggle", "unset", "show", "reset", "restore", "last", "sources", "save", "clear", "cls", "context", "compact", "summarize", "rewind", "history", "model", "models", "decide", "stats", "debug", "skills", "edit", "editor", "wiki", "graph", "dream", "ingest", "absorb", "delegate", "subtasks", "subtask", "exit", "quit"]
   var builtInSlashCommands  = {}
   slashCommands.forEach(function(cmd) { builtInSlashCommands[cmd] = true })
   var customSlashCommands      = {}
@@ -951,6 +952,7 @@ function MiniAInteractiveSession(args, adapter) {
     wikiontologyadvisorseconds: { type: "number", description: "Dream advisor model time budget in seconds (default 120)" },
     wikiontologyingest: { type: "boolean", description: "Refresh ontology after verified ingestion" },
     wikiontologydream: { type: "boolean", description: "Refresh ontology after offline Wiki Dream" },
+    citations: { type: "string", default: "auto", description: "Numbered sources for each answer (auto, always, strict or off)" },
     wikiunifiedretrieval: { type: "boolean", description: "Answer from current Wiki evidence and enabled knowledge layers" },
     wikidiscoverygaps: { type: "string", description: "Investigation queue: off (default), review or auto" },
     wikigraphreconcile: { type: "string", description: "off|lexical|hybrid; relationship reconciliation, default lexical (deterministic, no provider calls)" },
@@ -1346,7 +1348,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Tools and permissions", subcategory: "Skills and extensions", names: "extracommands extrahooks extraskills mini-a-docs miniadocs plugins pluginsroot pluginsroots skillcontextchars skillmanifestchars skillmaxautoload skillsautolimit skillsautosearch skillsmaxchars skillsmaxloaded skillwikibackend skillwikimounts skillwikiroot useskills useskillswiki".split(" ") },
     { category: "Memory and knowledge", subcategory: "Memory stores and retention", names: "memoryartifactttldays memoryindexttldays memoryinject memoryrelevantcap usememorywrite memorywritemax memorymd memoryreflect memoryreflectmode acceptancereview acceptanceoptimization proxyargrepair memoryreflectmodel memoryreflectmin memorycandidatedays memorybudget memorysearchbudget memorysessionmaxdays memorypersistevery memorych memorycompactevery memorydedup memoryman memorymaxentries memorymaxpersection memorypromote memoryscope memorysessionch memorysessionheader memorysessionid memorystaledays memoryuser memoryusersession usememory".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki graph", names: "wikigraphreconcile wikigraphreconcilellm wikigraphreconcilemaxcandidates wikigraphreconcilemaxedges wikigraphreconcilemaxcalls wikigraphreconcilemaxtokens wikigraphreconcilemaxminutes wikigraphreconcilemaxpages wikigraphreconcilemaxdf wikigraphembeddingmaxcalls wikigraphembeddingmaxcomparisons wikigraphautosave wikigraphsavedebouncems usewikigraph wikigraphcommunity wikigraphcross wikigraphcrosscap wikigraphcrossdepth wikigraphcrossjoin wikigraphcrossmaxdf wikigraphcrossminkeylen wikigraphproximity wikigraphimplicitlinks wikigraphautoreconcile wikigraphautoreconcilemaxpages wikigraphfalkorgraph wikigraphfalkorhost wikigraphfalkorpass wikigraphfalkorport wikigraphfalkoruser wikigraphhintcap wikigraphmounts wikigraphsearchhints wikigraphsemantic wikimountgraphttlms".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "wikiontology wikiontologyadvisor wikiontologyadvisordream wikiontologyadvisorbudget wikiontologyadvisorcalls wikiontologyadvisorseconds wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "citations wikiontology wikiontologyadvisor wikiontologyadvisordream wikiontologyadvisorbudget wikiontologyadvisorcalls wikiontologyadvisorseconds wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikirepositorysearch wikirepositorystructured wikirepositorylexical wikirepositoryselection wikirepositorycoverage wikirepositoryadaptive wikirepositorydecision wikirepositoryblocks wikirepositoryneighbors wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover wikidiscoverydir wikidiscoveryprofile discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman studiogitrepositories wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
@@ -3389,9 +3391,10 @@ function MiniAInteractiveSession(args, adapter) {
     payload = loadConversationPayload(path)
     if (!isObject(payload) || !isArray(payload.c)) return { messages: [], unavailable: true }
     var messages = [], remaining = 20000, truncated = false, title = ""
-    payload.c.forEach(function(entry) {
+    payload.c.forEach(function(entry, index) {
       if (!isMap(entry) || ["user", "assistant"].indexOf(entry.role) < 0) return
       var content = flattenConversationContent(entry.content)
+      if (entry.role === "assistant") content += MiniACitations.list(payload.sourceTurns?.[index])
       if (entry.role === "user" && isString(prefix) && prefix.length && content.indexOf(prefix) === 0) content = content.substring(prefix.length).replace(/^\s*\n/, "")
       if (!content.length) return
       if (!title && entry.role === "user") title = content.replace(/\s+/g, " ").trim().substring(0, 100)
@@ -4101,6 +4104,7 @@ function MiniAInteractiveSession(args, adapter) {
       if (normalizedAnswer.hasAnswer !== true) continue
       pair.answer = normalizedAnswer.display
       pair.answerOriginal = normalizedAnswer.original
+      pair.index = i
       assistantIdx = i
       break
     }
@@ -4119,6 +4123,7 @@ function MiniAInteractiveSession(args, adapter) {
   }
 
   function restoreLastResultFromConversation() {
+    lastSources = __
     var convoPath = getConversationPath()
     var payload = loadConversationPayload(convoPath)
     var restored = false
@@ -4129,6 +4134,7 @@ function MiniAInteractiveSession(args, adapter) {
         restored = true
       }
       if (isDef(payload.last.result)) {
+        lastSources = payload.last.sources
         lastResult = payload.last.result
         lastOrigResult = isDef(payload.last.original) ? payload.last.original : payload.last.result
         restored = true
@@ -4145,6 +4151,7 @@ function MiniAInteractiveSession(args, adapter) {
       restored = true
     }
     if (isString(pair.answer) && pair.answer.length > 0) {
+      lastSources = payload?.sourceTurns?.[pair.index]
       lastResult = pair.answer
       lastOrigResult = isDef(pair.answerOriginal) ? pair.answerOriginal : pair.answer
       restored = true
@@ -4237,7 +4244,10 @@ function MiniAInteractiveSession(args, adapter) {
         sessionOptions.conversation = buildHistoryConversationPath()
         historyFileKeptRecorded = false
       }
-      if (adapter) { lastResult = __; lastOrigResult = __; lastGoalPrompt = __ }
+      lastSources = __
+      lastResult = __
+      lastOrigResult = __
+      lastGoalPrompt = __
       resetMetrics()
       if (adapter) adapter.event("history-clear", "Conversation cleared")
       print(colorifyText("Conversation and metrics cleared. Future goals will start fresh.", successColor))
@@ -4320,10 +4330,13 @@ function MiniAInteractiveSession(args, adapter) {
         activeAgent._historyVm.rewind(truncateAt)
       }
       replaceProviderConversation(newConversation)
-      if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath) !== true) {
+      if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath, function(payload) {
+        delete payload.last
+      }) !== true) {
         io.writeFileJSON(convoPath, { u: new Date(), c: newConversation }, "")
       }
 
+      lastSources = __
       if (newConversation.length > 0) {
         restoreLastResultFromConversation()
       } else {
@@ -4338,7 +4351,14 @@ function MiniAInteractiveSession(args, adapter) {
         var pair = extractLastGoalAndAnswer(newConversation)
         lastGoalPrompt = pair.goal; lastResult = pair.answer; lastOrigResult = pair.answerOriginal || pair.answer
         persistConversationSnapshot(activeAgent)
-        adapter.event("history-replace", newConversation.filter(function(e) { return e.role === "user" || e.role === "assistant" }).map(function(e) { return { event: e.role === "user" ? "👤" : "final", message: e.role === "user" ? extractGoalFromPlannerPrompt(flattenConversationContent(e.content)) : flattenConversationContent(e.content) } }))
+        var turns = loadConversationPayload(convoPath)?.sourceTurns || {}
+        var events = []
+        newConversation.forEach(function(entry, index) {
+          var text = flattenConversationContent(entry.content)
+          if (entry.role === "user") events.push({ event: "👤", message: extractGoalFromPlannerPrompt(text) })
+          if (entry.role === "assistant") events.push({ event: "final", message: normalizeAssistantAnswer(text).display, sources: turns[index] })
+        })
+        adapter.event("history-replace", events)
         browserResult({ exchanges: actualCount, removed: removedCount, cancelled: cancelledIds, context: contextMeasurements(updatedStats), previous: pair }, "rewind")
       }
 
@@ -4610,6 +4630,7 @@ function MiniAInteractiveSession(args, adapter) {
     }
   })
   var lastResult = __, lastOrigResult = __, lastGoalPrompt = __
+  var lastSources
   var lastDebugTrace = __
   var internalParameters = { goalprefix: true, usehistory: true, historykeep: true, historykeepperiod: true, historykeepcount: true, useeditor: true, editor: true }
   var activeDream = __
@@ -5914,6 +5935,14 @@ function MiniAInteractiveSession(args, adapter) {
           }
           if (isDef(lastResult)) {
             payload.last = payload.last || {}
+            if (lastSources) {
+              payload.last.sources = lastSources
+              var pair = extractLastGoalAndAnswer(payload.c)
+              if (isNumber(pair.index) && pair.answer.trim() === extractAnswerText(lastOrigResult, false).trim()) {
+                if (!payload.sourceTurns) payload.sourceTurns = {}
+                payload.sourceTurns[pair.index] = lastSources
+              }
+            } else delete payload.last.sources
             payload.last.result = lastResult
             payload.last.original = isDef(lastOrigResult) ? lastOrigResult : lastResult
           }
@@ -6156,6 +6185,7 @@ function MiniAInteractiveSession(args, adapter) {
         print(colorifyText("Human review " + agent._hitl.status, hintColor))
         return false
       }
+      lastSources = agent._citationReport
       lastResult = agentResult
       lastOrigResult = agentOrigResult
       // `$o(..., __format:"md")` may return undefined in an oJob console
@@ -6213,6 +6243,9 @@ function MiniAInteractiveSession(args, adapter) {
           }
           //print()
         }
+        // Both the streamed and buffered console paths end here.
+        var footer = MiniACitations.list(lastSources)
+        if (footer && !_args.raw && _args.format === "md") print(footer)
       } else {
         print(colorifyText("Final answer written to " + _args.outfile, successColor))
       }
@@ -7245,6 +7278,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/show [prefix]", description: "Display configured parameters (filtered by prefix)" },
       { command: "/reset", description: "Restore default parameters" },
       { command: "/restore", description: "Restore a saved conversation like resume=true" },
+      { command: "/sources [all|N [open]]", description: "List citations or inspect an excerpt and its current wiki page" },
       { command: "/last [md]", description: "Print the previous final answer (md: raw markdown)" },
       { command: "/save [file.md]", description: "Save the last response to a file (default: response.md)" },
       { command: "/clear", description: "Reset the ongoing conversation and accumulated metrics" },
@@ -7283,7 +7317,7 @@ function MiniAInteractiveSession(args, adapter) {
   function commandMetadata() {
     var destinations = {
       help: "help", set: "settings", toggle: "settings", unset: "settings", show: "settings", reset: "settings",
-      restore: "history", last: "answer", save: "answer", clear: "history", rewind: "history", history: "history",
+      restore: "history", last: "answer", sources: "answer", save: "answer", clear: "history", rewind: "history", history: "history",
       cls: "activity", context: "context", compact: "context", summarize: "context", model: "models", models: "models", decide: "decide",
       stats: "stats", debug: "debug", skills: "skills", edit: "editor", editor: "editor", wiki: "wiki", graph: "graph",
       dream: "dream", ingest: "ingest", absorb: "absorb", delegate: "subtasks", subtasks: "subtasks", subtask: "subtasks",
@@ -7307,13 +7341,13 @@ function MiniAInteractiveSession(args, adapter) {
       if (name !== canonical) syntax = syntax.replace("/" + canonical, "/" + name)
       return { name: name, command: "/" + name, syntax: syntax, arguments: syntax.indexOf(" ") < 0 ? "" : syntax.substring(syntax.indexOf(" ") + 1),
         description: descriptions[canonical] || row.description || "", destination: destinations[name],
-        subcommands: ({ decide: ["interactive", "help"], context: ["details", "llm", "analyze", "vm"], model: ["main", "lc", "val", "dec", "visual"], last: ["md"], edit: ["last"], editor: ["last"], stats: ["detailed", "tools", "memory", "wiki", "out="], debug: debugTraceFilters.map(function(f) { return f.key }),
+        subcommands: ({ decide: ["interactive", "help"], context: ["details", "llm", "analyze", "vm"], model: ["main", "lc", "val", "dec", "visual"], last: ["md"], sources: ["all"], edit: ["last"], editor: ["last"], stats: ["detailed", "tools", "memory", "wiki", "out="], debug: debugTraceFilters.map(function(f) { return f.key }),
           wiki: ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "write", "move", "mv", "delete", "remove", "rm", "init", "reindex", "compact", "mounts", "attach", "detach"],
           graph: ["query", "retrieve", "answer", "neighbors", "path", "cross", "communities", "surprise", "stats", "report", "build", "falkor", "export"],
           skills: ["search", "remote", "recommend", "open", "read", "related", "context"], absorb: ["plan", "show", "apply", "status", "resume", "delete", "cancel"], ingest: ["recovery", "dryrun", "force", "prune", "allowemptyprune", "sourceid=", "independent"],
           dream: ["memory", "wiki", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "ontology", "dryrun"], subtask: ["result", "cancel"] })[name] || [],
         aliases: canonical === "edit" ? ["editor"] : canonical === "exit" ? ["quit"] : [],
-        examples: ({ decide: ["/decide", "/decide interactive", '/decide {"state":"Evidence","questions":{"urgent":{"type":"boolean","instructions":"Is this urgent?"}}}'], set: ["/set debug true"], show: ["/show wiki"], model: ["/model lc"], last: ["/last", "/last md"], history: ["/history 10"], stats: ["/stats detailed tools", "/stats out=metrics.json"], wiki: ['/wiki read "Team Docs/index.md"', '/wiki write "notes.md"'], graph: ["/graph export mermaid", "/graph retrieve installation"], skills: ["/skills search testing", "/skills read reference"], ingest: ['/ingest "./docs" "Docs" dryrun prune sourceid=docs'], absorb: ["/absorb status", "/absorb show plan-id"], dream: ["/dream wiki plan dryrun"], subtask: ["/subtask result task-id", "/subtask cancel task-id"] })[name] || ["/" + name], prerequisite: name === "decide" ? "modeldec or OAF_DECIDE_MODEL configured; usedecide must not be false." : ["wiki", "graph", "ingest", "absorb"].indexOf(name) >= 0 ? "Wiki enabled; write operations require wikiaccess=rw." : name === "delegate" ? "usedelegation=true" : "" }
+        examples: ({ decide: ["/decide", "/decide interactive", '/decide {"state":"Evidence","questions":{"urgent":{"type":"boolean","instructions":"Is this urgent?"}}}'], set: ["/set debug true"], show: ["/show wiki"], model: ["/model lc"], last: ["/last", "/last md"], sources: ["/sources", "/sources 2", "/sources 2 open", "/sources all"], history: ["/history 10"], stats: ["/stats detailed tools", "/stats out=metrics.json"], wiki: ['/wiki read "Team Docs/index.md"', '/wiki write "notes.md"'], graph: ["/graph export mermaid", "/graph retrieve installation"], skills: ["/skills search testing", "/skills read reference"], ingest: ['/ingest "./docs" "Docs" dryrun prune sourceid=docs'], absorb: ["/absorb status", "/absorb show plan-id"], dream: ["/dream wiki plan dryrun"], subtask: ["/subtask result task-id", "/subtask cancel task-id"] })[name] || ["/" + name], prerequisite: name === "decide" ? "modeldec or OAF_DECIDE_MODEL configured; usedecide must not be false." : ["wiki", "graph", "ingest", "absorb"].indexOf(name) >= 0 ? "Wiki enabled; write operations require wikiaccess=rw." : name === "delegate" ? "usedelegation=true" : "" }
     })
     ;[customSlashCommands, customSkillSlashCommands].forEach(function(entries, index) {
       Object.keys(entries).sort().forEach(function(name) {
@@ -7732,14 +7766,20 @@ function MiniAInteractiveSession(args, adapter) {
         var result = runWikiRequest(function() {
           return sub === "answer" ? wm.answer(rest) : wm.ontology("query", rest ? { subject: rest, limit: 20 } : { limit: 20 })
         })
+        if (sub === "answer" && result.ok) {
+          var explicitSources = new MiniACitations("always")
+          var explicitAnswer = explicitSources.packet(result, true, wm).answer
+          lastSources = explicitSources.resolve(explicitAnswer)
+          lastGoalPrompt = rest
+          lastResult = explicitAnswer
+          lastOrigResult = explicitAnswer
+          if (adapter) result = Object.assign({}, result, { sources: lastSources, answer: explicitAnswer })
+        }
         if (adapter) browserResult(result, "wiki-" + sub)
         else if (!result.ok) print(colorifyText(result.error, errorColor))
         else if (sub === "answer") {
           print(result.status + (result.partial ? " (partial)" : ""))
-          print(result.answer)
-          result.citations.forEach(function(c, i) {
-            print("  [" + (i + 1) + "] " + (c.runId ? c.runId + "/" + c.source + " " + c.id : c.page + ":" + c.line))
-          })
+          print(explicitAnswer + MiniACitations.list(lastSources))
         } else {
           if (!result.edges.length) print("No matching assertions")
           result.edges.forEach(function(edge) {
@@ -7956,6 +7996,48 @@ function MiniAInteractiveSession(args, adapter) {
       }
     } catch(wikiErr) {
       printErr(ansiColor("ITALIC," + errorColor, "!!") + colorifyText(" Wiki error: " + wikiErr, errorColor))
+    }
+  }
+
+  // Open only through the session's current wiki manager. Saved paths never authorize filesystem reads.
+  function showSources(input) {
+    if (!lastSources || !isArray(lastSources.citations)) {
+      print("No sources recorded for this answer.")
+      return
+    }
+    if (!input || input === "all") {
+      if (adapter) browserResult(lastSources, "sources", { all: input === "all" })
+      else print(MiniACitations.list(lastSources, input === "all") || "No sources cited. Use /sources all to see available evidence.")
+      return
+    }
+    var match = /^(\d+)(?:\s+(open))?$/.exec(input)
+    var row = match && lastSources.citations.find(item => item.number === Number(match[1]))
+    if (!row) {
+      print("Unknown reference. Use /sources all to list available numbers.")
+      return
+    }
+    print(MiniACitations.label(row))
+    if (!match[2]) {
+      print(row.excerpt || "No excerpt was supplied.")
+      if (row.clipped) print("Excerpt truncated.")
+      if (row.revision) print("Saved revision " + row.revision)
+      return
+    }
+    if (row.type !== "wiki" || !row.page) {
+      print("No local wiki page. Check the original source using the displayed reference.")
+      return
+    }
+    try {
+      var manager = getConsoleWikiManager()
+      var page = manager && manager.read(row.page)
+      if (!page || !isString(page.body)) throw new Error("Page unavailable in this session.")
+      if (row.revision && (!isString(page.raw) || sha1(page.raw) !== row.revision)) {
+        print("Current page differs or its revision could not be verified. Use /sources " + row.number + " for the saved excerpt.")
+      }
+      if (adapter) browserResult(page.body, "markdown", { path: row.page })
+      else print(page.body)
+    } catch (error) {
+      printErr("Unable to open the current wiki page. Use /sources " + row.number + " for the saved excerpt.")
     }
   }
 
@@ -8437,6 +8519,10 @@ function MiniAInteractiveSession(args, adapter) {
         restoreConversationSelection()
         continue
       }
+      if (commandLower === "sources" || commandLower.indexOf("sources ") === 0) {
+        showSources(commandLower.substring(7).trim())
+        continue
+      }
       if (commandLower === "last" || commandLower.indexOf("last ") === 0) {
         if (isUnDef(lastResult) && isUnDef(lastOrigResult) && isUnDef(lastGoalPrompt)) {
           print(colorifyText("No goal executed yet.", hintColor))
@@ -8444,7 +8530,7 @@ function MiniAInteractiveSession(args, adapter) {
         }
 
         if (adapter) {
-          browserResult({ goal: lastGoalPrompt, answer: extractAnswerText(isDef(lastOrigResult) ? lastOrigResult : lastResult, false) }, "answer", { raw: parsedSlashCommand.argsRaw.trim().toLowerCase() === "md" })
+          browserResult({ goal: lastGoalPrompt, sources: lastSources, answer: extractAnswerText(isDef(lastOrigResult) ? lastOrigResult : lastResult, false) }, "answer", { raw: parsedSlashCommand.argsRaw.trim().toLowerCase() === "md" })
           continue
         }
         // Check for "md" option
@@ -8472,6 +8558,8 @@ function MiniAInteractiveSession(args, adapter) {
             var renderedAnswerText = extractAnswerText(lastDisplayResult, true)
             print(_renderConsoleAnswerMarkdown(renderedAnswerText))
           }
+          var lastFooter = MiniACitations.list(lastSources)
+          if (lastFooter) print(lastFooter)
         }
         continue
       }
@@ -8496,6 +8584,7 @@ function MiniAInteractiveSession(args, adapter) {
             content = stringify(lastOrigResult, __, "  ")
           } else {
             content = String(lastOrigResult)
+            if (/\.md$/i.test(fileName)) content += MiniACitations.list(lastSources)
           }
 
           io.writeFileString(fileAccess.assert(fileName), content)
@@ -8975,10 +9064,14 @@ function MiniAInteractiveSession(args, adapter) {
       previewSavedConversation: previewSavedConversation,
       afterGoal: function(goal, result) { runHooks("after_goal", { MINI_A_GOAL: goal, MINI_A_RESULT: String(result || "").substring(0, 2000) }) },
       options: function() { return merge({}, sessionOptions) },
-      sync: function(agent, goal, result) {
+      sync: function(agent, goal, result, sources) {
         setActiveAgent(agent)
         if (isDef(goal)) lastGoalPrompt = goal
-        if (isDef(result)) { lastResult = result; lastOrigResult = result }
+        if (isDef(result)) {
+          lastSources = sources || agent._citationReport
+          lastResult = result
+          lastOrigResult = result
+        }
       },
       setOptions: function(values, report) {
         var apply = function() { Object.keys(values).forEach(function(key) { setOption(key, values[key], true) }) }

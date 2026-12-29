@@ -11,6 +11,7 @@ var __miniABundleRoot = __miniAPackageRoot
 
 ow.loadMetrics()
 loadLib(__miniABundleRoot + "/js/core/mini-a-common.js")
+loadLib(__miniAPath("js/core/mini-a-citations.js"))
 loadLib(__miniABundleRoot + "/js/core/mini-a-launcher.js")
 loadLib(__miniABundleRoot + "/js/core/mini-a-router.js")
 loadLib(__miniABundleRoot + "/js/wiki/mini-a-wiki.js")
@@ -3637,6 +3638,21 @@ MiniA.prototype._writeConversationPayload = function(path, updatePayload) {
   return MiniA.prototype._writeConversationPayloadNow.call(this, path, updatePayload)
 }
 
+// Save the final turn for batch and Simple web readers, outside the provider conversation.
+MiniA.prototype._saveAnswerSources = function(path, goal, answer, report) {
+  if (!isString(path) || !path.length || isUnDef(answer)) return
+  this._writeConversationPayload(path, function(payload) {
+    var index = payload.c.length - 1
+    if (payload.c[index]?.role !== "assistant") return
+    if (!report && !payload.last) return
+    payload.last = { goal: goal, result: answer, sources: report }
+    if (report) {
+      if (!payload.sourceTurns) payload.sourceTurns = {}
+      payload.sourceTurns[index] = report
+    }
+  })
+}
+
 MiniA.prototype._writeConversationPayloadNow = function(path, updatePayload) {
   if (!isString(path) || path.trim().length === 0) return
   try {
@@ -3674,6 +3690,16 @@ MiniA.prototype._writeConversationPayloadNow = function(path, updatePayload) {
 
     if (isMap(this._conversationContextUsage)) payload.context_usage = this._conversationContextUsage
     if (isObject(existing) && isObject(existing.last)) payload.last = existing.last
+    // Carry only references whose original assistant entry survived a rewind or edit.
+    if (existing && isArray(existing.c) && isMap(existing.sourceTurns)) {
+      payload.sourceTurns = {}
+      Object.keys(existing.sourceTurns).forEach(function(index) {
+        if (!/^\d+$/.test(index) || storedConversation[index]?.role !== "assistant" || existing.c[index]?.role !== "assistant") return
+        if (JSON.stringify(existing.c[index].content) === JSON.stringify(storedConversation[index].content)) {
+          payload.sourceTurns[index] = existing.sourceTurns[index]
+        }
+      })
+    }
 
     if (isObject(existing) && isDef(existing.created_at)) payload.created_at = existing.created_at
     else if (isObject(existing) && isDef(existing.createdAt)) payload.created_at = existing.createdAt
@@ -12484,8 +12510,17 @@ MiniA.prototype._recordRunOutcome = function(args, status, answer, errorClass) {
 }
 
 MiniA.prototype._processFinalAnswer = function(answer, args) {
+  // Resolve before accepting a result or writing any files. Keep provider history unchanged.
+  if (this._citations && (this._citations.rows.length || this._citations.attempted || ["strict", "always"].includes(this._citations.mode))) {
+    var citationText = this._sanitizeFinalOutput(answer)
+    if (isString(citationText) && args.format !== "raw") citationText = __miniAUnwrapAnswer(citationText)
+    if (isString(citationText) && this._isStructuredOutputFormat(args.format)) {
+      try { citationText = JSON.parse(citationText) } catch (ignoreNonJson) {}
+    }
+    this._citationReport = this._citations.resolve(citationText)
+  }
   if (this._hitl) {
-    if (this._hitl.resume && this._hitl.resume.checkpoint === "action" && !args.outfile) this._blockHitl("stale")
+    if (this._hitl.resume && this._hitl.resume.checkpoint === "action" && !args.outfile && !this._citationFile) this._blockHitl("stale")
     if (!this._review({ type: "result", name: "Final answer" }, { answer: answer, path: args.outfile }, true, "result")) return
     if (args.outfile && !this._review({ type: "filesystem", name: "Save answer", access: "write" }, { path: this._filePath(args.outfile), answer: answer }, false)) return
   }
@@ -12615,6 +12650,11 @@ MiniA.prototype._processFinalAnswer = function(answer, args) {
     } catch(eFallback) {
       this.fnI('warn', 'Fallback checkbox rewrite failed: ' + eFallback)
     }
+  }
+
+  // Only decorate text files. Structured output and raw consumers retain their original contract.
+  if (isDef(args.outfile) && isUnDef(args.citationsfile) && args.format === "md" && !args.raw && isString(answer)) {
+    answer += MiniACitations.list(this._citationReport)
   }
 
   // Handle JSON parsing for markdown format
@@ -16806,6 +16846,9 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
     if (!opts.proxyEnvelope && (hints.readOnly || wikiRead || (builtIn && (MiniA._executionReadOnlyTool.test(toolName) || MiniA._utilityEvidenceRead(toolName, params))))) {
       try { caller._rememberExecutionRead(connectionId, toolName, params, result) } catch(ignoreEvidenceError) {}
     }
+    if (!opts.proxyEnvelope && caller._citations) {
+      return caller._citations.tool(result, toolName, params, builtIn, caller._wikiManager)
+    }
     return result
   }
   if ((this._researchOnly === true || caller._researchOnly === true) && opts.proxyEnvelope !== true && !hints.readOnly && !wikiRead) {
@@ -19721,6 +19764,7 @@ MiniA.prototype.init = function(args) {
   this._applyAgentMetadata(args)
   this._applyExplicitExternalArgs(args, explicitExternalArgs)
   this._normalizeWikiArgs(args)
+  if (String(args.citations).trim().toLowerCase() === "strict") args.usestream = false
   this._prepareExecution(args)
   this._forkPolicyRun = genUUID()
   if (this._decisionComplexityArgs !== args) {
@@ -21328,6 +21372,9 @@ MiniA.prototype.start = function(args) {
   // Keep reflection excluded during a run, but let delegated threads load memory.
   try {
     this._runState = __
+    this._citationReport = __
+    this._citations = new MiniACitations(args.citations)
+    if (this._citations.mode === "strict") args.usestream = false
     this._initHitl(args)
     if (this._hitl) {
       this._configureFileAccess(args)
@@ -21336,6 +21383,13 @@ MiniA.prototype.start = function(args) {
       if (this._hitl.points.indexOf("result") >= 0) args.usestream = false
     }
     var value = this.startUnlocked(args)
+    // Only the batch launcher supplies this destination. Review writes while the lease is active.
+    if (this._citationFile && !(this._hitl && this._hitl.status)) {
+      var sources = this._citationReport || { citations: [], unresolvedCitations: [] }
+      if (!this._hitl || this._review({ type: "filesystem", name: "Save citations", access: "write" }, { path: this._citationFile, report: sources }, false)) {
+        io.writeFileJSON(this._citationFile, sources, "")
+      }
+    }
     if (this._hitl && this._hitl.status) {
       this._origAnswer = __
       return { ok: false, status: this._hitl.status, runid: this._hitl.id, pending: this._hitl.pending }
@@ -21492,6 +21546,7 @@ MiniA.prototype.startUnlocked = function(args) {
         var errMsg = (isDef(e) && isDef(e.message)) ? e.message : e
         this.fnI("error", `Agent failed: ${errMsg}`)
         runStatus = "failed"
+        if (e && e.citationFailure) throw e
         if (this._execution) {
           this._execution.state.outcome = /RUN_BUDGET_EXHAUSTED/.test(String(errMsg)) ? "partial" : "failed"
           this._execution.state.reason = String(errMsg)
@@ -23683,11 +23738,15 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
       // Include bounded public advice in the normal prompt budget and
       // recovery path. Never append it to the goal or persistent context.
       var stepContext = cachedHookContextBlock
+      if (this._citations && this._citations.mode !== "off" && (args.usewiki || args.mcp)) {
+        stepContext += "\nCite evidence with its supplied [number] for this goal. Keep numbers from successive tool results distinct. Do not invent references."
+      }
       // Only the first ordinary turn needs the bounded, untrusted evidence packet.
       if (step === 0 && this._wikiManager && isFunction(this._wikiManager.answer) &&
           (toBoolean(args.wikiunifiedretrieval) === true || getEnv("MINIA_WIKI_INTEGRATION")) &&
           (!isFunction(this._wikiManager.supportsOntology) || this._wikiManager.supportsOntology("answer"))) {
         try {
+          if (this._citations && this._citations.mode !== "off") this._citations.attempted = true
           var grounded = isFunction(this._wikiManager.agentAnswer) ? this._wikiManager.agentAnswer(args.goal) : this._wikiManager.answer(args.goal)
           // Session capture is a separate, local opt-in. The broker accepts exact allowed topics only.
           if (grounded.ok && getEnv("MINIA_DISCOVERY_CAPTURE") === "true" && this._wikiManager._access === "rw" &&
@@ -23703,6 +23762,9 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
             var wikiPacket = hasCitations ? Object.assign({}, grounded, {
               citations: grounded.citations.map((citation, index) => Object.assign({ number: index + 1 }, citation))
             }) : { status: grounded.status, answer: "unknown", partial: grounded.partial === true, claims: [], citations: [] }
+            if (hasCitations && this._citations && this._citations.mode !== "off") {
+              wikiPacket = this._citations.packet(grounded, true, this._wikiManager)
+            }
             if (grounded.routes && grounded.routes.includes("comparison")) {
               stepContext += "\nThese excerpts are the initial wiki search and read for each named source. If the passages contain the requested facts, answer directly. Cite the full path including any @mount. Include the executable in CLI examples and distinguish settings for different operations. Search only for missing evidence."
             }
@@ -23726,6 +23788,16 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
           var advice = MiniADiscovery.advise(this, args, step + 1)
           if (advice) {
+            // Keep only the public rows that the Discovery projection authorized.
+            if (this._citations && this._citations.mode !== "off") {
+              var registry = this._citations
+              var projection = jsonParse(advice, __, __, true)
+              if (projection && isArray(projection.documented)) projection.documented.forEach(function(row) {
+                if (isArray(row) && isString(row[3]) && !registry.rows.some(item => item.id === row[3])) {
+                  registry.add({ id: row[3], excerpt: row.slice(0, 3).join(" ") }, true)
+                }
+              })
+            }
             stepContext += "\nAdvisory documentation only. Rows give subject, relation, value and citation ID. Cite IDs in brackets. Verify prerequisites and permissions. Never infer execution or invent argument values.\n" +
               this._buildUntrustedPromptBlock("UNTRUSTED_DISCOVERY", advice)
           }
@@ -25378,8 +25450,11 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           var wkFailed = false
           try {
             // Detect structured failures before serializing the result for the model.
-            var wkFormat = function(value) {
+            var wkFormat = value => {
               wkFailed = MiniAWikiUsage.failed(value)
+              if (this._citations && !wkFailed) {
+                value = this._citations.tool(value, "wiki", { op: wkOp }, true, this._wikiManager)
+              }
               return af.toTOON(value)
             }
             var wkResult
@@ -26230,8 +26305,11 @@ MiniA.prototype._runChatbotMode = function(options) {
             var cbWkFailed = false
             try {
               // Detect structured failures before serializing the result for the model.
-              var cbWkFormat = function(value) {
+              var cbWkFormat = value => {
                 cbWkFailed = MiniAWikiUsage.failed(value)
+                if (this._citations && !cbWkFailed) {
+                  value = this._citations.tool(value, "wiki", { op: cbWkOp }, true, this._wikiManager)
+                }
                 return af.toTOON(value)
               }
               var cbWkResult

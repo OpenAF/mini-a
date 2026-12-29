@@ -70,7 +70,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "pluginout", "plugintarget", "pluginformat", "pluginspec",
     "pluginexclude", "plugindryrun", "pluginid",
     "wikirepositorysearch", "wikirepositorystructured", "wikirepositorylexical", "wikirepositoryselection", "wikirepositorycoverage", "wikirepositoryadaptive", "wikirepositorydecision", "wikirepositoryblocks", "wikirepositoryneighbors", "wikirepositoryretrieve", "wikirepositoryplan", "wikirepositoryranking", "wikirepositorymodel", "wikirepositoryfocus", "wikirepositoryrelease",
-    "wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps",
+    "citations", "citationsfile", "citationsenvelope", "wikiontology", "wikiontologyingest", "wikiontologydream", "wikiunifiedretrieval", "wikidiscoverygaps",
     "dreamwikimode", "dreamwikipolicy", "dreamwikillm", "dreammaxsteps", "dreammemorymode", "dreamwikidryrun", "dreamwikiapproval", "dreamwikireorg", "dreamwikiinstructions",
     "dreamwikiminpages", "dreamwikimaxdepth", "dreamwikilintresultlimit", "dreamwikisurgical", "wikilintresultlimit", "dreamreport",
     "useskillswiki", "skillwikibackend", "skillwikiroot", "skillwikimounts", "skillsautosearch", "skillsautolimit", "skillsmaxloaded", "skillsmaxchars"

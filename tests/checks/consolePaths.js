@@ -45,6 +45,8 @@ assert.deepEqual(Array.from(ctx.parseConsolePathArgs(String.raw`C:\Docs\file.md 
 // Run the actual save branch including its exception handler.
 const saveStart = source.indexOf('        try {\n          // Parse filename')
 const saveEnd = source.indexOf('\n        continue', saveStart)
+ctx.MiniACitations = isolated.evaluate(readFixture('js/core/mini-a-citations.js') + '\nMiniACitations')
+ctx.lastSources = undefined
 ctx.lastOrigResult = 'saved body'
 ctx.command = 'save "/tmp/My  Response.md"'
 ctx.commandLower = ctx.command.toLowerCase()
@@ -52,6 +54,16 @@ ctx.io = { writeFileString: (p, body) => calls.push(['save', p, body]) }
 calls.length = 0
 isolated.run(source.slice(saveStart, saveEnd), ctx)
 assert.deepEqual(calls, [['save', '/tmp/My  Response.md', 'saved body']])
+// Save and inspect only the answer's own numbered records.
+ctx.lastSources = { mode: "auto", citations: [{ number: 2, cited: true, page: "team.md", type: "wiki", excerpt: "saved proof" }] }
+calls.length = 0
+isolated.run(source.slice(saveStart, saveEnd), ctx)
+assert.equal(calls[0][2], "saved body\n\nSources\n\n- [2] team.md")
+isolated.run(extract("showSources"), ctx)
+ctx.showSources("2")
+assert.equal(output[output.length - 1], "saved proof")
+run('showSources("2 open")', [["read", "team.md"]])
+run('showSources("7 open")', [])
 // Attachments use actual filesystem reads from a temporary directory containing spaces.
 const dir = String(java.nio.file.Files.createTempDirectory('mini a files '))
 try {

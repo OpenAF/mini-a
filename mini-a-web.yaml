@@ -1006,6 +1006,8 @@ help:
   - name     : wikiontologydream
     desc     : "Refresh the enabled ontology after Wiki Dream"
     mandatory: false
+  - name     : citations
+    desc     : Numbered sources for each answer (auto, always, strict or off). Defaults to auto.
   - name     : wikiunifiedretrieval
     desc     : "Use model-free cited answers for questions in Wiki sessions"
     mandatory: false
@@ -1734,6 +1736,30 @@ todo:
           }
         }
       }
+      // Resolve only server-issued references in this session. Imported transcripts are display-only.
+      if (postData.request === "source") {
+        var unavailable = { error: "Page unavailable in this session. The saved excerpt is still available." }
+        var agent = global.__conversations[postData.uuid]
+        if (!agent || !agent._wikiManager || agent._artifactBinding || !isString(postData.turn)) return ow.server.httpd.reply(unavailable)
+        var token = global._mini_a_web_reserve(postData.uuid)
+        if (!token) return ow.server.httpd.reply({ error: "Wait for the current answer to finish and try again." })
+        try {
+          var event = (global.__res[postData.uuid] || []).find(e => e.liveSources && e.sources && e.sources.turn === postData.turn)
+          var row = event && event.sources.citations.find(c => c.number === postData.number)
+          if (!row || row.type !== "wiki" || !row.page) return ow.server.httpd.reply(unavailable)
+          var page = agent._wikiManager.read(row.page)
+          if (!page || !isString(page.raw)) return ow.server.httpd.reply(unavailable)
+          var from = Math.max(0, (row.line || 1) - 6)
+          var lines = page.raw.split("\n")
+          var start = lines.length > 1000 ? from : 0
+          return ow.server.httpd.reply({ text: lines.slice(start, start + 1000).join("\n").slice(0, 100000),
+            start: start + 1, total: lines.length, changed: !!row.revision && sha1(page.raw) !== row.revision })
+        } catch (ignoreUnavailable) {
+          return ow.server.httpd.reply(unavailable)
+        } finally {
+          global._mini_a_web_release(postData.uuid, token)
+        }
+      }
       var snapshot = global._mini_a_web_transcript(postData.uuid, "snapshot", postData.ifTranscriptRevision)
       var _res = { content: "", status: "processing", phase: "execution", history: [], transcriptRevision: snapshot.revision || null }
       var unchanged = isDef(postData.ifTranscriptRevision) && postData.ifTranscriptRevision === snapshot.revision
@@ -1835,6 +1861,7 @@ todo:
             var _h = { event: r.event }
             if (isDef(r.message)) _h.message = r.message
             if (isString(r.displayMessage)) _h.displayMessage = r.displayMessage
+            if (r.event === "final" && r.sources) _h.sources = r.sources
             _history.push(_h)
           }
           if (r.event == "final") {
@@ -2050,6 +2077,7 @@ todo:
         var entry = { event: item.event }
         if (isDef(item.message)) entry.message = item.message
         if (isString(item.displayMessage)) entry.displayMessage = item.displayMessage
+        if (item.event === "final" && isMap(item.sources) && isArray(item.sources.citations)) entry.sources = item.sources
         sanitized.push(entry)
       }
 
@@ -2447,6 +2475,7 @@ jobs:
       wikiontologyadvisorseconds: toNumber().isNumber().default(__)
       wikiontologyingest: toBoolean().isBoolean().default(__)
       wikiontologydream: toBoolean().isBoolean().default(__)
+      citations: isString().default(__)
       wikiunifiedretrieval: toBoolean().isBoolean().default(__)
       wikidiscoverygaps: isString().default(__)
       wikiretrievalv2: toBoolean().isBoolean().default(__)
@@ -2945,6 +2974,7 @@ jobs:
       }
 
       // Build from in-memory events
+      var sourceTurns = {}
       if (isDef(global.__res[uuid]) && isArray(global.__res[uuid]) && global.__res[uuid].length > 0) {
         var data = []
         for (var i = 0; i < global.__res[uuid].length; i++) {
@@ -2961,6 +2991,7 @@ jobs:
           case "🏁":
           case "✅":
           case "❌":
+            if (entry.event === "final" && entry.sources) sourceTurns[data.length] = entry.sources
             data.push({ role: "assistant", content: msg })
             break
           case "⚙️":
@@ -2978,7 +3009,7 @@ jobs:
           }
         }
         if (data.length > 0) {
-          return stringify({ u: new Date(), c: data }, __, "")
+          return stringify({ u: new Date(), c: data, sourceTurns: sourceTurns }, __, "")
         }
       }
       return __
