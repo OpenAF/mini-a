@@ -15,6 +15,16 @@ help:
   - name     : skillsmcpmaxpublished
     desc     : Maximum explicitly selected virtual skills (default 50, hard ceiling 50)
     mandatory: false
+  - name     : skillsmcpdomains
+    desc     : Enable explicitly approved domain guides (default false)
+    mandatory: false
+  - name     : skillsmcpdomainlist
+    desc     : JSON array of approved wiki selectors with domain or ontology and optional search terms
+    example  : '[{"wiki":"ops","domain":"Devices","terms":["quartz"]}]'
+    mandatory: false
+  - name     : wikiguide
+    desc     : Primary wiki-relative guide for domain entries with guide=true (reads skill_terms only)
+    mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
     example  : "8890"

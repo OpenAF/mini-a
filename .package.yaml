@@ -714,8 +714,8 @@ filesHash:
   js/skills/.openaf_precompiled/mini-a-plugins_js.jar: 83f9851dbe4dba8ddfdd1865c21eb1e23901cadb
   js/skills/.openaf_precompiled/mini-a-skill-runtime_js.jar: bbce3f71bbaa8ea9e5150d12ca179bdcbcc1e47f
   js/skills/.openaf_precompiled/mini-a-skills_js.jar: ae512c6199bcdf44e61f129a777b5084bd12b5b3
-  js/skills/mini-a-mcp-skills.js: 7c91978a2c996fe464ffa1c4d33f38e5abfaf518
-  js/skills/mini-a-native-skills.js: 1f277f798c9a114e947f6032005d80e18767cfdb
+  js/skills/mini-a-mcp-skills.js: fe9fde4fab21f52a24684f8ec130dded718c5542
+  js/skills/mini-a-native-skills.js: ed0e6a3599823c5e9486591af1498c9356e95951
   js/skills/mini-a-plugin-acquisition.js: fe01bd9962e8e04764ffd8031cf061720a91f693
   js/skills/mini-a-plugin-manager.js: 75f8731758fe933e424665622b5356bf07005cda
   js/skills/mini-a-plugins.js: 98f9452a44ea046f0ad6cee9fe28afb26c26717b
@@ -877,7 +877,7 @@ filesHash:
   mcps/mcp-s3.yaml: ed029b4cb9c54e396c6d551abdc578e7e337abd7
   mcps/mcp-shell.yaml: cfadb9aa818a81045424bc9012892c5702c5b97e
   mcps/mcp-skills-safe.yaml: a3799bbfe0c7fa70646b6a9e65fdf00db0065c5f
-  mcps/mcp-skills.yaml: 1297a8800844ad8c46b1df2e28aacdae2596d4fe
+  mcps/mcp-skills.yaml: 5ebd3ef87388eefa3da71201239e70803131d5b3
   mcps/mcp-ssh.yaml: 3a6003d57c345d0503654355c24865e1efc0debe
   mcps/mcp-telco.yaml: ec228f93cf7bfa9dfe73a2417d45370327463cdb
   mcps/mcp-time.yaml: 8df5af4746cfa16a7b4c6020d232adbc6d2f76c3
