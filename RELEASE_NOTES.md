@@ -7,6 +7,9 @@
 - The ontology advisor processes wikis of any size over several incremental runs, accepts
   hyphenated names for multi-word terms, and continues after an unusable reply. Its cached
   proposals are generated again once, because the prompt changed.
+- The ontology model links entries named in table columns, suggests parent classes from
+  definitions, reads tables in other languages, reads around folded HTML sections and reports
+  class problems as issues. Run `ontology.reconcile` once to rebuild the page facts.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

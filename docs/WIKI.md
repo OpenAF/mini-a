@@ -439,10 +439,10 @@ page, completed public Discovery runs, merged objects and reviewed edits into on
 | Classes | Section headings, table headers, definitions such as "X is a message broker", JSON and OpenAPI schemas, code declarations, and `type` relationships |
 | Taxonomy | Declared `subClassOf`, plus parents implied by compound names (`storage backend` → `backend`) |
 | Instances | Table rows, definition lists, named records, tools, jobs, parameters and symbols, joined across sources |
-| Relations | Ownership, dependencies, schema references, job order, code mentions and page links |
+| Relations | Ownership, dependencies, schema references, job order, table columns that name other entries, code mentions and page links |
 | Axioms | Declared constraints and allowed values, plus regularities observed in the data |
 | Annotations | Definitions, data types, defaults, alternative names and source offsets |
-| Issues | Conflicting defaults or types, defaults outside the allowed values, cycles and disputed claims |
+| Issues | Conflicting defaults or types, defaults outside the allowed values, missing usual properties, overlapping, similar or empty classes, names used as both class and entry, cycles and disputed claims |
 
 Each entry has a status. `manual` records a reviewer's assertion. `documented` and
 `structural` entries cite their sources. A `candidate` needs further verification.
@@ -476,6 +476,24 @@ limit. Such a page no longer postpones model proposals.
 
 Identifiers depend on the wiki, name, owner, project and class of an entry. Adding an
 unrelated page does not change them, and exports of different wikis do not overlap.
+
+A table cell becomes a relation when its column names a class and its value is one known
+entry of that class. With a `Service | Database` table, `Billing | orders-db` gives
+`Billing database orders-db` if `orders-db` is listed as a database elsewhere. Columns such
+as **Depends on**, **Uses** and **Owned by** accept any described entry. A value that
+matches several entries stays unlinked.
+
+"A relay is a network device" below a **Relay** heading suggests a parent class with
+`candidate` status. "The relay is…" and "Kafka is…" describe one entry.
+
+Class names can use any alphabet. Portuguese, Spanish, French, German and Chinese pages
+also get translated column meanings, such as `Descrição` or `类型`. Set `lang` in the page
+header if the language is not detected. Definitions in sentences are read in English only.
+
+The model leaves out folded or hidden HTML sections, such as `<details>`, and reads the rest
+of the page. `withheld` counts these pages. If the end of a section is uncertain, or the page
+has a script or style sheet, the whole page is left out and counted in `hidden`. Neither count
+sets `partial`. Discovery and documented claims skip any page with such sections.
 
 A manual relationship for the whole wiki names no page, so an equal name is never
 joined automatically. Set `subjectPage` and `objectPage` when adding it to choose the
