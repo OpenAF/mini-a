@@ -1163,6 +1163,15 @@ var MiniAWikiOntology = (function() {
     if (!steps) return out
     // Unverified links and shared pages are weaker than stated relationships, so say when a route needs them.
     out.weak = !firm
+    // A route that turns around only shows that both entries touch the same thing.
+    var at = item.id
+    var directions = new Set()
+    steps.forEach(function(step) {
+      var forward = step.subject.id === at
+      directions.add(forward)
+      at = forward ? step.object.id : step.subject.id
+    })
+    out.sameDirection = directions.size === 1
     out.steps = steps
     return out
   }

@@ -1,6 +1,6 @@
 # Wiki ontology passage retrieval benchmark
 
-## Result
+## Result of the first run
 
 Ontology-assisted lookup did not improve complete evidence coverage over the existing unified answer path on this holdout. Both delivered all required evidence for **20 of 24 answerable questions**. Unscoped lookup returned unavailable on all 90 attempts because every corpus had incomplete structural extraction. An exploratory page-scoped variant supplied original ontology excerpts on six distinct questions, with the same coverage as unified retrieval and higher request latency.
 
@@ -17,6 +17,40 @@ Ontology-assisted lookup did not improve complete evidence coverage over the exi
 The complete-evidence totals were the same when scored using the full native packets. Against existing unified retrieval, the unscoped and scoped ontology variants each had zero paired gains and zero losses. The conservative approximate 95% delta interval is **−17.3 to +17.3 percentage points**. Against lexical V2, both had three paired gains and one loss, with exact McNemar p = 0.625. Those gains also appear in unified retrieval before ontology lookup.
 
 **Decision:** keep ontology lookup opt-in for explicitly scoped requests. This run gives no evidence to enable it by default. Keep the unscoped coverage guard. The next comparison needs corpora with complete extraction or an independently specified page scope if it aims to measure lookup quality when the route can run.
+
+## Update, 30 December 2026
+
+The same frozen questions and saved review were run again after the extraction changes. No page is truncated any more, so unscoped lookup now runs: 66 of 90 attempts returned excerpts, 18 found no entry and 6 were unavailable. Before, all 90 were unavailable.
+
+| Mode | Any reviewed anchor | Complete evidence, 5 slots | Median ms | Mean excerpt bytes, 5 slots |
+| --- | ---: | ---: | ---: | ---: |
+| Lexical V2 | 22/24 | 18/24 | 61.91 | 3,903 |
+| Existing unified answer | 24/24 | 20/24 | 19.95 | 2,935 |
+| Unified with ontology lookup | 24/24 | 20/24 | 111.77 | 2,172 |
+
+Lookup again had no gain and no loss against unified retrieval. The machine was busy during this run, so compare times only within the table.
+
+### Questions that need several facts
+
+A second set has [12 answerable and 3 unanswerable questions](../tests/wiki-ontology-retrieval/multihop.json) that join facts from two or more lines, such as "Which cluster holds the data of Checkout?". It uses nine short inventory and runbook pages mixed with the 16 documentation pages. Claude wrote the pages, questions and expected lines before the first measurement, and **nobody reviewed them independently**. Some facts are plain prose that the extractor does not read as relations.
+
+| Mode | All needed facts | Single facts | Median ms | Mean bytes | Calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lexical V2 | 3/12 | 14/27 | 38 | 9,851 | 1.0 |
+| Existing unified answer | 8/12 | 23/27 | 9 | 4,618 | 1.0 |
+| Unified with ontology lookup | 10/12 | 25/27 | 113 | 5,229 | 1.0 |
+| `ontology.explore` alone | 5/12 | 15/27 | 106 | 1,230 | 1.5 |
+| Unified, then `ontology.explore` | 10/12 | 25/27 | 97 | 5,848 | 2.5 |
+
+- The ontology added `h01` and `h02`, both answered by joining two tables, and lost nothing. Two gains in 12 are not significant (exact McNemar p = 0.5).
+- Exploring alone answered the five questions that follow table columns naming other listed entries (`h01` to `h05`). It answered none of the other seven. Six need a fact from prose, and `h12` needs two tables joined by a chat channel, which the model does not list as an entry.
+- For the unanswerable `n01`, exploring returned a real but misleading route: two services whose databases share a cluster. `ontology.explore` now marks such routes with `sameDirection: false`.
+
+**Decision:** ontology lookup stays opt-in. It costs time on every question and helped only where facts sit in tables. Agents with `wikiontology=true` can choose the `ontology` tool for questions about connections. Before changing the default, repeat this on real inventory wikis with independently reviewed questions.
+
+```sh
+oaf -f tests/wiki-ontology-retrieval/multihop.js
+```
 
 ## Workload and independent review
 

@@ -54,6 +54,8 @@ try {
   var path = explore("path", { name: "Billing", to: "ledger-db" })
   expect(path.status === "found" && !path.weak && path.steps.length === 2 && path.steps.every(s => s.page === "Systems.md"), path)
   same(route(path)[0].slice(0, 1).concat(route(path)[1].slice(2)), ["Billing", "ledger-db"])
+  var shared = explore("path", { name: "Ledger", to: "Reports" })
+  same([path.sameDirection, shared.status, shared.sameDirection], [true, "found", false])
   same(explore("path", { name: "Billing", to: "ledger-db", depth: 1 }).status, "not_found")
   var island = explore("path", { name: "Island", to: "Billing" })
   expect(island.status === "not_found" || island.weak, island)

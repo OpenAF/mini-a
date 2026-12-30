@@ -481,7 +481,9 @@ result has `history.error`, and the next comparison covers both refreshes.
 
 Names must match exactly. If several entries match, the result is `ambiguous` and lists them, so
 the caller can choose with `id` or `page` (`toId` or `toPage` for the other end). Every link has
-its status and page. `weak: true` marks a route that needs candidate links or page links. Sharing
+its status and page. `weak: true` marks a route that needs candidate links or page links.
+`sameDirection: false` marks a route whose links do not all point the same way. The two entries may
+then only share something, such as a database. Sharing
 a class is not a connection. These results are leads. Use `wiki.answer` for cited proof.
 
 When no ontology sources are saved or configured, up to eight completed runs are

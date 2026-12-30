@@ -616,7 +616,7 @@ jobs:
     if (global.__wikiManager.supportsOntology("explore")) {
       args.fns.ontology = "Wiki ontology explore"
       args.fnsMeta.ontology = {
-        name: "ontology", description: "Explore named things in the wiki ontology. describe gives definition, classes, properties, issues and source lines. neighbors lists direct links. path connects name to another entry in to. Names must match exactly. If several entries match, choose one by id or page. Each link has a status, and candidate means unverified. Treat results as leads and cite the page, or use answer for cited proof.",
+        name: "ontology", description: "Explore named things in the wiki ontology. describe gives definition, classes, properties, issues and source lines. neighbors lists direct links. path connects name to another entry in to. Names must match exactly. If several entries match, choose one by id or page. Each link has a status, and candidate means unverified. A path with sameDirection false may only show that both entries share something. Treat results as leads and cite the page, or use answer for cited proof.",
         inputSchema: { type: "object", properties: {
           operation: { type: "string", enum: ["describe", "neighbors", "path"] },
           name: { type: "string", maxLength: 200, description: "Exact name. Use this or id." }, id: { type: "string", maxLength: 200 },

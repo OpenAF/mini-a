@@ -2580,6 +2580,7 @@ function ontologyModelPanel(root, active) {
         result.steps.forEach(step => el("p", step.subject.label + " " + ontologyRelation(step.predicate) + " " + step.object.label + " · " +
           [step.status, step.page].filter(Boolean).join(" · "), answer))
         if (result.weak) el("p", "This route uses unverified links or shared pages.", answer).className = "muted"
+        if (!result.sameDirection) el("p", "The links do not all point the same way, so the two may only share something.", answer).className = "muted"
       } else if (result.status === "ambiguous") {
         el("p", studioCount(result.total, "entry", "entries") + " match. Choose one.", answer)
         var choices = row(answer)

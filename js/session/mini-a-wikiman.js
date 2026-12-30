@@ -1159,6 +1159,7 @@ MiniAWikiMan.prototype.exploreModel = function(runner) {
       } else if (result.status === "found") {
         result.steps.forEach(step => self.show(step.subject.label + " ──" + step.predicate + "──▶ " + step.object.label + " · " + step.status))
         if (result.weak) this.show("This route uses unverified links or shared pages.")
+        if (!result.sameDirection) this.show("The links do not all point the same way, so the two may only share something.")
       } else this.show("No connection within four links.")
     } catch (e) {
       if (String(e.message) !== "cancelled") this.show(String(e.message || e))
