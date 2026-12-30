@@ -60,6 +60,42 @@ def exercise(folder, server):
     print("Merge, replay, conflict, undo and loss of evidence passed")
 
 
+def primary(folder, server):
+    """A merge that contradicts the primary import waits for a person. Without one the merge is ready."""
+    profile = setup(folder, server)
+    server.names = ["lookup"]
+    server.rows = {"lookup": [dict(subject="invoice", object="order")]}
+    policy = json.loads(profile.read_text())
+    policy.update(publish=False, calls=1, seconds=30)
+    profile.write_text(json.dumps(policy))
+    root = folder/"wiki"
+    (root/"Notes.md").write_text("# Orders\nReceipt requires Order\n")
+    os.environ.update(MINIA_WIKI_INTEGRATION=json.dumps(dict(root=str(root), wikiontology=True, runs=[])), MINIA_DISCOVERY_PROFILE=str(profile))
+    run = dict(runId="first")
+    plan = dict(run, all=True)
+    _, _, _, free = op(root, ["wiki.reindex"], ["ontology.reconcile"], ["discovery.start", run], ["ontology.mergePreview", plan])
+    assert free["ready"] and not any("contradicts" in r for r in free["rows"]), free
+    edge = free["rows"][0]["edge"]
+    assert edge["predicate"] == "mapsTo", edge
+    content = json.dumps(dict(classes=[dict(id="x:Record", label="Record", status="manual")], instances=[], relations=[],
+        axioms=[dict(kind="notMapsTo", subject=edge["subject"]["value"], value=edge["object"]["value"], status="manual")]))
+    file = dict(scope="model", content=content, authority="primary")
+    shown, = op(root, ["ontology.importPreview", file])
+    saved, stale, blocked = op(root, ["ontology.importApply", dict(file, token=shown["token"], author="Ana", note="Register")],
+        ["ontology.mergeApply", dict(plan, token=free["token"])], ["ontology.mergePreview", plan])
+    assert saved["ok"] and stale["error"] == "revision_conflict", (saved, stale)
+    row = blocked["rows"][0]
+    assert not blocked["ready"] and "does not map to" in row["contradicts"] and not row["accepted"], blocked
+    plan["disputed"] = [row["edge"]["claim"]]
+    accepted, = op(root, ["ontology.mergePreview", plan])
+    assert accepted["ready"] and accepted["rows"][0]["accepted"], accepted
+    done, model = op(root, ["ontology.mergeApply", dict(plan, token=accepted["token"])], ["ontology.export", dict(format="json")])
+    assert done["ok"], done
+    issues = [i for i in json.loads(json.dumps(model["data"]))["issues"] if i["kind"] == "differs_from_import"]
+    assert len(issues) == 1 and "rules this out" in issues[0]["detail"], issues
+    print("Primary import blocks a contradicting merge until it is accepted")
+
+
 def dependencies(folder, server):
     from wikiStudioOntology import seed
     profile = setup(folder, server)
@@ -139,6 +175,8 @@ if __name__ == "__main__":
             exercise(Path(work).resolve(), server)
             with tempfile.TemporaryDirectory() as other:
                 dependencies(Path(other).resolve(), server)
+            with tempfile.TemporaryDirectory() as basis:
+                primary(Path(basis).resolve(), server)
             with tempfile.TemporaryDirectory() as large:
                 linked_copy(Path(large).resolve(), server)
         finally:

@@ -163,9 +163,10 @@ MiniAWikiOps.catalog = (function() {
     "Requires wikiontologyadvisor=true. Sends class names, example entries and definitions to the main model. Nothing is saved.")
   add("ontology.importPreview", "Ontology", "Preview an ontology or vocabulary import", false, [], {},
     "Read content and compare the model before and after. scope=classes (default) takes class names from YAML, JSON or Turtle. " +
-    "scope=model takes entries, relations and rules too, from an exported JSON or Turtle (OWL or SKOS) file.")
+    "scope=model takes entries, relations and rules too, from an exported JSON or Turtle (OWL or SKOS) file. " +
+    "With scope=model, authority=primary makes the file the basis that pages fit into.")
   add("ontology.importApply", "Ontology", "Import an ontology or vocabulary", true, [], {},
-    "Save the preview with the same content, scope and token, plus author and note. Pages and statements stay unchanged.")
+    "Save the preview with the same content, scope, authority and token, plus author and note. Pages and statements stay unchanged.")
   add("ontology.importUndo", "Ontology", "Undo an ontology or vocabulary import", true, [], {},
     "Needs the id and revision from ontology.vocabulary. With scope=model, pass any import id and importRevision.")
   add("ontology.mergeCandidates", "Ontology", "List Discovery merge candidates", false)

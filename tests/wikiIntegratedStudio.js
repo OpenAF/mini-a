@@ -149,6 +149,36 @@ async function exercise() {
       await button("Undo merge").click()
       await button("Remove contributions").click()
       await page.getByText("Merge undone.").waitFor()
+
+      // A merge that contradicts the basis waits for a decision. Mark every x19 mapping as wrong in the basis.
+      var headers = { Authorization: "Bearer " + process.env.STUDIO_TOKEN }
+      async function knowledge(operation, params) {
+        var response = await page.request.post(new URL("/api/v1/wikis/fixture/knowledge/" + operation, process.env.STUDIO_URL).href, { headers: headers, data: { params: params, confirm: true } })
+        return response.json()
+      }
+      var found = (await knowledge("mergeCandidates", { runId: "orders" })).edges.filter(e => e.predicate === "mapsTo")
+      assert(found.length)
+      var basis = { scope: "model", authority: "primary", content: JSON.stringify({ classes: [{ id: "x:Record", label: "Record" }], instances: [], relations: [],
+        axioms: found.map(e => ({ kind: "notMapsTo", subject: e.subject.value, value: e.object.value, status: "manual" })) }) }
+      var plan = await knowledge("importPreview", basis)
+      assert((await knowledge("importApply", Object.assign({ token: plan.token, author: "Editor", note: "Register" }, basis))).ok)
+      await button("Discovery").click()
+      await button("Ontology").click()
+      await page.locator(".onto-controls label").filter({ hasText: /^Scope/ }).locator("select").selectOption("Discovery run")
+      await mergeAction.click()
+      await button("Preview merge").click()
+      await merge.getByText(/Differs from your basis: The import says that .* does not map to/).first().waitFor()
+      assert.equal(await button("Apply merge").count(), 0)
+      await merge.getByText(/Differs from your basis/).first().scrollIntoViewIfNeeded()
+      await capture("merge-basis-dark")
+      for (var left = await merge.getByLabel("Merge anyway and keep both").count(); left > 0; left--) {
+        await merge.getByLabel("Merge anyway and keep both").nth(left - 1).click()
+        await page.waitForTimeout(600)
+      }
+      await button("Apply merge").waitFor()
+      await page.emulateMedia({ colorScheme: "light" })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await capture("merge-basis-light")
       assert.deepEqual(errors, [])
       console.log("Studio merge and undo passed")
       return
@@ -583,6 +613,47 @@ async function exercise() {
     await dialog.getByText("Confirm").click()
     await imports.getByText("Import undone.").waitFor()
     assert.equal(await imports.locator("strong", { hasText: "Harbour register" }).count(), 0)
+
+    // Make the file the basis instead. The choice keeps focus and what the reviewer typed.
+    var register = ontology + "\n@prefix skos: <http://www.w3.org/2004/02/skos/core#> . ex:Bill a owl:Class ; rdfs:label \"Bill document\" ; skos:altLabel \"Invoice\" ."
+    await file.setInputFiles({ name: "register.ttl", mimeType: "text/turtle", buffer: Buffer.from(register) })
+    var use = imports.getByLabel("How to use this file")
+    await use.waitFor()
+    await imports.getByLabel(/Reviewer/).fill("Editor")
+    await imports.getByLabel("Name or reason").fill("Company register")
+    await use.selectOption("Use as the basis")
+    await imports.getByText(/Pages fit into this file/).waitFor()
+    assert.equal(await use.evaluate(e => e === document.activeElement), true)
+    assert.equal(await imports.getByLabel("Name or reason").inputValue(), "Company register")
+    await imports.getByText("1 difference from your pages").click()
+    await imports.getByText(/imported entries appear on no page/).waitFor()
+    await imports.getByText("1 page label renamed").click()
+    await imports.getByText("invoice → Bill document").waitFor()
+    await use.scrollIntoViewIfNeeded()
+    await capture("basis-dark-narrow")
+    await page.emulateMedia({ colorScheme: "light" })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await use.scrollIntoViewIfNeeded()
+    await capture("basis-light")
+    await button("Save import").click()
+    await imports.getByText("Ontology imported.").waitFor()
+    await imports.getByText("Basis of this ontology").waitFor()
+    await imports.getByText("Basis of this ontology").scrollIntoViewIfNeeded()
+    await capture("basis-saved")
+
+    // A second basis is refused without losing the review. The same file can go back to an addition.
+    await file.setInputFiles({ name: "other.ttl", mimeType: "text/turtle", buffer: Buffer.from(ontology) })
+    await use.waitFor()
+    await use.selectOption("Use as the basis")
+    await imports.getByText("Another file is already the basis. Undo that import first.").waitFor()
+    assert.equal(await use.inputValue(), "Add to this ontology")
+    await imports.getByText("Preview · other.ttl").waitFor()
+    await file.setInputFiles({ name: "register.ttl", mimeType: "text/turtle", buffer: Buffer.from(register) })
+    await imports.getByText(/already imported as the basis/).waitFor()
+    await button("Undo import").click()
+    await dialog.getByText("Confirm").click()
+    await imports.getByText("Import undone.").waitFor()
+    await page.setViewportSize({ width: 390, height: 844 })
 
     // Manual aliases guide search without borrowing the canonical subject's proof.
     await button("Pages").click()

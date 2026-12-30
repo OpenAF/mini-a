@@ -780,7 +780,7 @@ var MiniAWikiOntology = (function() {
     if (isUnDef(imports)) imports = activeImports(importLog(ctx))
     var pages = eligible.filter(page => currentFacts(state.pages[page.path], page))
     var groups = data.groups ? Array.from(data.groups.values()) : []
-    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary, imports.map(i => [i.id, i.digest]),
+    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary, imports.map(i => [i.id, i.digest].concat(i.authority || [])),
       pages.map(page => page.path + page.revision)]))
     // Separate page files can change on their own, so a cached model also needs unchanged files.
     var stamps = state.version === 2 ? sha256(pages.map(page => shardStamp(ctx.modelFile, state.pages[page.path])).join("\n")) : ""
@@ -1448,18 +1448,40 @@ var MiniAWikiOntology = (function() {
     return log.imports.filter(i => !i.undone)
   }
 
+  function primaryImport(ctx) {
+    return activeImports(importLog(ctx)).find(i => i.authority === "primary")
+  }
+
+  // Compare new statements with the primary import. Without one there is nothing to build or check.
+  function importedBasis(ctx, data, eligible) {
+    return primaryImport(ctx) && MiniAOntologyImport.basis(consolidated(ctx, data, eligible).model)
+  }
+
+  // List the classes of the primary import that the reviewed vocabulary does not name itself.
+  function primaryClasses(ctx) {
+    var source = primaryImport(ctx)
+    var seen = new Set()
+    activeVocabulary(vocabularyLog(ctx)).forEach(c => [c.name].concat(c.labels).forEach(name => seen.add(MiniAOntologyFacts.classKey(name))))
+    return !source ? [] : source.content.classes.filter(function(row) {
+      var key = MiniAOntologyFacts.classKey(row.name)
+      if (row.weak || seen.has(key)) return false
+      seen.add(key)
+      return true
+    }).map(row => ({ name: row.name, definition: row.definitions[0], parents: [], labels: [] }))
+  }
+
   function importRevision(log) {
     return sha256(JSON.stringify(log.imports.map(i => [i.id, i.undone || 0])))
   }
 
   function importList(log) {
     return log.imports.slice().reverse().map(i => ({ id: i.id, recorded: i.recorded, author: i.author, note: i.note, format: i.format,
-      counts: i.counts, undone: i.undone }))
+      counts: i.counts, undone: i.undone, authority: i.authority || "supplement" }))
   }
 
   // Preview, save or undo a whole ontology file. Its statements are never cited as proof.
   function ontologyImport(ctx, data, eligible, action, p) {
-    check(isUnDef(p.mode), "invalid_params")
+    check(isUnDef(p.mode) && (isUnDef(p.authority) || ["supplement", "primary"].includes(p.authority)), "invalid_params")
     var log = importLog(ctx)
     var active = activeImports(log)
     var revision = importRevision(log)
@@ -1474,18 +1496,33 @@ var MiniAWikiOntology = (function() {
     var parsed = MiniAOntologyImport.parse(p.content, p.format)
     // Earlier imports can be undone, so they do not count as already known.
     var own = consolidated(ctx, data, eligible, __, __, [])
-    var content = MiniAOntologyImport.difference(parsed.content, own.model)
+    var fresh = MiniAOntologyImport.difference(parsed.content, own.model)
+    // The basis keeps the whole file, because it also decides what pages already state.
+    var primary = p.authority === "primary"
+    var content = primary ? parsed.content : fresh
     var counts = MiniAOntologyImport.count(content)
     var digest = sha256(JSON.stringify(parsed.content))
-    var token = sha256(JSON.stringify([revision, content]))
-    var empty = !Object.keys(counts).some(k => counts[k]) || active.some(i => i.digest === digest)
+    var token = sha256(JSON.stringify([revision, content].concat(primary ? "primary" : [])))
+    // The same file with another authority replaces the earlier import.
+    var replaced = active.find(i => i.digest === digest && (i.authority === "primary") !== primary)
+    var rest = active.filter(i => i !== replaced)
+    var empty = !Object.keys(counts).some(k => counts[k]) || rest.some(i => i.digest === digest)
+    check(!primary || empty || !rest.some(i => i.authority === "primary"), "primary_import_exists")
     var added = { id: "preview", format: parsed.format, digest: digest, author: "Preview", note: "Preview", counts: counts, content: content }
+    if (primary) added.authority = "primary"
     if (action === "importPreview") {
       var out = { ok: true, scope: "model", token: token, format: parsed.format, found: MiniAOntologyImport.count(parsed.content), counts: counts,
         empty: empty, pages: parsed.pages, ignored: parsed.ignored, issues: parsed.issues, coverage: own.coverage, partial: own.partial }
+      if (primary) {
+        out.authority = "primary"
+        // An export of this wiki would turn extracted statements into reviewed ones.
+        var ids = new Set(own.model.classes.concat(own.model.concepts, own.model.instances).map(item => item.id))
+        out.ownEntries = parsed.content.classes.concat(parsed.content.entries).filter(item => ids.has(item.id)).length
+      }
+      if (replaced) out.replaces = replaced.id
       if (empty) return out
       var before = active.length ? consolidated(ctx, data, eligible).model : own.model
-      var after = consolidated(ctx, data, eligible, __, __, active.concat(added)).model
+      var after = consolidated(ctx, data, eligible, __, __, rest.concat(added)).model
       var changes = historyChanges(historyItems(before), historyItems(after))
       var report = after.imports[after.imports.length - 1]
       var size = model => [model.classes.filter(c => !c.document).length + model.concepts.length, model.instances.length, model.relations.length]
@@ -1493,24 +1530,35 @@ var MiniAWikiOntology = (function() {
       out.effect = { before: size(before), after: size(after), changes: changes.slice(0, 200), total: changes.length,
         joined: report.joined.slice(0, 200), joinedTotal: report.joined.length, skipped: report.skipped,
         rules: content.rules.slice(0, 100), newIssues: after.issues.filter(i => !found.has(i.id)).length }
+      if (primary) {
+        var kinds = ["differs_from_import", "ambiguous_import_match", "unmentioned_import", "hierarchy_cycle", "conflicting_datatype", "conflicting_default", "conflicting_mandatory"]
+        var conflicts = after.issues.filter(i => kinds.includes(i.kind) && !found.has(i.id))
+        Object.assign(out.effect, { folded: report.folded.slice(0, 200), overruled: report.overruled.slice(0, 200),
+          conflicts: conflicts.slice(0, 100).map(i => ({ kind: i.kind, detail: i.detail })), conflictsTotal: conflicts.length })
+      }
       return out
     }
     check(p.token === token, "revision_conflict")
     check(!empty, "nothing_to_import")
-    check(active.length < 10, "too_many_imports")
+    check(rest.length < 10, "too_many_imports")
     check(isString(p.author) && p.author.trim() && p.author.length <= 80 &&
       isString(p.note) && p.note.trim() && p.note.length <= 500, "invalid_attribution")
     Object.assign(added, { id: String(java.util.UUID.randomUUID()), recorded: now(), author: p.author.trim(), note: p.note.trim() })
-    log.imports = log.imports.filter(i => i.undone).slice(-20).concat(active, added)
+    if (replaced) {
+      replaced.undone = now()
+      delete replaced.content
+    }
+    log.imports = log.imports.filter(i => i.undone).slice(-20).concat(rest, added)
     check(byteLength(log) <= maxImportBytes, "ontology_import_limit")
     __miniAWikiMaintenanceJson(ctx.importsFile, log)
-    return { ok: true, id: added.id, counts: counts }
+    return Object.assign({ ok: true, id: added.id, counts: counts }, primary ? { authority: "primary" } : {}, replaced ? { replaces: replaced.id } : {})
   }
 
   // Preview, save or undo a reviewed vocabulary. Pages, claims and proofs never change.
   function vocabularyOperation(ctx, data, eligible, action, p) {
     check(isUnDef(p.scope) || ["classes", "model"].includes(p.scope), "invalid_params")
     if (p.scope === "model") return ontologyImport(ctx, data, eligible, action, p)
+    check(isUnDef(p.authority), "invalid_params")
     var log = vocabularyLog(ctx)
     var revision = sha256(JSON.stringify(log))
     var current = activeVocabulary(log)
@@ -1572,7 +1620,7 @@ var MiniAWikiOntology = (function() {
     })
     // Classes with many entries come first, so a small budget still covers the main ones.
     rows.sort((a, b) => b.entries - a.entries || (a.label < b.label ? -1 : 1))
-    return { ok: true, rows: rows, current: activeVocabulary(vocabularyLog(ctx)), snapshot: built.snapshot, partial: built.partial }
+    return { ok: true, rows: rows, current: activeVocabulary(vocabularyLog(ctx)), imported: primaryClasses(ctx), snapshot: built.snapshot, partial: built.partial }
   }
 
   // Write one complete generation under the normal wiki writer lock.
@@ -1705,7 +1753,7 @@ var MiniAWikiOntology = (function() {
   }
 
   // Recompute the full plan from server data on apply. The browser only supplies identifiers.
-  function mergeOperation(ctx, data, action, p) {
+  function mergeOperation(ctx, data, eligible, action, p) {
     var log = ctx.mergeLog
     var revision = sha256(JSON.stringify([log, data.snapshot, ctx.selection]))
     if (action === "mergeHistory") {
@@ -1829,6 +1877,9 @@ var MiniAWikiOntology = (function() {
       parents[c.subject].push(c.object)
     })
     var conflicts = mergeConflicts(combined)
+    // The primary import objects in the same way as an existing statement: a person has to accept both.
+    var basis = importedBasis(ctx, data, eligible)
+    var objection = basis && basis.against(combined)
     var byId = new Map(rows.map(r => [r.edge.claim, r]))
     var blocked = false
     incoming.forEach(function(c) {
@@ -1849,8 +1900,14 @@ var MiniAWikiOntology = (function() {
         row.accepted = (p.disputed || []).includes(c.id)
         if (!row.accepted) blocked = true
       }
+      var reason = objection && objection(c)
+      if (reason) {
+        row.contradicts = reason
+        row.accepted = (p.disputed || []).includes(c.id)
+        if (!row.accepted) blocked = true
+      }
     })
-    var token = sha256(JSON.stringify([revision, p.runId, source.snapshot, rows, incoming]))
+    var token = sha256(JSON.stringify([revision, p.runId, source.snapshot, rows, incoming].concat(basis ? importRevision(importLog(ctx)) : [])))
     var references = new Set(data.evidence.filter(o => o.runId).map(citationKey))
     incoming.forEach(c => c.evidence.forEach(id => references.add(citationKey(source.observationIndex.get(id)))))
     var projected = []
@@ -3630,6 +3687,7 @@ var MiniAWikiOntology = (function() {
       check(eligible.length === p.pages.length, "advisor_scope_unavailable")
     }
     var whole = p.scope === "wiki"
+    var everything = eligible
     var calls = isDef(p.maxCalls) ? p.maxCalls : 8
     check(isUnDef(p.scope) || whole && isUnDef(p.pages), "invalid_scope")
     check(isUnDef(p.maxCalls) || whole && Number.isInteger(calls) && calls >= 1 && calls <= 32, "invalid_call_limit")
@@ -3692,6 +3750,7 @@ var MiniAWikiOntology = (function() {
     var data = collect(ctx, __, selected, {}, false)
     data.history = Object.create(null)
     curate(ctx, data, "query", {})
+    data.basis = importedBasis(ctx, data, everything)
     // Only include existing documentary facts whose full evidence is already inside the sample.
     var known = data.evidence.filter(function(e) {
       return e.method === "metadata" && refs.some(r => r.passage.page === e.page &&
@@ -3709,7 +3768,7 @@ var MiniAWikiOntology = (function() {
       "Quotes must name both endpoints (only subject for declaredAs). Copy whitespace exactly. Abstain when uncertain."
     ].join("\n")
     // Reviewed classes guide new proposals. Without them the prompt and its cache stay the same.
-    var reviewed = activeVocabulary(vocabularyLog(ctx))
+    var reviewed = activeVocabulary(vocabularyLog(ctx)).concat(primaryClasses(ctx))
     if (reviewed.length) {
       payload.classes = reviewed.slice(0, 100).map(c => c.name)
       instruction += "\nUse the names in classes for class identifiers whenever one fits."
@@ -3768,7 +3827,8 @@ var MiniAWikiOntology = (function() {
   }
 
   // Apply the same conflict checks to model suggestions and reviewer amendments.
-  function validateAdvice(data, value) {
+  // The primary import filters suggestions, but never what a reviewer wrote.
+  function validateAdvice(data, value, reviewed) {
     check([value.subject, value.predicate, value.object].every(MiniADiscoveryPolicy.identifier), "invalid_relationship")
     check(!data.claims.some(function(c) {
       return [c, c.original].some(v => v && v.subject === value.subject &&
@@ -3780,6 +3840,11 @@ var MiniAWikiOntology = (function() {
       return c.object === value.object && (value.predicate === "mapsTo" && c.predicate === "notMapsTo" ||
         value.predicate === "notMapsTo" && c.predicate === "mapsTo")
     }), "conflicting_relationship")
+    if (data.basis && !reviewed) {
+      var statement = Object.assign({ source: "manual:wiki", domain: "wiki" }, value)
+      check(!data.basis.states(statement), "existing_relationship")
+      check(!data.basis.against(data.claims)(statement), "contradicts_import")
+    }
     validateTaxonomy(data, { source: "manual:wiki", domain: "wiki" }, value)
     if (value.predicate !== "subClassOf") return
 
@@ -3940,7 +4005,7 @@ var MiniAWikiOntology = (function() {
       selected.forEach(function(entry) {
         check(entry.requires.every(id => ids.includes(id)), "advisor_dependency_required")
         var value = edited ? { subject: p.subject, predicate: p.predicate, object: p.object } : entry.value
-        validateAdvice(input.data, value)
+        validateAdvice(input.data, value, edited)
         var edit = Object.assign({ decision: "add", snapshot: input.data.snapshot, author: p.author, note: p.note }, value)
         var labels = {}
         ;["subject", "object"].forEach(function(side) {
@@ -4151,7 +4216,7 @@ var MiniAWikiOntology = (function() {
     var classes = []
     batches.slice(0, calls).forEach(function(rows) {
       var known = MiniAOntologyVocabulary.combine(input.current, classes)
-      var payload = { guidance: p.guidance || "", current: known.classes.slice(0, 100).map(c => c.name), inventory: rows }
+      var payload = { guidance: p.guidance || "", current: known.classes.concat(input.imported).slice(0, 100).map(c => c.name), inventory: rows }
       var body = { messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(payload) }] }
       var response
       try {
@@ -4170,7 +4235,7 @@ var MiniAWikiOntology = (function() {
         check(false, "advisor_stale")
       }
       check(latest.snapshot === input.snapshot, "advisor_stale")
-      var proposed = proposedClasses(response.content, rows, classes.concat(input.current))
+      var proposed = proposedClasses(response.content, rows, classes.concat(input.current), input.imported)
       result.issues = result.issues.concat(proposed.issues)
       classes = MiniAOntologyVocabulary.combine(classes, proposed.classes).classes
     })
@@ -4189,7 +4254,7 @@ var MiniAWikiOntology = (function() {
   }
 
   // Keep only labels that the wiki really uses. A model cannot introduce a mapping of its own.
-  function proposedClasses(content, inventory, known) {
+  function proposedClasses(content, inventory, known, imported) {
     var raw = content
     if (isString(raw)) {
       check(raw.length <= 65536, "advisor_invalid_response")
@@ -4202,12 +4267,16 @@ var MiniAWikiOntology = (function() {
     check(isMap(raw) && isArray(raw.classes) && raw.classes.length <= 60, "advisor_invalid_response")
     var allowed = new Set()
     inventory.forEach(row => [row.label].concat(row.alternatives || []).forEach(name => allowed.add(MiniAOntologyFacts.classKey(name))))
+    // A class of the primary import keeps its name. Only a person can put it under another one.
+    var fixed = new Set(imported.map(c => MiniAOntologyFacts.classKey(c.name)))
+    known = known.concat(imported)
     var issues = []
     var rows = raw.classes.filter(isMap).map(function(row) {
       var labels = (isArray(row.labels) ? row.labels : []).filter(function(name) {
         var ok = isString(name) && allowed.has(MiniAOntologyFacts.classKey(name))
-        if (!ok) issues.push({ kind: "unknown_label", detail: String(name).slice(0, 80) + " in " + String(row.name).slice(0, 80) })
-        return ok
+        var taken = ok && fixed.has(MiniAOntologyFacts.classKey(name)) && MiniAOntologyFacts.classKey(name) !== MiniAOntologyFacts.classKey(String(row.name))
+        if (!ok || taken) issues.push({ kind: taken ? "imported_class" : "unknown_label", detail: String(name).slice(0, 80) + " in " + String(row.name).slice(0, 80) })
+        return ok && !taken
       })
       return { name: row.name, definition: row.definition, parent: row.parent, labels: labels }
     })
@@ -4617,7 +4686,7 @@ var MiniAWikiOntology = (function() {
     data.history = Object.create(null)
     if (merging) {
       curate(ctx, data, "query", {})
-      return mergeOperation(ctx, data, action, p)
+      return mergeOperation(ctx, data, eligible, action, p)
     }
     var rollback = action === "curate" && p.decision === "rollback"
     if (rollback || action === "query" && ["versions", "diff"].includes(p.browse)) {
@@ -4833,8 +4902,8 @@ var MiniAWikiOntology = (function() {
         reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: ["runId"], investigate: ["revision", "id", "runId"], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "subjectPage", "objectPage", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
-        induce: ["guidance", "maxCalls"], vocabulary: [], importPreview: ["content", "format", "mode", "scope"],
-        importApply: ["content", "format", "mode", "scope", "token", "author", "note"], importUndo: ["id", "revision", "scope"],
+        induce: ["guidance", "maxCalls"], vocabulary: [], importPreview: ["content", "format", "mode", "scope", "authority"],
+        importApply: ["content", "format", "mode", "scope", "authority", "token", "author", "note"], importUndo: ["id", "revision", "scope"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],
         answer: ["question", "applicability", "reasoning", "ontologyLookup"],

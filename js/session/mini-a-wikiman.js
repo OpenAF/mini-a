@@ -1274,6 +1274,7 @@ MiniAWikiMan.prototype.importModel = function(runner) {
     ontology_import_limit: "The file is too large. Import up to 16 MB, 2,000 classes and 20,000 entries.",
     nothing_to_import: "The ontology already contains everything in this file.",
     too_many_imports: "This wiki has 10 imports. Undo one first.",
+    primary_import_exists: "Another file is already the basis. Undo that import first.",
     invalid_attribution: "Enter a reviewer and a reason.",
     revision_conflict: "The ontology changed. Preview the file again."
   }
@@ -1294,28 +1295,39 @@ MiniAWikiMan.prototype.importModel = function(runner) {
     self._fileAccess.assert(path)
     if (!io.fileExists(path)) throw new Error("File not found")
     if (new java.io.File(path).length() > 33554432) throw new Error(reasons.ontology_import_limit)
-    var content = io.readFileString(path)
-    var preview = run("importPreview", { scope: "model", content: content })
+    var use = self.choose("How to use this file", ["Add to this ontology", "Use as the basis that pages fit into", "Back"])
+    if (use !== 0 && use !== 1) return
+    var primary = use === 1
+    var params = Object.assign({ scope: "model", content: io.readFileString(path) }, primary ? { authority: "primary" } : {})
+    var preview = run("importPreview", params)
     self.show("Found " + describe(preview.found) + ". New here: " + describe(preview.counts) + ".")
     preview.issues.forEach(issue => self.show("Skipped · " + issue.kind.replace(/_/g, " ") + ": " + issue.detail))
     if (preview.ignored) self.show(preview.ignored + " statements have no place in this ontology and are left out.")
     if (preview.empty) return self.show(reasons.nothing_to_import)
+    if (preview.replaces) self.show("This file is already imported" + (primary ? "" : " as the basis") + ". Saving replaces that import.")
+    if (preview.ownEntries) self.show(preview.ownEntries + " items came from this wiki. As the basis, they count as reviewed even if nobody checked them.")
     var effect = preview.effect
     effect.changes.slice(0, 20).forEach(c => self.show(c.change + " · " + c.kind + " · " + c.label))
     if (effect.total > 20) self.show("… and " + (effect.total - 20) + " more")
     if (effect.joinedTotal) self.show("Joined with existing entries: " + effect.joined.slice(0, 20).join(", ") + (effect.joinedTotal > 20 ? "…" : ""))
+    if (primary) {
+      if (effect.folded.length) self.show("Page labels renamed: " + effect.folded.slice(0, 20).map(f => f.label + " → " + f.class).join(", ") + (effect.folded.length > 20 ? "…" : ""))
+      effect.overruled.slice(0, 20).forEach(text => self.show("Overruled by your edits · " + text))
+      effect.conflicts.slice(0, 20).forEach(c => self.show("Differs from your pages · " + c.detail))
+      if (effect.conflictsTotal > 20) self.show("… and " + (effect.conflictsTotal - 20) + " more differences")
+    }
     self.show({ classes: effect.before[0] + " → " + effect.after[0], entries: effect.before[1] + " → " + effect.after[1],
       relationships: effect.before[2] + " → " + effect.after[2], newIssues: effect.newIssues, linksLeftOut: effect.skipped })
     if (preview.partial) self.show("Some pages are pending or incomplete, so these counts can change.")
     if (!writable) return self.show("Read-only preview. Reopen with wikiaccess=rw to import.")
-    var decision = { scope: "model", content: content, token: preview.token, author: self.input("Reviewer (self-reported)"), note: self.input("Name or reason for this import") }
-    if (!self.yes("Import " + describe(preview.counts) + "? Pages stay unchanged, and answers never cite an import as proof.")) return
+    var decision = Object.assign({ token: preview.token, author: self.input("Reviewer (self-reported)"), note: self.input("Name or reason for this import") }, params)
+    if (!self.yes((primary ? "Use as the basis: " : "Import ") + describe(preview.counts) + "? Pages stay unchanged, and answers never cite an import as proof.")) return
     run("importApply", decision)
-    self.show("Ontology imported.")
+    self.show(primary ? "Ontology imported as the basis." : "Ontology imported.")
   }
 
   function undo(state, active) {
-    var item = active[self.choose("Undo which import", active.map(i => i.note + " · " + i.author + " · " + new Date(i.recorded).toISOString().slice(0, 10)).concat("Back"))]
+    var item = active[self.choose("Undo which import", active.map(i => i.note + (i.authority === "primary" ? " · Basis" : "") + " · " + i.author + " · " + new Date(i.recorded).toISOString().slice(0, 10)).concat("Back"))]
     if (!item || !self.yes("Remove everything that \"" + item.note + "\" added (" + describe(item.counts) + ")? Import the file again to restore it.")) return
     run("importUndo", { scope: "model", id: item.id, revision: state.importRevision })
     self.show("Import undone.")
@@ -1324,7 +1336,7 @@ MiniAWikiMan.prototype.importModel = function(runner) {
   while (true) {
     var state = run("vocabulary", {})
     var active = state.imports.filter(i => !i.undone)
-    active.forEach(i => self.show(i.note + " · " + i.author + " · " + describe(i.counts)))
+    active.forEach(i => self.show(i.note + " · " + i.author + " · " + describe(i.counts) + (i.authority === "primary" ? " · Basis" : "")))
     if (!active.length) self.show("No imported ontologies.")
     var steps = [["Import from a file", load]]
     if (active.length && writable) steps.push(["Undo an import", () => undo(state, active)])

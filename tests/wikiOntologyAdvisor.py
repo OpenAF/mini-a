@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+from wikiIntegrated import op
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -91,6 +92,18 @@ if __name__ == "__main__":
             assert "ExcludedPage" in str(server.requests[3]) and "The Pilot navigates" not in str(server.requests[3])
             assert not (root / ".mini-a-wiki-state/ontology-edits.json").exists()
             assert (root / "Guide.md").read_text() == "The Pilot navigates a Vessel.\n"
+            # The primary import names its classes in the request and filters proposals that repeat it.
+            env["MINIA_WIKI_INTEGRATION"] = os.environ["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(root), wikiontology=True, runs=[]))
+            basis = dict(scope="model", authority="primary", content=json.dumps(dict(instances=[], relations=[],
+                         classes=[dict(id="x:Vessel", label="Vessel"), dict(id="x:Harbour", label="Harbour")])))
+            _, ready, shown = op(root, ["wiki.reindex"], ["ontology.reconcile"], ["ontology.importPreview", basis])
+            assert ready["ok"] and shown["ok"], (ready, shown)
+            saved, = op(root, ["ontology.importApply", dict(basis, token=shown["token"], author="Ana", note="Register")])
+            assert saved["ok"], saved
+            known = subprocess.run(cli + ["operation=ontology.advise", "wikiontologyadvisor=true", 'params={"pages":["Guide.md"],"limit":4}'],
+                                   env=env, text=True, capture_output=True, timeout=90)
+            assert known.returncode == 0 and "existing_relationship" in known.stdout, known
+            assert json.loads(server.requests[-1]["messages"][-1]["content"])["classes"] == ["Vessel", "Harbour"]
             print("Advisor CLI, isolated model request, usage, pricing, citation and Dream resume passed")
         finally:
             server.shutdown()

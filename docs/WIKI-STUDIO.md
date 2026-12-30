@@ -1038,7 +1038,9 @@ See [Class vocabulary](WIKI.md#class-vocabulary) for the format and its effects.
 
 **Import ontology** needs write access. Choose **Open ontology file** and pick a JSON or Turtle file from
 **Export**, or OWL or SKOS Turtle from another tool. The preview lists what the file adds, which entries it
-joins and what it leaves out. Enter a reviewer and a name or reason, then choose **Save import**.
+joins and what it leaves out. **How to use this file** decides whether it adds to the ontology or
+becomes [the basis that pages fit into](WIKI.md#use-an-import-as-the-basis). For a basis, the preview
+also lists differences from your pages, renamed labels and statements your edits overrule. Enter a reviewer and a name or reason, then choose **Save import**.
 Each import is listed with its own **Undo import**. Pages stay unchanged.
 See [Import an ontology](WIKI.md#import-an-ontology) for the rules and limits.
 

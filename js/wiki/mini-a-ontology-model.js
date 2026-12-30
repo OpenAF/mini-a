@@ -67,25 +67,67 @@ var MiniAOntologyModel = (function() {
         })
       })
     })
+    // One reviewed file can be the basis that pages fit into. The vocabulary and manual edits still come first.
+    var primary = (input.imports || []).find(i => i.authority === "primary")
+    var anchors = new Map()
+    var listed = new Set(primary ? primary.content.entries.map(row => row.id) : [])
+    var borrowed = new Set()
+    var folded = new Set()
+    if (primary) primaryLabels()
+
+    // A label that two classes of the file share says nothing, so it stays as pages write it.
+    function primaryLabels() {
+      var firm = primary.content.classes.filter(row => !row.weak)
+      var owners = new Map()
+      firm.forEach(function(row) {
+        var key = facts.classKey(row.name)
+        if (!aliases.has(key)) chosen.add(key)
+      })
+      firm.forEach(function(row) {
+        var target = facts.classKey(row.name)
+        ;[row.name].concat(row.labels).forEach(function(name) {
+          var key = facts.classKey(name)
+          ;[key, key.replace(/\S+$/, w => facts.singular(w))].forEach(function(form) {
+            if (chosen.has(form) || aliases.has(form)) return
+            if (!owners.has(form)) owners.set(form, new Set())
+            owners.get(form).add(aliases.get(target) || target)
+          })
+        })
+      })
+      owners.forEach(function(targets, form) {
+        if (targets.size !== 1) return
+        aliases.set(form, Array.from(targets)[0])
+        borrowed.add(form)
+      })
+    }
 
     function classKey(label) {
       var key = facts.classKey(label)
+      if (borrowed.has(key)) folded.add(key)
       return aliases.get(key) || key
     }
 
     // Hash what defines an entry and never its position, so an unrelated page cannot move an identifier.
     // Only entries that agree on everything else need the extra values.
     function identify(kind, name, basis, extra) {
-      var prefix = "urn:mini-a:wiki:" + kind + ":" + slug(name) + "-"
-      var id = prefix + sha1(JSON.stringify([wiki].concat(basis))).slice(0, 10)
-      for (var n = 0; identifiers.has(id); n++) id = prefix + sha1(JSON.stringify([wiki].concat(basis, extra || [], n))).slice(0, 10)
+      var id = nextIdentifier(kind, name, basis, extra)
       identifiers.add(id)
       return id
     }
 
+    // An identifier held by an unmatched entry of the primary file is still available to the page entry it names.
+    function nextIdentifier(kind, name, basis, extra) {
+      var prefix = "urn:mini-a:wiki:" + kind + ":" + slug(name) + "-"
+      var id = prefix + sha1(JSON.stringify([wiki].concat(basis))).slice(0, 10)
+      for (var n = 0; identifiers.has(id) && !anchors.has(id); n++) id = prefix + sha1(JSON.stringify([wiki].concat(basis, extra || [], n))).slice(0, 10)
+      return id
+    }
+
     // Apply the browser's exact source set to both the structural and claim readers.
+    var apart = new Set()
     ;(input.groups || []).forEach(function(group) {
       if (group.merged) merged.add(group.id)
+      if (!["auto", "merge"].includes(group.decision)) group.sources.forEach(source => apart.add(JSON.stringify([source, group.name])))
       group.sources.forEach(function(source) {
         var local = JSON.stringify([source, group.name])
         bindings.set(local, group.merged ? group.id : local)
@@ -159,6 +201,41 @@ var MiniAOntologyModel = (function() {
       return Array.from(item.classes.keys()).some(c => alike(c, candidate.cls))
     }
 
+    function boundTo(item, binding) {
+      return item.binding === binding || !!item.bound && item.bound.has(binding)
+    }
+
+    // Find the one primary entry with this name and class. Only the classes stated in the file count,
+    // so an earlier page cannot widen the match. A reviewer's decision to keep names apart comes first.
+    function primaryFit(bucket, names, binding, datatype, ref) {
+      if (binding && apart.has(binding)) return
+      var fits = bucket.filter(i => i.basis && i.basis.classes.some(a => names.some(b => alike(a, b))) &&
+        !(datatype && i.basis.datatypes && !i.basis.datatypes.includes(datatype)))
+      if (fits.length === 1) {
+        if (binding) {
+          if (!fits[0].bound) fits[0].bound = new Set()
+          fits[0].bound.add(binding)
+        }
+        return fits[0]
+      }
+      if (fits.length) {
+        var known = unclear.get(fits[0].key) || { items: new Set(), refs: [] }
+        fits.forEach(i => known.items.add(i))
+        if (ref && known.refs.length < 4) known.refs.push(ref)
+        unclear.set(fits[0].key, known)
+      }
+    }
+
+    // Give a page entry back its own identifier, when the primary file is an export of this wiki.
+    function reclaim(id, values) {
+      var item = anchors.get(id)
+      if (!item) return
+      anchors.delete(id)
+      delete item.basis
+      item.reclaimed = true
+      return Object.assign(item, values)
+    }
+
     // Resolve named page entities before using structural compatibility rules.
     function individual(name, label, options) {
       var key = facts.nameKey(name)
@@ -168,14 +245,26 @@ var MiniAOntologyModel = (function() {
       var candidate = { name: name, cls: cls, owner: options.owner, project: options.project, member: facts.isMember(label),
         datatype: options.datatype, fallback: options.fallback }
       var binding = options.owner ? __ : bindingFor(pageSources.get(options.ref.page), name)
-      var item = bucket.find(i => binding ? i.binding === binding : !i.binding && compatible(i, candidate))
+      var same = i => binding ? i.binding === binding : !i.binding && compatible(i, candidate)
+      // Members of any kind can join, so the first page to name one must not decide its identity.
+      var basis = [key, options.owner || "", options.project || "", binding || (candidate.member ? "member" : cls)]
+      var extra = [options.datatype || "", options.fallback || ""]
+      var item
+      if (primary) {
+        var expected = nextIdentifier("instance", name, basis, extra)
+        item = bucket.find(i => i.reclaimed && same(i)) ||
+          reclaim(expected, { owner: options.owner, ownerLabel: options.ownerLabel,
+            project: options.project, member: candidate.member, binding: binding }) ||
+          // The file can list this very entry as uncertain. It then joins by identifier later.
+          !options.owner && !candidate.member && !listed.has(expected) && primaryFit(bucket, [cls], binding, options.datatype, options.ref)
+        if (item && item.basis) joined.add(item)
+      }
+      item = item || bucket.find(i => !i.basis && same(i))
       if (!item) {
         item = { key: key, name: name, owner: options.owner, ownerLabel: options.ownerLabel, project: options.project,
           member: candidate.member, binding: binding, classes: new Map(), labels: new Set(), definitions: [],
           props: new Map(), values: __, status: options.status, sources: new Set(), origins: new Set(), refs: [], count: 0 }
-        // Members of any kind can join, so the first page to name one must not decide its identity.
-        item.id = identify("instance", name, [key, options.owner || "", options.project || "", binding || (item.member ? "member" : cls)],
-          [options.datatype || "", options.fallback || ""])
+        item.id = identify("instance", name, basis, extra)
         bucket.push(item)
         individuals.push(item)
       }
@@ -297,6 +386,8 @@ var MiniAOntologyModel = (function() {
     }
 
     // Register documents first. They own members and anchor links between pages.
+    var unclear = new Map()
+    var joined = new Set()
     var categories = new Map()
     var sources = new Map()
     var pages = input.pages.slice().sort((a, b) => a.path < b.path ? -1 : 1)
@@ -320,7 +411,11 @@ var MiniAOntologyModel = (function() {
     })
 
     // Page types describe documents. A vocabulary cannot rename or reuse them.
-    ;["wiki page"].concat(Array.from(categories.keys())).forEach(name => aliases.delete(facts.classKey(name)))
+    ;["wiki page"].concat(Array.from(categories.keys())).forEach(function(name) {
+      var key = facts.classKey(name)
+      aliases.delete(key)
+      borrowed.forEach(form => aliases.get(form) === key && aliases.delete(form))
+    })
     vocabulary = vocabulary.filter(c => facts.classKey(c.name) !== "wiki page" && !categories.has(facts.classKey(c.name)))
     vocabulary.forEach(function(c) {
       var ref = { source: "Reviewed vocabulary", quote: c.definition || c.name }
@@ -337,8 +432,21 @@ var MiniAOntologyModel = (function() {
       })
     })
 
+    // Terms that some page explains as a general idea.
+    var general = new Set()
+
+    // Load the primary file before any page. Its uncertain, unclassed and owned entries wait, because pages identify those better.
+    var foundation
+    if (primary) {
+      input.claims.filter(c => c.state === "manual").forEach(declareClass)
+      foundation = importer(primary)
+      foundation.classes()
+      foundation.anchor()
+      input.claims.filter(c => c.state !== "manual").forEach(declareClass)
+    } else input.claims.forEach(declareClass)
+
     // Read explicit hierarchies before resolving names, so compatibility can use them.
-    input.claims.forEach(function(c) {
+    function declareClass(c) {
       if (!["documented", "manual"].includes(c.state)) return
       var ref = claimRef(c)
       if (c.predicate === "subClassOf") {
@@ -348,13 +456,11 @@ var MiniAOntologyModel = (function() {
         classFor(c.subject, c.state, ref)
         classFor(c.object, c.state, ref)
       }
-    })
+    }
 
     var untyped = []
     var links = []
     var concepts = []
-    // Terms that some page explains as a general idea.
-    var general = new Set()
     var pointers = []
     var holdings = []
     var activities = []
@@ -423,7 +529,7 @@ var MiniAOntologyModel = (function() {
       var key = facts.nameKey(name)
       var bucket = buckets.get(key) || []
       var binding = doc && bindingFor(pageSources.get(doc.path), name)
-      if (binding) return bucket.find(i => i.binding === binding)
+      if (binding) return bucket.find(i => boundTo(i, binding))
       if (bucket.length === 1) return bucket[0]
       if (doc && bucket.length) {
         var local = bucket.filter(i => i.document === doc)
@@ -498,7 +604,7 @@ var MiniAOntologyModel = (function() {
       var known = declared.get(local)
       var matches = existing ? [existing] : bucket.filter(function(i) {
         if (i.owner) return false
-        if (binding) return binding === i.binding
+        if (binding) return boundTo(i, binding)
         if (i.name !== label) return false
         // An external declaration needs an explicit matching type to join an agreed page identity.
         if (i.binding) return merged.has(i.binding) && c.runId && !c.wikiPage && known &&
@@ -507,7 +613,18 @@ var MiniAOntologyModel = (function() {
         if (known) return Array.from(known).some(k => Array.from(i.classes.keys()).some(j => alike(j, k)))
         return distinctive(label)
       })
+      var identity = ["endpoint", key, binding || scope, label]
+      if (primary && !matches.length && known && !listed.has(nextIdentifier("instance", label, identity))) {
+        matches = [primaryFit(bucket, Array.from(known), binding, __, ref)].filter(isDef)
+      }
+      if (primary && matches.length > 1) {
+        // An equal name in the file must not hide the entry that this page describes.
+        var described = matches.filter(i => ref.page && i.sources.has(ref.page))
+        if (described.length === 1) matches = described
+      }
+      if (primary && !matches.length) matches = [reclaim(nextIdentifier("instance", label, identity), { binding: binding, project: scope })].filter(isDef)
       if (matches.length === 1) {
+        if (matches[0].basis && ref.page) joined.add(matches[0])
         cite(matches[0], ref)
         matches[0].status = stronger(matches[0].status, status)
         resolved.set(local, matches[0])
@@ -515,7 +632,7 @@ var MiniAOntologyModel = (function() {
       }
       var item = { key: key, name: label, binding: binding, project: scope, member: false, classes: new Map(), labels: new Set(),
         definitions: [], props: new Map(), status: status, sources: new Set(), origins: new Set(), refs: [], count: 0 }
-      item.id = identify("instance", label, ["endpoint", key, binding || scope, label])
+      item.id = identify("instance", label, identity)
       cite(item, ref)
       // A wiki-wide decision names no page. Leave the choice between equal names to a reviewer.
       var rivals = bucket.filter(i => !i.owner)
@@ -590,7 +707,7 @@ var MiniAOntologyModel = (function() {
     untyped.forEach(function(entry) {
       var name = entry.row.n
       var local = resolved.get(JSON.stringify([pageSources.get(entry.ref.page), name]))
-      var bucket = local ? [local] : mentionable(name).filter(i => !i.binding && i.project === entry.project)
+      var bucket = local ? [local] : mentionable(name).filter(i => !i.binding && (i.basis || i.project === entry.project))
       if (bucket.length !== 1) {
         counts.untyped++
         return
@@ -615,7 +732,7 @@ var MiniAOntologyModel = (function() {
         var binding = bindingFor(pageSources.get(entry.doc.path), cell[1])
         var fits = i => cls ? Array.from(i.classes.keys()).filter(c => alike(c, cls)) : Array.from(i.classes.keys())
         var found = nearest((buckets.get(facts.nameKey(cell[1])) || []).filter(i => i !== entry.item && !i.owner && (cls || !i.member) &&
-          fits(i).length && (!binding || i.binding === binding)), entry)
+          fits(i).length && (!binding || boundTo(i, binding))), entry)
         if (!found) return
         var firm = !entry.row.q && fits(found).some(c => found.classes.get(c) !== "candidate")
         relate(entry.item, cell[0], found, firm ? "structural" : "candidate", entry.ref)
@@ -683,7 +800,7 @@ var MiniAOntologyModel = (function() {
       var row = entry.row
       if (!row.c && !classes.has(classKey(row.n))) {
         // A glossary can also explain one known entry, such as a parameter.
-        var known = mentionable(row.n).filter(i => i.project === entry.project)
+        var known = mentionable(row.n).filter(i => i.basis || i.project === entry.project)
         if (known.length === 1) {
           cite(known[0], entry.ref)
           enrich(known[0], row, entry.ref)
@@ -773,8 +890,19 @@ var MiniAOntologyModel = (function() {
       paired.push([item, general])
     })
 
-    // Imported files come last, so they can add to the wiki's own entries but never change how pages are read.
-    var imports = (input.imports || []).map(applyImport)
+    // Other files come last, so they can add to the wiki's own entries but never change how pages are read.
+    if (foundation) foundation.complete()
+    var imports = (input.imports || []).map(function(source) {
+      if (source === primary) return foundation.report
+      var file = importer(source)
+      file.classes()
+      file.complete()
+      return file.report
+    })
+    if (foundation) {
+      foundation.report.joined = Array.from(joined).map(i => i.name).sort()
+      foundation.report.folded = Array.from(folded).filter(form => aliases.has(form)).sort().map(form => ({ label: form, class: labelOf(classes.get(aliases.get(form))) }))
+    }
 
     hierarchy()
     conceptual()
@@ -782,14 +910,16 @@ var MiniAOntologyModel = (function() {
     validate()
     return finish()
 
-    // Add one reviewed file. An entry joins an existing one by identifier, or by name and class when only one fits.
-    function applyImport(source) {
+    // Read one reviewed file. An entry joins an existing one by identifier, or by name and class when only one fits.
+    function importer(source) {
+      var first = source === primary
       var ref = { source: "Import: " + source.note, origin: "import", import: source.id,
         quote: "Imported " + (source.format === "json" ? "JSON" : "Turtle") + " · " + source.note + " · " + source.author }
       var report = { id: source.id, joined: [], skipped: 0 }
       var state = row => row.weak ? "candidate" : "imported"
       var nodes = new Map()
-      var ids = new Map(individuals.concat(Array.from(classes.values())).map(item => [item.id, item]))
+      var overruled = first ? rejections() : new Map()
+      if (first) Object.assign(report, { authority: "primary", overruled: [] })
 
       // Keep the identifier of the file, so the same entry is recognized in a later import.
       function claimId(item, id) {
@@ -802,77 +932,99 @@ var MiniAOntologyModel = (function() {
         cite(item, ref)
         item.status = stronger(item.status, state(row))
         row.definitions.forEach(value => define(item, value, ref))
+        if (first && !row.weak) item.authority = "primary"
       }
 
-      source.content.classes.forEach(function(row) {
-        var key = classKey(row.name)
-        var item = ids.get(row.id) && ids.get(row.id).members ? ids.get(row.id) : classes.get(key)
-        if (row.known) {
-          if (item) nodes.set(row.id, item)
-          return
-        }
-        // Page types describe this wiki's own documents.
-        if (key === "wiki page" || categories.has(key)) {
-          report.skipped++
-          return
-        }
-        if (!item) {
-          item = classFor(row.name, state(row), ref)
-          identifiers.delete(item.id)
-          claimId(item, row.id)
-          if (row.concept) general.add(item.key)
-        } else {
-          describe(item, row)
-          if (!item.labels.has(row.name)) item.labels.set(row.name, 0)
-        }
-        row.definitions.forEach(value => define(item, value, ref))
-        row.labels.forEach(name => item.labels.set(name, item.labels.get(name) || 0))
-        nodes.set(row.id, item)
-      })
-      source.content.classes.forEach(function(row) {
-        ;(row.parents || []).forEach(function(link) {
-          var child = nodes.get(row.id)
-          var parent = nodes.get(link.id)
-          if (child && parent) subclass(child, parent, state(link), ref, "import")
+      // A reviewer's rejection or correction on any page also applies to the same statement in the primary file.
+      function rejections() {
+        var out = new Map()
+        input.claims.forEach(function(c) {
+          if (c.added || c.state !== "suppressed" && !c.original) return
+          var o = evidence.get(c.evidence && c.evidence[0]) || {}
+          var old = c.original || c
+          var parent = old.predicate === "subClassOf"
+          var subject = o.subjectLabel || old.subject
+          var object = o.objectLabel || old.object
+          var key = JSON.stringify([parent ? classKey(subject) : facts.nameKey(subject), old.predicate,
+            parent || old.predicate === "type" ? classKey(object) : facts.nameKey(object)])
+          out.set(key, c.state === "manual" && c.predicate === "type" && old.predicate === "type" ? c : null)
         })
-      })
+        return out
+      }
 
-      // Find every match first. Two entries of one file must not collapse into the same existing entry.
-      var matches = new Map()
-      var uses = new Map()
-      source.content.entries.forEach(function(row) {
-        var item = ids.get(row.id)
-        if ((!item || item.members) && !row.known) {
-          var keys = row.classes.map(link => nodes.get(link.id)).filter(Boolean).map(c => c.key)
-          var fits = keys.some(facts.isMember) ? [] : (buckets.get(facts.nameKey(row.name)) || []).filter(i => !i.owner && !i.member && !i.binding &&
-            Array.from(i.classes.keys()).some(a => keys.some(b => alike(a, b))))
-          item = fits.length === 1 ? fits[0] : __
-        }
-        if (!item || item.members) return
-        matches.set(row.id, item)
-        uses.set(item, (uses.get(item) || 0) + 1)
-      })
-      source.content.entries.forEach(function(row) {
-        var item = matches.get(row.id)
-        if (item && item.id !== row.id && uses.get(item) > 1) item = __
-        if (row.known) {
-          if (item) nodes.set(row.id, item)
-          return
-        }
-        if (item && item.id !== row.id) report.joined.push(item.name)
-        if (!item) {
-          var key = facts.nameKey(row.name)
-          item = { key: key, name: row.name, project: "", member: false, classes: new Map(), labels: new Set(), definitions: [], props: new Map(),
-            status: state(row), sources: new Set(), origins: new Set(), refs: [], count: 0 }
-          claimId(item, row.id)
-          if (!item.id) item.id = identify("instance", row.name, ["import", source.id, row.id])
-          if (!buckets.has(key)) buckets.set(key, [])
-          buckets.get(key).push(item)
-          individuals.push(item)
-        }
+      function rejected(left, predicate, right, label) {
+        if (!overruled.has(JSON.stringify([left, predicate, right]))) return false
+        if (!report.overruled.includes(label)) report.overruled.push(label)
+        return true
+      }
+
+      function readClasses() {
+        var ids = new Map(Array.from(classes.values()).map(item => [item.id, item]))
+        var claimed = new Set()
+        source.content.classes.forEach(function(row) {
+          var key = classKey(row.name)
+          var item = ids.get(row.id) || classes.get(key)
+          if (row.known) {
+            if (item) nodes.set(row.id, item)
+            return
+          }
+          // Page types describe this wiki's own documents.
+          if (key === "wiki page" || categories.has(key)) {
+            report.skipped++
+            return
+          }
+          if (!item) {
+            item = classFor(row.name, state(row), ref)
+            identifiers.delete(item.id)
+            claimId(item, row.id)
+            claimed.add(item)
+            if (row.concept) general.add(item.key)
+          } else {
+            describe(item, row)
+            if (!item.labels.has(row.name)) item.labels.set(row.name, 0)
+          }
+          if (first && !row.weak) {
+            // The file names its classes, even where a manual edit already mentioned one.
+            if (!claimed.has(item) && !identifiers.has(row.id)) {
+              identifiers.delete(item.id)
+              claimId(item, row.id)
+            }
+            claimed.add(item)
+            item.authority = "primary"
+            item.declared = item.declared || !row.concept
+            if (!item.preferred) item.preferred = row.name
+          }
+          row.definitions.forEach(value => define(item, value, ref))
+          row.labels.forEach(name => item.labels.set(name, item.labels.get(name) || 0))
+          nodes.set(row.id, item)
+        })
+        source.content.classes.forEach(function(row) {
+          ;(row.parents || []).forEach(function(link) {
+            var child = nodes.get(row.id)
+            var parent = nodes.get(link.id)
+            if (!child || !parent || first && rejected(child.key, "subClassOf", parent.key, row.name + " subClassOf " + labelOf(parent))) return
+            if (subclass(child, parent, state(link), ref, "import") && first && !link.weak) parents.get(child.key).get(parent.key).authority = "primary"
+          })
+        })
+      }
+
+      function create(row) {
+        var key = facts.nameKey(row.name)
+        var item = { key: key, name: row.name, project: "", member: false, classes: new Map(), labels: new Set(), definitions: [], props: new Map(),
+          status: state(row), sources: new Set(), origins: new Set(), refs: [], count: 0 }
+        claimId(item, row.id)
+        if (!item.id) item.id = identify("instance", row.name, ["import", source.id, row.id])
+        if (!buckets.has(key)) buckets.set(key, [])
+        buckets.get(key).push(item)
+        individuals.push(item)
+        return item
+      }
+
+      // Add what one row says to the entry it belongs to.
+      function fill(item, row, links) {
         describe(item, row)
         row.labels.concat(row.name).forEach(name => name !== item.name && item.labels.add(name))
-        row.classes.forEach(function(link) {
+        links.forEach(function(link) {
           var group = nodes.get(link.id)
           if (!group) return
           var status = state(link)
@@ -882,31 +1034,110 @@ var MiniAOntologyModel = (function() {
         })
         Object.keys(row.properties).forEach(name => row.properties[name].forEach(value => assign(item, name, value, ref)))
         if (row.values && !item.values) item.values = { list: row.values, refs: [ref] }
+        if (first && !row.weak) item.stated = { properties: row.properties, values: row.values }
         nodes.set(row.id, item)
-      })
+      }
 
-      // A page can remove an entry after the import. Its links are then left out and counted.
-      source.content.relations.forEach(function(row) {
-        var from = nodes.get(row.s)
-        var to = nodes.get(row.o)
-        if (from && to) relate(from, row.p, to, state(row), ref)
-        else report.skipped++
-      })
-      source.content.rules.forEach(function(row) {
-        var classed = ["domainClass", "rangeClass", "disjointWith"].includes(row.kind)
-        var value = classed ? classKey(row.value) : row.value
-        var subject = row.kind === "disjointWith" ? classKey(row.subject) : row.subject
-        if (classed && !classes.has(value) || row.kind === "disjointWith" && !classes.has(subject)) {
-          report.skipped++
-          return
-        }
-        var axiom = row.kind === "disjointWith" ? { kind: row.kind, subject: classes.get(subject).id, label: subject } :
-          row.kind === "notMapsTo" ? { kind: row.kind, subject: subject } : { kind: row.kind, property: subject }
-        if (axioms.some(a => a.kind === row.kind && a.subject === axiom.subject && a.property === axiom.property &&
-          (classed ? classKey(a.value) : a.value) === value)) return
-        axioms.push(Object.assign(axiom, { value: value, status: "imported", refs: [ref] }))
-      })
-      return report
+      // Class links that no reviewer rejected.
+      function linksOf(row) {
+        return !first ? row.classes : row.classes.filter(function(link) {
+          var group = nodes.get(link.id)
+          return group && !rejected(facts.nameKey(row.name), "type", group.key, row.name + " type " + labelOf(group))
+        })
+      }
+
+      // Entries with a certain class can be matched safely, so they are there when the first page is read.
+      function anchor() {
+        source.content.entries.forEach(function(row) {
+          var links = linksOf(row)
+          var name = facts.nameKey(row.name)
+          var corrections = row.classes.map(link => nodes.get(link.id) && overruled.get(JSON.stringify([name, "type", nodes.get(link.id).key]))).filter(Boolean)
+          var firm = links.filter(link => !link.weak).map(link => nodes.get(link.id).key).concat(corrections.map(c => classKey(c.object)))
+          if (row.weak || !firm.length || firm.some(facts.isMember)) return
+          var item = create(row)
+          fill(item, row, links)
+          corrections.forEach(c => typeOf(item, c.object, "manual", claimRef(c)))
+          item.basis = { classes: firm, datatypes: row.properties.datatype }
+          if (item.id === row.id) anchors.set(item.id, item)
+        })
+      }
+
+      function complete() {
+        // From here on, entries match the way they do for any other file.
+        anchors.clear()
+        var ids = new Map(individuals.concat(Array.from(classes.values())).map(item => [item.id, item]))
+        var taken = new Set(nodes.values())
+        // Find every match first. Two entries of one file must not collapse into the same existing entry.
+        var matches = new Map()
+        var uses = new Map()
+        var rest = source.content.entries.filter(row => !nodes.has(row.id))
+        rest.forEach(function(row) {
+          var item = ids.get(row.id)
+          if ((!item || item.members) && !row.known) {
+            var keys = linksOf(row).map(link => nodes.get(link.id)).filter(Boolean).map(c => c.key)
+            var fits = keys.some(facts.isMember) ? [] : (buckets.get(facts.nameKey(row.name)) || []).filter(i => !i.owner && !i.member && !i.binding &&
+              !taken.has(i) && Array.from(i.classes.keys()).some(a => keys.some(b => alike(a, b))))
+            item = fits.length === 1 ? fits[0] : __
+          }
+          if (!item || item.members) return
+          matches.set(row.id, item)
+          uses.set(item, (uses.get(item) || 0) + 1)
+        })
+        rest.forEach(function(row) {
+          var item = matches.get(row.id)
+          if (item && item.id !== row.id && uses.get(item) > 1) item = __
+          if (row.known) {
+            if (item) nodes.set(row.id, item)
+            return
+          }
+          if (item && item.id !== row.id) {
+            report.joined.push(item.name)
+            if (first) joined.add(item)
+          }
+          fill(item || create(row), row, linksOf(row))
+        })
+
+        // A page can remove an entry after the import. Its links are then left out and counted.
+        source.content.relations.forEach(function(row) {
+          var from = nodes.get(row.s)
+          var to = nodes.get(row.o)
+          if (!from || !to) {
+            report.skipped++
+            return
+          }
+          if (first && rejected(from.key, row.p, to.key, nameOf(from) + " " + row.p + " " + nameOf(to))) return
+          relate(from, row.p, to, state(row), ref)
+          var link = first && !row.weak && relations.get(sha1(JSON.stringify([from.id, row.p, to.id])))
+          if (!link) return
+          link.authority = "primary"
+          // Cite the file even when many pages repeat the statement.
+          link.refs = [ref].concat(link.refs.filter(r => r.import !== ref.import)).slice(0, maxRefs)
+        })
+        source.content.rules.forEach(function(row) {
+          var classed = ["domainClass", "rangeClass", "disjointWith"].includes(row.kind)
+          var value = classed ? classKey(row.value) : row.value
+          var subject = row.kind === "disjointWith" ? classKey(row.subject) : row.subject
+          if (classed && !classes.has(value) || row.kind === "disjointWith" && !classes.has(subject)) {
+            report.skipped++
+            return
+          }
+          var axiom = row.kind === "disjointWith" ? { kind: row.kind, subject: classes.get(subject).id, label: subject } :
+            row.kind === "notMapsTo" ? { kind: row.kind, subject: subject } : { kind: row.kind, property: subject }
+          var old = axioms.find(a => a.kind === row.kind && a.subject === axiom.subject && a.property === axiom.property &&
+            (classed ? classKey(a.value) : a.value) === value)
+          if (!old) {
+            old = Object.assign(axiom, { value: value, status: "imported", refs: [ref] })
+            axioms.push(old)
+          }
+          if (first) old.authority = "primary"
+        })
+      }
+
+      return { classes: readClasses, anchor: anchor, complete: complete, report: report }
+    }
+
+    function nameOf(node) {
+      return node.members ? labelOf(node) : node.name
     }
 
     // Read English compounds from the right: a helper function is a function.
@@ -954,7 +1185,7 @@ var MiniAOntologyModel = (function() {
     function conceptual() {
       var used = new Set()
       classes.forEach(function(item) {
-        var stated = ["manual", "documented"].includes(item.status) || item.status === "imported" && !general.has(item.key)
+        var stated = ["manual", "documented"].includes(item.status) || item.status === "imported" && !general.has(item.key) || item.declared
         if (item.members.size || item.document || stated) ancestors([item.key]).forEach(key => used.add(key))
       })
       classes.forEach(function(item) {
@@ -1117,8 +1348,65 @@ var MiniAOntologyModel = (function() {
         })
       })
       structure()
+      if (primary) disagreements()
       axioms.forEach(function(a) {
         if (a.violations) issues.push({ kind: "constraint_violated", detail: a.property + " " + a.kind + " " + a.value, refs: a.refs })
+      })
+    }
+
+    // Say where pages and the primary file differ. Both statements stay in the model.
+    function disagreements() {
+      var plain = value => literalValue(String(value).trim())
+      var linked = new Set()
+      relations.forEach(function(r) {
+        if (Array.from(r.origins).every(origin => origin === "import")) return
+        linked.add(r.subject)
+        linked.add(r.object)
+      })
+      var silent = []
+      individuals.forEach(function(item) {
+        if (!item.stated) return
+        var stated = item.stated
+        Object.keys(stated.properties).forEach(function(name) {
+          // Conflicting types and defaults already have an issue of their own.
+          if (["datatype", "default", "mandatory"].includes(name)) return
+          var own = new Set(stated.properties[name].map(plain))
+          var others = Array.from(item.props.get(name)).filter(([value]) => !own.has(plain(value)))
+          if (others.length) issues.push({ kind: "differs_from_import", items: [item.id], detail: item.name + " " + name + ": " + stated.properties[name].join(" / ") +
+            " in the import, also " + others.map(row => row[0]).join(" / "), refs: others.slice(0, 4).map(row => row[1][0]) })
+        })
+        var extra = stated.values && item.values ? item.values.list.filter(v => !stated.values.some(own => plain(own) === plain(v))) : []
+        if (extra.length) issues.push({ kind: "differs_from_import", items: [item.id], detail: item.name + " allows " + extra.join(", ") +
+          ", which the import does not list", refs: item.values.refs.slice(0, 4) })
+        if (!linked.has(item) && Array.from(item.origins).every(origin => origin === "import")) silent.push(item)
+      })
+      unclear.forEach(function(row) {
+        var items = Array.from(row.items)
+        issues.push({ kind: "ambiguous_import_match", items: items.slice(0, maxRefs).map(i => i.id), detail: items[0].name + " on a page could mean " + items.length +
+          " imported entries, so it stays separate", refs: row.refs })
+      })
+      if (silent.length) issues.push({ kind: "unmentioned_import", items: silent.slice(0, maxRefs).map(i => i.id),
+        detail: silent.length + (silent.length === 1 ? " imported entry appears" : " imported entries appear") + " on no page: " + sample(silent), refs: silent[0].refs.slice(0, 1) })
+
+      // Check the file's own limits against what pages state.
+      axioms.forEach(function(a) {
+        if (a.authority !== "primary" || !["maxCardinality", "notMapsTo"].includes(a.kind)) return
+        var targets = new Map()
+        relations.forEach(function(r) {
+          if (r.status === "candidate" || r.predicate !== (a.kind === "notMapsTo" ? "mapsTo" : a.property)) return
+          if (a.kind === "notMapsTo" && (facts.nameKey(nameOf(r.subject)) !== facts.nameKey(a.subject) || facts.nameKey(nameOf(r.object)) !== facts.nameKey(a.value))) return
+          if (!targets.has(r.subject)) targets.set(r.subject, [])
+          targets.get(r.subject).push(r)
+        })
+        targets.forEach(function(rows, subject) {
+          if (a.kind === "maxCardinality" && rows.length <= Number(a.value)) return
+          var others = rows.filter(r => r.authority !== "primary")
+          if (!others.length) return
+          var predicate = rows[0].predicate
+          issues.push({ kind: "differs_from_import", items: [subject.id].concat(rows.slice(0, maxRefs).map(r => r.object.id)), detail: nameOf(subject) + " " + predicate + " " +
+            rows.map(r => nameOf(r.object)).sort().join(" / ") + ", but the import " + (a.kind === "notMapsTo" ? "rules this out" : "allows " + a.value),
+            refs: others.slice(0, 4).map(r => r.refs[0]).filter(Boolean) })
+        })
       })
     }
 
@@ -1217,15 +1505,18 @@ var MiniAOntologyModel = (function() {
       var out = { id: "urn:mini-a:wiki:ontology" + (wiki ? ":" + sha1(wiki).slice(0, 12) : ""), classes: [], concepts: [], instances: [], documents: [], relations: [], axioms: axioms, properties: [], taxonomy: [], issues: issues }
 
       function common(item) {
-        return { status: item.status, sources: Array.from(item.sources).sort(), origins: Array.from(item.origins).sort(), refs: item.refs }
+        var row = { status: item.status, sources: Array.from(item.sources).sort(), origins: Array.from(item.origins).sort(), refs: item.refs }
+        // Status says how a statement is supported. Authority says that a person chose it as the basis.
+        if (item.authority) row.authority = item.authority
+        return row
       }
       classes.forEach(function(item, key) {
         out[item.concept ? "concepts" : "classes"].push(Object.assign({ id: item.id, label: labelOf(item), key: key, document: item.document,
           alternatives: Array.from(item.labels.keys()).filter(l => l !== labelOf(item)).sort(), members: item.members.size, definitions: item.definitions,
           parents: Array.from(parents.get(key) || []).map(([p]) => classes.get(p).id) }, common(item)))
         ;(parents.get(key) || new Map()).forEach(function(link, parent) {
-          out.taxonomy.push({ id: sha1(wiki + "/" + key + ">" + parent), subject: identity(item), predicate: "subClassOf", object: identity(classes.get(parent)),
-            status: link.status, basis: link.basis, refs: link.refs })
+          out.taxonomy.push(Object.assign({ id: sha1(wiki + "/" + key + ">" + parent), subject: identity(item), predicate: "subClassOf", object: identity(classes.get(parent)),
+            status: link.status, basis: link.basis, refs: link.refs }, link.authority ? { authority: link.authority } : {}))
         })
       })
       individuals.forEach(function(item) {

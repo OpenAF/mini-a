@@ -637,6 +637,47 @@ smaller and faster than Turtle. Imports are kept in `.mini-a-wiki-state/ontology
 Restarting or deleting the ontology leaves this file intact. Undo removes the content from it, so
 import the file again to restore it.
 
+#### Use an import as the basis
+
+Add `authority=primary` to `ontology.importPreview` and `ontology.importApply` to make the file the
+basis that pages fit into. Without it, an import only supplements the wiki (`authority=supplement`).
+WikiMan asks **How to use this file**, and Studio offers the same choice in the import preview.
+
+| Order | Source |
+| --- | --- |
+| 1 | Manual edits, including rejections and corrections of the same statement on any page |
+| 2 | The reviewed class vocabulary |
+| 3 | The primary import |
+| 4 | Pages and Discovery runs |
+| 5 | Other imports |
+
+- Labels of its classes work like vocabulary labels: a page's "Service" becomes the file's "Application".
+- A page entry joins the entry with the same name and a matching class, in any folder. If several
+  fit, it stays separate and the model reports `ambiguous_import_match`. Two folders that use one
+  name for different things of one class also join, so check the `joined` list of the preview.
+- Parameters, fields and other owned entries never join by name.
+- Page statements that differ are kept after the file's own, and reported as `differs_from_import`.
+  `unmentioned_import` lists entries that no page mentions.
+- Items carry `authority: primary`. Their `status` still says how each statement is supported.
+- `wiki.answer` proofs and exact-name lookups ignore a primary import as well.
+
+Only one import can be primary. Importing the same file with the other authority replaces the first
+import. The preview shows `folded` labels, `overruled` statements, `conflicts` and `ownEntries`: how
+many items came from this wiki. Importing the wiki's own export this way would treat extracted
+statements as reviewed.
+
+A Discovery merge that contradicts the primary import is blocked until someone accepts it: pass the
+claim in `disputed`, or choose **Merge anyway and keep both** in Studio. Its `contradicts` value
+gives the reason. These checks cover the class hierarchy, disjoint classes, `maxCardinality`,
+`notMapsTo` and aliases of two different entries. A class that is merely different is no
+contradiction, because equal names can mean different things.
+
+Model proposals that repeat or contradict the primary import are filtered out. A reviewer can still
+edit a proposal and accept it. With `wikiontologyadvisor=true`, up to 100 class names from the
+vocabulary and the import are sent to the model with each request. Adding or changing these classes
+makes the next advisor run ask about each page again, within its budget. `ontology.induce` keeps
+the import's class names and never puts them under another name.
+
 WikiMan offers these steps in **Ontology → Import an ontology or vocabulary → Whole ontology**, and
 Studio in **Ontology → Import ontology**.
 

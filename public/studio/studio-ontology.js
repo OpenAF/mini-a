@@ -719,7 +719,7 @@ function ontologyView(content, pane) {
       changes.className = "onto-merge-list"
       result.rows.forEach(function(item) {
         el("p", mergeLabel(item.edge) + " · " + item.result + (item.required ? " · required" : ""), changes)
-        if (item.rival || item.result === "cycle" || item.result === "missing dependency") {
+        if (item.rival || item.contradicts || item.result === "cycle" || item.result === "missing dependency") {
           button(changes, "Skip this relationship", function() {
             var remaining = selectedEdges().filter(e => e.claim !== item.edge.claim)
             mode.selectedIndex = 0
@@ -730,9 +730,10 @@ function ontologyView(content, pane) {
             preview()
           }).disabled = !!item.required
         }
-        if (!item.rival) return
-        el("p", "Conflicts with " + mergeLabel(item.rival), changes)
-        checkbox(changes, "Keep both as disputed", item.accepted).onchange = function() {
+        if (!item.rival && !item.contradicts) return
+        if (item.rival) el("p", "Conflicts with " + mergeLabel(item.rival), changes)
+        if (item.contradicts) el("p", "Differs from your basis: " + item.contradicts, changes)
+        checkbox(changes, item.rival ? "Keep both as disputed" : "Merge anyway and keep both", item.accepted).onchange = function() {
           if (this.checked) disputed.add(item.edge.claim)
           else disputed.delete(item.edge.claim)
           preview()
@@ -2528,6 +2529,7 @@ function ontologyModelPanel(root, active) {
       button(tools, "Back to list", () => load(), "back")
       if (result.kind === "classes") button(tools, "Show instances", () => open("instances", item), "pages")
       el("h4", describe(item)[0], list)
+      if (result.item.authority === "primary") el("p", "Part of the imported basis", list).className = "muted"
       Object.entries(result.item.properties || {}).forEach(entry => el("p", human(entry[0]) + ": " + entry[1].join(" / "), list))
       result.issues.forEach(issue => el("p", human(issue.kind) + ": " + issue.detail, list))
       result.evidence.slice(0, 20).forEach(function(ref) {
@@ -2895,6 +2897,7 @@ function ontologyImportPanel(root, active, reload) {
     payload_limit: "The file is too large. Import up to 16 MB, 2,000 classes and 20,000 entries.",
     nothing_to_import: "The ontology already contains everything in this file.",
     too_many_imports: "This wiki has 10 imports. Undo one first.",
+    primary_import_exists: "Another file is already the basis. Undo that import first.",
     revision_conflict: "The ontology changed. Open the file again to preview it.",
     invalid_attribution: "Enter a reviewer and a name or reason.",
     pending_writes: "Finish pending wiki writes before trying again.",
@@ -2942,6 +2945,7 @@ function ontologyImportPanel(root, active, reload) {
     state.imports.filter(item => !item.undone).forEach(function(item) {
       var card = el("div", undefined, saved)
       el("strong", item.note, card)
+      if (item.authority === "primary") el("p", "Basis of this ontology", card)
       el("p", describe(item.counts), card)
       el("small", item.author + " · " + new Date(item.recorded).toLocaleDateString(), card)
       button(row(card), "Undo import", () => revert(item), "back")
@@ -2974,11 +2978,39 @@ function ontologyImportPanel(root, active, reload) {
     })
   }
 
+  // Preview the same file again with the other choice. A refused choice keeps the review as it was.
+  async function change(use, params, name, attribution) {
+    var primary = use.selectedIndex === 1
+    var next = { scope: "model", content: params.content }
+    if (primary) next.authority = "primary"
+    var done = false
+    await request("Updating the preview…", async function() {
+      var result = accept(await knowledgeRead("importPreview", next))
+      if (!active()) return
+      done = true
+      status.textContent = ""
+      review.replaceChildren()
+      show(result, next, name, attribution())
+    })
+    if (!active()) return
+    if (!done) use.selectedIndex = primary ? 0 : 1
+    review.querySelector("select").focus()
+  }
+
   // Show what the file adds, what it joins and everything that was left out.
-  function show(result, params, name) {
+  function show(result, params, name, entered) {
     var effect = result.effect
+    var primary = params.authority === "primary"
+    var author
+    var note
     el("h4", "Preview · " + name, review)
+    var use = field(row(review), "How to use this file", ["Add to this ontology", "Use as the basis"], primary ? "Use as the basis" : "Add to this ontology")
+    use.onchange = () => change(use, params, name, () => author ? { author: author.value, note: note.value } : entered)
+    el("p", primary ? "Pages fit into this file: they join its entries and use its class names. Manual edits and the class vocabulary still come first." :
+      "The file adds to what your pages already say. It never changes how they are read.", review).className = "muted"
     el("p", "In the file: " + describe(result.found), review)
+    if (result.replaces) el("p", "This file is already imported" + (primary ? "" : " as the basis") + ". Saving replaces that import.", review)
+    if (result.ownEntries) el("p", studioCount(result.ownEntries, "item") + " came from this wiki. As the basis, they count as reviewed even if nobody checked them.", review)
     if (result.empty) el("p", messages.nothing_to_import, review)
     else {
       el("p", "New here: " + describe(result.counts), review)
@@ -2986,6 +3018,11 @@ function ontologyImportPanel(root, active, reload) {
         "Relationships " + effect.before[2] + " → " + effect.after[2], effect.newIssues ? studioCount(effect.newIssues, "new issue") : ""].filter(Boolean).join(" · "), review)
       list(studioCount(effect.total, "change"), effect.changes.map(c => human(c.change) + " " + c.kind + ": " + c.label), effect.total)
       list("Joined with " + studioCount(effect.joinedTotal, "existing entry", "existing entries"), effect.joined, effect.joinedTotal)
+      if (primary) {
+        list(studioCount(effect.conflictsTotal, "difference") + " from your pages", effect.conflicts.map(c => c.detail), effect.conflictsTotal)
+        list(studioCount(effect.folded.length, "page label") + " renamed", effect.folded.map(f => f.label + " → " + f.class), effect.folded.length)
+        list(studioCount(effect.overruled.length, "statement") + " overruled by your edits", effect.overruled, effect.overruled.length)
+      }
       list(studioCount(result.counts.rules, "rule"), effect.rules.map(r => r.subject + " · " + human(r.kind) + " · " + r.value), result.counts.rules)
       if (effect.skipped) el("p", studioCount(effect.skipped, "link") + " left out because an entry is missing here.", review).className = "muted"
     }
@@ -2994,8 +3031,8 @@ function ontologyImportPanel(root, active, reload) {
     if (result.partial) el("p", "Some pages are pending or incomplete, so these counts can change.", review).className = "muted"
     if (result.empty) return
     var attribution = row(review)
-    var author = field(attribution, "Reviewer (self-reported)")
-    var note = field(attribution, "Name or reason")
+    author = field(attribution, "Reviewer (self-reported)", undefined, entered && entered.author)
+    note = field(attribution, "Name or reason", undefined, entered && entered.note)
     author.maxLength = 80
     note.maxLength = 500
     button(attribution, "Save import", function() {

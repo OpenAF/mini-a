@@ -418,5 +418,161 @@ var MiniAOntologyImport = (function() {
       relations: content.relations.length, rules: content.rules.length }
   }
 
-  return { parse: parse, difference: difference, count: count, limits: limits }
+  // Check new statements against the primary import inside a built model. Manual edits and the reviewed vocabulary are
+  // already part of that model, so a statement that a person overruled no longer objects to anything.
+  function basis(model) {
+    var first = row => row.authority === "primary"
+    var kinds = model.classes.concat(model.concepts)
+    var rules = model.axioms.filter(first)
+    if (!kinds.some(first) && !model.instances.some(first) && !rules.length) return
+    var labels = new Map(kinds.map(c => [c.id, c.label]))
+    var entries = new Map()
+    var classes = new Map()
+    var parents = new Map()
+    var relations = model.relations.filter(first)
+
+    // The names of a primary class win over an equal label that only pages use.
+    kinds.filter(first).concat(kinds).forEach(function(c) {
+      ;[c.key, c.label].concat(c.alternatives).map(facts.classKey).forEach(key => classes.has(key) || classes.set(key, c.id))
+    })
+    model.instances.filter(first).forEach(function(i) {
+      new Set([i.label].concat(i.alternatives).map(facts.nameKey)).forEach(key => entries.set(key, (entries.get(key) || []).concat(i)))
+    })
+    model.taxonomy.filter(t => !["derived", "candidate"].includes(t.status)).forEach(t => link(parents, t.subject.id, t.object.id, first(t)))
+
+    function link(map, child, parent, primary) {
+      if (!map.has(child)) map.set(child, [])
+      map.get(child).push({ id: parent, first: primary })
+    }
+
+    // Identifiers join their words with hyphens, while names in a file use spaces.
+    function find(map, name, keyOf) {
+      return map.get(keyOf(name)) || map.get(keyOf(String(name).replace(/[-_]+/g, " ")))
+    }
+
+    function classOf(name) {
+      return find(classes, name, facts.classKey) || facts.classKey(name)
+    }
+
+    // An equal name of two entries says nothing about either of them.
+    function entryOf(name) {
+      var found = find(entries, name, facts.nameKey) || []
+      if (found.length === 1) return found[0]
+    }
+
+    function ancestors(ids) {
+      var out = new Set()
+      var pending = ids.slice()
+      while (pending.length) {
+        var id = pending.pop()
+        if (out.has(id)) continue
+        out.add(id)
+        ;(parents.get(id) || []).forEach(row => pending.push(row.id))
+      }
+      return out
+    }
+
+    function separated(ids) {
+      var all = ancestors(ids)
+      return rules.find(a => a.kind === "disjointWith" && all.has(classOf(a.label)) && all.has(classOf(a.value)))
+    }
+
+    function limitOf(predicate) {
+      return rules.find(a => a.kind === "maxCardinality" && a.property === predicate)
+    }
+
+    var equal = (a, b) => facts.nameKey(a) === facts.nameKey(b)
+    var subjectOf = c => c.subjectLabel || c.subject
+    var objectOf = c => c.objectLabel || c.object
+
+    // Include statements that would be accepted together, because two of them can only disagree with the file as a pair.
+    function against(peers) {
+      var links = new Map()
+      var targets = new Map()
+      var slot = c => JSON.stringify([c.domain, c.source, facts.nameKey(subjectOf(c)), c.predicate])
+      peers.forEach(function(c) {
+        if (["suppressed", "candidate", "stale"].includes(c.state)) return
+        if (c.predicate === "subClassOf") link(links, classOf(subjectOf(c)), classOf(objectOf(c)), false)
+        else if (limitOf(c.predicate)) {
+          if (!targets.has(slot(c))) targets.set(slot(c), new Set())
+          targets.get(slot(c)).add(facts.nameKey(objectOf(c)))
+        }
+      })
+
+      // A loop counts only when the file states part of it. Other loops have their own check.
+      function above(from, to) {
+        var seen = new Set()
+        var pending = [{ id: from, first: false }]
+        while (pending.length) {
+          var step = pending.pop()
+          if (step.id === to && step.first) return true
+          var key = step.id + (step.first ? "+" : "")
+          if (seen.has(key)) continue
+          seen.add(key)
+          ;(parents.get(step.id) || []).concat(links.get(step.id) || []).forEach(row => pending.push({ id: row.id, first: step.first || row.first }))
+        }
+        return false
+      }
+
+      // Say what the file states instead, or nothing when both can be true.
+      return function(c) {
+        var subject = subjectOf(c)
+        var object = objectOf(c)
+        var name = id => labels.get(id) || id
+        var apart
+        if (c.predicate === "subClassOf") {
+          var child = classOf(subject)
+          var parent = classOf(object)
+          if (child === parent) return facts.classKey(subject) === facts.classKey(object) ? __ : subject + " and " + object + " are one class in the import"
+          if (above(parent, child)) return name(parent) + " is already a kind of " + name(child) + " in the import"
+          apart = separated([child, parent])
+        } else if (c.predicate === "type") {
+          var entry = entryOf(subject)
+          if (entry) apart = separated(entry.classes.filter(k => k.status !== "candidate").map(k => k.id).concat(classOf(object)))
+        } else if (c.predicate === "disjointWith") {
+          var pair = [classOf(subject), classOf(object)]
+          if (above(pair[0], pair[1]) || above(pair[1], pair[0])) return "One of these classes is a kind of the other in the import"
+        } else if (c.predicate === "aliasOf") {
+          var ends = [entryOf(subject), entryOf(object)]
+          if (ends[0] && ends[1] && ends[0] !== ends[1]) return subject + " and " + object + " are two entries in the import"
+        } else if (c.predicate === "maxCardinality") {
+          var limit = limitOf(subject)
+          if (limit && String(limit.value) !== String(object)) return "The import allows " + limit.value + " for " + subject
+        } else if (c.predicate === "notMapsTo") {
+          if (relations.some(r => r.predicate === "mapsTo" && equal(r.subject.label, subject) && equal(r.object.label, object))) return "The import maps " + subject + " to " + object
+        } else {
+          if (c.predicate === "mapsTo" && rules.some(a => a.kind === "notMapsTo" && equal(a.subject, subject) && equal(a.value, object))) {
+            return "The import says that " + subject + " does not map to " + object
+          }
+          var most = limitOf(c.predicate)
+          if (!most) return
+          var known = entryOf(subject)
+          var stated = new Set(relations.filter(r => known && r.subject.id === known.id && r.predicate === c.predicate).map(r => facts.nameKey(r.object.label)))
+          if (stated.has(facts.nameKey(object))) return
+          var all = new Set(Array.from(stated).concat(Array.from(targets.get(slot(c)) || []), facts.nameKey(object)))
+          if (all.size > Number(most.value)) return "The import allows " + most.value + " " + c.predicate + " for " + subject +
+            (stated.size ? ", which is " + relations.filter(r => r.subject.id === known.id && r.predicate === c.predicate).map(r => r.object.label).sort().join(" / ") : "")
+        }
+        if (apart) return name(classOf(apart.label)) + " and " + name(classOf(apart.value)) + " share nothing in the import"
+      }
+    }
+
+    // A suggestion that repeats the file adds nothing.
+    function states(c) {
+      if (c.predicate === "declaredAs") {
+        if (c.object === "class") return kinds.some(k => first(k) && k.id === classOf(c.subject))
+        return c.object === "entity" && !!entryOf(c.subject)
+      }
+      if (c.predicate === "subClassOf") return (parents.get(classOf(c.subject)) || []).some(row => row.first && row.id === classOf(c.object))
+      var entry = entryOf(c.subject)
+      if (!entry) return false
+      if (c.predicate === "type") return entry.classes.some(k => k.id === classOf(c.object) && k.status !== "candidate")
+      var other = entryOf(c.object)
+      return !!other && relations.some(r => r.subject.id === entry.id && r.predicate === c.predicate && r.object.id === other.id)
+    }
+
+    return { against: against, states: states }
+  }
+
+  return { parse: parse, difference: difference, count: count, basis: basis, limits: limits }
 })()

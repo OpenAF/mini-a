@@ -221,14 +221,22 @@ try {
   var path = base + "/foreign.ttl"
   io.writeFileString(path, foreign)
   expect(/File not found/.test(menu(["Whole ontology", "Import from a file", "Back"], [base + "/none.ttl"])), "missing file")
-  expect(/Read-only preview/.test(menu(["Whole ontology", "Import from a file", "Back"], [path], { wikiaccess: "ro" })), "read-only console")
-  menu(["Whole ontology", "Import from a file", "No", "Back"], [path, "Ana", "IT register"])
+  expect(/Read-only preview/.test(menu(["Whole ontology", "Import from a file", "Add to", "Back"], [path], { wikiaccess: "ro" })), "read-only console")
+  menu(["Whole ontology", "Import from a file", "Add to", "No", "Back"], [path, "Ana", "IT register"])
   expect(!io.fileExists(desk.file), "declined import")
-  expect(/Ontology imported/.test(menu(["Whole ontology", "Import from a file", "Yes", "Back"], [path, "Ana", "IT register"])), "console import")
-  expect(/already contains everything/.test(menu(["Whole ontology", "Import from a file", "Back"], [path])), "console repeat")
+  expect(/Ontology imported/.test(menu(["Whole ontology", "Import from a file", "Add to", "Yes", "Back"], [path, "Ana", "IT register"])), "console import")
+  expect(/already contains everything/.test(menu(["Whole ontology", "Import from a file", "Add to", "Back"], [path])), "console repeat")
   menu(["Whole ontology", "Undo an import", "Back", "Back"], [])
   expect(/Import undone/.test(menu(["Whole ontology", "Undo an import", "IT register", "Yes", "Back"], [])), "console undo")
   same(desk.items("instances").length, 0)
+  menu(["Whole ontology", "Import from a file", "Back", "Back"], [path])
+  expect(!desk.run("vocabulary").imports.some(i => !i.undone), "Back from the use question saves nothing")
+  expect(/imported as the basis/.test(menu(["Whole ontology", "Import from a file", "Use as the basis", "Yes", "Back"], [path, "Ana", "IT register"])), "console basis")
+  same(desk.run("vocabulary").imports.filter(i => !i.undone).map(i => i.authority), ["primary"])
+  var second = base + "/second.ttl"
+  io.writeFileString(second, foreign.replace("Ledger", "Archive"))
+  expect(/already the basis/.test(menu(["Whole ontology", "Import from a file", "Use as the basis", "Back"], [second])), "one basis")
+  expect(/ · Basis/.test(menu(["Whole ontology", "Undo an import", "Basis", "Yes", "Back"], [])), "console undo basis")
 
   // Permissions, parameters and damaged files.
   same(origin.run("importApply", { scope: "model", content: host, token: "x", author: "Ana", note: "n" }).error, "revision_conflict")
