@@ -97,8 +97,8 @@ var groups = {
 var floors = {
   members: { hits: 33, wrong: 0 },
   taxonomy: { hits: 2, wrong: 0 },
-  relations: { hits: 0, wrong: 0 },
-  questions: { hits: 0, wrong: 5 }
+  relations: { hits: 18, wrong: 0 },
+  questions: { hits: 5, wrong: 0 }
 }
 
 // Compare normalized statements and list both kinds of error.

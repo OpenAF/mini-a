@@ -312,6 +312,7 @@ var MiniAOntologyModel = (function() {
     var untyped = []
     var links = []
     var concepts = []
+    var pointers = []
     pages.forEach(function(page) {
       var doc = documents.get(page.path)
       var parts = page.path.split("/")
@@ -348,6 +349,7 @@ var MiniAOntologyModel = (function() {
         if (["pt", "es", "fr"].includes(page.facts.lang)) classes.get(cls).headFirst = true
         item.document = item.document || doc
         enrich(item, row, ref)
+        if (row.r || row.d) pointers.push({ item: item, row: row, ref: ref, doc: doc, project: project })
         if (owner) links.push({ item: item, row: row, ref: ref, doc: doc, scoped: owner !== page.path })
       })
       page.facts.relations.forEach(row => links.push({ relation: row, ref: refOf(row), doc: doc }))
@@ -538,6 +540,37 @@ var MiniAOntologyModel = (function() {
       }
       cite(bucket[0], entry.ref)
       enrich(bucket[0], entry.row, entry.ref)
+    })
+
+    // Prefer an entry of the same page, then of the same project. Several matches stay unlinked.
+    function nearest(items, entry) {
+      var local = items.filter(i => i.document === entry.doc)
+      if (!local.length) local = items.filter(i => i.project === entry.project)
+      if (!local.length) local = items
+      if (local.length === 1) return local[0]
+    }
+
+    // A table cell links two entries when its value is a known entry of the class its column names.
+    // A relation column names no class, so its value must be a described entry that is not a parameter.
+    pointers.forEach(function(entry) {
+      ;(entry.row.r || []).forEach(function(cell) {
+        var cls = cell[2] && facts.classKey(cell[2])
+        var binding = bindingFor(pageSources.get(entry.doc.path), cell[1])
+        var fits = i => cls ? Array.from(i.classes.keys()).filter(c => alike(c, cls)) : Array.from(i.classes.keys())
+        var found = nearest((buckets.get(facts.nameKey(cell[1])) || []).filter(i => i !== entry.item && !i.owner && (cls || !i.member) &&
+          fits(i).length && (!binding || i.binding === binding)), entry)
+        if (!found) return
+        var firm = !entry.row.q && fits(found).some(c => found.classes.get(c) !== "candidate")
+        relate(entry.item, cell[0], found, firm ? "structural" : "candidate", entry.ref)
+      })
+
+      // A definition can name another entry. The sentence proves the mention but not what it means.
+      new Set((entry.row.d || "").match(/[\w$][\w.$\/-]*[\w$]/g) || []).forEach(function(name) {
+        if (!distinctive(name)) return
+        var bucket = mentionable(name)
+        if (bucket.length !== 1 || bucket[0] === entry.item || bucket[0].member && bucket[0].project !== entry.project) return
+        relate(entry.item, "mentions", bucket[0], "structural", entry.ref)
+      })
     })
 
     // A definition of a general term suggests a parent class for review. Add it only now,

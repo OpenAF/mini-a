@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 8
+  var version = 9
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
@@ -79,6 +79,10 @@ var MiniAOntologyFacts = (function() {
 
   // Fields with an established meaning. Other references keep the name of their field.
   var links = { deps: "requires", dependencies: "requires", depends_on: "requires", dependson: "requires", todo: "runs" }
+
+  // Column names that state a relation instead of naming the class of their values.
+  var relationHeads = { "depends on": "requires", dependencies: "requires", dependency: "requires", requires: "requires", uses: "uses",
+    calls: "calls", "owned by": "ownedBy", "runs on": "runsOn", "stored in": "storedIn" }
 
   // Recognize the columns shared by most reference tables.
   var columns = [
@@ -227,6 +231,17 @@ var MiniAOntologyFacts = (function() {
     var linked = /^\*{0,2}\[`?([^\]`]+)`?\]\([^)]*\)\*{0,2}$/.exec(text)
     var name = linked ? identifier(linked[1]) : clean(text)
     return validName(name) ? [name] : []
+  }
+
+  // A cell can point at several entries. Prose in any part means the cell is a remark, not a list.
+  function cellLinks(cell) {
+    if (blank(clean(cell))) return []
+    var names = cellNames(cell)
+    if (!/`/.test(cell) && /[,;、，]/.test(cell)) {
+      var parts = clean(cell).split(/\s*[,;、，]\s*/).filter(Boolean)
+      names = parts.every(validName) ? parts : []
+    }
+    return Array.from(new Set(names)).slice(0, 10)
   }
 
   // Keep pipes inside code spans and escaped pipes in one cell.
@@ -699,6 +714,14 @@ var MiniAOntologyFacts = (function() {
         }).length
         if (numeric * 2 >= t.head.length - 1) return
       }
+      // Only the complete model knows whether a value is an entry of the class its column names.
+      var pointers = t.head.map(function(label, n) {
+        if (!n || known[n]) return
+        var predicate = relationHeads[clean(label).toLowerCase()]
+        if (predicate) return { predicate: predicate }
+        var cls = className(label, false, out.lang)
+        return cls && property(label) ? { predicate: property(label), cls: cls } : __
+      })
       var member = isMember(head)
       var scope = member ? owner() : __
       tables++
@@ -721,6 +744,10 @@ var MiniAOntologyFacts = (function() {
               value = each[named[i].indexOf(name)]
             }
             if (kind) describe(item, kind, value)
+            if (pointers[n]) cellLinks(row.cells[n]).forEach(function(to) {
+              if (!item.r) item.r = []
+              item.r.push([pointers[n].predicate, to].concat(pointers[n].cls || []))
+            })
           })
           if (member && !scope) members.push({ item: item, table: tables, heading: clean(heading().text).slice(0, 64) })
           if (named[i].length > 1 && !member) item.al = named[i].filter(other => other !== name)
