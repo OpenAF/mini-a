@@ -769,7 +769,8 @@ var MiniAOntologyModel = (function() {
           support: p.typed, coverage: domain.count / p.typed, refs: [] })
         if (range && !fixed("rangeClass")) axioms.push({ kind: "rangeClass", property: p.name, value: range.key, status: "derived",
           support: p.typedObjects, coverage: range.count / p.typedObjects, refs: [] })
-        if (p.pairs.size >= minimumSupport && !fixed("maxCardinality") && Array.from(p.pairs.values()).every(n => n === 1)) {
+        // Every member has one owner by construction, so that rule says nothing about the wiki.
+        if (p.name !== "partOf" && p.pairs.size >= minimumSupport && !fixed("maxCardinality") && Array.from(p.pairs.values()).every(n => n === 1)) {
           axioms.push({ kind: "maxCardinality", property: p.name, value: "1", status: "derived", support: p.pairs.size, coverage: 1, refs: [] })
         }
       })
@@ -854,8 +855,68 @@ var MiniAOntologyModel = (function() {
           }
         })
       })
+      structure()
       axioms.forEach(function(a) {
         if (a.violations) issues.push({ kind: "constraint_violated", detail: a.property + " " + a.kind + " " + a.value, refs: a.refs })
+      })
+    }
+
+    // Name a few examples and count the rest.
+    function sample(items) {
+      var names = items.map(i => i.name).sort()
+      return names.slice(0, 5).join(", ") + (names.length > 5 ? " and " + (names.length - 5) + " more" : "")
+    }
+
+    // Report shapes that usually mean a wrong class or a gap. Nothing here changes the model.
+    function structure() {
+      axioms.forEach(function(a) {
+        if (a.kind !== "expectedProperty" || a.coverage === 1) return
+        var missing = individuals.filter(i => i.classes.has(a.label) && !i.props.has(a.property))
+        issues.push({ kind: "missing_property", items: missing.slice(0, maxRefs).map(i => i.id), detail: missing.length + " of " + a.support + " " +
+          a.label + " entries have no " + a.property + ": " + sample(missing), refs: missing.slice(0, 4).map(i => i.refs[0]).filter(Boolean) })
+      })
+      // Two names for one class affect many entries, so report each pair of classes once.
+      var overlaps = new Map()
+      individuals.forEach(function(item) {
+        var group = !item.owner && classes.get(facts.classKey(item.name))
+        if (group && !group.document) issues.push({ kind: "class_and_instance", items: [group.id, item.id],
+          detail: item.name + " is an entry of " + Array.from(item.classes.keys()).join(", ") + " and also a class", refs: item.refs.slice(0, 2).concat(group.refs.slice(0, 2)) })
+        var keys = Array.from(item.classes.keys()).sort()
+        keys.forEach((a, n) => keys.slice(n + 1).forEach(function(b) {
+          if (alike(a, b)) return
+          var id = JSON.stringify([a, b])
+          if (!overlaps.has(id)) overlaps.set(id, [])
+          overlaps.get(id).push(item)
+        }))
+      })
+      overlaps.forEach(function(items, id) {
+        var pair = JSON.parse(id)
+        issues.push({ kind: "unrelated_classes", items: pair.map(key => classes.get(key).id).concat(items.slice(0, maxRefs).map(i => i.id)),
+          detail: pair.join(" and ") + " share " + items.length + (items.length === 1 ? " entry: " : " entries: ") + sample(items), refs: items.slice(0, 4).map(i => i.refs[0]).filter(Boolean) })
+      })
+
+      // Spellings one letter apart share a shortened form, which avoids comparing every pair.
+      var forms = new Map()
+      var pairs = new Set()
+      var parented = new Set()
+      parents.forEach(links => links.forEach((link, key) => parented.add(key)))
+      classes.forEach(function(item) {
+        if (item.document) return
+        if (!item.members.size && !parented.has(item.key) && !item.definitions.length) {
+          issues.push({ kind: "empty_class", items: [item.id], detail: item.key + " has no entries, subclasses or definition", refs: item.refs.slice(0, 2) })
+        }
+        var plain = item.key.replace(/ /g, "")
+        if (plain.length < 6 || /\d/.test(plain)) return
+        var shorter = plain.length < 8 ? [] : Array.from(plain, (c, n) => plain.slice(0, n) + plain.slice(n + 1))
+        new Set([plain].concat(shorter)).forEach(function(form) {
+          ;(forms.get(form) || []).forEach(function(other) {
+            var id = other.key + "/" + item.key
+            if (pairs.has(id) || related(other.key, item.key) || related(item.key, other.key)) return
+            pairs.add(id)
+            issues.push({ kind: "similar_classes", items: [other.id, item.id], detail: other.key + " and " + item.key, refs: other.refs.slice(0, 1).concat(item.refs.slice(0, 1)) })
+          })
+          forms.set(form, (forms.get(form) || []).concat(item))
+        })
       })
     }
 

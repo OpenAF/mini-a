@@ -248,6 +248,26 @@ function checkIdentifiers() {
   expect(MiniAOntologyModel.turtle(before).includes("<" + before.id + "> a owl:Ontology"), before.id)
 }
 
+// Structural checks name a probable mistake once, whatever the number of entries behind it.
+function checkStructure() {
+  var rows = Array.from({ length: 11 }, (v, i) => "| Unit" + i + "x | " + (i ? "kW" : "") + " |").join("\n")
+  var pages = { "a.md": "# A\n\n| Machine | Power |\n|---|---|\n" + rows + "\n| Tool | kW |\n",
+    "b.md": "# B\n\n| Tool | Purpose |\n|---|---|\n| Hammer | Drives nails. |\n\n## Parameters\n\n| Name | Type |\n|---|---|\n| `alphaMode` | string |\n| `betaMode` | string |\n",
+    "c.md": "# C\n\n## Options\n\n| Name | Type |\n|---|---|\n| `alphaMode` | string |\n| `betaMode` | string |\n",
+    "d.md": "# D\n\n| Data base | Purpose |\n|---|---|\n| Archive | Old rows. |\n",
+    "e.md": "# E\n\n| Database | Purpose |\n|---|---|\n| Live | New rows. |\n" }
+  var found = MiniAOntologyModel.build({ evidence: [], wiki: "structure",
+    claims: [{ id: "x", subject: "Gadget", predicate: "declaredAs", object: "class", state: "manual", source: "manual:wiki" }],
+    pages: Object.keys(pages).map(path => ({ path: path, source: "page:" + path, facts: facts.extract(pages[path], { path: path, metadata: {} }, {}) })) })
+  var details = kind => found.issues.filter(i => i.kind === kind).map(i => i.detail)
+  same(details("missing_property"), ["1 of 12 machine entries have no power: Unit0x"])
+  same(details("class_and_instance"), ["Tool is an entry of machine and also a class"])
+  same(details("unrelated_classes"), ["option and parameter share 2 entries: alphaMode, betaMode"])
+  same(details("similar_classes"), ["data base and database"])
+  same(details("empty_class"), ["gadget has no entries, subclasses or definition"])
+  expect(!found.axioms.some(a => a.kind === "maxCardinality" && a.property === "partOf"), found.axioms)
+}
+
 // A wiki-wide statement reaches the described entries only when their pages are known.
 function checkEndpointPages() {
   root = base + "/endpoints"
@@ -438,6 +458,7 @@ try {
   checkEntityDecisions()
   checkIdentifiers()
   checkEndpointPages()
+  checkStructure()
   print("Consolidated ontology: " + checks + " checks passed")
 } finally {
   io.rm(base)
