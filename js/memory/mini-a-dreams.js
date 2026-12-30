@@ -1279,7 +1279,7 @@ MiniADreams.prototype._cacheOntologyProposals = function(reader, cfg, limits) {
 
   // Keep page text and model-generated content out of Dream reports.
   return { ok: report.ok, error: report.error, modelCalls: report.modelCalls, cacheHits: report.cacheHits,
-    remaining: report.remaining, stopReason: report.stopReason, familyHits: report.familyHits, proposals: (report.proposals || []).length,
+    remaining: report.remaining, failed: report.failed, stopReason: report.stopReason, familyHits: report.familyHits, proposals: (report.proposals || []).length,
     inputTokens: report.inputTokens, outputTokens: report.outputTokens, costMicros: report.costMicros }
 }
 
@@ -1336,8 +1336,9 @@ MiniADreams.prototype._dreamOntology = function(opts) {
       }
     }
 
-    // Proposals need a complete refresh, and a failed model call never undoes it.
-    if (propose && !result.partial) {
+    // Proposals read the indexed passages, so only stale or unprocessed pages postpone them.
+    // An extraction limit stays visible in the report but would block them on every run.
+    if (propose && !result.ontology.pending && !(result.ontology.coverage && result.ontology.coverage.stalePages)) {
       result.advisor = this._cacheOntologyProposals(reader, cfg, opts)
       if (!result.advisor.ok || result.advisor.remaining) {
         result.partial = true

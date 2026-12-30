@@ -420,6 +420,8 @@ index: run `reindex` first after edits made outside Mini-A.
 
 Model proposals need `wikiontologyadvisor=true` plus `proposals: true` in the parameters, or
 `wikiontologyadvisordream=true`. They are cached for review within the advisor budgets.
+A wiki of any size can be processed over several runs. A batch with an unusable reply is
+retried after the others and skipped after three such replies, until its page or the model changes.
 The refresh fails with `claim_limit` or `state_limit` when a wiki exceeds the ontology storage
 limits. Repeating it does not help. Progress saved by earlier passes is kept.
 
@@ -467,8 +469,18 @@ Typed proofs pause while an authorized page revision is unverifiable or awaiting
 reconciliation. Another refresh can finish `pending` structural pages and repair
 unavailable page files. `declarationTruncated` counts pages that exceeded the
 literal declaration limit. `truncated`, `invalid` and `unreadable` describe
-structural extraction. Dream stops when no refresh work remains, even if a page
-still exceeds an extraction limit.
+structural extraction. `trimmed` counts pages with more mentions or links than the
+model keeps. Their statements are complete, so it does not set `partial`. Dream
+stops when no refresh work remains, even if a page still exceeds an extraction
+limit. Such a page no longer postpones model proposals.
+
+Identifiers depend on the wiki, name, owner, project and class of an entry. Adding an
+unrelated page does not change them, and exports of different wikis do not overlap.
+
+A manual relationship for the whole wiki names no page, so an equal name is never
+joined automatically. Set `subjectPage` and `objectPage` when adding it to choose the
+described entries. Accepted model proposals keep the pages they cite. An
+`unresolved_endpoint` issue marks a relationship that could mean several entries.
 
 Large projections use per-page files beside the ontology manifests in
 `.mini-a-wiki-state`. Reconciliation migrates existing caches as they grow.

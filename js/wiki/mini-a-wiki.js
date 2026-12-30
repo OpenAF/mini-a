@@ -4936,12 +4936,12 @@ MiniAWikiManager.prototype.refreshOntology = function(options) {
 }
 
 // A failed optional pass never changes the result of the authoritative source commit.
-// Dream finishes the whole refresh. Ingestion keeps a single bounded pass.
+// Ingestion holds the writer, so it stops after a minute and reports the pages still pending.
 MiniAWikiManager.prototype.enrichOntology = function(trigger, result, options) {
   var settings = this.wikiIntegration()
   if (settings.wikiontology && settings["wikiontology" + trigger]) {
     try {
-      result.ontology = trigger === "dream" ? this.refreshOntology(options) : this.ontology("reconcile")
+      result.ontology = this.refreshOntology(trigger === "dream" ? options : { maxSeconds: 60 })
     } catch (e) {
       result.ontology = { ok: false, error: "ontology_unavailable" }
     }

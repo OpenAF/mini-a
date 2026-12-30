@@ -911,6 +911,7 @@ function ontologyView(content, pane) {
         el("p", draft.cacheHits + (draft.cacheHits === 1 ? " cached batch reused · " : " cached batches reused · ") + draft.remaining + " pending", review)
         if (draft.remaining) el("p", "Choose Incremental update to continue." + (draft.stopReason === "maxTokens" ?
           " Increase the token budget if no request fits." : ""), review)
+        if (draft.failed) el("p", studioCount(draft.failed, "batch", "batches") + " skipped after three unusable replies. Changing the page or the model retries them.", review)
       }
       if (draft.merged || draft.omitted) el("p", draft.merged + " duplicates merged · " + draft.omitted + " above the proposal limit", review)
       if (draft.rejected.length) {
@@ -1338,6 +1339,8 @@ function ontologyView(content, pane) {
       var subject
       var predicate
       var object
+      var subjectPage
+      var objectPage
       if (declaration) {
         subject = field(fields, "Name", null, claim?.subject || "")
         params.predicate = "declaredAs"
@@ -1370,6 +1373,16 @@ function ontologyView(content, pane) {
         predicate.disabled = !!alias || !!preset
         object = field(fields, alias ? "Canonical name" : preset === "type" ? "Class" : preset ? "Parent class" : "Object",
           null, alias || preset ? claim?.subject || "" : adding ? "" : claim.object)
+
+        // A wiki-wide name can match several entries. A page says which one is meant.
+        if (adding && !params.anchor && preset !== "subClassOf") {
+          var pages = disclosure(editor, "Link to existing entries")
+          el("p", "Enter the page that describes each entry. Leave blank to create an independent entry.", pages).className = "muted"
+          var pageFields = row(pages)
+          subjectPage = field(pageFields, "Subject page")
+          if (preset !== "type") objectPage = field(pageFields, "Object page")
+          ;[subjectPage, objectPage].filter(Boolean).forEach(input => input.placeholder = "folder/page.md")
+        }
       }
       el("p", "Use identifiers of up to 64 letters, digits, hyphens or underscores. Manual statements are excluded from cited proofs.", editor).className = "muted"
     } else if (identity) {
@@ -1403,6 +1416,10 @@ function ontologyView(content, pane) {
         params.subject = subject.value.trim()
         if (predicate) params.predicate = predicate.value
         if (object) params.object = object.value.trim()
+        ;[["subjectPage", subjectPage], ["objectPage", objectPage]].forEach(function(entry) {
+          delete params[entry[0]]
+          if (entry[1]?.value.trim()) params[entry[0]] = entry[1].value.trim()
+        })
       }
       changing = true
       save.disabled = cancel.disabled = reload.disabled = true
@@ -1426,6 +1443,7 @@ function ontologyView(content, pane) {
           unknown_predicate: "Choose an active predicate.",
           invalid_attribution: "Enter an author and reason.",
           invalid_relationship: "Check both identifiers. Start with a letter or digit and use distinct names.",
+          invalid_endpoint_page: "Use the path of an indexed page you can read, including .md.",
           duplicate_relationship: "This relationship already exists in this source.",
           revision_conflict: "The ontology changed. Refresh and review the current relationship before saving."
         }
@@ -2375,6 +2393,7 @@ function ontologyModelPanel(root, active) {
       ["invalid", "pages have invalid structured data"], ["unreadable", "pages could not be read"], ["unavailable", "page fact files need repair"],
       ["unsupportedDeclarations", "pages skipped by declaration extraction"]]
     var gaps = counts.filter(entry => coverage[entry[0]] > 0).map(entry => coverage[entry[0]] + " " + entry[1])
+    if (coverage.trimmed) el("p", studioCount(coverage.trimmed, "page") + " with more mentions or links than shown. Statements are complete.", qualityReport).className = "muted"
     if (summary.partial) el("p", gaps.length ? "Coverage is incomplete. " + gaps.join(" · ") : "Coverage is incomplete. Check linked sources.", qualityReport)
     var scope = summary.ontologySources
     if (scope) {

@@ -1,5 +1,14 @@
 # Unreleased
 
+- Wiki ontology identifiers changed once. Class, instance, document and ontology IRIs in
+  `ontology.model` and `ontology.export` now include the wiki, and no longer depend on page
+  order. Import exported Turtle again instead of mixing it with an earlier export. Saved
+  edits, merges and claims are unaffected.
+- The ontology advisor processes wikis of any size over several incremental runs, accepts
+  hyphenated names for multi-word terms, and continues after an unusable reply. Its cached
+  proposals are generated again once, because the prompt changed.
+- Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
+
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,
   conflict-safe Markdown editing, existing constellation exports, durable isolated
   workers, streamed directory/ZIP staging, local hydration and absorption adapters,

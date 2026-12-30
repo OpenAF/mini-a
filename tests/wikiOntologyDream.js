@@ -97,6 +97,17 @@ try {
     limited.close()
   }
 
+  // Ingestion finishes every page as well, instead of stopping after the first hundred.
+  var ingested = new MiniAWikiManager({ root: wiki("ingested", 130), access: "rw", backend: "fs", skipBootstrap: true,
+    wikiontology: true, wikiontologyingest: true })
+  try {
+    var imported = {}
+    ingested.enrichOntology("ingest", imported)
+    expect(imported.ontology.ok && !imported.ontology.pending && imported.ontology.passes === 2, imported)
+  } finally {
+    ingested.close()
+  }
+
   // The optional refresh after another Dream mode completes as well.
   var hooked = new MiniADreams({ usewiki: true, wikiroot: wiki("hook", 130), wikiaccess: "rw", dreamwikimode: "reindex",
     wikiontology: true, wikiontologydream: true }, function() {}).dreamWiki()
@@ -111,6 +122,7 @@ try {
     requests++
     var payload = JSON.parse(body.messages[1].content)
     var at = payload.passages.findIndex(p => /Vessel\d/.test(p.text))
+    if (at < 0) return { input: 100, output: 40, content: JSON.stringify({ proposals: [] }) }
     var quote = /Vessel\d+ carries cargo\./.exec(payload.passages[at].text)[0]
     var proposals = payload.candidates ? [] : [{ subject: quote.split(" ")[0], predicate: "declaredAs", object: "class",
       rationale: "Consider this class.", evidence: [{ id: payload.passages[at].id, quote: quote }] }]
@@ -126,6 +138,25 @@ try {
   expect(proposed.ok && !proposed.partial && proposed.advisor.ok && proposed.advisor.proposals === 2, proposed)
   expect(!JSON.stringify(proposed.advisor).includes("Vessel") &&
     !io.fileExists(small + "/.mini-a-wiki-state/ontology-edits.json"), "accepted or leaked proposals")
+
+  // An extraction limit stays visible without blocking proposals on every run.
+  var spans = []
+  for (var s = 0; s < 1005; s++) spans.push("`setting_" + s + "`")
+  var rows = ["| Parameter | Description |", "|---|---|"]
+  for (var r = 0; r < 2005; r++) rows.push("| `limit" + r + "` | Threshold. |")
+  var mentions = wiki("mentions", 1)
+  io.writeFileString(mentions + "/Page0.md", "# Page 0\n\nVessel0 carries cargo.\n\n" + spans.join("\n\n") + "\n")
+  var tables = wiki("tables", 1)
+  io.writeFileString(tables + "/Limits.md", "# Limits\n\n" + rows.join("\n") + "\n")
+  ;[mentions, tables].forEach(function(root) {
+    var ops = runner(root)
+    expect(ops.execute(ops.spec("wiki.reindex", {}), { confirm: true }).ok, "index")
+    requests = 0
+    var report = dream(runner(root, { wikiontologyadvisor: true }), { proposals: true, maxCalls: 1 })
+    expect(report.ok && report.advisor && requests === 1, report)
+    if (root === mentions) expect(!report.ontology.partial && report.ontology.coverage.trimmed === 1, report)
+    else expect(report.partial && report.ontology.coverage.truncated === 1, report)
+  })
 
   // Studio checks the ontology switch, the advisor switch and consent before queuing.
   loadLib(__miniAPath("js/studio/wiki-studio-bootstrap.js"))

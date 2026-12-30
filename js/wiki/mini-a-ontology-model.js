@@ -50,7 +50,20 @@ var MiniAOntologyModel = (function() {
     var pageSources = new Map(input.pages.map(page => [page.path, page.source]))
     var bindings = new Map()
     var merged = new Set()
+    // Equal names in two wikis can mean different things, so every identifier includes its wiki.
+    var wiki = input.wiki || ""
+    var identifiers = new Set()
     var parents = new Map()
+
+    // Hash what defines an entry and never its position, so an unrelated page cannot move an identifier.
+    // Only entries that agree on everything else need the extra values.
+    function identify(kind, name, basis, extra) {
+      var prefix = "urn:mini-a:wiki:" + kind + ":" + slug(name) + "-"
+      var id = prefix + sha1(JSON.stringify([wiki].concat(basis))).slice(0, 10)
+      for (var n = 0; identifiers.has(id); n++) id = prefix + sha1(JSON.stringify([wiki].concat(basis, extra || [], n))).slice(0, 10)
+      identifiers.add(id)
+      return id
+    }
 
     // Apply the browser's exact source set to both the structural and claim readers.
     ;(input.groups || []).forEach(function(group) {
@@ -81,7 +94,7 @@ var MiniAOntologyModel = (function() {
       var key = facts.classKey(label)
       var item = classes.get(key)
       if (!item) {
-        item = { id: "urn:mini-a:wiki:class:" + slug(key) + "-" + sha1(key).slice(0, 8), key: key, labels: new Map(), status: status,
+        item = { id: identify("class", key, [key]), key: key, labels: new Map(), status: status,
           members: new Set(), definitions: [], sources: new Set(), origins: new Set(), refs: [], count: 0 }
         classes.set(key, item)
       }
@@ -141,8 +154,9 @@ var MiniAOntologyModel = (function() {
         item = { key: key, name: name, owner: options.owner, ownerLabel: options.ownerLabel, project: options.project,
           member: candidate.member, binding: binding, classes: new Map(), labels: new Set(), definitions: [],
           props: new Map(), values: __, status: options.status, sources: new Set(), origins: new Set(), refs: [], count: 0 }
-        item.id = "urn:mini-a:wiki:instance:" + slug(name) + "-" + sha1(JSON.stringify([key, options.owner || "",
-          item.member ? options.project : "", binding || bucket.length])).slice(0, 10)
+        // Members of any kind can join, so the first page to name one must not decide its identity.
+        item.id = identify("instance", name, [key, options.owner || "", options.project || "", binding || (item.member ? "member" : cls)],
+          [options.datatype || "", options.fallback || ""])
         bucket.push(item)
         individuals.push(item)
       }
@@ -273,7 +287,7 @@ var MiniAOntologyModel = (function() {
       // Prefer the original filename when the converter derived the title from it.
       if (doc.s && facts.classKey(doc.s.replace(/\.[a-z0-9]+$/i, "")) === facts.classKey(doc.t)) doc = Object.assign({}, doc, { t: doc.s })
       if (doc.s) sources.set(doc.s, page.path)
-      var item = { id: "urn:mini-a:wiki:document:" + slug(doc.t) + "-" + sha1(page.path).slice(0, 10), key: "@" + page.path, name: doc.t,
+      var item = { id: identify("document", doc.t, [page.path]), key: "@" + page.path, name: doc.t,
         path: page.path, kind: doc.k, source: doc.s, tags: doc.g || [], definition: doc.d,
         sources: new Set([page.path]), origins: new Set(["wiki"]), refs: [ref] }
       documents.set(page.path, item)
@@ -405,13 +419,27 @@ var MiniAOntologyModel = (function() {
       return c.runId && !c.wikiPage ? c.domain + "/" + c.source : c.source
     }
 
+    // A reviewed statement refers to the entry its cited page declares, or the only one that page can mean.
+    function cited(bound) {
+      var doc = documents.get(bound.page)
+      if (!doc) return
+      var bucket = buckets.get(facts.nameKey(bound.label)) || []
+      var local = bucket.filter(i => !i.owner && i.sources.has(bound.page))
+      if (local.length) return local.length === 1 ? local[0] : __
+      var found = resolve(bound.label, doc)
+      if (found && found.classes && !found.owner) return found
+    }
+
     // Reuse the same source-local endpoint even when several names share a normalized key.
     var resolved = new Map()
     function endpoint(c, label, side, status, ref) {
       var key = facts.nameKey(label)
       var bucket = buckets.get(key) || []
       var scope = endpointScope(c, side)
-      var local = JSON.stringify([scope, label])
+      var bound = c.bind && c.bind[side ? "object" : "subject"]
+      var local = JSON.stringify(bound ? [scope, label, bound.page] : [scope, label])
+      var chosen = bound && !resolved.has(local) && cited(bound)
+      if (chosen) resolved.set(local, chosen)
       var binding = bindingFor(scope, label)
       var existing = resolved.get(local)
       var known = declared.get(local)
@@ -434,8 +462,15 @@ var MiniAOntologyModel = (function() {
       }
       var item = { key: key, name: label, binding: binding, project: scope, member: false, classes: new Map(), labels: new Set(),
         definitions: [], props: new Map(), status: status, sources: new Set(), origins: new Set(), refs: [], count: 0 }
-      item.id = "urn:mini-a:wiki:instance:" + slug(label) + "-" + sha1(JSON.stringify([key, binding || scope, label])).slice(0, 10)
+      item.id = identify("instance", label, ["endpoint", key, binding || scope, label])
       cite(item, ref)
+      // A wiki-wide decision names no page. Leave the choice between equal names to a reviewer.
+      var rivals = bucket.filter(i => !i.owner)
+      if (c.state === "manual" && c.source === "manual:wiki" && rivals.length) {
+        issues.push({ kind: "unresolved_endpoint", items: [item.id].concat(rivals.map(i => i.id)), detail: label + " in \"" + c.subject + " " +
+          c.predicate + " " + c.object + "\" could mean " + (rivals.length === 1 ? "an entry" : rivals.length + " entries") +
+          " with the same name. Reject it and add it again with a page.", refs: [ref] })
+      }
       if (side && c.targetSource) item.sources.add(scope)
       if (!buckets.has(key)) buckets.set(key, bucket)
       bucket.push(item)
@@ -791,7 +826,7 @@ var MiniAOntologyModel = (function() {
 
     // Flatten maps in a stable order for paging, hashing and export.
     function finish() {
-      var out = { classes: [], instances: [], documents: [], relations: [], axioms: axioms, properties: [], taxonomy: [], issues: issues }
+      var out = { id: "urn:mini-a:wiki:ontology" + (wiki ? ":" + sha1(wiki).slice(0, 12) : ""), classes: [], instances: [], documents: [], relations: [], axioms: axioms, properties: [], taxonomy: [], issues: issues }
 
       function common(item) {
         return { status: item.status, sources: Array.from(item.sources).sort(), origins: Array.from(item.origins).sort(), refs: item.refs }
@@ -801,7 +836,7 @@ var MiniAOntologyModel = (function() {
           alternatives: Array.from(item.labels.keys()).filter(l => l !== labelOf(item)).sort(), members: item.members.size,
           parents: Array.from(parents.get(key) || []).map(([p]) => classes.get(p).id) }, common(item)))
         ;(parents.get(key) || new Map()).forEach(function(link, parent) {
-          out.taxonomy.push({ id: sha1(key + ">" + parent), subject: identity(item), predicate: "subClassOf", object: identity(classes.get(parent)),
+          out.taxonomy.push({ id: sha1(wiki + "/" + key + ">" + parent), subject: identity(item), predicate: "subClassOf", object: identity(classes.get(parent)),
             status: link.status, basis: link.basis, refs: link.refs })
         })
       })
@@ -925,7 +960,7 @@ var MiniAOntologyModel = (function() {
     function block(subject, rows) {
       out.push(subject + " " + rows.map(r => r[0] + " " + r[1]).join(" ;\n  ") + " .")
     }
-    out.push("<urn:mini-a:wiki:ontology> a owl:Ontology .")
+    out.push(iri(model.id) + " a owl:Ontology .")
     var docs = new Map()
     model.documents.forEach(d => docs.set(d.path, d.id))
 

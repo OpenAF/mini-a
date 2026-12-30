@@ -8,8 +8,9 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 4
-  var limits = { chars: 1048576, json: 524288, items: 400, mentions: 150, links: 100, values: 40 }
+  var version = 5
+  // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
+  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
   // Headings and columns that name a part of a document rather than a class of things.
   var notClasses = new Set(("note example step benefit advantage prerequisite basic detail question practice tip change " +
@@ -650,7 +651,7 @@ var MiniAOntologyFacts = (function() {
         var name = identifier(m[1])
         if (!validName(name) || seen.has(nameKey(name))) continue
         if (out.mentions.length >= limits.mentions) {
-          out.truncated = true
+          out.trimmed = true
           break
         }
         seen.add(nameKey(name))
@@ -661,7 +662,7 @@ var MiniAOntologyFacts = (function() {
         var path = target(page.path, m[1])
         if (!path || path === page.path || linked.has(path)) continue
         if (out.links.length >= limits.links) {
-          out.truncated = true
+          out.trimmed = true
           break
         }
         linked.add(path)

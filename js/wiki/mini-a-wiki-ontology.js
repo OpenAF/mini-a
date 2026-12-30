@@ -80,7 +80,7 @@ var MiniAWikiOntology = (function() {
         check(af.fromString2Bytes(raw).length <= maxPageBytes, "ontology_page_limit")
         var ref = { pageId: entry.pageId, revision: entry.revision, shard: sha256(raw) }
         if (entry.facts) {
-          ref.facts = { truncated: entry.facts.truncated, invalid: entry.facts.invalid, unreadable: entry.facts.unreadable }
+          ref.facts = { truncated: entry.facts.truncated, trimmed: entry.facts.trimmed, invalid: entry.facts.invalid, unreadable: entry.facts.unreadable }
           ref.count = entry.facts.items.length + entry.facts.relations.length
         } else {
           ref.proseVersion = entry.proseVersion
@@ -678,7 +678,7 @@ var MiniAWikiOntology = (function() {
 
   // Count pages, keeping fixed extraction limits separate from work another pass can finish.
   function factCoverage(pages, eligible, stalePages) {
-    var counts = { pending: 0, stalePages: stalePages, truncated: 0, invalid: 0, unreadable: 0 }
+    var counts = { pending: 0, stalePages: stalePages, truncated: 0, trimmed: 0, invalid: 0, unreadable: 0 }
     eligible.forEach(function(page) {
       var entry = pages[page.path]
       if (!currentFacts(entry, page)) {
@@ -686,6 +686,7 @@ var MiniAWikiOntology = (function() {
         return
       }
       if (entry.facts.truncated) counts.truncated++
+      if (entry.facts.trimmed) counts.trimmed++
       if (entry.facts.invalid) counts.invalid++
       if (entry.facts.unreadable) counts.unreadable++
     })
@@ -693,8 +694,9 @@ var MiniAWikiOntology = (function() {
   }
 
   // A complete refresh can still leave some sources only partly represented.
+  // Omitted mentions and page links are reported, but no statement is missing.
   function limited(coverage) {
-    return Object.values(coverage).some(count => count > 0)
+    return Object.keys(coverage).some(name => name !== "trimmed" && coverage[name] > 0)
   }
 
   // Update the structural facts of changed pages. A page that cannot be read keeps the others usable.
@@ -754,7 +756,8 @@ var MiniAWikiOntology = (function() {
         }
       })
       cached = { key: key, missing: missing.length, snapshot: missing.length ? sha256(JSON.stringify([key, missing])) : key,
-        model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized }) }
+        model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized,
+          wiki: ctx.pin.manifest.catalogue.wikiId }) }
       modelCache = cached
     }
     var coverage = factCoverage(state.pages, eligible, data.stalePages)
@@ -1987,6 +1990,7 @@ var MiniAWikiOntology = (function() {
           delete c.confidence
         }
         if (last.value) Object.assign(c, last.value)
+        if (first.decision === "add" && last.bind) c.bind = last.bind
       }
       if (last.decision === "reject" || last.value) {
         c.state = last.decision === "reject" ? "suppressed" : "manual"
@@ -2028,6 +2032,19 @@ var MiniAWikiOntology = (function() {
     return saveEdit(ctx, data, p, log, index)
   }
 
+  // Remember which page a wiki-wide statement talks about. A name alone never selects an entry.
+  function endpointPages(ctx, p, allowed) {
+    var bind = {}
+    ;["subject", "object"].forEach(function(side) {
+      var page = p[side + "Page"]
+      if (isUnDef(page)) return
+      check(allowed && isString(page) && ctx.eligiblePages.has(page), "invalid_endpoint_page")
+      var label = p.labels && p.labels[side] || p[side]
+      bind[side] = { page: page, label: label }
+    })
+    if (Object.keys(bind).length) return bind
+  }
+
   // Check optimistic concurrency and append exactly one attributed decision under the writer lock.
   function saveEdit(ctx, data, p, log, index, proposal, staged) {
     check(p.snapshot === data.snapshot, "revision_conflict")
@@ -2060,15 +2077,28 @@ var MiniAWikiOntology = (function() {
       check([p.subject, p.object, p.predicate].every(MiniADiscoveryPolicy.identifier), "invalid_relationship")
       check(adding || (target.predicate === "declaredAs") === (p.predicate === "declaredAs"), "invalid_declaration")
       event.value = { subject: p.subject, predicate: p.predicate, object: p.object }
+      var bind = endpointPages(ctx, p, adding && !p.anchor)
+      if (!bind && latest && latest.bind && latest.value) {
+        ;["subject", "object"].forEach(function(side) {
+          if (!latest.bind[side] || latest.value[side] !== p[side]) return
+          if (!bind) bind = {}
+          bind[side] = latest.bind[side]
+        })
+      }
+      if (bind) event.bind = bind
     } else {
+      check(isUnDef(p.subjectPage) && isUnDef(p.objectPage), "invalid_params")
       check(isUnDef(p.subject) && isUnDef(p.predicate) && isUnDef(p.object), "invalid_params")
       if (p.decision === "reject") {
         check(target.state !== "suppressed", "already_rejected")
         if (latest && latest.value) event.value = latest.value
+        if (latest && latest.bind) event.bind = latest.bind
       } else {
         check(target.state === "suppressed" || target.original || target.corrected, "nothing_to_restore")
         if (target.state === "suppressed" && latest.value) event.value = latest.value
         else if (target.added) event.value = previous[0].value
+        var origin = target.state === "suppressed" ? latest : previous[0]
+        if (event.value && origin && origin.bind) event.bind = origin.bind
       }
     }
     // A custom predicate cannot be retired while active manual statements still use it.
@@ -2716,7 +2746,7 @@ var MiniAWikiOntology = (function() {
     var built = consolidated(scoped, data, pages, facts)
     // Pages deliberately skipped by declaration extraction can still have
     // visible facts. Other coverage gaps may hide a competing identity.
-    if (Object.keys(built.coverage).some(key => key !== "unsupportedDeclarations" && built.coverage[key] > 0) ||
+    if (Object.keys(built.coverage).some(key => !["unsupportedDeclarations", "trimmed"].includes(key) && built.coverage[key] > 0) ||
         now() >= deadline) return result
     var name = MiniAOntologyFacts.nameKey(lookup.name)
     var property = lookup.property || "definition"
@@ -3029,7 +3059,7 @@ var MiniAWikiOntology = (function() {
     var pages = Object.create(null)
     var partial = eligible.length > selected.length
 
-    // Whole-wiki runs cover every eligible passage. Fail before inference if the call ceiling is insufficient.
+    // Whole-wiki runs cover every eligible passage. A run that cannot resume fails inference if the call ceiling is insufficient.
     var rounds = whole ? selected.reduce((n, page) => Math.max(n, page.passageIds.length), 0) : 2
     for (var round = 0; round < rounds; round++) {
       selected.forEach(function(page) {
@@ -3061,7 +3091,8 @@ var MiniAWikiOntology = (function() {
             }
             passages.push({ id: refs.length, text: part.content })
             refs.push({ passage: part.passage, line: part.lineStart })
-            check(passages.length <= 24 || Math.ceil(passages.length / 24) + 1 <= calls, "advisor_call_limit")
+            // An incremental run saves each batch and continues later, so only a single run needs to fit.
+            check(ctx.resumable || passages.length <= 24 || Math.ceil(passages.length / 24) + 1 <= calls, "advisor_call_limit")
           })
           if (!whole && end < record.charEnd) {
             partial = true
@@ -3090,7 +3121,7 @@ var MiniAWikiOntology = (function() {
       "Return only JSON {proposals:[{subject,predicate,object,rationale,evidence:[{id,quote}]}]}.",
       "Use at most limit proposals. Skip existing triples. Empty proposals is valid. Prefer specific useful classes, aliases and relationships.",
       "Use declaredAs with object class, entity or predicate for vocabulary. Use a listed predicate or declare a new predicate before using it.",
-      "Use identifiers of 1-64 letters, digits, underscores or hyphens starting with a letter or digit.",
+      "Use identifiers of 1-64 letters, digits, underscores or hyphens starting with a letter or digit. Join the words of a longer name with hyphens.",
       "Give a rationale of 1-300 characters and 1-3 unique literal quotes of up to 400 characters with numeric passage ids.",
       "Quotes must name both endpoints (only subject for declaredAs). Copy whitespace exactly. Abstain when uncertain."
     ].join("\n")
@@ -3098,6 +3129,28 @@ var MiniAWikiOntology = (function() {
     return { data: data, instruction: instruction, prompt: prompt, limit: limit, refs: refs, passages: passages,
       partial: partial, whole: whole, pages: selected.length, payload: payload,
       snapshot: sha256(JSON.stringify([data.snapshot, refs, prompt])) }
+  }
+
+  // An identifier cannot contain spaces. Accept the same words separated by spaces, hyphens or underscores.
+  // Names may be split across passages. A substring of a different identifier is insufficient.
+  function mention(name, quote) {
+    var words = name.split(/[-_]+/).filter(Boolean).join("[-_\\s]+")
+    var match = new RegExp("(^|[^a-z0-9_-])(" + words + ")([^a-z0-9_-]|$)", "i").exec(quote)
+    if (match) return match[2].replace(/\s+/g, " ")
+  }
+
+  // Keep the page and wording behind each entity, so an accepted statement finds the entry it describes.
+  function citedEndpoints(item) {
+    var out = {}
+    ;["subject", "object"].forEach(function(side) {
+      if (!item.edge || item.edge[side].kind !== "entity") return
+      item.evidence.some(function(e) {
+        var label = mention(item.value[side], e.quote)
+        if (label) out[side] = { page: e.passage.page, label: label }
+        return !!label
+      })
+    })
+    return out
   }
 
   // Bind each quote to a unique occurrence inside the exact sample sent to the model.
@@ -3118,10 +3171,8 @@ var MiniAWikiOntology = (function() {
       return { quote: e.quote, passage: Object.assign({}, ref.passage, { charStart: start, charEnd: start + e.quote.length,
         startLine: line, endLine: endLine, textHash: sha1(e.quote) }) }
     })
-    // Names may be split across passages. A substring of a different identifier is insufficient.
     function mentioned(name) {
-      var pattern = new RegExp("(^|[^a-z0-9_-])" + name + "([^a-z0-9_-]|$)", "i")
-      return citations.some(c => pattern.test(c.quote))
+      return citations.some(c => mention(name, c.quote))
     }
     check(mentioned(value.subject) && (value.predicate === "declaredAs" || mentioned(value.object)), "missing_endpoint")
     return citations
@@ -3277,6 +3328,7 @@ var MiniAWikiOntology = (function() {
     var selected = draft.items.filter(i => ids.includes(i.id))
     check(selected.length === ids.length, "suggestion_unavailable")
     var item = selected[0]
+    ctx.resumable = draft.resumable === true
     var input = advisorInput(ctx, eligible, draft.params)
     var log = editLog(ctx)
     check(advisorStamp(input, log, draft.id) === draft.snapshot && draft === session.draft, "advisor_stale")
@@ -3301,6 +3353,15 @@ var MiniAWikiOntology = (function() {
         var value = edited ? { subject: p.subject, predicate: p.predicate, object: p.object } : entry.value
         validateAdvice(input.data, value)
         var edit = Object.assign({ decision: "add", snapshot: input.data.snapshot, author: p.author, note: p.note }, value)
+        var labels = {}
+        ;["subject", "object"].forEach(function(side) {
+          var source = entry.bind && entry.bind[side]
+          // An edited name was not in the cited text.
+          if (!source || value[side] !== entry.value[side]) return
+          edit[side + "Page"] = source.page
+          labels[side] = source.label
+        })
+        edit.labels = labels
         var proposal = { id: entry.id, action: "add", reason: edited ? "edited_advisor_proposal" : "ontology_advisor",
           basis: entry.basis }
         var added = saveEdit(ctx, input.data, edit, log, Object.create(null), proposal, true)
@@ -3343,7 +3404,8 @@ var MiniAWikiOntology = (function() {
       if (!file.exists()) return { version: 1, wiki: wiki, entries: {} }
       check(file.isFile() && file.length() <= ceiling, "advisor_cache_limit")
       var state = io.readFileJSON(path)
-      check(state.version === 1 && state.wiki === wiki && isMap(state.entries), "advisor_invalid_cache")
+      check(state.version === 1 && state.wiki === wiki && isMap(state.entries) &&
+        (isUnDef(state.failures) || isMap(state.failures)), "advisor_invalid_cache")
       return state
     }
 
@@ -3407,6 +3469,19 @@ var MiniAWikiOntology = (function() {
     // Save page-local candidates even if another batch currently supplies the same triple.
     function checkpoint(key, rows) {
       state.entries[key] = rows
+      if (state.failures) delete state.failures[key]
+      publish()
+    }
+
+    // Remember a batch that failed, so the next run starts with the others.
+    function failures(key) {
+      return state.failures && state.failures[key] || { attempts: 0, invalid: 0 }
+    }
+
+    function fail(key, invalid) {
+      var prior = failures(key)
+      if (!state.failures) state.failures = {}
+      state.failures[key] = { attempts: prior.attempts + 1, invalid: prior.invalid + (invalid ? 1 : 0) }
       publish()
     }
 
@@ -3414,12 +3489,14 @@ var MiniAWikiOntology = (function() {
     function finish() {
       if (pending) return
       var stale = Object.keys(state.entries).filter(key => !used.has(key))
-      if (!stale.length) return
+      var forgotten = Object.keys(state.failures || {}).filter(key => !used.has(key))
+      if (!stale.length && !forgotten.length) return
       stale.forEach(key => delete state.entries[key])
+      forgotten.forEach(key => delete state.failures[key])
       publish()
     }
 
-    return { identity: identity, portable: portable, restore: restore, checkpoint: checkpoint, finish: finish,
+    return { identity: identity, portable: portable, restore: restore, checkpoint: checkpoint, finish: finish, failures: failures, fail: fail,
       limits: limits, pending: pending, deadline: deadline }
   }
 
@@ -3441,8 +3518,9 @@ var MiniAWikiOntology = (function() {
     var model = Object.assign({}, resolved.descriptor, { inputTokens: 16384, outputTokens: 4096 })
 
     // Each pass has an independent access check, decision log and time budget.
+    ctx.resumable = incremental
     function sample() {
-      ctx.deadline = now() + 10000
+      ctx.deadline = now() + (incremental ? 30000 : 10000)
       delete ctx.editLog
       try {
         return operation(ctx, "advise", p)
@@ -3452,22 +3530,33 @@ var MiniAWikiOntology = (function() {
       }
     }
     var input = sample()
+    // Repeating the same request seldom repairs a reply. Give up until its page or the model changes.
+    var maxInvalid = 3
     var cache = incremental ? advisorCache(ctx, model, options, action === "pending") : __
-    var result = { ok: true, dryRun: action !== "incremental", modelCalls: 0, cacheHits: 0, remaining: 0,
+    var result = { ok: true, dryRun: action !== "incremental", modelCalls: 0, cacheHits: 0, remaining: 0, failed: 0,
       snapshot: input.snapshot, partial: input.partial,
       pages: input.pages, passages: input.passages.length, inputTokens: 0, outputTokens: 0, merged: 0,
       proposals: [], rejected: [] }
     var current = input
 
+    function request(payload, instruction) {
+      return { messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(payload) }] }
+    }
+
     // Check access, page revisions and edits between calls, including before publishing the last response.
     function infer(batch, payload, instruction) {
-      var body = { messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(payload) }] }
+      var body = request(payload, instruction)
       var deadline = now() + 60000
       var callModel = model
       if (cache) {
         var key = cache.identity(batch, body)
         var cached = cache.restore(key, batch)
         if (cached) return advisorResult(batch, cached, result)
+        if (cache.failures(key).invalid >= maxInvalid) {
+          result.failed++
+          result.partial = true
+          return
+        }
         var left = cache.limits.maxTokens - result.inputTokens - result.outputTokens
         // Reserve conservatively for prompt bytes, message framing and a bounded completion.
         var reserve = Math.min(model.inputTokens, af.fromString2Bytes(JSON.stringify(body.messages)).length + 256)
@@ -3490,6 +3579,8 @@ var MiniAWikiOntology = (function() {
         else response = MiniADiscoveryModel.complete(cfg, callModel, body, deadline, { requests: 0 })
       } catch (error) {
         var code = error.discoveryCode
+        // The provider may be down. Stop here and try other batches first next time.
+        if (cache) cache.fail(key, false)
         check(false, ["deadline", "model_usage_required", "model_usage_exceeded"].includes(code) ?
           "advisor_" + code : "advisor_model_failed")
       }
@@ -3500,7 +3591,23 @@ var MiniAWikiOntology = (function() {
       }
       check(current.snapshot === input.snapshot, "advisor_stale")
       var rows = cache ? [] : __
-      advisorResult(batch, response, result, rows)
+      try {
+        advisorResult(batch, response, result, rows)
+      } catch (error) {
+        if (!cache || isDef(imported) || error.ontologyCode !== "advisor_invalid_response") throw error
+        // The call was made and counts against every budget, even though its reply is unusable.
+        result.modelCalls++
+        result.inputTokens += response.input
+        result.outputTokens += response.output
+        result.partial = true
+        cache.fail(key, true)
+        if (cache.failures(key).invalid >= maxInvalid) result.failed++
+        else {
+          result.remaining++
+          result.stopReason = "invalid_response"
+        }
+        return
+      }
       if (cache) {
         cache.checkpoint(key, rows)
         if (familyKey && isUnDef(imported)) cfg.family.record(familyKey, rows, batch.refs[0].passage.page)
@@ -3515,6 +3622,7 @@ var MiniAWikiOntology = (function() {
       if (!groupsByPage.has(key)) groupsByPage.set(key, [])
       groupsByPage.get(key).push(index)
     })
+    var batches = []
     groupsByPage.forEach(function(indices) {
       for (var start = 0; start < indices.length; start += 24) {
         var ids = indices.slice(start, start + 24)
@@ -3524,9 +3632,16 @@ var MiniAWikiOntology = (function() {
         var existing = cache ? input.data.evidence.filter(e => e.method === "metadata" && refs.some(r =>
           r.passage.page === e.page && r.passage.charStart <= e.passage.charStart &&
           r.passage.charEnd >= e.passage.charEnd)).slice(0, 32).map(e => [e.subject, e.predicate, e.object]) : input.payload.existing
-        infer(batch, Object.assign({}, input.payload, { existing: existing, passages: passages }), input.instruction)
+        batches.push({ batch: batch, payload: Object.assign({}, input.payload, { existing: existing, passages: passages }) })
       }
     })
+    if (cache) {
+      batches.forEach(function(row) {
+        row.attempts = cache.failures(cache.identity(row.batch, request(row.payload, input.instruction))).attempts
+      })
+      batches.sort((a, b) => a.attempts - b.attempts)
+    }
+    batches.forEach(row => infer(row.batch, row.payload, input.instruction))
 
     // Interleave batches so early pages cannot monopolize consolidation or the final review limit.
     if (result.modelCalls + result.cacheHits > 1) {
@@ -3588,8 +3703,8 @@ var MiniAWikiOntology = (function() {
       var draftId = String(java.util.UUID.randomUUID())
       result.snapshot = advisorStamp(current, log, draftId)
       cfg.advisorSession().draft = { id: draftId, snapshot: result.snapshot, expires: now() + 900000,
-        params: clone(p), items: result.proposals.map(item => ({
-          id: item.id, value: clone(item.value), requires: item.requires.slice(), basis: item.evidence.map(e => e.passage.textHash)
+        params: clone(p), resumable: incremental, items: result.proposals.map(item => ({
+          id: item.id, value: clone(item.value), bind: citedEndpoints(item), requires: item.requires.slice(), basis: item.evidence.map(e => e.passage.textHash)
         })) }
     }
     result.model = model.model
@@ -3753,6 +3868,7 @@ var MiniAWikiOntology = (function() {
     }
     // Fresh and reopened V2 catalogs can enumerate pages differently. Keep snapshots and paging identical.
     eligible.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+    ctx.eligiblePages = new Set(eligible.map(page => page.path))
     if (action === "advise") return advisorInput(ctx, eligible, p)
     if (action === "curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) return reviewAdvice(ctx, eligible, p)
     data = collect(ctx, state, eligible, p, action === "answer")
@@ -3990,7 +4106,7 @@ var MiniAWikiOntology = (function() {
       var fields = { mergeCandidates: ["runId", "asOf", "snapshot"], mergePreview: selectionFields,
         mergeApply: selectionFields.concat("token"), mergeHistory: [], mergeUndo: ["id", "revision"],
         reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: ["runId"], investigate: ["revision", "id", "runId"], review: ["id", "revision", "decision"],
-        curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "author", "note"],
+        curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "subjectPage", "objectPage", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],

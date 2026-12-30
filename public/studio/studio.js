@@ -1253,6 +1253,7 @@ function ontologyReview(result, parent) {
   } else if (review) el("p", "The review counts could not be read. Open the Ontology view to check them.", parent)
   if (result.advisor && !result.advisor.ok) el("p", "Model proposals were not updated · " + human(result.advisor.error || "unavailable"), parent)
   else if (result.advisor?.remaining) el("p", result.advisor.remaining + " proposal batches remain. Repeat the task to continue.", parent)
+  if (result.advisor?.failed) el("p", studioCount(result.advisor.failed, "proposal batch", "proposal batches") + " skipped after three unusable replies.", parent)
 }
 function destroyDetachedCharts() { for (const chart of charts) if (!chart.canvas?.isConnected) { chart.destroy(); charts.delete(chart); } }
 function outcome(parent, result) {

@@ -919,8 +919,9 @@ MiniAWikiMan.prototype.reviewAdvisor = function(runner, operation) {
     inputTokens: draft.inputTokens, outputTokens: draft.outputTokens,
     costMicros: draft.costMicros, passages: draft.passages, partial: draft.partial, rejected: draft.rejected })
   if (draft.budget) {
-    this.show({ cacheHits: draft.cacheHits, remaining: draft.remaining, stopReason: draft.stopReason })
+    this.show({ cacheHits: draft.cacheHits, remaining: draft.remaining, failed: draft.failed, stopReason: draft.stopReason })
     if (draft.remaining) this.show("Use Update advisor cache to continue. Increase the token budget if no requests fit.")
+    if (draft.failed) this.show(draft.failed + " batches had unusable replies three times. They are skipped until their page or the model changes.")
   }
   if (!draft.proposals.length) return this.show("No new proposals.")
   var writable = runner.args.wikiaccess === "rw"
@@ -1051,6 +1052,7 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   if (!summary.ok) throw new Error(summary.error)
   this.show(summary.quality)
   if (summary.pending) this.show(summary.pending + " pages pending. Choose Refresh from current Wiki passages to include them.")
+  if (summary.coverage && summary.coverage.trimmed) this.show(summary.coverage.trimmed + " pages have more mentions or links than the model shows. Their statements are complete.")
   while (true) {
     var pick = this.choose("Consolidated ontology", ["Classes", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Back"])
     if (!(pick >= 0 && pick < views.length)) return summary

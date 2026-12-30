@@ -48,7 +48,7 @@ try {
 
   // A per-page limit is a coverage gap even with a fully up-to-date cache.
   var table = "# Parameters\n\n| Parameter | Type | Description |\n|---|---|---|\n"
-  for (var k = 0; k < 415; k++) table += "| `limit" + k + "` | number | Threshold. |\n"
+  for (var k = 0; k < 2015; k++) table += "| `limit" + k + "` | number | Threshold. |\n"
   io.writeFileString(root + "/Parameters.md", table)
   run("wiki.reindex")
   var refreshed = run("ontology.reconcile")
@@ -102,14 +102,19 @@ try {
   var limitedModel = run("ontology.model")
   expect(limitedModel.partial && limitedModel.coverage.declarationTruncated === 1, limitedModel)
 
-  // More than 100 eligible document links used to be silently cut off.
+  // Links and mentions past their limit are reported, but no statement is missing.
   var links = []
-  for (var j = 0; j < 101; j++) links.push("[Target " + j + "](Target" + j + ".md)")
+  for (var j = 0; j < 501; j++) links.push("[Target " + j + "](Target" + j + ".md)")
   io.writeFileString(root + "/Links.md", "# Links\n\n" + links.join("\n") + "\n")
   run("wiki.reindex")
   run("ontology.reconcile")
   var linked = run("ontology.model")
-  expect(linked.partial && linked.coverage.truncated === 1, linked)
+  expect(!linked.coverage.truncated && linked.coverage.trimmed === 1, linked)
+  io.rm(root + "/Rules.md")
+  run("wiki.reindex")
+  run("ontology.reconcile")
+  var usable = run("ontology.model")
+  expect(!usable.partial && usable.coverage.trimmed === 1, usable)
   print("Ontology coverage passed " + checks + " checks")
 } finally {
   io.rm(root)

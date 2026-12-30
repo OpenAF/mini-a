@@ -222,6 +222,87 @@ function checkEntityDecisions() {
   same(run("ontology.export", { format: "json" }).data, original)
 }
 
+// Identifiers depend on what an entry is, not on which pages happen to surround it.
+function checkIdentifiers() {
+  function page(path, kind, purpose) {
+    var raw = "# Notes\n\n| " + kind + " | Purpose |\n|---|---|\n| Relay | " + purpose + " |\n"
+    return { path: path, source: "page:" + path, facts: MiniAOntologyFacts.extract(raw, { path: path, metadata: {} }, {}) }
+  }
+  function build(wiki, pages) {
+    return MiniAOntologyModel.build({ claims: [], evidence: [], pages: pages, wiki: wiki })
+  }
+  function id(model, kind) {
+    return model.instances.find(i => i.classes[0].label === kind).id
+  }
+  var host = page("p/b.md", "Host", "a")
+  var service = page("p/c.md", "Service", "b")
+  var before = build("one", [host, service])
+  var after = build("one", [page("p/a.md", "Printer", "c"), host, service])
+  expect(after.instances.length === 3 && new Set(after.instances.map(i => i.id)).size === 3, after.instances)
+  same(["host", "service"].map(k => id(after, k)), ["host", "service"].map(k => id(before, k)))
+
+  // Two wikis can be loaded into one graph without joining their entries.
+  var other = build("two", [host, service])
+  var ids = model => [model.id].concat(model.classes.concat(model.instances, model.documents).map(i => i.id))
+  expect(!ids(before).some(i => ids(other).includes(i)), ids(other))
+  expect(MiniAOntologyModel.turtle(before).includes("<" + before.id + "> a owl:Ontology"), before.id)
+}
+
+// A wiki-wide statement reaches the described entries only when their pages are known.
+function checkEndpointPages() {
+  root = base + "/endpoints"
+  write("services.md", "# Services\n\n| Service | Purpose |\n|---|---|\n| Billing | Sends bills. |\n| Order desk | Takes orders. |\n")
+  write("notes.md", "# Notes\n\nBilling needs Order desk every night.\n")
+  expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, "endpoint fixture")
+
+  function curate(args) {
+    return run("ontology.curate", Object.assign({ snapshot: run("ontology.query").snapshot, author: "Test", note: "Check endpoints" }, args))
+  }
+  var fact = { decision: "add", subject: "Billing", predicate: "requires", object: "Payments" }
+  var loose = curate(fact)
+  expect(loose.ok, loose)
+  var issues = model("issues").filter(i => i.kind === "unresolved_endpoint")
+  expect(issues.length === 1 && issues[0].detail.startsWith("Billing in") && model("instances", { search: "Billing" }).length === 2, issues)
+  expect(curate({ decision: "reject", id: loose.id }).ok, "reject")
+  expect(curate(Object.assign({}, fact, { subjectPage: "missing.md" })).error === "invalid_endpoint_page", "unknown page")
+  var bound = curate(Object.assign({}, fact, { predicate: "references", subjectPage: "services.md" }))
+  expect(bound.ok, bound)
+
+  // Rejecting and restoring, or correcting the other end, keeps the chosen entry.
+  expect(curate({ decision: "correct", id: bound.id, subject: "Billing", predicate: "references", object: "Ledger" }).ok, "correct")
+  expect(curate({ decision: "reject", id: bound.id }).ok && curate({ decision: "restore", id: bound.id }).ok, "restore")
+  var billing = model("instances", { search: "Billing" })
+  expect(billing.length === 1 && billing[0].classes[0].label.toLowerCase() === "service", billing)
+  expect(model("relations", { search: "Ledger" })[0].subject.id === billing[0].id &&
+    !model("issues").some(i => i.kind === "unresolved_endpoint"), "bound relation")
+
+  // An accepted proposal cites a page that only mentions both services by their spaced names.
+  loadLib(__miniAPath("js/wiki/mini-a-discovery-model.js"))
+  var resolve = MiniADiscoveryModel.resolve
+  var complete = MiniADiscoveryModel.complete
+  try {
+    MiniADiscoveryModel.resolve = () => ({ descriptor: { role: "main", model: "fixture", recipient: "fixture" } })
+    MiniADiscoveryModel.complete = function() {
+      return { input: 10, output: 10, content: JSON.stringify({ proposals: [{ subject: "Billing", predicate: "requires", object: "Order-desk",
+        rationale: "Nightly dependency.", evidence: [{ id: 0, quote: "Billing needs Order desk every night." }] }] }) }
+    }
+    var ops = new MiniAWikiOps({ wikiroot: root, wikiaccess: "rw", wikiontology: true, wikiontologyadvisor: true })
+    ops.advisorSession = {}
+    var draft = ops.execute(ops.spec("ontology.advise", { pages: ["notes.md"] }))
+    expect(draft.ok && draft.proposals.length === 1, draft)
+    var accepted = ops.execute(ops.spec("ontology.curate", { decision: "acceptAdvice", snapshot: draft.snapshot, id: draft.proposals[0].id,
+      author: "Test", note: "Accept" }), { confirm: true })
+    expect(accepted.ok, accepted)
+  } finally {
+    MiniADiscoveryModel.resolve = resolve
+    MiniADiscoveryModel.complete = complete
+  }
+  var services = model("instances", { "class": "service" })
+  var link = model("relations", { predicate: "requires" })
+  expect(link.length === 1 && link[0].subject.id === services.find(i => i.label === "Billing").id &&
+    link[0].object.id === services.find(i => i.label === "Order desk").id, link)
+}
+
 try {
   Object.keys(corpus).forEach(path => write(path, corpus[path]))
   expect(run("wiki.reindex").ok, "index")
@@ -351,6 +432,8 @@ try {
     .map(t => facts.className(t, true) || null), ["helper function", "property", "cache", null, null, null, null, null, "method"])
   checkCandidateExport()
   checkEntityDecisions()
+  checkIdentifiers()
+  checkEndpointPages()
   print("Consolidated ontology: " + checks + " checks passed")
 } finally {
   io.rm(base)
