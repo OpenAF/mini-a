@@ -157,6 +157,8 @@ MiniAWikiOps.catalog = (function() {
   add("ontology.export", "Ontology", "Export consolidated ontology", false, [], {}, "Turtle (OWL, SKOS and PROV) or format=json. Read-only.")
   add("ontology.vocabulary", "Ontology", "Class vocabulary", false, [], {},
     "Reviewed classes with their definitions, parents and labels, and earlier versions.")
+  add("ontology.induce", "Ontology", "Suggest a class vocabulary", false, [], {},
+    "Requires wikiontologyadvisor=true. Sends class names, example entries and definitions to the main model. Nothing is saved.")
   add("ontology.importPreview", "Ontology", "Preview a vocabulary import", false, [], {},
     "Read YAML, JSON or Turtle (SKOS or OWL) in content and compare the model before and after.")
   add("ontology.importApply", "Ontology", "Import a class vocabulary", true, [], {},
@@ -446,7 +448,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
         if (!integration[group === "ontology" ? "wikiontology" : "wikiunifiedretrieval"]) return { ok: false, error: "disabled" }
       }
       cfg.skipBootstrap = true
-      if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id) || id === "ontology.curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) {
+      if (["ontology.advise", "ontology.incremental", "ontology.pending", "ontology.induce"].includes(id) || id === "ontology.curate" && ["acceptAdvice", "dismissAdvice", "acceptBatch"].includes(p.decision)) {
         if (toBoolean(a.wikiontologyadvisor) !== true) return { ok: false, error: "advisor_disabled" }
         cfg.wikiontologyadvisor = true
         // The host owns the draft. Request parameters never supply the original proposal.

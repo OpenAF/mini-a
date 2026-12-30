@@ -537,6 +537,7 @@ same class. Pages, statements, `wiki.answer` proofs and exact-name lookups do no
 | `ontology.importPreview` | Compare the model before and after. Pass `content`, optional `format` (`yaml`, `json` or `turtle`) and `mode` (`merge` or `replace`) |
 | `ontology.importApply` | Save the preview. Pass the same values with its `token`, an `author` and a `note` |
 | `ontology.importUndo` | Return to the previous version. Pass the `id` and `revision` from `ontology.vocabulary` |
+| `ontology.induce` | Suggest classes with the main model. Optional `guidance` and `maxCalls` (1–8, default 4) |
 
 With `merge`, the imported text wins over the current vocabulary. It can turn a label into a
 class, or a class into a label. The preview lists every added, changed, removed and skipped class.
@@ -547,6 +548,12 @@ An exported model can be imported too. Limits are 500 classes and 1 MB of text.
 
 The last 20 versions are kept in `.mini-a-wiki-state/ontology-vocabulary.json`. Restarting or
 deleting the ontology leaves this file intact. Back it up with your wiki.
+
+`ontology.induce` needs `wikiontologyadvisor=true`. It sends class names, up to five example entries
+per class, short definitions and parents, not whole pages. It returns text to edit and saves nothing.
+Only labels that the wiki uses are kept. `omitted` counts labels that did not fit into the calls.
+Once a vocabulary is saved, the ontology advisor also receives its class names. This changes the
+advisor prompt, so its cached proposals are generated again.
 
 WikiMan offers the same steps in **Ontology → Class vocabulary**, and Studio in
 **Ontology → Class vocabulary**.

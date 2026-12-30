@@ -457,11 +457,11 @@ MiniAWikiMan.prototype.category = function(group) {
     if (group === "Discovery" && !advanced) ops = ops.filter(op => op.id !== "discovery.feedback")
     // Hide model actions unless the operator opted in at launch.
     if (group === "Ontology" && toBoolean(this.args.wikiontologyadvisor) !== true) {
-      ops = ops.filter(op => !["ontology.advise", "ontology.incremental", "ontology.pending"].includes(op.id))
+      ops = ops.filter(op => !["ontology.advise", "ontology.incremental", "ontology.pending", "ontology.induce"].includes(op.id))
     }
     // The class vocabulary screen already offers these steps in order.
     if (group === "Ontology" && !advanced) {
-      ops = ops.filter(op => !["ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(op.id))
+      ops = ops.filter(op => !["ontology.induce", "ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(op.id))
     }
     if (group === "Inspect" && !MiniAWikiManager.integrationSettings(this.args, runner.args.wikiroot).wikiunifiedretrieval) {
       ops = ops.filter(op => op.id !== "wiki.answer")
@@ -1088,9 +1088,10 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   }
 }
 
-// Review the shared class names. Files follow the same preview, import and undo steps as Studio.
+// Review the shared class names. Suggestions and files follow the same preview, import and undo steps as Studio.
 MiniAWikiMan.prototype.classVocabulary = function(runner) {
   var self = this
+  var advisor = toBoolean(runner.args.wikiontologyadvisor) === true
   var writable = runner.args.wikiaccess === "rw"
   var reasons = {
     invalid_vocabulary: "The file is not a class list. Use YAML or JSON with classes, or Turtle.",
@@ -1098,7 +1099,8 @@ MiniAWikiMan.prototype.classVocabulary = function(runner) {
     vocabulary_empty: "No classes were found.",
     vocabulary_limit: "The vocabulary is too large. Import up to 500 classes and 1 MB of text.",
     nothing_to_import: "These classes are already in the vocabulary.",
-    revision_conflict: "The vocabulary changed. Preview it again."
+    revision_conflict: "The vocabulary changed. Preview it again.",
+    advisor_stale: "The wiki changed during the request. Try again."
   }
 
   function run(operation, params) {
@@ -1137,6 +1139,21 @@ MiniAWikiMan.prototype.classVocabulary = function(runner) {
     self.show("Vocabulary saved.")
   }
 
+  function suggest() {
+    var calls = Number(self.input("Maximum model calls (1–8)", 4))
+    if (!Number.isInteger(calls) || calls < 1 || calls > 8) throw new Error("Choose 1–8 calls.")
+    var guidance = self.input("Optional guidance", "")
+    if (!self.yes("Send class names, example entries and definitions from this wiki to the main model? Charges may apply.")) return
+    self.show("Suggesting classes…")
+    var draft = run("induce", { maxCalls: calls, guidance: guidance })
+    self.show(draft.content)
+    self.show({ model: draft.model, calls: draft.modelCalls, inputTokens: draft.inputTokens, outputTokens: draft.outputTokens,
+      costMicros: draft.costMicros, classesNotSent: draft.omitted, classesNotCovered: draft.uncoveredTotal })
+    var next = self.choose("Suggested classes", ["Preview import", "Save to a file for editing", "Back"])
+    if (next === 0) importing(draft.content)
+    if (next === 1) save(draft.content)
+  }
+
   while (true) {
     var state = run("vocabulary", {})
     self.show(state.classes.length ? "Reviewed classes: " + state.classes.map(c => c.name).join(", ") : "No reviewed vocabulary.")
@@ -1147,6 +1164,7 @@ MiniAWikiMan.prototype.classVocabulary = function(runner) {
       if (new java.io.File(path).length() > 4194304) throw new Error(reasons.vocabulary_limit)
       importing(io.readFileString(path))
     }]]
+    if (advisor) steps.unshift(["Suggest classes with the model", suggest])
     if (state.classes.length) steps.push(["Save the vocabulary to a file", () => save(state.content)])
     var latest = state.versions.find(v => !v.undone)
     if (latest && writable) steps.push(["Undo the last import", function() {
@@ -1446,7 +1464,7 @@ MiniAWikiMan.prototype.pageMovePreview = function(runner, id, params) {
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (id === "discovery.guided" && !advanced) return this.reviewFindings(this.runner())
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
-  if (!advanced && ["ontology.vocabulary", "ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(id)) {
+  if (!advanced && ["ontology.vocabulary", "ontology.induce", "ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(id)) {
     return this.classVocabulary(this.runner())
   }
   if (!advanced && id === "ontology.model") return this.browseModel(this.runner())

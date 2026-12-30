@@ -1,4 +1,4 @@
-// Reviewed class vocabularies: parsing, combining and import with undo.
+// Reviewed class vocabularies: parsing, combining, import with undo, and suggestions from a simulated model.
 load("mini-a.js")
 load("js/wiki/mini-a-wikiops.js")
 loadLib(__miniAPath("js/wiki/mini-a-ontology-vocabulary.js"))
@@ -150,6 +150,48 @@ try {
   expect(run("ontology.importUndo", { id: state.versions[1].id, revision: state.revision }).ok, "undo first")
   same(names("classes"), before, "undo restores the model")
   same(run("ontology.importUndo", { id: "x", revision: "x" }).error, "nothing_to_undo")
+
+  // Suggestions need the host switch. The reply is only text for review.
+  same(run("ontology.induce").error, "advisor_disabled")
+  var complete = MiniADiscoveryModel.complete
+  var resolve = MiniADiscoveryModel.resolve
+  var requests = []
+  var reply
+  MiniADiscoveryModel.resolve = () => ({ descriptor: { model: "simulated", recipient: "local", role: "main" }, config: {} })
+  MiniADiscoveryModel.complete = function(cfg, model, body) {
+    requests.push(JSON.parse(body.messages[1].content))
+    return { content: isFunction(reply) ? reply() : reply, input: 100, output: 50 }
+  }
+  try {
+    reply = { classes: [{ name: "Parameter", definition: "A named value.", parent: "Artifact", labels: ["option", "setting", "invented"] },
+      { name: "Artifact", definition: "Something made.", parent: null, labels: [] }] }
+    var draft = run("ontology.induce", {}, { wikiontologyadvisor: true })
+    expect(draft.ok && draft.dryRun && !run("ontology.vocabulary").classes.length, draft)
+    same([draft.modelCalls, draft.inputTokens, draft.issues.map(i => i.kind)], [1, 100, ["unknown_label"]])
+    expect(draft.uncovered.includes("host") && !/invented/.test(draft.content), draft)
+    var sent = requests[0].inventory.find(row => row.label === "option")
+    same([sent.entries, sent.examples], [2, ["cacheSize", "retryLimit"]])
+    var reviewed = run("ontology.importPreview", { content: draft.content })
+    same(reviewed.changes.added, ["Artifact", "Parameter"])
+    ;["not json", "{\"classes\":3}", "[]"].forEach(function(text) {
+      reply = text
+      same(run("ontology.induce", {}, { wikiontologyadvisor: true }).error, "advisor_invalid_response")
+    })
+    reply = { classes: [] }
+    same(run("ontology.induce", {}, { wikiontologyadvisor: true }).error, "vocabulary_empty")
+    reply = () => { throw { discoveryCode: "deadline" } }
+    same(run("ontology.induce", {}, { wikiontologyadvisor: true }).error, "advisor_deadline")
+    // A decision made during the call makes the suggestion out of date.
+    reply = function() {
+      var open = run("ontology.query")
+      expect(run("ontology.curate", { decision: "add", snapshot: open.snapshot, subject: "Relay", predicate: "declaredAs", object: "entity", author: "Reviewer", note: "Meanwhile" }).ok, "edit")
+      return { classes: [{ name: "Parameter", labels: [] }] }
+    }
+    same(run("ontology.induce", {}, { wikiontologyadvisor: true }).error, "advisor_stale")
+  } finally {
+    MiniADiscoveryModel.complete = complete
+    MiniADiscoveryModel.resolve = resolve
+  }
 
   // The console offers the same steps. Mistakes return to its menu and Back saves nothing.
   global.__mini_a_wikiman_lib_mode = true

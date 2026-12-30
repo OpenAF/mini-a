@@ -55,6 +55,7 @@ help:
     Use ontology.importPreview with params content (YAML, JSON or Turtle classes) and mode merge or replace, then
     ontology.importApply with the same values, token, author, note and confirm=true. ontology.vocabulary shows the
     reviewed classes, and ontology.importUndo with its id and revision returns to the previous version.
+    With wikiontologyadvisor=true, ontology.induce sends the class list to the main model and returns classes to review.
     For ontology.curate, pass the current ontology.query snapshot, decision (add, correct,
     reject or restore), author and note. Include id for existing claims and subject, predicate
     and object for additions or corrections. Use predicate=aliasOf for aliases.

@@ -1028,6 +1028,8 @@ entries it describes by page. Otherwise the **Issues** view lists equal names to
 **Class vocabulary** needs write access. Enter classes as YAML, JSON or Turtle, or open a file,
 then choose **Preview import**. The preview shows the effect on the model and every skipped row.
 Enter a reviewer and a reason to import. **Undo last import** returns to the previous version.
+When Studio starts with `wikiontologyadvisor=true`, **Suggest classes** asks for confirmation,
+then puts the model's suggestion in the editor for you to correct.
 See [Class vocabulary](WIKI.md#class-vocabulary) for the format and its effects.
 
 #### Maintain the page projection

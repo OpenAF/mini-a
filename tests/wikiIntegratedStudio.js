@@ -481,15 +481,20 @@ async function exercise() {
     await editor.getByText("Cached candidate.").scrollIntoViewIfNeeded()
     await capture("cached-mobile")
 
-    // Correct class names, import them and undo the import.
+    // Suggest class names, correct the text, import it and undo the import.
     await page.emulateMedia({ colorScheme: "light" })
     await page.setViewportSize({ width: 1440, height: 900 })
     await button("Class vocabulary").click()
     var vocabulary = page.locator(".onto-vocabulary")
     await vocabulary.getByText("No reviewed vocabulary.").waitFor()
     assert(await button("Undo last import").isDisabled())
+    await button("Suggest classes").click()
+    await dialog.getByText("Confirm").click()
+    await vocabulary.getByText(/1 suggested class/).waitFor()
     var classText = vocabulary.getByRole("textbox", { name: /Classes/ })
-    var suggestion = "classes:\n  - name: Business record\n    labels: [Invoice, Payment]\n"
+    assert.match(await classText.inputValue(), /Business record/)
+    assert.doesNotMatch(await classText.inputValue(), /invented/)
+    var suggestion = await classText.inputValue()
     await classText.fill("classes: 3")
     await button("Preview import").click()
     await vocabulary.getByText(/This is not a class list/).waitFor()

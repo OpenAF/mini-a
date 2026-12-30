@@ -27,7 +27,11 @@ class Provider(BaseHTTPRequestHandler):
             proposals = [dict(subject=name, predicate=predicate, object=obj, rationale="Check the classification.",
                               evidence=[dict(id=0, quote="INV12 requires Payment")])
                          for name, predicate, obj in [("INV12", "type", "Payment"), ("Payment", "declaredAs", "class")]]
-        message = dict(role="assistant", content=json.dumps(dict(proposals=proposals)))
+        content = dict(proposals=proposals)
+        if "shared class vocabulary" in str(body["messages"]):
+            inventory = [row["label"] for row in json.loads(body["messages"][-1]["content"])["inventory"]]
+            content = dict(classes=[dict(name="Business record", definition="A document the business keeps.", parent=None, labels=inventory[:2] + ["invented"])])
+        message = dict(role="assistant", content=json.dumps(content))
         response = dict(model="fixture", choices=[dict(index=0, finish_reason="stop", message=message)],
                         usage=dict(prompt_tokens=220, completion_tokens=55, total_tokens=275))
         data = json.dumps(response).encode()

@@ -572,7 +572,7 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
         elif integrated:
             subprocess.run(["node", str(base/"tests/wikiIntegratedStudio.js")], check=True, env=env, timeout=70)
             quiet = maintenance or any(os.getenv(key) for key in ("WIKI_IDENTITY_TEST", "WIKI_MERGE_TEST", "WIKI_PHASE4_TEST"))
-            assert len(advisor.requests) == (0 if quiet else 4)
+            assert len(advisor.requests) == (0 if quiet else 5)
             if maintenance:
                 assert sum(method == "tools/call" for method, _ in server.trace) == 1, server.trace
             else:

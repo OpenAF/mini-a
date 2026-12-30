@@ -421,7 +421,7 @@ function ontologyView(content, pane) {
   }
   if (wide && wiki.access === "rw") {
     ontologySourcePicker(tools, current, () => load())
-    ontologyVocabularyPanel(tools, current, () => refreshModel())
+    ontologyVocabularyPanel(tools, current, () => refreshModel(), wiki)
     var maintenance = disclosure(tools, "Restart or delete")
     var destructive = row(maintenance)
     var restart = button(destructive, "Restart ontology", () => changeOntology("restart"), "refresh")
@@ -2551,13 +2551,14 @@ function ontologyModelPanel(root, active) {
 }
 
 // Review shared class names. Every import is previewed first and can be undone.
-function ontologyVocabularyPanel(root, active, reload) {
+function ontologyVocabularyPanel(root, active, reload, wiki) {
   var panel = el("disclosure", undefined, root)
   panel.classList.add("onto-vocabulary")
   var toggle = el("disclosure-toggle", "Class vocabulary", panel)
   el("p", "Give the wiki one name for each kind of thing, with a definition, a parent and the other labels that mean the same. Pages stay unchanged.", panel)
   var summary = el("p", "", panel)
   var starts = row(panel)
+  var suggest = wiki.ontologyAdvisor ? button(starts, "Suggest classes", () => draft(), "graph") : undefined
   var edit = button(starts, "Edit current", () => fill(state.content), "edit")
   var upload = button(starts, "Open file", () => picker.click(), "upload")
   var undo = button(starts, "Undo last import", () => revert(), "back")
@@ -2587,14 +2588,19 @@ function ontologyVocabularyPanel(root, active, reload) {
     nothing_to_import: "These classes are already in the vocabulary.",
     invalid_attribution: "Enter a reviewer and a reason.",
     pending_writes: "Finish pending wiki writes before trying again.",
-    v2_required: "Reindex this wiki in Maintenance first."
+    v2_required: "Reindex this wiki in Maintenance first.",
+    advisor_no_evidence: "There are no classes yet. Choose Update from pages first.",
+    advisor_model_required: "Configure OAF_MODEL on the Studio host.",
+    advisor_invalid_response: "The model returned an unusable reply. Try again.",
+    advisor_deadline: "The model took too long. Try again with fewer calls.",
+    advisor_stale: "The wiki changed during the request. Try again."
   }
 
   // Keep the entered text stable while a request is in flight.
   function setBusy(value) {
     busy = value
     review.inert = value
-    ;[upload, content, mode, check].forEach(node => node.disabled = value || !state)
+    ;[suggest, upload, content, mode, check].filter(Boolean).forEach(node => node.disabled = value || !state)
     edit.disabled = value || !state?.content
     undo.disabled = value || !state?.versions.some(v => !v.undone)
   }
@@ -2660,6 +2666,21 @@ function ontologyVocabularyPanel(root, active, reload) {
   }
   content.oninput = changed
   mode.onchange = changed
+
+  // The reply is only text in the editor. Nothing is saved until the person imports it.
+  async function draft() {
+    if (!await askConfirmation("Send class names, example entries and definitions from " + wiki.name + " to the main model in up to 4 calls? Charges may apply." +
+      (content.value.trim() ? " The suggestion replaces the text in the editor." : ""))) return
+    request("Suggesting classes…", async function() {
+      var result = accept(await StudioApi.wiki("knowledge/induce", "POST", { params: { maxCalls: 4 }, confirm: true }))
+      if (!active()) return
+      content.value = result.content
+      changed()
+      status.textContent = [studioCount(result.classes.length, "suggested class", "suggested classes"),
+        result.omitted ? studioCount(result.omitted, "label") + " not sent" : "", studioCount(result.uncoveredTotal, "label") + " not covered"]
+        .filter(Boolean).join(" · ") + ". Edit the text, then preview it."
+    })
+  }
 
   function parameters() {
     return { content: content.value, mode: mode.value === "Replace current" ? "replace" : "merge" }
