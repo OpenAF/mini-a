@@ -331,7 +331,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       var operation = p[5]
       WikiStudio.assert(["answer", "query", "status", "gaps", "review", "investigate", "reconcile", "restart", "delete",
         "mergeCandidates", "mergePreview", "mergeApply", "mergeHistory", "mergeUndo",
-        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending", "model", "export",
+        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending", "model", "explore", "export",
         "vocabulary", "induce", "importPreview", "importApply", "importUndo"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
       if (operation === "investigate") {

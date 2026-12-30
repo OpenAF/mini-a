@@ -882,6 +882,184 @@ var MiniAWikiOntology = (function() {
     return out
   }
 
+  // Find every entry with this exact name. A name can mean several things, so the caller chooses by id or page.
+  function namedNodes(model, name, page) {
+    var key = MiniAOntologyFacts.nameKey(name)
+    var classKey = MiniAOntologyFacts.classKey(name)
+    var kinds = [["classes", "class"], ["concepts", "concept"], ["instances", "instance"], ["documents", "document"]]
+    var found = []
+    kinds.forEach(function(kind) {
+      model[kind[0]].forEach(function(item) {
+        var labels = [item.label, item.path].concat(item.alternatives || []).filter(isString)
+        var general = kind[1] === "class" || kind[1] === "concept"
+        if (!labels.some(label => general ? MiniAOntologyFacts.classKey(label) === classKey : MiniAOntologyFacts.nameKey(label) === key)) return
+        if (isDef(page) && item.path !== page && !(item.refs || []).some(ref => ref.page === page)) return
+        found.push({ kind: kind[1], item: item })
+      })
+    })
+    return found
+  }
+
+  // Summarize one entry for a list of choices.
+  function nodeSummary(node) {
+    var item = node.item
+    var out = { id: item.id, label: item.label, kind: node.kind }
+    if (item.classes && item.classes.length) out.classes = item.classes.map(c => c.label)
+    if (item.owner) out.owner = item.owner
+    var page = item.path || (item.refs || []).map(ref => ref.page).find(isString)
+    if (page) out.page = page
+    return out
+  }
+
+  // Follow the model for an agent: describe one entry, list its links, or connect two entries.
+  // The answers are leads with their status and page. They are not cited proof.
+  function exploreModel(ctx, data, eligible, p) {
+    check(["describe", "neighbors", "path"].includes(p.operation), "invalid_params")
+    var limits = { limit: [25, 100], offset: [0, 1000000], depth: [4, 6] }
+    var bounds = {}
+    Object.keys(limits).forEach(function(name) {
+      bounds[name] = isDef(p[name]) ? p[name] : limits[name][0]
+      check(Number.isInteger(bounds[name]) && bounds[name] >= (name === "offset" ? 0 : 1) && bounds[name] <= limits[name][1], "invalid_range")
+    })
+    var allowed = { describe: [], neighbors: ["predicate", "limit", "offset"], path: ["to", "toId", "toPage", "depth"] }[p.operation]
+    check(Object.keys(p).every(k => ["operation", "name", "id", "page"].concat(allowed).includes(k)), "invalid_params")
+    var built = consolidated(ctx, data, eligible)
+    var model = built.model
+    var out = { ok: true, operation: p.operation, partial: built.partial }
+
+    // Stop at an unclear name instead of guessing which entry was meant.
+    function select(name, id, page, field) {
+      check(isString(id) !== isString(name) && [name, id].filter(isString)[0].trim().length > 0 && [name, id].filter(isString)[0].length <= 200, "invalid_params")
+      check(isUnDef(page) || isString(page), "invalid_params")
+      var found
+      if (isString(id)) {
+        found = [["classes", "class"], ["concepts", "concept"], ["instances", "instance"], ["documents", "document"]]
+          .map(kind => ({ kind: kind[1], item: model[kind[0]].find(item => item.id === id) })).filter(node => node.item)
+      } else found = namedNodes(model, name, page)
+      if (found.length === 1) return found[0]
+      out.status = found.length ? "ambiguous" : "not_found"
+      if (field) out.field = field
+      out.matches = found.slice(0, 10).map(nodeSummary)
+      out.total = found.length
+      if (!found.length && isString(name)) {
+        var part = name.trim().toLowerCase()
+        out.similar = Array.from(new Set(model.classes.concat(model.concepts, model.instances, model.documents).map(item => item.label)
+          .filter(label => label.toLowerCase().includes(part)))).slice(0, 10)
+      }
+    }
+
+    function lead(ref) {
+      return ref && isString(ref.page) ? ref.page : __
+    }
+
+    // Read every kind of link the same way. Membership and hierarchy are links too.
+    function links() {
+      var rows = model.relations.concat(model.taxonomy).map(r => ({ subject: r.subject, predicate: r.predicate, object: r.object,
+        status: r.status, page: (r.refs || []).map(lead).find(isDef) }))
+      model.instances.forEach(function(item) {
+        item.classes.forEach(c => rows.push({ subject: { id: item.id, label: item.label, kind: "instance" }, predicate: "type",
+          object: { id: c.id, label: c.label, kind: "class" }, status: c.status, page: (item.refs || []).map(lead).find(isDef) }))
+      })
+      return rows
+    }
+
+    // Page links and page membership say where something is written, not how things relate.
+    function navigational(row) {
+      return ["mentions", "references"].includes(row.predicate) || row.predicate === "partOf" && row.object.kind === "document"
+    }
+
+    var from = select(p.name, p.id, p.page)
+    if (!from) return out
+    var item = from.item
+    out.entry = nodeSummary(from)
+
+    if (p.operation === "describe") {
+      var entry = out.entry
+      if (isDef(item.status)) entry.status = item.status
+      var definitions = (item.definitions || []).map(d => isString(d) ? d : d.text).concat(item.definition || []).slice(0, 3)
+      if (definitions.length) entry.definitions = definitions.map(text => text.slice(0, 500))
+      if ((item.alternatives || []).length) entry.alternatives = item.alternatives.slice(0, 20)
+      if (item.properties && Object.keys(item.properties).length) {
+        entry.properties = {}
+        var names = Object.keys(item.properties)
+        names.forEach(function(name) {
+          var room = JSON.stringify(entry.properties).length + JSON.stringify([name, item.properties[name]]).length < 6000
+          if (room) entry.properties[name] = item.properties[name]
+          else entry.propertiesOmitted = (entry.propertiesOmitted || 0) + 1
+        })
+      }
+      if (item.values) entry.values = item.values.slice(0, 50)
+      if (item.parents) {
+        var labels = new Map(model.classes.concat(model.concepts).map(c => [c.id, c.label]))
+        entry.parents = item.parents.map(id => labels.get(id)).filter(isDef)
+        entry.members = item.members
+        entry.examples = model.instances.filter(i => i.classes.some(c => c.id === item.id)).slice(0, 10).map(i => i.label)
+      }
+      out.issues = model.issues.filter(i => (i.items || []).includes(item.id)).slice(0, 5).map(i => ({ kind: i.kind, detail: i.detail.slice(0, 300) }))
+      out.evidence = modelEvidence(ctx, (item.refs || []).slice(0, 3), eligible, data).filter(ref => isString(ref.quote))
+        .map(ref => ({ page: ref.page, source: ref.page ? __ : ref.source, line: ref.line, quote: ref.quote.slice(0, 300) }))
+      out.links = links().filter(row => row.subject.id === item.id || row.object.id === item.id).length
+      return out
+    }
+
+    if (p.operation === "neighbors") {
+      var rows = links().filter(row => (row.subject.id === item.id || row.object.id === item.id) && (isUnDef(p.predicate) || row.predicate === p.predicate))
+      var order = row => (navigational(row) ? 4 : 0) + (row.status === "candidate" ? 2 : 0)
+      rows = rows.map((row, index) => ({ row: row, index: index })).sort((a, b) => order(a.row) - order(b.row) || a.index - b.index).map(r => r.row)
+      out.total = rows.length
+      out.links = rows.slice(bounds.offset, bounds.offset + bounds.limit).map(function(row) {
+        var outward = row.subject.id === item.id
+        return { direction: outward ? "out" : "in", predicate: row.predicate, node: outward ? row.object : row.subject, status: row.status, page: row.page }
+      })
+      // Keep the reply small enough for an agent. The caller continues from the next offset.
+      while (out.links.length > 1 && JSON.stringify(out.links).length > 14000) out.links.pop()
+      out.more = bounds.offset + out.links.length < rows.length
+      return out
+    }
+
+    var to = select(p.to, p.toId, p.toPage, "to")
+    if (!to) return out
+    check(to.item.id !== item.id, "same_entry")
+    out.target = nodeSummary(to)
+
+    // Walk outward one step at a time, so the first route found is the shortest.
+    function route(accept) {
+      var near = new Map()
+      links().forEach(function(row) {
+        // Two entries of one class are not related. Use a class only when the question names it.
+        if (row.predicate === "type" && ![item.id, to.item.id].includes(row.object.id) || !accept(row)) return
+        ;[[row.subject.id, row.object.id], [row.object.id, row.subject.id]].forEach(function(ends) {
+          if (!near.has(ends[0])) near.set(ends[0], [])
+          near.get(ends[0]).push({ id: ends[1], row: row })
+        })
+      })
+      var previous = new Map([[item.id, null]])
+      var edge = [item.id]
+      for (var step = 0; step < bounds.depth && edge.length && !previous.has(to.item.id); step++) {
+        check(now() < ctx.deadline, "time_limit")
+        var next = []
+        edge.forEach(id => (near.get(id) || []).forEach(function(link) {
+          if (previous.has(link.id)) return
+          previous.set(link.id, { id: id, row: link.row })
+          next.push(link.id)
+        }))
+        edge = next
+      }
+      if (!previous.has(to.item.id)) return
+      var steps = []
+      for (var at = previous.get(to.item.id); at; at = previous.get(at.id)) steps.unshift(at.row)
+      return steps
+    }
+    var firm = route(row => !navigational(row) && row.status !== "candidate")
+    var steps = firm || route(row => true)
+    out.status = steps ? "found" : "not_found"
+    if (!steps) return out
+    // Unverified links and shared pages are weaker than stated relationships, so say when a route needs them.
+    out.weak = !firm
+    out.steps = steps
+    return out
+  }
+
   // Consult already grounded Graph V2 extractions only. A matching quote proves a mention,
   // never the direction, predicate or truth of the model's interpretation.
   // The strict visibility rule applies unless the caller already withholds the hidden lines itself.
@@ -4087,7 +4265,7 @@ var MiniAWikiOntology = (function() {
     var selecting = action === "previewSources" || action === "saveSources"
     var selection = { pages: true, runs: settings.runs }
     // Keep page maintenance and investigation grants on the host's existing configuration.
-    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "export", "induce", "importPreview"].includes(action))) {
+    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "explore", "export", "induce", "importPreview"].includes(action))) {
       selection = sourceSelection(ctx)
       var sourceRevision = sha256(JSON.stringify(selection))
       if (action === "sources") {
@@ -4104,7 +4282,7 @@ var MiniAWikiOntology = (function() {
       ctx.selection = selection
       settings.runs = selection.runs
     }
-    if (["answer", "query", "status", "model", "export"].includes(action)) {
+    if (["answer", "query", "status", "model", "explore", "export"].includes(action)) {
       ctx.ontologySources = { pages: settings.wikiontology && selection.pages && !ctx.passagesOnly,
         runs: [], unavailableRuns: [], mergedRuns: [] }
     }
@@ -4139,7 +4317,7 @@ var MiniAWikiOntology = (function() {
     var reset = action === "delete" || action === "restart"
     var retired
     var vocabularies = ["vocabulary", "importPreview", "importApply", "importUndo"].includes(action)
-    var modelling = ["model", "export", "induce"].includes(action) || vocabularies
+    var modelling = ["model", "explore", "export", "induce"].includes(action) || vocabularies
     var metadata
     if (reset || action === "status" || action === "query" && p.browse === "index" && !p.offset) {
       metadata = {
@@ -4253,6 +4431,7 @@ var MiniAWikiOntology = (function() {
     if (action === "answer") return answer(ctx, data, p)
     if (!data.snapshot) data.snapshot = sha256(JSON.stringify([pin.generation, data.claims]))
     if (action === "model") return browseModel(ctx, data, eligible, p)
+    if (action === "explore") return exploreModel(ctx, data, eligible, p)
     if (vocabularies) return vocabularyOperation(ctx, data, eligible, action, p)
     if (action === "induce") return classInventory(ctx, data, eligible)
     if (action === "export") {
@@ -4418,7 +4597,7 @@ var MiniAWikiOntology = (function() {
     var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate", "importApply", "importUndo"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
     var inventory = action === "status" || action === "query" && isMap(p) && ["index", "identities", "guided"].includes(p.browse)
-    var whole = action === "model" || action === "export"
+    var whole = ["model", "explore", "export"].includes(action)
     // A merge or source preview reads a complete run, so it needs more time than an answer.
     var preparing = ["mergeCandidates", "mergePreview", "previewSources", "importPreview", "vocabulary"].includes(action)
     var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", report: report,
@@ -4450,6 +4629,7 @@ var MiniAWikiOntology = (function() {
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],
         answer: ["question", "applicability", "reasoning", "ontologyLookup"],
         model: ["view", "id", "search", "class", "predicate", "status", "offset", "limit"], export: ["format"],
+        explore: ["operation", "name", "id", "page", "to", "toId", "toPage", "predicate", "depth", "limit", "offset"],
         query: ["version", "id", "subject", "predicate", "object", "domain", "source", "applicability", "offset", "limit", "browse"] }
       check(isArray(fields[action]) && isMap(p) && Object.keys(p).every(k => fields[action].includes(k)), "invalid_params")
       check(isUnDef(p.version) && isUnDef(p.diffToken) || action === "query" && p.browse === "diff" ||
@@ -4534,7 +4714,10 @@ var MiniAWikiOntology = (function() {
       })
       return next
     }
-    ;["claims", "citations", "edges", "evidence", "leads"].forEach(function(key) {
+    ;["entry", "target"].forEach(function(key) {
+      if (isMap(out[key])) out[key] = row(out[key])
+    })
+    ;["claims", "citations", "edges", "evidence", "leads", "matches", "links", "steps"].forEach(function(key) {
       if (isArray(out[key])) out[key] = out[key].map(row)
     })
     if (out.ontologyLookup) out.ontologyLookup = Object.assign({}, out.ontologyLookup, { citations: out.ontologyLookup.citations.map(row) })
@@ -4547,11 +4730,11 @@ var MiniAWikiOntology = (function() {
       return execute(targets[0].manager, targets[0].settings, action, p)
     }
     // Mounts are read-only, and paging or detail IDs only have meaning inside one wiki.
-    if (!["answer", "query", "status", "model", "export"].includes(action)) return { ok: false, error: "wiki_read_only" }
+    if (!["answer", "query", "status", "model", "explore", "export"].includes(action)) return { ok: false, error: "wiki_read_only" }
     if (targets.length === 1) {
       return mountedResult(targets[0], execute(targets[0].manager, targets[0].settings, action, p))
     }
-    if (["model", "export"].includes(action) || action === "answer" && isDef(p.ontologyLookup) ||
+    if (["model", "explore", "export"].includes(action) || action === "answer" && isDef(p.ontologyLookup) ||
         action === "query" && ["browse", "id", "offset", "version"].some(k => isDef(p[k]))) {
       return { ok: false, error: "wiki_required", available: targets.map(t => t.name) }
     }

@@ -52,6 +52,7 @@ help:
     Use ontology.model for the model combined from all pages and completed Discovery runs. Set params view to
     classes, concepts, taxonomy, instances, relations, properties, axioms, documents, issues or detail (with id), plus
     search, limit and offset. ontology.export returns it as Turtle, or JSON with params='{"format":"json"}'.
+    Use ontology.explore with params operation (describe, neighbors or path), name and, for path, to.
     Use ontology.importPreview with params content (YAML, JSON or Turtle classes) and mode merge or replace, then
     ontology.importApply with the same values, token, author, note and confirm=true. ontology.vocabulary shows the
     reviewed classes, and ontology.importUndo with its id and revision returns to the previous version.

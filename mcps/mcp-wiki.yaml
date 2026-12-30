@@ -71,7 +71,7 @@ help:
     example  : grants.json
     mandatory: false
   - name     : wikiontology
-    desc     : Consult current local typed evidence when answering (default false)
+    desc     : Consult current local typed evidence when answering and offer the read-only ontology tool (default false)
   - name     : wikiretrievalv2
     desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
     example  : "true"
@@ -612,6 +612,36 @@ jobs:
         annotations: { title: "answer", readOnlyHint: true, idempotentHint: true }
       }
     }
+
+    if (global.__wikiManager.supportsOntology("explore")) {
+      args.fns.ontology = "Wiki ontology explore"
+      args.fnsMeta.ontology = {
+        name: "ontology", description: "Explore named things in the wiki ontology. describe gives definition, classes, properties, issues and source lines. neighbors lists direct links. path connects name to another entry in to. Names must match exactly. If several entries match, choose one by id or page. Each link has a status, and candidate means unverified. Treat results as leads and cite the page, or use answer for cited proof.",
+        inputSchema: { type: "object", properties: {
+          operation: { type: "string", enum: ["describe", "neighbors", "path"] },
+          name: { type: "string", maxLength: 200, description: "Exact name. Use this or id." }, id: { type: "string", maxLength: 200 },
+          page: { type: "string", maxLength: 512, description: "Page that describes the entry, when names repeat." },
+          to: { type: "string", maxLength: 200, description: "For path: exact name of the other entry. Use this or toId." },
+          toId: { type: "string", maxLength: 200 }, toPage: { type: "string", maxLength: 512 },
+          depth: { type: "integer", minimum: 1, maximum: 6, description: "For path: most links to follow (default 4)." },
+          predicate: { type: "string", maxLength: 100, description: "For neighbors: only this relationship." },
+          limit: { type: "integer", minimum: 1, maximum: 100 }, offset: { type: "integer", minimum: 0 },
+          wiki: { type: "string", description: "Optional: primary or a mount name." } },
+          required: ["operation"], additionalProperties: false },
+        annotations: { title: "ontology", readOnlyHint: true, idempotentHint: true }
+      }
+    }
+
+- name: Wiki ontology explore
+  check:
+    in:
+      operation: isString
+  exec: | #js
+    var params = {}
+    ;["operation", "name", "id", "page", "to", "toId", "toPage", "predicate", "depth", "limit", "offset", "wiki"].forEach(function(key) {
+      if (isDef(args[key])) params[key] = args[key]
+    })
+    return global.__wikiManager.ontology("explore", params)
 
 - name: Wiki cited answer
   check:

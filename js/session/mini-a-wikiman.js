@@ -1098,6 +1098,62 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   }
 }
 
+// Look up one entry, list its links or connect it to another. An unclear name offers its matches.
+MiniAWikiMan.prototype.exploreModel = function(runner) {
+  var self = this
+  var operations = ["describe", "neighbors", "path"]
+
+  function ask(params) {
+    while (true) {
+      var result = runner.execute(runner.spec("ontology.explore", params))
+      if (!result.ok) throw new Error(result.error === "same_entry" ? "Choose two different entries." : result.error)
+      if (result.status === "ambiguous") {
+        var labels = result.matches.map(m => [m.label, m.kind, (m.classes || []).join(", "), m.owner, m.page].filter(Boolean).join(" · "))
+        var match = result.matches[self.choose(result.total + " entries match", labels.concat("Back"))]
+        if (!match) throw new Error("cancelled")
+        if (result.field === "to") {
+          delete params.to
+          params.toId = match.id
+        } else {
+          delete params.name
+          params.id = match.id
+        }
+        continue
+      }
+      if (result.status === "not_found" && result.matches) {
+        self.show("No entry has that exact name." + (result.similar && result.similar.length ? " Similar: " + result.similar.join(", ") : ""))
+        return
+      }
+      return result
+    }
+  }
+
+  while (true) {
+    var operation = operations[this.choose("Explore the ontology", ["Describe an entry", "List its links", "Connect two entries", "Back"])]
+    if (!operation) return { ok: true }
+    // A cancelled prompt or an error returns to this menu.
+    try {
+      var params = { operation: operation, name: this.input("Exact entry name") }
+      if (operation === "path") params.to = this.input("Connect to")
+      var result = ask(params)
+      if (!result) continue
+      if (operation === "describe") {
+        this.show(result.entry)
+        result.issues.forEach(issue => self.show(issue.kind.replace(/_/g, " ") + ": " + issue.detail))
+        result.evidence.forEach(e => self.show((e.page || e.source) + (e.line ? " · line " + e.line : "") + " · " + e.quote.replace(/[\x00-\x1f\x7f-\x9f]/g, " ")))
+      } else if (operation === "neighbors") {
+        result.links.forEach(link => self.show((link.direction === "out" ? "→ " : "← ") + link.predicate + " " + link.node.label + " · " + link.status))
+        this.show(result.links.length + " of " + result.total + " links")
+      } else if (result.status === "found") {
+        result.steps.forEach(step => self.show(step.subject.label + " ──" + step.predicate + "──▶ " + step.object.label + " · " + step.status))
+        if (result.weak) this.show("This route uses unverified links or shared pages.")
+      } else this.show("No connection within four links.")
+    } catch (e) {
+      if (String(e.message) !== "cancelled") this.show(String(e.message || e))
+    }
+  }
+}
+
 // Review the shared class names. Suggestions and files follow the same preview, import and undo steps as Studio.
 MiniAWikiMan.prototype.classVocabulary = function(runner) {
   var self = this
@@ -1477,6 +1533,7 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (!advanced && ["ontology.vocabulary", "ontology.induce", "ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(id)) {
     return this.classVocabulary(this.runner())
   }
+  if (!advanced && id === "ontology.explore") return this.exploreModel(this.runner())
   if (!advanced && id === "ontology.model") return this.browseModel(this.runner())
   if (!advanced && id === "ontology.export") return this.exportModel(this.runner())
   var op = MiniAWikiOps.operation(id), runner = this.runner(), params = merge({}, op.defaults), self = this

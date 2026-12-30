@@ -154,6 +154,8 @@ MiniAWikiOps.catalog = (function() {
   add("ontology.status", "Ontology", "Check freshness", false)
   add("ontology.model", "Ontology", "Browse consolidated ontology", false, [], {},
     "Classes, taxonomy, instances, relations, axioms and annotations across pages, merges and completed Discovery runs. Set view for one part.")
+  add("ontology.explore", "Ontology", "Describe or connect ontology entries", false, [], {},
+    "Look up one entry, its links, or the shortest route to another entry (to). Results are leads with a status, not cited proof.")
   add("ontology.export", "Ontology", "Export consolidated ontology", false, [], {}, "Turtle (OWL, SKOS and PROV) or format=json. Read-only.")
   add("ontology.vocabulary", "Ontology", "Class vocabulary", false, [], {},
     "Reviewed classes with their definitions, parents and labels, and earlier versions.")
@@ -437,7 +439,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
     if (group === "ontology" || id === "wiki.answer") {
       // Mounted wikis can be read. Everything else still needs the primary wiki.
       var mounted = !!this.args.wikitarget || cfg.__catalog
-      if (mounted && !["wiki.answer", "ontology.query", "ontology.status", "ontology.model", "ontology.export"].includes(id) ||
+      if (mounted && !["wiki.answer", "ontology.query", "ontology.status", "ontology.model", "ontology.explore", "ontology.export"].includes(id) ||
           !cfg.__catalog && (cfg.backend || "fs") !== "fs") throw new Error("Requires local primary wiki")
       if (this.args.wikitarget) {
         var parent = this.config()

@@ -18,6 +18,8 @@
 - Reviewers can declare inverse predicates, transitive or symmetric predicates, and classes that
   share nothing. The names `inverseOf`, `characteristic` and `disjointWith` are now reserved: a manual
   relationship that already uses one is read as a rule.
+- With `wikiontology=true`, `mcps/mcp-wiki.yaml` also offers a read-only `ontology` tool. Agents can
+  describe an entry, list its links or connect two entries.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

@@ -32,6 +32,12 @@ def mcp(folder, root):
                                    clientInfo=dict(name="fixture", version="1")), modern=False)
             tools = [t["name"] for t in rpc("tools/list", modern=False)["tools"]]
             answer = [t for t in tools if t.endswith("answer")]
+            explore = [t for t in tools if t.endswith("ontology")]
+            assert bool(explore) == (name == "mcp-wiki"), tools
+            if explore:
+                result = rpc("tools/call", {"name": explore[0], "arguments": {"operation": "describe", "name": "INV12"}}, modern=False)
+                packet = json.loads(result["content"][0]["text"])
+                assert packet["ok"] and (packet.get("entry") or packet.get("matches")), packet
             assert bool(answer) == (enabled and name == "mcp-wiki"), tools
             if answer:
                 result = rpc("tools/call", {"name": answer[0], "arguments": {"question": "Is Bill a Document?"}}, modern=False)

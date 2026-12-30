@@ -459,6 +459,20 @@ Read it with `operation=ontology.model`. Set `view` to `classes`, `concepts`, `t
 PROV, or JSON. Turtle includes claim status and provenance for relationships.
 The export never states derived parents and regularities as OWL facts.
 
+`ontology.explore` answers questions about single entries. Agents get it as the read-only
+`ontology` tool of `mcps/mcp-wiki.yaml` when `wikiontology=true`:
+
+| `operation` | Returns |
+| --- | --- |
+| `describe` | Definition, classes, properties, issues and up to three source lines of `name` |
+| `neighbors` | Direct links of `name`. Limit them with `predicate`, `limit` and `offset` |
+| `path` | The shortest route from `name` to `to`, up to `depth` links (default 4, at most 6) |
+
+Names must match exactly. If several entries match, the result is `ambiguous` and lists them, so
+the caller can choose with `id` or `page` (`toId` or `toPage` for the other end). Every link has
+its status and page. `weak: true` marks a route that needs candidate links or page links. Sharing
+a class is not a connection. These results are leads. Use `wiki.answer` for cited proof.
+
 When no ontology sources are saved or configured, up to eight completed runs are
 included in the model and export. A saved selection always wins. `wiki.answer`
 uses documented claims for proof.

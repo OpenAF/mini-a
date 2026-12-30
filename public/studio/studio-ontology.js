@@ -2511,11 +2511,59 @@ function ontologyModelPanel(root, active) {
         el("small", (ref.page || ref.source) + (ref.line ? " · line " + ref.line : ""), citation)
       })
       if (!result.evidence.length) el("p", "Derived from other entries. It has no direct quotation.", list)
+      if (["classes", "concepts", "instances"].includes(result.kind)) connector(item)
       if (result.relations.length) el("h4", "Links", list)
       result.relations.slice(0, 20).forEach(link =>
         el("p", link.subject.label + " " + ontologyRelation(link.predicate) + " " + link.object.label + " · " + link.status, list))
     } catch (error) {
       if (ticket === serial && active()) status.textContent = explain(error)
+    }
+  }
+
+  // Find the shortest route to another entry. Several matches ask for a choice instead of a guess.
+  function connector(item) {
+    var box = disclosure(list, "Connect to another entry")
+    var controls = row(box)
+    var target = field(controls, "Exact name")
+    var find = button(controls, "Find connection", () => search({ to: target.value.trim() }), "graph")
+    var answer = el("div", undefined, box)
+    answer.setAttribute("role", "status")
+
+    async function search(goal) {
+      if (find.disabled) return
+      if (goal.to === "") {
+        answer.textContent = "Enter the name of another entry."
+        target.focus()
+        return
+      }
+      find.disabled = true
+      answer.textContent = "Looking for a connection…"
+      try {
+        var result = await knowledgeRead("explore", Object.assign({ operation: "path", id: item.id }, goal))
+        if (!box.isConnected || !active()) return
+        if (!result.ok) throw new Error(result.error)
+        show(result)
+      } catch (error) {
+        if (box.isConnected && active()) answer.textContent = error.message === "same_entry" ? "Choose a different entry." : "The search failed. Try again."
+      } finally {
+        find.disabled = false
+      }
+    }
+
+    function show(result) {
+      answer.replaceChildren()
+      if (result.status === "found") {
+        result.steps.forEach(step => el("p", step.subject.label + " " + ontologyRelation(step.predicate) + " " + step.object.label + " · " +
+          [step.status, step.page].filter(Boolean).join(" · "), answer))
+        if (result.weak) el("p", "This route uses unverified links or shared pages.", answer).className = "muted"
+      } else if (result.status === "ambiguous") {
+        el("p", studioCount(result.total, "entry", "entries") + " match. Choose one.", answer)
+        var choices = row(answer)
+        result.matches.forEach(match => button(choices, [match.label, (match.classes || [match.kind]).join(", "), match.owner || match.page].filter(Boolean).join(" · "),
+          () => search({ toId: match.id })))
+      } else if (result.matches) {
+        el("p", "No entry has that exact name." + (result.similar?.length ? " Similar: " + result.similar.join(", ") : ""), answer)
+      } else el("p", "No connection within four links.", answer)
     }
   }
 
