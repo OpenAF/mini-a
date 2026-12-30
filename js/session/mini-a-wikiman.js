@@ -1053,6 +1053,8 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   this.show(summary.quality)
   if (summary.pending) this.show(summary.pending + " pages pending. Choose Refresh from current Wiki passages to include them.")
   if (summary.coverage && summary.coverage.trimmed) this.show(summary.coverage.trimmed + " pages have more mentions or links than the model shows. Their statements are complete.")
+  if (summary.coverage && summary.coverage.withheld) this.show(summary.coverage.withheld + " pages have folded or hidden sections, which the model leaves out.")
+  if (summary.coverage && summary.coverage.hidden) this.show(summary.coverage.hidden + " pages are left out because of their HTML markup.")
   while (true) {
     var pick = this.choose("Consolidated ontology", ["Classes", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Back"])
     if (!(pick >= 0 && pick < views.length)) return summary

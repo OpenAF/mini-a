@@ -93,6 +93,19 @@ try {
     expect(facts.doc.t === "blocked.md" && !facts.items.length && !facts.links.length && !facts.relations.length, facts)
   })
 
+  // Any doubt about where a hidden region ends keeps the whole page hidden. Most of these came from
+  // comparing random pages with what a browser shows.
+  ;["<div hidden>\nSecretCanary\n</div", "<div\n\n<div hidden>\na\n</div>", "<span hidden>\n\na\n\n</span>\nSecretCanary", "<span hidden>\n- a\n</span>\nSecretCanary",
+    "<div hidden>\n\n`</div>` SecretCanary\n\n</div>", "<div hidden>\n\n\\</div> SecretCanary\n\n</div>", "<div hidden>\n\n[x](</div>) SecretCanary\n\n</div>",
+    "<div hidden>\n\n    </div>\n\nSecretCanary\n\n</div>", "<div hidden><p>a</div>\nSecretCanary</p>", "<details>\n~~~ a\n\n</details>\n~~~ SecretCanary",
+    "</div a\n'\n<div hidden title='>'> SecretCanary", "<div hidden>\n<!-- </div> -->\nSecretCanary\n</div>", "<style>.x{display:none}</style>\n<div class=\"x\">SecretCanary</div>",
+    "<div hidden>\n<textarea></div></textarea>\nSecretCanary", "<p style=\"width:0\">SecretCanary", "<p style=\"color:#fff\">SecretCanary"].forEach(function(body) {
+    expect(acquisition.readable("# Freight\n\n" + body + "\n").hidden, body)
+  })
+  expect(acquisition.readable("<div hidden>\n# SecretCanary\n</div>\n").hidden, "nothing else to read")
+  var plain = acquisition.readable("# Freight\n\n<img src=\"a.png\" style=\"width: 40%; margin: 0 auto\">\n<p style='text-align:center'>Cargo</p>\n")
+  expect(!plain.hidden && !plain.blocked.size, "harmless layout")
+
   // Isolated comments hide the heading, declaration and link without hiding safe neighbors.
   var comments = "<!--\n# SecretCanary\nSecretCanary requires CanaryKey\n[Private](visible.md)\n-->\n# Freight\nCargo requires Fuel"
   var safe = MiniAOntologyFacts.extract(comments, { path: "comments.md" })
@@ -160,6 +173,39 @@ try {
   run("wiki.reindex")
   var excerpt = run("wiki.answer", { question: "What does Sparrow use for nesting?" })
   expect(excerpt.status === "excerpts" && excerpt.answer.includes("straw") && !JSON.stringify(excerpt).includes("CanarySeeds"), excerpt)
+  // The ontology reads around a folded section. Its text reaches no model, export, answer or prompt.
+  io.writeFileString(root + "/folded.md", ["# Harbor", "", "| Crane | Purpose |", "|---|---|", "| Northlift | Moves crates. |", "", "<details>", "<summary>SecretCanary</summary>",
+    "", "SecretCanary requires CanaryKey", "", "| Crane | Purpose |", "|---|---|", "| CanaryCrane | Moves CanarySeeds. |", "", "[Private](visible.md)", "", "</details>", "",
+    "Northlift uses diesel for lifting.", ""].join("\n"))
+  run("wiki.reindex")
+  var folded = run("ontology.reconcile")
+  expect(folded.model.coverage.withheld === 1 && folded.model.coverage.hidden === 1 && !folded.model.coverage.truncated, folded)
+  var harbor = run("ontology.export", { format: "json" }).data
+  expect(harbor.instances.some(i => i.label === "Northlift") && !/Canary/.test(JSON.stringify(harbor)), harbor.instances)
+  expect(!harbor.relations.some(r => r.subject.label === "Harbor" && r.predicate === "references"), harbor.relations)
+  expect(!/Canary/.test(JSON.stringify(run("ontology.query", { browse: "index" }))), "folded claims")
+  ;["What does Northlift use for lifting?", "What does CanaryCrane move?", "What does SecretCanary require?"].forEach(function(question, i) {
+    var told = run("wiki.answer", { question: question })
+    expect(!/CanaryKey|CanarySeeds/.test(JSON.stringify(told)) && (i || told.answer.includes("diesel")), told)
+  })
+  var resolveModel = MiniADiscoveryModel.resolve
+  var completeModel = MiniADiscoveryModel.complete
+  try {
+    var sent = []
+    MiniADiscoveryModel.resolve = () => ({ descriptor: { role: "main", model: "fixture" } })
+    MiniADiscoveryModel.complete = function(cfg, model, body) {
+      sent.push(body.messages[1].content)
+      return { input: 100, output: 5, content: '{"proposals":[]}' }
+    }
+    run("ontology.advise", { pages: ["folded.md"] })
+    expect(sent.length === 1 && sent[0].includes("Northlift") && !/Canary/.test(sent[0]), sent)
+  } finally {
+    MiniADiscoveryModel.resolve = resolveModel
+    MiniADiscoveryModel.complete = completeModel
+  }
+  // Discovery keeps the stricter rule and skips the whole page, like the hidden page and the one with a comment.
+  var strict = run("discovery.start", { runId: "folded" })
+  expect(strict.failures === 3 && strict.explored === 4 && !/Northlift|Canary/.test(JSON.stringify(run("discovery.query", { runId: "folded", view: "ontology" }))), strict)
   print("Ontology visibility passed (" + checks + " checks)")
 } catch (e) {
   printErr(String(e) + " " + JSON.stringify(e) + " " + e.stack)

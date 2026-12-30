@@ -80,7 +80,8 @@ var MiniAWikiOntology = (function() {
         check(af.fromString2Bytes(raw).length <= maxPageBytes, "ontology_page_limit")
         var ref = { pageId: entry.pageId, revision: entry.revision, shard: sha256(raw) }
         if (entry.facts) {
-          ref.facts = { truncated: entry.facts.truncated, trimmed: entry.facts.trimmed, invalid: entry.facts.invalid, unreadable: entry.facts.unreadable }
+          ref.facts = { truncated: entry.facts.truncated, trimmed: entry.facts.trimmed, invalid: entry.facts.invalid, unreadable: entry.facts.unreadable,
+            hidden: entry.facts.hidden, withheld: entry.facts.withheld }
           ref.count = entry.facts.items.length + entry.facts.relations.length
         } else {
           ref.proseVersion = entry.proseVersion
@@ -162,7 +163,7 @@ var MiniAWikiOntology = (function() {
   }
 
   // Invalidate page projections created before every extractor shared the markup guard.
-  var proseVersion = 11
+  var proseVersion = 12
 
   // Recognize short affirmative definitions and direct relations in visible English prose.
   // These are review candidates only. Preserve the exact span even across a soft wrap.
@@ -486,13 +487,16 @@ var MiniAWikiOntology = (function() {
   function proseRows(engine, pin, page, raw, prior, visibility, window) {
     var rows = []
     // Older candidate-only entries are revalidated here without calling extract.
-    if ((visibility || MiniADiscoveryAcquisition.visibility(raw)).hidden) return rows
-    var choices = window?.first ? [] : prose(raw)
-    choices = choices.concat(structured(raw, page, window), sourceSymbols(raw, page, window))
-    var envelope = /^---\r?\n([\s\S]{1,4096}?)\r?\n---\r?\n# [^\r\n]+\r?\n\r?\n/.exec(raw)
+    var view = visibility || MiniADiscoveryAcquisition.readable(raw)
+    if (view.hidden) return rows
+    // Folded sections are masked before any reader runs. Offsets and hashes still use the original page.
+    var shown = view.partial ? MiniADiscoveryAcquisition.mask(raw, view) : raw
+    var choices = window?.first ? [] : prose(shown)
+    choices = choices.concat(structured(shown, page, window), sourceSymbols(shown, page, window))
+    var envelope = /^---\r?\n([\s\S]{1,4096}?)\r?\n---\r?\n# [^\r\n]+\r?\n\r?\n/.exec(shown)
     var source = envelope && /^source: ([^\r\n]+)$/m.exec(envelope[1])
     if (!window?.first && source && /^ingest_source_key: [a-f0-9]{40}$/m.test(envelope[1])) {
-      MiniADiscoveryAcquisition.rfcRows(raw.slice(envelope[0].length), source[1]).forEach(function(row) {
+      MiniADiscoveryAcquisition.rfcRows(shown.slice(envelope[0].length), source[1]).forEach(function(row) {
         row.start += envelope[0].length
         row.end += envelope[0].length
         choices.push(row)
@@ -551,7 +555,9 @@ var MiniAWikiOntology = (function() {
   }
 
   // Graph memberships are candidate routes only. Ground every documentary assertion in a V2 range.
-  function extract(engine, pin, page, window) {
+  // Discovery calls this too and skips any page with hidden parts. Only the ontology sets partial, and
+  // even then such a page contributes suggestions but no documented statement.
+  function extract(engine, pin, page, window, partial) {
     var raw = engine._body(pin, page)
     // Partition by the next posting start, so an unmapped gap is counted as excluded.
     if (window) {
@@ -559,7 +565,7 @@ var MiniAWikiOntology = (function() {
       var next = window.first + window.size
       window.end = next < page.passageIds.length ? engine.lookupPassage(pin, page.passageIds[next]).charStart : raw.length
     }
-    var visibility = MiniADiscoveryAcquisition.visibility(raw)
+    var visibility = partial ? MiniADiscoveryAcquisition.readable(raw) : MiniADiscoveryAcquisition.visibility(raw)
     var entry = { revision: page.revision, pageId: page.pageId, proseVersion: proseVersion, rows: [],
       prose: proseRows(engine, pin, page, raw, __, visibility, window) }
     if (visibility.skipped || raw.length > 1048576) {
@@ -618,7 +624,7 @@ var MiniAWikiOntology = (function() {
           pending++
           return
         }
-        entry = extract(engine, pin, page)
+        entry = extract(engine, pin, page, __, true)
         changed++
       }
       if (entry.skipped) skipped++
@@ -678,7 +684,7 @@ var MiniAWikiOntology = (function() {
 
   // Count pages, keeping fixed extraction limits separate from work another pass can finish.
   function factCoverage(pages, eligible, stalePages) {
-    var counts = { pending: 0, stalePages: stalePages, truncated: 0, trimmed: 0, invalid: 0, unreadable: 0 }
+    var counts = { pending: 0, stalePages: stalePages, truncated: 0, trimmed: 0, invalid: 0, unreadable: 0, hidden: 0, withheld: 0 }
     eligible.forEach(function(page) {
       var entry = pages[page.path]
       if (!currentFacts(entry, page)) {
@@ -687,6 +693,8 @@ var MiniAWikiOntology = (function() {
       }
       if (entry.facts.truncated) counts.truncated++
       if (entry.facts.trimmed) counts.trimmed++
+      if (entry.facts.hidden) counts.hidden++
+      if (entry.facts.withheld) counts.withheld++
       if (entry.facts.invalid) counts.invalid++
       if (entry.facts.unreadable) counts.unreadable++
     })
@@ -694,9 +702,10 @@ var MiniAWikiOntology = (function() {
   }
 
   // A complete refresh can still leave some sources only partly represented.
-  // Omitted mentions and page links are reported, but no statement is missing.
+  // Omitted mentions and page links are reported, but no statement is missing. Hidden text is left out on purpose.
+  var informative = ["trimmed", "hidden", "withheld"]
   function limited(coverage) {
-    return Object.keys(coverage).some(name => name !== "trimmed" && coverage[name] > 0)
+    return Object.keys(coverage).some(name => !informative.includes(name) && coverage[name] > 0)
   }
 
   // Update the structural facts of changed pages. A page that cannot be read keeps the others usable.
@@ -845,7 +854,8 @@ var MiniAWikiOntology = (function() {
 
   // Consult already grounded Graph V2 extractions only. A matching quote proves a mention,
   // never the direction, predicate or truth of the model's interpretation.
-  function graphCandidates(wm, pin, page, source, observed, observations) {
+  // The strict visibility rule applies unless the caller already withholds the hidden lines itself.
+  function graphCandidates(wm, pin, page, source, observed, observations, view) {
     var graph = wm._graph
     var edges = graph && isFunction(graph.groundedRelations) && graph.groundedRelations(page.path, page.revision)
     if (!edges || !edges.length) return
@@ -863,7 +873,7 @@ var MiniAWikiOntology = (function() {
       if (!raw) {
         wm._retrievalV2._validatePageMetadata(pin, page)
         raw = wm._retrievalV2._body(pin, page)
-        if (MiniADiscoveryAcquisition.visibility(raw).hidden) return
+        if ((view || MiniADiscoveryAcquisition.visibility(raw)).hidden) return
         var positions = MiniAWikiRetrievalV2.positions(raw)
         postings = page.passageIds.map(id => boundPassage(wm._retrievalV2, pin, page, id, raw, positions))
       }
@@ -934,7 +944,7 @@ var MiniAWikiOntology = (function() {
     var limit = answering ? maxClaims : maxInventory
     eligible.forEach(function(page) {
       check(now() < deadline, "time_limit")
-      var entry = state ? state.pages[page.path] : extract(wm._retrievalV2, pin, page)
+      var entry = state ? state.pages[page.path] : extract(wm._retrievalV2, pin, page, __, true)
       if (!currentEntry(entry, page)) {
         missing++
         unreconciled++
@@ -959,7 +969,7 @@ var MiniAWikiOntology = (function() {
       var source = pageSource(pin, page)
       // Reconstruct all claims, passage bindings and hashes from the same authorized
       // body once per page. Never trust a cached predicate or reuse a prior request.
-      var rebuilt = state && entry.rows.length ? extract(wm._retrievalV2, pin, page) : entry
+      var rebuilt = state && entry.rows.length ? extract(wm._retrievalV2, pin, page, __, true) : entry
       var rows = rebuilt.rows
       var suggestions = rebuilt.prose || []
       if (state && !rows.length && suggestions.length) {
@@ -2396,7 +2406,7 @@ var MiniAWikiOntology = (function() {
     var engine = ctx.wm._retrievalV2
     var raw = engine._body(ctx.pin, page, ctx.deadline)
     // The opening tag may be in an earlier passage. Inspect the complete page once.
-    var view = MiniADiscoveryAcquisition.visibility(raw)
+    var view = MiniADiscoveryAcquisition.readable(raw)
     if (view.hidden) return null
     var blocked = view.blocked || new Set()
     if (!retired.size) return { raw: raw, blocked: blocked }
@@ -2412,14 +2422,14 @@ var MiniAWikiOntology = (function() {
         event.value.predicate !== c.predicate || event.value.object !== c.object
     }
 
-    var rows = MiniADiscoveryAcquisition.reviewLines(new java.lang.String(raw).getBytes("UTF-8")).choices
+    var rows = MiniADiscoveryAcquisition.reviewLines(new java.lang.String(raw).getBytes("UTF-8"), __, view.partial ? view : __).choices
     rows.forEach(function(row) {
       if (excluded(row.claim)) blocked.add(row.line)
     })
 
     // Graph quotes can span multiple lines. Never replace a removed quote with an inferred fact.
     var observations = []
-    graphCandidates(ctx.wm, ctx.pin, page, source, 0, observations)
+    graphCandidates(ctx.wm, ctx.pin, page, source, 0, observations, view)
     observations.forEach(function(o) {
       if (!excluded(o)) return
       var quote = raw.substring(o.passage.charStart, o.passage.charEnd)
@@ -2746,7 +2756,7 @@ var MiniAWikiOntology = (function() {
     var built = consolidated(scoped, data, pages, facts)
     // Pages deliberately skipped by declaration extraction can still have
     // visible facts. Other coverage gaps may hide a competing identity.
-    if (Object.keys(built.coverage).some(key => !["unsupportedDeclarations", "trimmed"].includes(key) && built.coverage[key] > 0) ||
+    if (Object.keys(built.coverage).some(key => !["unsupportedDeclarations"].concat(informative).includes(key) && built.coverage[key] > 0) ||
         now() >= deadline) return result
     var name = MiniAOntologyFacts.nameKey(lookup.name)
     var property = lookup.property || "definition"

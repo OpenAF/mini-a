@@ -2394,6 +2394,8 @@ function ontologyModelPanel(root, active) {
       ["unsupportedDeclarations", "pages skipped by declaration extraction"]]
     var gaps = counts.filter(entry => coverage[entry[0]] > 0).map(entry => coverage[entry[0]] + " " + entry[1])
     if (coverage.trimmed) el("p", studioCount(coverage.trimmed, "page") + " with more mentions or links than shown. Statements are complete.", qualityReport).className = "muted"
+    if (coverage.withheld) el("p", studioCount(coverage.withheld, "page") + " with folded or hidden sections, which are left out.", qualityReport).className = "muted"
+    if (coverage.hidden) el("p", studioCount(coverage.hidden, "page") + " left out because of HTML markup.", qualityReport).className = "muted"
     if (summary.partial) el("p", gaps.length ? "Coverage is incomplete. " + gaps.join(" · ") : "Coverage is incomplete. Check linked sources.", qualityReport)
     var scope = summary.ontologySources
     if (scope) {

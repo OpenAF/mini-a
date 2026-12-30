@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 9
+  var version = 10
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
@@ -557,18 +557,25 @@ var MiniAOntologyFacts = (function() {
   function extract(raw, page, helpers) {
     var out = { doc: {}, items: [], relations: [], mentions: [], links: [] }
     // Even the first heading can belong to a hidden container.
-    var view = MiniADiscoveryAcquisition.visibility(raw)
+    var view = MiniADiscoveryAcquisition.readable(raw)
     if (view.hidden) {
+      out.hidden = true
       out.doc.t = page.path
       return out
     }
     // Keep rolling offsets and the original source intact for every visible citation.
-    if (view.blocked?.size) {
-      raw = raw.split("\n")
-               .map((line, i) => view.blocked.has(i + 1) ? " ".repeat(line.length) : line)
-               .join("\n")
-    }
+    raw = MiniADiscoveryAcquisition.mask(raw, view)
     var meta = page.metadata || {}
+    if (view.partial) {
+      // The index can derive metadata from hidden text. Keep only what the visible header states.
+      out.withheld = true
+      var header = raw.slice(0, frontmatter(raw))
+      var stated = {}
+      Object.keys(meta).forEach(function(key) {
+        if (("\n" + header).includes("\n" + key + ":")) stated[key] = meta[key]
+      })
+      meta = stated
+    }
     var h1 = /^# +([^\r\n]{1,160})/m.exec(raw)
     var code = isString(meta.source_language) && meta.source_language.length > 0
     var title = isString(meta.title) && meta.title.trim() ? meta.title.trim() : h1 ? clean(h1[1]) : page.path.replace(/\.md$/i, "")

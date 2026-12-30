@@ -160,7 +160,8 @@ var MiniADiscoveryAcquisition = (function() {
   }
 
   // Check HTML outside closed Markdown examples. Keep the original body for all citations.
-  function outsideExamples(raw) {
+  // Closed examples become empty lines on request, so line numbers still match the page.
+  function outsideExamples(raw, keepLines) {
     if (!raw.includes("<") || raw.length > 2097152) return raw
 
     // CLI tables often use a literal angle-bracket placeholder inside a short code span.
@@ -183,6 +184,7 @@ var MiniADiscoveryAcquisition = (function() {
       if (marker) {
         if (match && match[1].startsWith(marker) && !match[2].trim()) {
           chunks.push(lines.slice(offset, start).join("\n"))
+          if (keepLines) chunks.push("\n".repeat(i - start))
           offset = i + 1
           marker = __
         }
@@ -243,6 +245,148 @@ var MiniADiscoveryAcquisition = (function() {
     return { hidden: false, skipped: true, blocked: blocked }
   }
 
+  // A style counts as harmless only when every declaration is a known layout property with a plain value.
+  // Sizes of zero, negative offsets, colors and anything unrecognized can hide text.
+  function harmlessStyle(attributes) {
+    var rest = attributes.replace(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i, function(all, a, b) {
+      var value = isDef(a) ? a : b
+      return value.split(";").every(d => !d.trim() ||
+        /^\s*(?:text-align|vertical-align|float|clear|(?:max-)?width|margin(?:-\w+)?|padding(?:-\w+)?|font-(?:weight|style)|list-style(?:-type)?|white-space)\s*:\s*(?:[a-z][a-z-]*|(?:[1-9]\d*(?:\.\d+)?|0(?=\s|$))(?:px|em|rem|%)?)(?:\s+(?:auto|\d+(?:px|em|rem|%)?))*\s*$/i.test(d) &&
+        !/width\s*:\s*0/i.test(d)) ? " " : all
+    })
+    return !/\bstyle\s*=/i.test(rest)
+  }
+
+  var voidTags = new Set("area base br col embed hr img input link meta param source track wbr".split(" "))
+  // Scripts and styles can hide other parts of the page. The rest have their own parsing rules, which
+  // makes the end of a hidden region uncertain. Any of them keeps the whole page hidden.
+  var oddTags = new Set("script style title xmp iframe noembed noframes noscript plaintext select svg math table template frameset object".split(" "))
+  // Markdown keeps these elements whole even when they contain blank lines.
+  var blockTags = new Set("div details section article aside main nav header footer figure blockquote pre textarea".split(" "))
+  var hidingTags = new Set("pre script code details style template textarea".split(" "))
+
+  // Find the lines of hidden regions that have an unquestionable end. Return nothing when any part is
+  // ambiguous: an unclosed or badly nested tag, a comment, or markup that Markdown could show literally.
+  function hiddenRegions(raw) {
+    var text = outsideExamples(raw, true).replace(/<code>[^<>\r\n]{0,512}<\/code>/gi, m => " ".repeat(m.length))
+    if (text.split("\n").length !== raw.split("\n").length || /<!--|-->|<!\[CDATA\[|<\?/.test(text)) return
+    var lines = text.split("\n")
+    // A fence that is still here was never closed, so the rest of the page may be an example.
+    if (lines.some(l => /^\s*(?:`{3,}|~{3,})/.test(l))) return
+    var source = raw.split("\n")
+    var blocked = new Set()
+    var pattern = /<(\/?)([a-z][\w:.-]*)(?=[\s\/>])/ig
+    var stack = []
+    var from = 0
+    var raws = false
+    var line = 0
+    var offset = 0
+    var match
+
+    // Tags arrive in order, so the line counter only moves forward.
+    function lineOf(index) {
+      while (offset + lines[line].length < index) {
+        offset += lines[line].length + 1
+        line++
+      }
+      return line
+    }
+
+    // An indented, quoted or escaped tag, or one beside a code mark or link, may be literal text instead of markup.
+    function literal(number, index) {
+      return /[`\]]/.test(lines[number]) || /^(?: {4}|\s*\t|\s*>)/.test(lines[number]) || text[index - 1] === "\\"
+    }
+
+    while ((match = pattern.exec(text))) {
+      var name = match[2].toLowerCase()
+      var quote
+      for (var end = pattern.lastIndex; end < text.length; end++) {
+        var ch = text[end]
+        if (quote) {
+          if (ch === quote) quote = __
+        } else if (ch === "\"" || ch === "'") {
+          // A quote starts a value only after an equals sign. A stray one can swallow later tags.
+          if (!/=\s*$/.test(text.slice(Math.max(pattern.lastIndex, end - 8), end))) return
+          quote = ch
+        } else if (ch === ">" || ch === "<") break
+      }
+      var attributes = text.slice(pattern.lastIndex, end)
+      if (attributes.includes("<")) return
+      var hides = !match[1] && (hidingTags.has(name) || /\b(?:hidden|aria-hidden)\b/i.test(attributes) || !harmlessStyle(attributes))
+      var closed = text[end] === ">" && !quote
+      quote = __
+      if (!stack.length && !hides) {
+        // An unfinished tag can swallow the markup after it.
+        if (!closed) return
+        pattern.lastIndex = Math.max(end, pattern.lastIndex)
+        continue
+      }
+      var at = lineOf(match.index)
+      if (!closed || name.includes(":") || literal(at, match.index)) return
+      pattern.lastIndex = end + 1
+      if (voidTags.has(name)) {
+        if (!stack.length) for (var n = at; n <= lineOf(end); n++) blocked.add(n + 1)
+        continue
+      }
+      if (match[1]) {
+        var opened = stack.pop()
+        if (opened.name !== name) return
+        // A blank line, list or heading ends the paragraph of an inline tag before the tag itself ends.
+        if (!blockTags.has(name) && opened.line !== at) return
+        if (stack.length) continue
+        var last = lineOf(end)
+        // A code span that crosses lines can turn a closing tag into text.
+        // A fence inside the region is an example only after a blank line in an element that allows Markdown.
+        for (var k = from; k <= last; k++) {
+          blocked.add(k + 1)
+          if (/`/.test(lines[k].replace(/`[^`]*`/g, "")) || raws && source[k] !== lines[k] && !/<code>/i.test(source[k])) return
+          if (source[k] !== lines[k] && /^ {0,3}(?:`{3,}|~{3,})/.test(source[k]) && k > from && lines[k - 1].trim() && lines[k - 1] === source[k - 1]) return
+        }
+        continue
+      }
+      if (oddTags.has(name)) return
+      if (!stack.length) {
+        from = at
+        raws = false
+      }
+      stack.push({ name: name, line: at })
+      // Text inside pre and textarea is literal, and a fence there does not start an example.
+      if (name === "pre" || name === "textarea") raws = true
+      if (name === "textarea") {
+        var close = /<\/textarea\s*>/ig
+        close.lastIndex = pattern.lastIndex
+        var found = close.exec(text)
+        if (!found) return
+        pattern.lastIndex = found.index
+      }
+    }
+    if (stack.length) return
+    // Keep the existing rule that a line with inline HTML code is never quoted.
+    source.forEach(function(value, i) {
+      if (/<code\b/i.test(value)) blocked.add(i + 1)
+    })
+    return blocked
+  }
+
+  // Let the ontology read the visible part of a page with folded or hidden sections.
+  // Discovery, documented claims and every other strict reader keep using visibility().
+  function readable(raw) {
+    var view = api.visibility(raw)
+    if (!view.hidden || raw.length > 2097152) return view
+    var blocked = hiddenRegions(raw)
+    if (!blocked) return view
+    // A page without any other text is hidden as a whole.
+    var state = {}
+    var visible = raw.split("\n").some((line, i) => visibleLine(state, line, i + 1) && !blocked.has(i + 1) && line.trim())
+    return visible ? { hidden: false, skipped: true, partial: blocked.size > 0, blocked: blocked } : view
+  }
+
+  // Replace withheld lines with spaces. Offsets, and so every citation, stay the same.
+  function mask(raw, view) {
+    if (!view.blocked || !view.blocked.size) return raw
+    return raw.split("\n").map((line, i) => view.blocked.has(i + 1) ? " ".repeat(line.length) : line).join("\n")
+  }
+
   // Share the exclusion grammar between ordinary review and resumed staged scans.
   function visibleLine(state, value, number) {
     if (number === 1 && value.trim() === "---") state.header = true
@@ -263,9 +407,9 @@ var MiniADiscoveryAcquisition = (function() {
   }
 
   // Never offer hidden markup, frontmatter or examples as documented facts.
-  function reviewLines(data, eligible) {
+  function reviewLines(data, eligible, partial) {
     var text = String(java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)))
-    var view = visibility(text)
+    var view = partial || visibility(text)
     var lines = text.split(/\r?\n/)
     var state = { firstLine: 1 }
     var choices = []
@@ -403,9 +547,10 @@ var MiniADiscoveryAcquisition = (function() {
       state.rounds.slice(-window).every(r => r.ok && r.gained === 0)
   }
 
-  return {
-    visibility: visibility,
+  var api = {
+    visibility: visibility, readable: readable, mask: mask,
     validate: validate, bytes: bytes, reviewLines: reviewLines, rfcRows: rfcRows, visibleLine: visibleLine, statement: statement, read: read, focus: focus, order: order, stalled: stalled,
     validateImport: validateImport, bindImport: bindImport, receiptPath: receiptPath, importPath: importPath
   }
+  return api
 })()
