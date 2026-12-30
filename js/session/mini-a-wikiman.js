@@ -1047,7 +1047,7 @@ MiniAWikiMan.prototype.familySelection = function(runner) {
 
 // Page through the consolidated ontology and show the evidence of one entry.
 MiniAWikiMan.prototype.browseModel = function(runner) {
-  var views = ["classes", "taxonomy", "instances", "relations", "axioms", "issues"]
+  var views = ["classes", "concepts", "taxonomy", "instances", "relations", "axioms", "issues"]
   var summary = runner.execute(runner.spec("ontology.model", {}))
   if (!summary.ok) throw new Error(summary.error)
   this.show(summary.quality)
@@ -1056,7 +1056,7 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   if (summary.coverage && summary.coverage.withheld) this.show(summary.coverage.withheld + " pages have folded or hidden sections, which the model leaves out.")
   if (summary.coverage && summary.coverage.hidden) this.show(summary.coverage.hidden + " pages are left out because of their HTML markup.")
   while (true) {
-    var pick = this.choose("Consolidated ontology", ["Classes", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Back"])
+    var pick = this.choose("Consolidated ontology", ["Classes", "Concepts", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Back"])
     if (!(pick >= 0 && pick < views.length)) return summary
     var query = { view: views[pick], limit: 10, offset: 0 }
     var search = this.input("Search (blank lists all)", "")

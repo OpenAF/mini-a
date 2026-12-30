@@ -802,7 +802,7 @@ var MiniAWikiOntology = (function() {
     var model = built.model
     var out = { ok: true, snapshot: built.snapshot, pending: built.coverage.pending, coverage: built.coverage, partial: built.partial }
     var view = p.view || "summary"
-    var views = ["classes", "taxonomy", "instances", "relations", "properties", "axioms", "documents", "issues"]
+    var views = ["classes", "concepts", "taxonomy", "instances", "relations", "properties", "axioms", "documents", "issues"]
     if (view === "summary") {
       out.quality = model.quality
       out.proofSample = sampleDirectProofs(ctx, data)

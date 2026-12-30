@@ -17,6 +17,7 @@ var groups = {
     },
     members: [["Kafka", "message broker"], ["Edge Gateway", "reverse proxy"]],
     taxonomy: [["message queue", "data channel"], ["invoice", "commercial document"]],
+    concepts: ["message queue", "data channel", "invoice", "commercial document"],
     relations: []
   },
   inventory: {
@@ -38,6 +39,16 @@ var groups = {
       { ask: "What does Checkout depend on?", predicate: "requires", subject: "Checkout", answer: ["Billing", "Catalog"] },
       { ask: "Which services does Payments own?", predicate: "team", object: "Payments", answer: ["Audit", "Billing"] }
     ]
+  },
+  glossary: {
+    pages: {
+      "glossary.md": "# Glossary\n\n| Term | Meaning |\n|---|---|\n| Settlement | The transfer that closes a payment. |\n| Ledger | A dated list of entries. |\n| `retryCount` | How often a transfer is tried. |\n",
+      "concepts.md": "# Basics\n\n## Key concepts\n\n- **Chargeback**: A payment the bank reverses.\n",
+      "ledgers.md": "# Ledgers\n\n| Ledger | Purpose |\n|---|---|\n| Cash book | Records cash. |\n\n## Parameters\n\n| Name | Type |\n|---|---|\n| `retryCount` | number |\n",
+      "termos.md": "# Termos\n\nEsta página descreve os termos de uma loja e não inclui os testes.\n\n| Termo | Significado |\n|---|---|\n| Fatura | Um pedido de pagamento. |\n"
+    },
+    members: [["Cash book", "ledger"], ["retryCount", "parameter"]],
+    taxonomy: [], relations: [], concepts: ["settlement", "chargeback", "fatura"]
   },
   headings: {
     pages: {
@@ -87,6 +98,7 @@ var groups = {
     members: [["Payroll", "application"], ["Directory", "application"], ["srv-01", "server"], ["srv-02", "server"], ["People", "team"], ["Platform", "team"],
       ["identity", "matrix"], ["Facturación", "servicio"], ["Abrechnung", "dienst"], ["账单", "服务"], ["目录", "服务"]],
     taxonomy: [["endpoint", "network address"]],
+    concepts: ["endpoint", "network address"],
     relations: [["Payroll", "server", "srv-01"], ["Directory", "server", "srv-02"], ["Payroll", "uses", "Directory"],
       ["Payroll", "ownerTeam", "People"], ["Directory", "ownerTeam", "Platform"]],
     questions: [{ ask: "What runs on srv-01?", predicate: "server", object: "srv-01", answer: ["Payroll"] }]
@@ -95,7 +107,8 @@ var groups = {
 
 // These totals are what the current rules reach. Raise them with each improvement and never lower them.
 var floors = {
-  members: { hits: 36, wrong: 0 },
+  members: { hits: 38, wrong: 0 },
+  concepts: { hits: 7, wrong: 0 },
   taxonomy: { hits: 2, wrong: 0 },
   relations: { hits: 18, wrong: 0 },
   questions: { hits: 5, wrong: 0 }
@@ -119,6 +132,7 @@ function measure(group) {
   var relations = model.relations.filter(r => r.status !== "candidate" && !["references", "mentions", "partOf", "correspondsTo"].includes(r.predicate))
   var out = {
     members: score([].concat.apply([], model.instances.map(i => i.classes.map(c => [i.label, c.label]))), group.members),
+    concepts: score((model.concepts || []).map(c => [c.label]), (group.concepts || []).map(c => [c])),
     taxonomy: score(model.taxonomy.filter(t => t.status !== "derived" && !documents.has(t.subject.id)).map(t => [t.subject.label, t.object.label]), group.taxonomy),
     relations: score(relations.map(r => [r.subject.label, r.predicate, r.object.label]), group.relations),
     questions: { hits: 0, expected: 0, missing: [], wrong: [] }

@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 10
+  var version = 11
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
@@ -46,28 +46,28 @@ var MiniAOntologyFacts = (function() {
       heads: words("nome chave"), members: words("parâmetro opção campo argumento atributo coluna propriedade"),
       notClasses: words("nota exemplo passo página secção seção resumo introdução descrição total data valor número dado resultado detalhe pré-requisito"),
       columns: [[/^tipo(?: de dados)?$/i, "datatype"], [/^(?:valor )?(?:padrão|por defeito|por omissão|predefinido)$/i, "default"],
-        [/^(?:descrição|finalidade|objetivo|significado)$/i, "definition"], [/^obrigatório$/i, "mandatory"], [/^exemplos?$/i, "example"]],
+        [/^(?:descrição|definição|finalidade|objetivo|significado)$/i, "definition"], [/^obrigatório$/i, "mandatory"], [/^exemplos?$/i, "example"]],
       endings: [[/(?:ões|ães)$/, "ão"], [/ais$/, "al"], [/éis$/, "el"], [/eis$/, "el"], [/ns$/, "m"], [/([aeiouáéíóú][rz])es$/, "$1"], [/s$/, ""]] },
     es: { common: words("una los las del para con por esta que y son"), articles: words("el la los las un una"),
       heads: words("nombre clave"), members: words("parámetro opción campo argumento atributo columna propiedad"),
       notClasses: words("nota ejemplo paso página sección resumen introducción descripción total fecha valor número dato resultado detalle requisito"),
       columns: [[/^tipo(?: de datos?)?$/i, "datatype"], [/^(?:valor )?(?:predeterminado|por defecto)$/i, "default"],
-        [/^(?:descripción|propósito|objetivo|significado)$/i, "definition"], [/^(?:obligatorio|requerido)$/i, "mandatory"], [/^ejemplos?$/i, "example"]],
+        [/^(?:descripción|definición|propósito|objetivo|significado)$/i, "definition"], [/^(?:obligatorio|requerido)$/i, "mandatory"], [/^ejemplos?$/i, "example"]],
       endings: [[/iones$/, "ión"], [/([aeiouáéíóú][rldn])es$/, "$1"], [/s$/, ""]] },
     fr: { common: words("les des une est dans pour avec cette et sont du"), articles: words("le la les un une des"),
       heads: words("nom clé"), members: words("paramètre option champ argument attribut colonne propriété"),
       notClasses: words("note exemple étape page section résumé introduction description total date valeur numéro donnée résultat détail prérequis"),
       columns: [[/^type(?: de données)?$/i, "datatype"], [/^(?:valeur )?(?:par )?défaut$/i, "default"],
-        [/^(?:description|but|rôle|signification)$/i, "definition"], [/^(?:obligatoire|requis)$/i, "mandatory"], [/^exemples?$/i, "example"]],
+        [/^(?:description|définition|but|rôle|signification)$/i, "definition"], [/^(?:obligatoire|requis)$/i, "mandatory"], [/^exemples?$/i, "example"]],
       endings: [[/eaux$/, "eau"], [/aux$/, "al"], [/s$/, ""]] },
     de: { common: words("der die das und ist nicht eine mit für sind"), articles: words("der die das ein eine"),
       heads: words("name schlüssel"), members: words("parameter option feld argument attribut spalte eigenschaft"),
       notClasses: words("notiz beispiel schritt seite abschnitt zusammenfassung einleitung beschreibung summe datum wert nummer daten ergebnis"),
       columns: [[/^(?:daten)?typ$/i, "datatype"], [/^(?:standard(?:wert)?|vorgabe)$/i, "default"],
-        [/^(?:beschreibung|zweck|bedeutung)$/i, "definition"], [/^(?:pflicht|erforderlich)$/i, "mandatory"], [/^beispiele?$/i, "example"]] },
+        [/^(?:beschreibung|definition|zweck|bedeutung)$/i, "definition"], [/^(?:pflicht|erforderlich)$/i, "mandatory"], [/^beispiele?$/i, "example"]] },
     zh: { articles: words(""), heads: words("名称 名字 键 项目"), members: words("参数 选项 字段 属性"),
       notClasses: words("步骤 示例 说明 总计 日期 值 编号 概述 备注 描述 结果 页面"),
-      columns: [[/^(?:数据)?类型$/, "datatype"], [/^默认值?$/, "default"], [/^(?:描述|说明|用途)$/, "definition"], [/^(?:必填|必需)$/, "mandatory"], [/^示例$/, "example"]] }
+      columns: [[/^(?:数据)?类型$/, "datatype"], [/^默认值?$/, "default"], [/^(?:描述|说明|用途|定义|含义)$/, "definition"], [/^(?:必填|必需)$/, "mandatory"], [/^示例$/, "example"]] }
   }
   Object.keys(languages).forEach(name => languages[name].members.forEach(word => memberHeads.add(word)))
   var english = words("the and of is to for with that are from")
@@ -79,6 +79,9 @@ var MiniAOntologyFacts = (function() {
 
   // Fields with an established meaning. Other references keep the name of their field.
   var links = { deps: "requires", dependencies: "requires", depends_on: "requires", dependson: "requires", todo: "runs" }
+
+  // Rows of a glossary explain general terms. They are not things of a class called "term".
+  var glossaryHeads = new Set("term concept glossary terminology acronym abbreviation termo conceito término concepto terme begriff 术语 概念".split(" "))
 
   // Column names that state a relation instead of naming the class of their values.
   var relationHeads = { "depends on": "requires", dependencies: "requires", dependency: "requires", requires: "requires", uses: "uses",
@@ -697,6 +700,10 @@ var MiniAOntologyFacts = (function() {
     }
 
     function push(item) {
+      if (item.c && glossaryHeads.has(item.c)) {
+        item.g = 1
+        delete item.c
+      }
       if (out.items.length >= limits.items) out.truncated = true
       else out.items.push(item)
     }

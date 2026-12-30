@@ -312,6 +312,8 @@ var MiniAOntologyModel = (function() {
     var untyped = []
     var links = []
     var concepts = []
+    // Terms that some page explains as a general idea.
+    var general = new Set()
     var pointers = []
     pages.forEach(function(page) {
       var doc = documents.get(page.path)
@@ -330,7 +332,7 @@ var MiniAOntologyModel = (function() {
           if (passages && passages.some(p => p.charStart < row.b && row.a < p.charEnd)) return
         }
         if (row.g) {
-          concepts.push({ row: row, ref: ref })
+          concepts.push({ row: row, ref: ref, project: project, status: row.q || row.c ? "candidate" : "structural" })
           return
         }
         if (!row.c) {
@@ -576,8 +578,21 @@ var MiniAOntologyModel = (function() {
     // A definition of a general term suggests a parent class for review. Add it only now,
     // so a suggestion never decides whether two entries with one name are the same thing.
     concepts.forEach(function(entry) {
-      var child = classFor(entry.row.n, "candidate", entry.ref)
-      if (subclass(child, classFor(entry.row.c, "candidate", entry.ref), "candidate", entry.ref, "definition")) define(child, entry.row.d, entry.ref)
+      var row = entry.row
+      if (!row.c && !classes.has(facts.classKey(row.n))) {
+        // A glossary can also explain one known entry, such as a parameter.
+        var known = mentionable(row.n).filter(i => i.project === entry.project)
+        if (known.length === 1) {
+          cite(known[0], entry.ref)
+          enrich(known[0], row, entry.ref)
+          return
+        }
+      }
+      var term = classFor(row.n, entry.status, entry.ref)
+      if (row.c && !subclass(term, classFor(row.c, "candidate", entry.ref), "candidate", entry.ref, "definition")) return
+      if (row.d) define(term, row.d, entry.ref)
+      general.add(term.key)
+      if (row.c) general.add(facts.classKey(row.c))
     })
 
     // A tentative claim can reuse its own endpoint even if other sources use the same label.
@@ -657,6 +672,7 @@ var MiniAOntologyModel = (function() {
     })
 
     hierarchy()
+    conceptual()
     derive()
     validate()
     return finish()
@@ -698,6 +714,18 @@ var MiniAOntologyModel = (function() {
           if (!parents.has(item.key) || !parents.get(item.key).size) subclass(item, parent, "derived", __, "compound name")
           break
         }
+      })
+    }
+
+    // A concept is a general term that no entry belongs to, directly or through a narrower class.
+    // It becomes a class as soon as an entry uses it or a person declares it.
+    function conceptual() {
+      var used = new Set()
+      classes.forEach(function(item) {
+        if (item.members.size || item.document || ["manual", "documented"].includes(item.status)) ancestors([item.key]).forEach(key => used.add(key))
+      })
+      classes.forEach(function(item) {
+        item.concept = general.has(item.key) && !used.has(item.key)
       })
     }
 
@@ -879,7 +907,8 @@ var MiniAOntologyModel = (function() {
       var overlaps = new Map()
       individuals.forEach(function(item) {
         var group = !item.owner && classes.get(facts.classKey(item.name))
-        if (group && !group.document) issues.push({ kind: "class_and_instance", items: [group.id, item.id],
+        // A parameter or field often shares its name with a class by coincidence.
+        if (group && !group.document && !group.concept && !item.member) issues.push({ kind: "class_and_instance", items: [group.id, item.id],
           detail: item.name + " is an entry of " + Array.from(item.classes.keys()).join(", ") + " and also a class", refs: item.refs.slice(0, 2).concat(group.refs.slice(0, 2)) })
         var keys = Array.from(item.classes.keys()).sort()
         keys.forEach((a, n) => keys.slice(n + 1).forEach(function(b) {
@@ -902,7 +931,7 @@ var MiniAOntologyModel = (function() {
       parents.forEach(links => links.forEach((link, key) => parented.add(key)))
       classes.forEach(function(item) {
         if (item.document) return
-        if (!item.members.size && !parented.has(item.key) && !item.definitions.length) {
+        if (!item.concept && !item.members.size && !parented.has(item.key) && !item.definitions.length) {
           issues.push({ kind: "empty_class", items: [item.id], detail: item.key + " has no entries, subclasses or definition", refs: item.refs.slice(0, 2) })
         }
         var plain = item.key.replace(/ /g, "")
@@ -929,18 +958,18 @@ var MiniAOntologyModel = (function() {
     }
 
     function identity(node) {
-      return { id: node.id, label: node.members ? labelOf(node) : node.name, kind: node.members ? "class" : node.path ? "document" : "instance" }
+      return { id: node.id, label: node.members ? labelOf(node) : node.name, kind: node.members ? node.concept ? "concept" : "class" : node.path ? "document" : "instance" }
     }
 
     // Flatten maps in a stable order for paging, hashing and export.
     function finish() {
-      var out = { id: "urn:mini-a:wiki:ontology" + (wiki ? ":" + sha1(wiki).slice(0, 12) : ""), classes: [], instances: [], documents: [], relations: [], axioms: axioms, properties: [], taxonomy: [], issues: issues }
+      var out = { id: "urn:mini-a:wiki:ontology" + (wiki ? ":" + sha1(wiki).slice(0, 12) : ""), classes: [], concepts: [], instances: [], documents: [], relations: [], axioms: axioms, properties: [], taxonomy: [], issues: issues }
 
       function common(item) {
         return { status: item.status, sources: Array.from(item.sources).sort(), origins: Array.from(item.origins).sort(), refs: item.refs }
       }
       classes.forEach(function(item, key) {
-        out.classes.push(Object.assign({ id: item.id, label: labelOf(item), key: key, document: item.document,
+        out[item.concept ? "concepts" : "classes"].push(Object.assign({ id: item.id, label: labelOf(item), key: key, document: item.document,
           alternatives: Array.from(item.labels.keys()).filter(l => l !== labelOf(item)).sort(), members: item.members.size, definitions: item.definitions,
           parents: Array.from(parents.get(key) || []).map(([p]) => classes.get(p).id) }, common(item)))
         ;(parents.get(key) || new Map()).forEach(function(link, parent) {
@@ -962,7 +991,7 @@ var MiniAOntologyModel = (function() {
       properties.forEach(p => out.properties.push({ name: p.name, kind: p.kind, status: p.status, uses: p.uses }))
       out.axioms.forEach(a => a.id = sha1(JSON.stringify([a.kind, a.subject, a.property, a.value])))
       out.issues.forEach(i => i.id = sha1(JSON.stringify([i.kind, i.items, i.detail])))
-      ;["classes", "instances", "documents"].forEach(k => out[k].sort((a, b) =>
+      ;["classes", "concepts", "instances", "documents"].forEach(k => out[k].sort((a, b) =>
         a.label.toLowerCase() < b.label.toLowerCase() ? -1 : a.label.toLowerCase() > b.label.toLowerCase() ? 1 : a.id < b.id ? -1 : 1))
       ;["relations", "taxonomy", "axioms", "issues"].forEach(k => out[k].sort((a, b) => a.id < b.id ? -1 : 1))
       out.properties.sort((a, b) => a.name < b.name ? -1 : 1)
@@ -1018,10 +1047,10 @@ var MiniAOntologyModel = (function() {
     var largest = Array.from(sizes.values()).reduce((a, b) => Math.max(a, b), 0)
     var nodes = classes.length + instances.length
     var covered = new Set()
-    classes.concat(instances).forEach(n => n.sources.forEach(s => covered.add(s)))
+    classes.concat(model.concepts, instances).forEach(n => n.sources.forEach(s => covered.add(s)))
     var contributing = model.documents.filter(d => covered.has(d.path)).length
     return {
-      classes: classes.length, classStatus: statuses(classes), instances: instances.length, instanceStatus: statuses(instances),
+      classes: classes.length, concepts: model.concepts.length, classStatus: statuses(classes), instances: instances.length, instanceStatus: statuses(instances),
       relations: semantic.length, relationStatus: statuses(semantic),
       documentLinks: model.relations.length - semantic.length, taxonomyLinks: model.taxonomy.filter(t => t.basis !== "page type").length,
       axioms: model.axioms.length, declaredAxioms: model.axioms.filter(a => a.status !== "derived").length, issues: model.issues.length,
@@ -1099,6 +1128,9 @@ var MiniAOntologyModel = (function() {
 
     var identifiers = new Map(model.classes.map(c => [c.key, c.id]))
     model.classes.forEach(c => block(iri(c.id), [["a", "owl:Class"], ["rdfs:label", text(c.label)], ["mam:status", text(c.status)]]
+      .concat(c.alternatives.map(l => ["skos:altLabel", text(l)]), c.definitions.map(d => ["skos:definition", text(d.text)]), provenance(c))))
+    // A concept has no members, so it is described without claiming that it is an OWL class.
+    model.concepts.forEach(c => block(iri(c.id), [["a", "skos:Concept"], ["skos:prefLabel", text(c.label)], ["mam:status", text(c.status)]]
       .concat(c.alternatives.map(l => ["skos:altLabel", text(l)]), c.definitions.map(d => ["skos:definition", text(d.text)]), provenance(c))))
     // Only declared hierarchy carries logical meaning. Derived parents are thesaurus links.
     model.taxonomy.forEach(function(t) {

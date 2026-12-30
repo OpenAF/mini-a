@@ -2297,8 +2297,8 @@ function ontologyModelPanel(root, active) {
   status.setAttribute("role", "status")
   var list = el("div", undefined, panel)
   var actions = row(panel)
-  var views = { classes: "Classes", taxonomy: "Taxonomy", instances: "Instances", relations: "Relations", axioms: "Rules", issues: "Issues" }
-  var icons = { classes: "tree", taxonomy: "tree", instances: "pages", relations: "graph", axioms: "pages", issues: "search" }
+  var views = { classes: "Classes", concepts: "Concepts", taxonomy: "Taxonomy", instances: "Instances", relations: "Relations", axioms: "Rules", issues: "Issues" }
+  var icons = { classes: "tree", concepts: "pages", taxonomy: "tree", instances: "pages", relations: "graph", axioms: "pages", issues: "search" }
   var kinds = { oneOf: "allowed values", domain: "domain", range: "range", maxCardinality: "maximum", expectedProperty: "usually has",
     notMapsTo: "does not map to" }
   var view = "classes"
@@ -2341,6 +2341,7 @@ function ontologyModelPanel(root, active) {
   // Describe one entry as text. Page content is never rendered as HTML.
   function describe(item) {
     if (view === "classes") return [item.label, studioCount(item.members, "instance") + " · " + studioCount(item.sources.length, "source")]
+    if (view === "concepts") return [item.label, (item.definitions || [])[0] || studioCount(item.sources.length, "source")]
     if (view === "taxonomy") return [item.subject.label + " is a kind of " + item.object.label, item.basis || ""]
     if (view === "relations") return [item.subject.label + " " + ontologyRelation(item.predicate) + " " + item.object.label, item.sources.join(", ")]
     if (view === "axioms") {
@@ -2453,7 +2454,7 @@ function ontologyModelPanel(root, active) {
       var entry = el("button", undefined, entries)
       entry.type = "button"
       entry.className = "onto-related"
-      ontologyGlyph(entry, view === "classes" || view === "taxonomy" ? "type" : "entity", "var(--green)")
+      ontologyGlyph(entry, ["classes", "concepts", "taxonomy"].includes(view) ? "type" : "entity", "var(--green)")
       el("strong", text[0], entry)
       el("small", [text[1], item.status].filter(Boolean).join(" · "), entry)
       entry.onclick = safely(() => inspect(item))
