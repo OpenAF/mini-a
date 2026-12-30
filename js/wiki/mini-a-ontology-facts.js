@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 6
+  var version = 7
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
@@ -412,6 +412,9 @@ var MiniAOntologyFacts = (function() {
   // The defined subject has to be the thing its heading names. Other sentences are not definitions.
   function definition(text, heading, start, end, out) {
     var plain = clean(text)
+    // "A relay is a network device" is about every relay. "The relay" and "Kafka" name one thing.
+    var article = /^An? (?=[A-Za-z])/.exec(plain)
+    if (article) plain = plain.slice(article[0].length)
     var m = /^(?:The )?([A-Za-z][^.;:!?]{0,58}?)(?:\s+\(([^)]{2,40})\))?\s+(?:is|provides)\s+(an?|the)\s+([^.;:!?]{2,160})/.exec(plain)
     if (!m || / provides /.test(m[0].slice(0, m[0].length - m[4].length))) return
     var subject = m[1].trim()
@@ -423,7 +426,14 @@ var MiniAOntologyFacts = (function() {
     var phrase = (kindOf ? kindOf[1] : m[4]).split(/\s+(?:that|which|who|for|with|using|to|built|used|designed|backed|based|in|on|of|from|where|by|and|or|as|into|at|when|between|containing|providing|allowing|implemented|written|running|via|inside|over)\s|[,(]/)[0]
     var words = phrase.trim().split(/\s+/).slice(-3)
     var cls = className(words.join(" "))
-    var sentence = /^[\s\S]{1,300}?[.!?](?=\s|$)/.exec(plain)
+    var sentence = /^[\s\S]{1,300}?[.!?](?=\s|$)/.exec(clean(text))
+    if (article) {
+      var concept = className(subject)
+      var title = clean(heading)
+      if (!cls || !concept || a !== b && a !== classKey(title.replace(/\S+$/, singular))) return
+      out.items.push({ n: concept, c: cls, g: 1, p: {}, s: "definition", a: start, b: end, d: (sentence ? sentence[0] : clean(text)).slice(0, 300) })
+      return
+    }
     var item = { n: subject, p: {}, s: "definition", a: start, b: end, d: (sentence ? sentence[0] : plain).slice(0, 300) }
     if (cls && !/(?:ed|ly|ive|ous|able|ful|al)$/.test(cls.split(" ").pop())) item.c = cls
     if (m[2] && /^[A-Z][\w -]*$/.test(m[2])) item.al = [m[2]]

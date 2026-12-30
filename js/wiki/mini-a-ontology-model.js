@@ -311,6 +311,7 @@ var MiniAOntologyModel = (function() {
 
     var untyped = []
     var links = []
+    var concepts = []
     pages.forEach(function(page) {
       var doc = documents.get(page.path)
       var parts = page.path.split("/")
@@ -326,6 +327,10 @@ var MiniAOntologyModel = (function() {
         if (row.s === "definition" && blockedDefinitions.size) {
           var passages = blockedDefinitions.get(JSON.stringify([page.path, facts.nameKey(row.n)]))
           if (passages && passages.some(p => p.charStart < row.b && row.a < p.charEnd)) return
+        }
+        if (row.g) {
+          concepts.push({ row: row, ref: ref })
+          return
         }
         if (!row.c) {
           untyped.push({ row: row, ref: ref, project: project, doc: doc })
@@ -532,6 +537,13 @@ var MiniAOntologyModel = (function() {
       }
       cite(bucket[0], entry.ref)
       enrich(bucket[0], entry.row, entry.ref)
+    })
+
+    // A definition of a general term suggests a parent class for review. Add it only now,
+    // so a suggestion never decides whether two entries with one name are the same thing.
+    concepts.forEach(function(entry) {
+      var child = classFor(entry.row.n, "candidate", entry.ref)
+      if (subclass(child, classFor(entry.row.c, "candidate", entry.ref), "candidate", entry.ref, "definition")) define(child, entry.row.d, entry.ref)
     })
 
     // A tentative claim can reuse its own endpoint even if other sources use the same label.
@@ -833,7 +845,7 @@ var MiniAOntologyModel = (function() {
       }
       classes.forEach(function(item, key) {
         out.classes.push(Object.assign({ id: item.id, label: labelOf(item), key: key, document: item.document,
-          alternatives: Array.from(item.labels.keys()).filter(l => l !== labelOf(item)).sort(), members: item.members.size,
+          alternatives: Array.from(item.labels.keys()).filter(l => l !== labelOf(item)).sort(), members: item.members.size, definitions: item.definitions,
           parents: Array.from(parents.get(key) || []).map(([p]) => classes.get(p).id) }, common(item)))
         ;(parents.get(key) || new Map()).forEach(function(link, parent) {
           out.taxonomy.push({ id: sha1(wiki + "/" + key + ">" + parent), subject: identity(item), predicate: "subClassOf", object: identity(classes.get(parent)),
@@ -991,7 +1003,7 @@ var MiniAOntologyModel = (function() {
 
     var identifiers = new Map(model.classes.map(c => [c.key, c.id]))
     model.classes.forEach(c => block(iri(c.id), [["a", "owl:Class"], ["rdfs:label", text(c.label)], ["mam:status", text(c.status)]]
-      .concat(c.alternatives.map(l => ["skos:altLabel", text(l)]), provenance(c))))
+      .concat(c.alternatives.map(l => ["skos:altLabel", text(l)]), c.definitions.map(d => ["skos:definition", text(d.text)]), provenance(c))))
     // Only declared hierarchy carries logical meaning. Derived parents are thesaurus links.
     model.taxonomy.forEach(function(t) {
       statement(t, t.status === "derived" || t.status === "candidate" ? "skos:broader" : "rdfs:subClassOf", true)
