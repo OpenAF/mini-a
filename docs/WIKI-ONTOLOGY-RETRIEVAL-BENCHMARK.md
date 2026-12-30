@@ -46,6 +46,8 @@ A second set has [12 answerable and 3 unanswerable questions](../tests/wiki-onto
 - Exploring alone answered the five questions that follow table columns naming other listed entries (`h01` to `h05`). It answered none of the other seven. Six need a fact from prose, and `h12` needs two tables joined by a chat channel, which the model does not list as an entry.
 - For the unanswerable `n01`, exploring returned a real but misleading route: two services whose databases share a cluster. `ontology.explore` now marks such routes with `sameDirection: false`.
 
+After these results, the extractor learned to read ownership sentences such as "Basket owns Checkout". On the same frozen questions, `ontology.explore` alone rose from 5 to 7 complete answers (`h06` and `h07`), and unified plus `ontology.explore` from 10 to 11 (`h06`). The other modes did not change. This set prompted the new rule, so the gain shows that it works but not how often it helps elsewhere.
+
 **Decision:** ontology lookup stays opt-in. It costs time on every question and helped only where facts sit in tables. Agents with `wikiontology=true` can choose the `ontology` tool for questions about connections. Before changing the default, repeat this on real inventory wikis with independently reviewed questions.
 
 ```sh

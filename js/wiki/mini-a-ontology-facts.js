@@ -8,9 +8,9 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 11
+  var version = 12
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
-  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
+  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40, owners: 200 }
 
   // Headings and columns that name a part of a document rather than a class of things.
   var notClasses = new Set(("note example step benefit advantage prerequisite basic detail question practice tip change " +
@@ -536,6 +536,52 @@ var MiniAOntologyFacts = (function() {
     out.items.push(item)
   }
 
+  // Words that limit, deny or question the rest of a sentence.
+  var hedges = new RegExp("\\b(?:not|no|never|neither|nor|or|except|until|unless|if|when|once|but|longer|anymore|" +
+    "former|formerly|previously|temporarily|partly)\\b|n['’]t\\b", "i")
+
+  // Read sentences that only state who owns something, such as "Basket owns Checkout and Pricing".
+  // The names stay unresolved here. Only the complete model knows whether both are entries.
+  function ownership(text, start, out) {
+    var sentence = /\S[\s\S]*?(?:[.!?;](?=\s|$)|$)/g
+    var m
+    while ((m = sentence.exec(text))) {
+      var raw = m[0].trimEnd()
+      // Code samples, struck text and questions state nothing.
+      if (!/\b(?:own|maintain|look|care|responsible|charge)/i.test(raw) || raw.length > 400 || /~~|[<>]|\?$/.test(raw) || /`[^`]*\s[^`]*`/.test(raw)) continue
+      var plain = clean(raw).replace(/\s+/g, " ").replace(/[.;]$/, "")
+      if (hedges.test(plain)) continue
+      plain = plain.replace(/, (?:which|who) .*$/, "")
+      var name = "([^,:()\"“”'’]{1,80}?)"
+      var several = "([^:()\"“”'’]{1,300}?)"
+      var active = new RegExp("^" + name + " (owns|maintains|looks after|takes care of|is responsible for|is in charge of) (.+)$").exec(plain) ||
+        new RegExp("^" + several + " (own|maintain|look after|take care of|are responsible for|are in charge of) (.+)$").exec(plain)
+      var passive = new RegExp("^" + name + " is (owned|maintained|looked after) by (.+)$").exec(plain) ||
+        new RegExp("^" + several + " are (owned|maintained|looked after) by (.+)$").exec(plain)
+      var found = passive || active
+      // In "their own limits" the word is not a verb.
+      if (!found || /\b(?:its|their|your|our|his|her|my|whose)$/i.test(found[1])) continue
+      // A singular verb has one subject, so "Research and Development owns" names a single team.
+      var single = /^(?:owns|maintains|looks|takes|is)\b/.test(found[2]) || passive && / is (?:owned|maintained|looked)/.test(plain)
+      var subjects = single ? [found[1].replace(/^the /i, "")] : listed(found[1])
+      var objects = listed(found[3])
+      if (!subjects.length || !objects.length || subjects.length > 20 || objects.length > 20) continue
+      if (out.relations.length >= limits.owners) {
+        out.trimmed = true
+        return
+      }
+      // Any owner can own. The softer verbs also describe software, so the model checks those owners.
+      out.relations.push({ p: "ownedBy", things: passive ? subjects : objects, owners: passive ? objects : subjects,
+        soft: /^own/.test(found[2]) ? __ : 1, whole: passive ? "things" : "owners", q: 1, a: start + m.index, b: start + m.index + raw.length })
+    }
+  }
+
+  // Split "A, B and C" into names without their articles.
+  function listed(text) {
+    return text.split(/\s*,\s*(?:and\s+)?|\s+and\s+/).map(part => part.replace(/^(?:the|both) /i, "").trim())
+      .filter(part => part.length > 0 && part.split(" ").length <= 5)
+  }
+
   // Resolve a relative link inside the wiki. External and escaping targets are ignored.
   function target(path, href) {
     var link = String(href).split("#")[0].split("?")[0]
@@ -770,11 +816,24 @@ var MiniAOntologyFacts = (function() {
       })
     }
 
+    // Sections about the past or about plans do not say who owns something now.
+    function owners(text, at) {
+      if (!/\b(?:former|previous|past|old|history|proposed|planned|examples?)\b/i.test(heading().text)) ownership(text, at, out)
+    }
+
+    // A list entry can continue on the next line. Read it only when the sentence ends here.
+    function bullet(line, at, following) {
+      var mark = /^\s{0,3}(?:[-*+]|\d+[.)])\s+/.exec(line)
+      if (!mark || !/[.;]\s*$/.test(line) && following && following.trim() && !/^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/.test(following)) return
+      owners(line.slice(mark[0].length), at + mark[0].length)
+    }
+
     function closeParagraph() {
       var p = paragraph
       paragraph = __
       if (!p) return
       var text = raw.slice(p.a, p.b)
+      owners(text, p.a)
       // Read a definition only from the first paragraph below a heading.
       if (p.first && leads < 40) {
         leads++
@@ -878,6 +937,7 @@ var MiniAOntologyFacts = (function() {
       var entry = /^\s{0,3}[-*+]\s+(?:\*\*([^*]{1,80})\*\*|`([^`]{1,80})`|\[([^\]]{1,80})\]\([^)]*\))\s*(?:\(([^)]{1,60})\)\s*)?(:|—|–|-)?\s*(.*)$/.exec(line)
       if (entry) {
         closeParagraph()
+        if (!entry[5]) bullet(line, at, lines[i + 1])
         var strong = entry[1] && /:$/.test(entry[1].trim())
         var label = (entry[1] || entry[2] || entry[3]).trim().replace(/:$/, "")
         var names = cellNames(entry[2] ? "`" + label + "`" : label)
@@ -897,6 +957,7 @@ var MiniAOntologyFacts = (function() {
       }
       if (/^\s*(?:[-*+>]|\d+[.)])\s|^\s{4,}/.test(line)) {
         closeParagraph()
+        bullet(line, at, lines[i + 1])
         heading().fresh = false
         return
       }

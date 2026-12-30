@@ -21,6 +21,8 @@
 - With `wikiontology=true`, `mcps/mcp-wiki.yaml` also offers a read-only `ontology` tool. Agents can
   describe an entry, list its links or connect two entries.
 - The consolidated model shows what each refresh added, removed or retyped.
+- Sentences such as "Basket owns Checkout" suggest an `ownedBy` relation between known entries, as a
+  candidate to review. Pages are read again once after the upgrade.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

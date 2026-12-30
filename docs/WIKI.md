@@ -522,6 +522,13 @@ Class names can use any alphabet. Portuguese, Spanish, French, German and Chines
 also get translated column meanings, such as `Descrição` or `类型`. Set `lang` in the page
 header if the language is not detected. Definitions in sentences are read in English only.
 
+Plain English ownership sentences suggest an owner: "Basket owns Checkout and Pricing", "Freight looks
+after Shipment", "Checkout is maintained by the Basket team". Both names must already be described
+entries, and an unclear name stays unlinked. The relation is `ownedBy`, from the thing to its owner, and
+its status is `candidate` until a table states it or a reviewer adds it. Sentences that deny, limit or
+question ownership are skipped. So are sections about past or planned ownership and examples. Verbs
+other than "owns" need an owner such as a team, person or company.
+
 The model leaves out folded or hidden HTML sections, such as `<details>`, and reads the rest
 of the page. `withheld` counts these pages. If the end of a section is uncertain, or the page
 has a script or style sheet, the whole page is left out and counted in `hidden`. Neither count

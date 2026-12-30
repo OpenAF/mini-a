@@ -356,6 +356,7 @@ var MiniAOntologyModel = (function() {
     // Terms that some page explains as a general idea.
     var general = new Set()
     var pointers = []
+    var holdings = []
     pages.forEach(function(page) {
       var doc = documents.get(page.path)
       var parts = page.path.split("/")
@@ -395,7 +396,7 @@ var MiniAOntologyModel = (function() {
         if (row.r || row.d) pointers.push({ item: item, row: row, ref: ref, doc: doc, project: project })
         if (owner) links.push({ item: item, row: row, ref: ref, doc: doc, scoped: owner !== page.path })
       })
-      page.facts.relations.forEach(row => links.push({ relation: row, ref: refOf(row), doc: doc }))
+      page.facts.relations.forEach(row => (row.things ? holdings : links).push({ relation: row, ref: refOf(row), doc: doc, project: project }))
     })
 
     function enrich(item, row, ref) {
@@ -625,6 +626,31 @@ var MiniAOntologyModel = (function() {
         var bucket = mentionable(name)
         if (bucket.length !== 1 || bucket[0] === entry.item || bucket[0].member && bucket[0].project !== entry.project) return
         relate(entry.item, "mentions", bucket[0], "structural", entry.ref)
+      })
+    })
+
+    // Find the one described entry a sentence names. "Checkout service" can also mean the service Checkout.
+    function mentioned(name, entry) {
+      var fits = (label, cls) => (buckets.get(facts.nameKey(label)) || []).filter(i => !i.owner && !i.member && i.classes.size &&
+        (!cls || Array.from(i.classes.keys()).some(c => alike(c, classKey(cls)))))
+      var words = name.split(" ")
+      var whole = fits(name)
+      if (whole.length || words.length < 2) return nearest(whole, entry)
+      var last = words[words.length - 1]
+      var found = nearest(fits(words.slice(0, -1).join(" "), facts.className(last, true) || last), entry)
+      return found || nearest(fits(words.slice(1).join(" "), words[0]), entry)
+    }
+
+    // A sentence suggests an owner when both names are known entries. A reviewer decides whether it still holds.
+    var keepers = /(?:^| )(?:team|squad|crew|group|guild|tribe|unit|department|division|office|organi[sz]ation|company|person|owner|maintainer|engineer|lead|contact|member|role|partner|vendor|supplier)$/
+    holdings.forEach(function(entry) {
+      var row = entry.relation
+      var found = { things: row.things.map(n => mentioned(n, entry)), owners: row.owners.map(n => mentioned(n, entry)) }
+      // An unknown name before the verb can mean the sentence says something else.
+      if (found[row.whole].some(i => !i)) return
+      found.owners.forEach(function(owner) {
+        if (!owner || row.soft && !Array.from(owner.classes.keys()).some(c => keepers.test(c))) return
+        found.things.forEach(thing => relate(thing, row.p, owner, "candidate", entry.ref))
       })
     })
 
