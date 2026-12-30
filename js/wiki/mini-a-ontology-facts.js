@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 5
+  var version = 6
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
@@ -56,9 +56,17 @@ var MiniAOntologyFacts = (function() {
     [/^since$/i, "since"]
   ]
 
+  // Plurals that the spelling rules below would reduce to a word that does not exist.
+  var irregular = { cookies: "cookie", movies: "movie", zombies: "zombie", calories: "calorie", series: "series", species: "species",
+    indices: "index", matrices: "matrix", vertices: "vertex", appendices: "appendix", analyses: "analysis", hypotheses: "hypothesis",
+    diagnoses: "diagnosis", syntheses: "synthesis", theses: "thesis", criteria: "criterion", phenomena: "phenomenon",
+    people: "person", children: "child", schemata: "schema", caches: "cache", axes: "axis", leaves: "leaf", shelves: "shelf",
+    lenses: "lens", databases: "database", canvases: "canvas", biases: "bias", viruses: "virus", quizzes: "quiz" }
+
   // Reduce only the final word. Leave singular nouns ending in s untouched.
   function singular(word) {
     var w = word.toLowerCase()
+    if (Object.prototype.hasOwnProperty.call(irregular, w)) return word[0] + irregular[w].slice(1)
     if (w.length < 4 || /(?:ss|us|is|as|os)$/.test(w)) return word
     if (/ies$/.test(w)) return w.length > 4 ? word.slice(0, -3) + "y" : word.slice(0, -1)
     if (/(?:sses|xes|shes|tches|nches|rches|aliases|statuses|zzes)$/.test(w)) return word.slice(0, -2)
@@ -77,6 +85,14 @@ var MiniAOntologyFacts = (function() {
                        .replace(/\s+/g, " ").trim()
   }
 
+  // A heading that starts with an instruction, or ends with a verb, describes a task.
+  // Words that are also nouns, as in export formats or run modes, stay out of this list.
+  var instructions = new Set(("add apply avoid choose configure connect convert create define delete deploy disable discover edit " +
+    "enable ensure explain extend find follow generate get identify implement improve include ingest integrate keep learn make manage " +
+    "migrate modify move prepare prevent protect recover remove rename replace resolve restore see select submit supply troubleshoot " +
+    "understand undo uninstall use validate verify write").split(" "))
+  var verbEndings = new Set("contains requires provides includes returns supports needs allows means depends becomes".split(" "))
+
   // Normalize a class name. Acronyms keep their capitals and other words are lower case.
   function className(text, plural) {
     var words = clean(String(text).replace(/`[^`]*`/g, " ").replace(/\bI\/O\b/g, "IO"))
@@ -89,6 +105,7 @@ var MiniAOntologyFacts = (function() {
     if (/[A-Za-z]\.[A-Za-z]|,/.test(clean(text))) return
     while (words.length > 1 && (qualifiers.has(words[0].toLowerCase()) || plural && /^[a-z]{2,}ing$/i.test(words[0]))) words.shift()
     if (!words.length || words.length > 4) return
+    if (plural && words.length > 1 && (instructions.has(words[0].toLowerCase()) || verbEndings.has(words[words.length - 1].toLowerCase()))) return
     if (!words.every(w => /^[A-Za-z][A-Za-z0-9-]*$/.test(w))) return
     var last = words[words.length - 1]
     var one = singular(last)

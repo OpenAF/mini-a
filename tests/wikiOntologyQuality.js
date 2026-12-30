@@ -95,7 +95,7 @@ var groups = {
 
 // These totals are what the current rules reach. Raise them with each improvement and never lower them.
 var floors = {
-  members: { hits: 22, wrong: 12 },
+  members: { hits: 27, wrong: 2 },
   taxonomy: { hits: 0, wrong: 0 },
   relations: { hits: 0, wrong: 0 },
   questions: { hits: 0, wrong: 5 }

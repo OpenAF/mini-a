@@ -430,6 +430,8 @@ try {
   // Unit checks for naming rules.
   same(["Core Helper Functions", "Properties", "Caches", "Statuses", "Status", "Examples", "How it works", "ow.format utilities", "Filtering methods"]
     .map(t => facts.className(t, true) || null), ["helper function", "property", "cache", null, null, null, null, null, "method"])
+  same(["Cookies", "Time series", "Search indices", "Matrices", "Run modes", "Export formats", "Move skills between folders", "Undo last exchanges", "Source contains"]
+    .map(t => facts.className(t, true) || null), ["cookie", null, "search index", "matrix", "run mode", "export format", null, null, null])
   checkCandidateExport()
   checkEntityDecisions()
   checkIdentifiers()
