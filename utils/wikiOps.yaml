@@ -61,7 +61,8 @@ help:
     and object for additions or corrections. Use predicate=aliasOf for aliases.
     Declare an entity, class or predicate with predicate=declaredAs and the kind as object.
     Use type for instances and subClassOf for subclasses. Constraints use a predicate name
-    as subject and maxCardinality, domainClass or rangeClass as predicate.
+    as subject and maxCardinality, domainClass, rangeClass, inverseOf or characteristic (transitive or
+    symmetric) as predicate. disjointWith pairs two classes. These rules never create relationships.
     Review ontology.query params='{"browse":"suggestions"}' or params='{"browse":"dismissed"}'.
     After review use ontology.curate with decision=approve, dismiss or reopen in params,
     the suggestion id, current snapshot, author and note. Do not send replacement fields.

@@ -149,6 +149,12 @@ var MiniADiscoveryOntology = (function() {
       left = "predicate"
       right = "type"
     }
+    // Reviewed rules name predicates or classes, never entities.
+    if ((c.added || c.original) && ["inverseOf", "characteristic"].includes(c.predicate)) {
+      left = "predicate"
+      right = c.predicate === "inverseOf" ? "predicate" : "role"
+    }
+    if ((c.added || c.original) && c.predicate === "disjointWith") left = right = "type"
     if (c.predicate === "maxCardinality") {
       left = "predicate"
       right = /^(0|[1-9][0-9]{0,8})$/.test(c.object) ? "integer" : "invalid"

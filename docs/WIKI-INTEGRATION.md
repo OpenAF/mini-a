@@ -405,6 +405,9 @@ after every save.
 | Subject class constraint | supplies | domainClass | Company |
 | Object class constraint | supplies | rangeClass | Product |
 | Maximum distinct targets per subject | supplies | maxCardinality | 1 |
+| Inverse predicate | supplies | inverseOf | suppliedBy |
+| Predicate characteristic | partOf | characteristic | transitive or symmetric |
+| Classes that share nothing | Company | disjointWith | Product |
 
 For example, the predicate declaration in JSON is
 `{"snapshot":"SNAPSHOT","decision":"add","subject":"supplies","predicate":"declaredAs","object":"predicate","author":"Editor","note":"Purchasing vocabulary"}`.
@@ -423,6 +426,12 @@ needs a Product type. Choose **Status → Constraint issues** to inspect the
 affected statements. Adding `Widget type Product` clears the warning. A missing
 class indicates insufficient type information. The original evidence stays
 unchanged.
+
+`inverseOf` and `characteristic` describe a predicate. They never add the inverse,
+reversed or indirect relationship. Only reviewers can add them, and `disjointWith`.
+An entry or subclass that falls under two classes marked `disjointWith` is flagged
+as `disjoint_classes`. `ontology.export` writes these rules as OWL, so another tool
+can reason with them.
 
 The first index page lists `predicates` and `constraints`. Each affected edge
 has a `violations` count. Detail returns `claim.violations` with related claim IDs

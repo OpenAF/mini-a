@@ -1350,21 +1350,34 @@ function ontologyView(content, pane) {
           "Use this exact name in the same source to connect relationships. Entity and class names have separate identities.", editor)
       } else if (constraint) {
         var propertyName = claim?.predicate === "declaredAs" ? claim.subject : claim?.predicate
-        subject = field(fields, "Constrained predicate", predicates, adding ? propertyName || predicates[0] : claim.subject)
-        predicate = field(fields, "Constraint", constraintNames, adding ? "maxCardinality" : claim.predicate)
+        var ruleKind = adding ? "maxCardinality" : claim.predicate
+        predicate = field(fields, "Constraint", constraintNames, ruleKind)
         Array.from(predicate.options).forEach(o => o.textContent = ontologyRelation(o.value))
-        object = field(fields, "Maximum targets", null, adding ? "" : claim.object)
+        var ends = row(fields)
+        var ruleNote = el("p", "", editor)
 
-        // Keep the expected value clear when switching between numeric and type checks.
-        function constraintLabel() {
-          var numeric = predicate.value === "maxCardinality"
-          object.parentElement.firstChild.textContent = numeric ? "Maximum targets" : "Required class"
-          object.inputMode = numeric ? "numeric" : "text"
-          object.placeholder = numeric ? "0–999999999" : "Class name"
+        // Each rule takes different values, so rebuild both ends when the rule changes.
+        function constraintFields() {
+          var pairs = { maxCardinality: "Maximum targets", inverseOf: "Inverse predicate", characteristic: "Characteristic",
+            disjointWith: "Class that shares nothing with it" }
+          var classes = predicate.value === "disjointWith"
+          var kept = predicate.value === ruleKind && !adding
+          // Keep the chosen predicate when only the kind of rule changes.
+          var chosen = subject && subject.tagName === "SELECT" ? subject.value : propertyName || predicates[0]
+          var choices = predicate.value === "inverseOf" ? predicates : predicate.value === "characteristic" ? ["transitive", "symmetric"] : null
+          ends.replaceChildren()
+          subject = classes ? field(ends, "First class", null, kept ? claim.subject : "") :
+            field(ends, "Constrained predicate", predicates, kept ? claim.subject : chosen)
+          object = field(ends, pairs[predicate.value] || "Required class", choices, kept ? claim.object : choices ? choices[0] : "")
+          if (!choices) {
+            object.inputMode = predicate.value === "maxCardinality" ? "numeric" : "text"
+            object.placeholder = predicate.value === "maxCardinality" ? "0–999999999" : "Class name"
+          }
+          ruleNote.textContent = choices ? "This describes the predicate for reviewers and exports. It does not add relationships." :
+            "Checks apply within this source. Violations are flagged for review and do not block a save."
         }
-        constraintLabel()
-        predicate.onchange = constraintLabel
-        el("p", "Checks apply within this source. Violations are flagged for review and do not block a save.", editor)
+        constraintFields()
+        predicate.onchange = constraintFields
       } else {
         var preset = kind === "Subclass" ? "subClassOf" : kind === "Instance" ? "type" : ""
         subject = field(fields, alias ? "Alias" : preset ? kind : "Subject", null, alias || preset ? "" : claim?.subject || "")
@@ -1440,7 +1453,8 @@ function ontologyView(content, pane) {
           reserved_predicate: "Choose a new predicate name outside the built-in vocabulary.",
           predicate_in_use: "Remove or change the relationships and constraints using this predicate first.",
           invalid_cardinality: "Enter a whole number from 0 to 999999999 without leading zeros.",
-          constraint_exists: "This predicate already has that constraint. Correct it instead.",
+          constraint_exists: "That rule already exists. Correct it instead.",
+          related_classes: "One of these classes is a kind of the other, so they cannot share nothing.",
           unknown_predicate: "Choose an active predicate.",
           invalid_attribution: "Enter an author and reason.",
           invalid_relationship: "Check both identifiers. Start with a letter or digit and use distinct names.",
@@ -2211,7 +2225,8 @@ function ontologyView(content, pane) {
       if (claim.violations?.length) {
         var issues = new Set(claim.violations.map(v => v.reason))
         var messages = { cardinality_exceeded: "Too many targets for one subject.",
-          subject_type_missing: "Required subject class not established.", object_type_missing: "Required object class not established." }
+          subject_type_missing: "Required subject class not established.", object_type_missing: "Required object class not established.",
+          disjoint_classes: "The entry belongs to two classes that should share nothing." }
         issues.forEach(issue => el("p", messages[issue], inspector).className = "warning")
         var affected = new Set(claim.violations.map(v => v.id))
         related(inspector, "Constraint issues", all.filter(e => affected.has(e.claim)), true)
@@ -2225,6 +2240,8 @@ function ontologyView(content, pane) {
       related(inspector, "Class constraints", all.filter(e => ["domainClass", "rangeClass"].includes(e.predicate) &&
         e.state !== "suppressed" && e.subject.value === claim.predicate && e.subject.source === claim.source &&
         e.subject.domain === claim.domain), true)
+      related(inspector, "Predicate rules", all.filter(e => ["inverseOf", "characteristic"].includes(e.predicate) && e.state !== "suppressed" &&
+        [e.subject.value, e.object.value].includes(claim.predicate) && e.subject.source === claim.source && e.subject.domain === claim.domain), true)
       related(inspector, "Violating claims", all.filter(e => claim.counterclaims?.includes(e.claim)), true)
       related(inspector, "Dependencies", all.filter(e => claim.dependencies?.includes(e.claim)), false)
       withIcon(el("h4", "History", inspector), "clock")
@@ -2300,7 +2317,8 @@ function ontologyModelPanel(root, active) {
   var actions = row(panel)
   var views = { classes: "Classes", concepts: "Concepts", taxonomy: "Taxonomy", instances: "Instances", relations: "Relations", axioms: "Rules", issues: "Issues" }
   var icons = { classes: "tree", concepts: "pages", taxonomy: "tree", instances: "pages", relations: "graph", axioms: "pages", issues: "search" }
-  var kinds = { oneOf: "allowed values", domain: "domain", range: "range", maxCardinality: "maximum", expectedProperty: "usually has",
+  var kinds = { oneOf: "allowed values", domainClass: "subject class", rangeClass: "object class", inverseOf: "inverse of",
+    characteristic: "characteristic", disjointWith: "shares nothing with", maxCardinality: "maximum", expectedProperty: "usually has",
     notMapsTo: "does not map to" }
   var view = "classes"
   var filter
@@ -2347,7 +2365,7 @@ function ontologyModelPanel(root, active) {
     if (view === "relations") return [item.subject.label + " " + ontologyRelation(item.predicate) + " " + item.object.label, item.sources.join(", ")]
     if (view === "axioms") {
       var value = Array.isArray(item.value) ? item.value.join(", ") : item.value
-      return [item.label + " · " + (kinds[item.kind] || item.kind), [item.property, value].filter(v => v !== undefined).join(": ")]
+      return [(item.label || item.property || item.subject) + " · " + (kinds[item.kind] || item.kind), [item.label ? item.property : undefined, value].filter(v => v !== undefined).join(": ")]
     }
     if (view === "issues") return [human(item.kind), item.detail]
     return [item.label + " · " + item.classes.map(c => c.label).join(", "), (item.definitions || [])[0] || item.sources.join(", ")]

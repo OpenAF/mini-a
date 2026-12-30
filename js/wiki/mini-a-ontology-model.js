@@ -344,6 +344,10 @@ var MiniAOntologyModel = (function() {
       if (c.predicate === "subClassOf") {
         subclass(classFor(c.subject, c.state, ref), classFor(c.object, c.state, ref), c.state, ref, "declaration")
       } else if (c.predicate === "declaredAs" && c.object === "class") classFor(c.subject, c.state, ref)
+      else if (c.predicate === "disjointWith" && c.state === "manual") {
+        classFor(c.subject, c.state, ref)
+        classFor(c.object, c.state, ref)
+      }
     })
 
     var untyped = []
@@ -550,6 +554,18 @@ var MiniAOntologyModel = (function() {
       if (c.predicate === "declaredAs") {
         if (c.object === "entity") endpoint(c, c.subject, 0, c.state, ref)
         if (c.object === "predicate") propertyFor(c.subject, "object", c.state)
+        return
+      }
+      // Reviewed rules stay rules. They never add an inverse, symmetric or transitive relation.
+      if (c.state === "manual" && ["inverseOf", "characteristic"].includes(c.predicate)) {
+        propertyFor(c.subject, "object", c.state)
+        if (c.predicate === "inverseOf") propertyFor(c.object, "object", c.state)
+        axioms.push({ kind: c.predicate, property: c.subject, value: c.object, status: c.state, refs: [ref] })
+        return
+      }
+      if (c.state === "manual" && c.predicate === "disjointWith") {
+        axioms.push({ kind: c.predicate, subject: classes.get(classKey(c.subject)).id, label: classKey(c.subject), value: classKey(c.object),
+          status: c.state, refs: [ref] })
         return
       }
       if (["maxCardinality", "domainClass", "rangeClass"].includes(c.predicate)) {
@@ -940,6 +956,23 @@ var MiniAOntologyModel = (function() {
         issues.push({ kind: "missing_property", items: missing.slice(0, maxRefs).map(i => i.id), detail: missing.length + " of " + a.support + " " +
           a.label + " entries have no " + a.property + ": " + sample(missing), refs: missing.slice(0, 4).map(i => i.refs[0]).filter(Boolean) })
       })
+      axioms.forEach(function(a) {
+        if (a.kind !== "disjointWith") return
+        if (a.label === a.value) {
+          issues.push({ kind: "disjoint_classes", items: [a.subject], detail: "The vocabulary gives both classes the name " + a.label, refs: a.refs })
+          return
+        }
+        function both(keys) {
+          var all = ancestors(keys)
+          return all.has(a.label) && all.has(a.value)
+        }
+        var shared = individuals.filter(i => both(i.classes.keys())).concat(Array.from(classes.values()).filter(c => both([c.key]))
+          .map(c => ({ id: c.id, name: labelOf(c), refs: c.refs })))
+        if (!shared.length) return
+        issues.push({ kind: "disjoint_classes", items: [a.subject, classes.get(a.value).id].concat(shared.slice(0, maxRefs).map(i => i.id)),
+          detail: a.label + " and " + a.value + " should share nothing, but both cover " + sample(shared),
+          refs: a.refs.concat(shared.slice(0, 4).map(i => i.refs[0]).filter(Boolean)) })
+      })
       // Two names for one class affect many entries, so report each pair of classes once.
       var overlaps = new Map()
       individuals.forEach(function(item) {
@@ -1196,6 +1229,13 @@ var MiniAOntologyModel = (function() {
     model.axioms.forEach(function(a) {
       if (a.kind === "oneOf") return
       var declared = a.status !== "derived"
+      if (a.kind === "inverseOf") return block(vocabulary(a.property), [["owl:inverseOf", vocabulary(a.value)]])
+      if (a.kind === "characteristic") {
+        return block(vocabulary(a.property), [["a", a.value === "transitive" ? "owl:TransitiveProperty" : "owl:SymmetricProperty"]])
+      }
+      if (a.kind === "disjointWith" && identifiers.has(a.value) && identifiers.get(a.value) !== a.subject) {
+        return block(iri(a.subject), [["owl:disjointWith", iri(identifiers.get(a.value))]])
+      }
       var target = ["domainClass", "rangeClass"].includes(a.kind) ? identifiers.get(facts.classKey(a.value)) : __
       if (declared && target) {
         block(vocabulary(a.property), [[a.kind === "domainClass" ? "rdfs:domain" : "rdfs:range", iri(target)]])

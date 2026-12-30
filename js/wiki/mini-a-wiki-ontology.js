@@ -7,7 +7,9 @@ var MiniAWikiOntology = (function() {
   var rules = MiniADiscoveryOntology
   var editablePredicates = ["requires", "aliasOf", "type", "subClassOf", "mapsTo", "notMapsTo", "nextStep",
     "references", "onFailure", "outcome", "condition"]
-  var constraintNames = ["maxCardinality", "domainClass", "rangeClass"]
+  // Rules describe predicates or classes. The last three come from reviewers only and never create a relationship.
+  var ruleNames = ["inverseOf", "characteristic", "disjointWith"]
+  var constraintNames = ["maxCardinality", "domainClass", "rangeClass"].concat(ruleNames)
   var maxPages = 100
   var maxClaims = 4096
   var maxInventory = 65536
@@ -1683,7 +1685,7 @@ var MiniAWikiOntology = (function() {
         if (c.object === "predicate" && c.source === "manual:wiki") data.predicates.push(c.subject)
         return
       }
-      if (constraintNames.includes(c.predicate)) {
+      if (constraintNames.includes(c.predicate) && (c.state === "manual" || !ruleNames.includes(c.predicate))) {
         scope.constraints.push(c)
         return
       }
@@ -1699,7 +1701,27 @@ var MiniAWikiOntology = (function() {
     // Link each failing check to the relevant claims in both directions.
     Object.keys(scopes).forEach(function(key) {
       var scope = scopes[key]
+      // Record the problem on the rule and on the statement that breaks it.
+      function flag(rule, c, issue) {
+        if (!rule.violations) rule.violations = []
+        if (!c.violations) c.violations = []
+        rule.violations.push({ id: c.id, reason: issue })
+        c.violations.push({ id: rule.id, reason: issue })
+      }
+
       scope.constraints.forEach(function(rule) {
+        if (rule.predicate === "disjointWith") {
+          // Nothing can belong to both classes, directly or through a narrower class.
+          ;["type", "subClassOf"].forEach(function(kind) {
+            var links = kind === "type" ? scope.types : scope.parents
+            ;(scope.facts[kind] || []).forEach(function(c) {
+              var both = [rule.subject, rule.object].every(name => reaches(scope.parents, links[c.subject], name))
+              if (both && [rule.subject, rule.object].some(name => reaches(scope.parents, [c.object], name))) flag(rule, c, "disjoint_classes")
+            })
+          })
+          return
+        }
+        if (ruleNames.includes(rule.predicate)) return
         var facts = scope.facts[rule.subject] || []
         var targets = Object.create(null)
         var membership = Object.create(null)
@@ -1721,11 +1743,7 @@ var MiniAWikiOntology = (function() {
             if (isUnDef(membership[name])) membership[name] = reaches(scope.parents, scope.types[name] || [], rule.object)
             if (!local || !membership[name]) issue = subject ? "subject_type_missing" : "object_type_missing"
           }
-          if (!issue) return
-          if (!rule.violations) rule.violations = []
-          if (!c.violations) c.violations = []
-          rule.violations.push({ id: c.id, reason: issue })
-          c.violations.push({ id: rule.id, reason: issue })
+          if (issue) flag(rule, c, issue)
         })
       })
     })
@@ -1744,6 +1762,21 @@ var MiniAWikiOntology = (function() {
         check(scope.source === "manual:wiki" && !editablePredicates.concat(constraintNames, "declaredAs").includes(name),
           "reserved_predicate")
       }
+    } else if (relation === "disjointWith") {
+      check(name !== object, "invalid_relationship")
+      check(!rows.some(c => c.predicate === relation && c.subject === object && c.object === name), "constraint_exists")
+      var broader = Object.create(null)
+      rows.filter(c => c.predicate === "subClassOf").forEach(c => broader[c.subject] = (broader[c.subject] || []).concat(c.object))
+      check(!reaches(broader, [name], object) && !reaches(broader, [object], name), "related_classes")
+    } else if (ruleNames.includes(relation)) {
+      check(data.predicates.includes(name), "unknown_predicate")
+      if (relation === "characteristic") {
+        check(["transitive", "symmetric"].includes(object), "invalid_characteristic")
+        return
+      }
+      check(data.predicates.includes(object), "unknown_predicate")
+      check(name !== object, "invalid_relationship")
+      check(!rows.some(c => c.predicate === relation && [c.subject, c.object].some(end => [name, object].includes(end))), "constraint_exists")
     } else if (constraintNames.includes(relation)) {
       check(data.predicates.includes(name), "unknown_predicate")
       if (relation === "maxCardinality") check(/^(0|[1-9][0-9]{0,8})$/.test(object), "invalid_cardinality")
@@ -1844,7 +1877,7 @@ var MiniAWikiOntology = (function() {
       if (!c.violations || constraintNames.includes(c.predicate)) return
       c.violations.forEach(function(issue) {
         var rule = index[issue.id]
-        if (issue.reason === "cardinality_exceeded") return offer(c, issue.reason, "reject", rule)
+        if (["cardinality_exceeded", "disjoint_classes"].includes(issue.reason)) return offer(c, issue.reason, "reject", rule)
         // Type checks on aliases, classes and remote targets cannot justify a local entity.
         var left = issue.reason === "subject_type_missing"
         var node = rules.endpoints(c)[left ? 0 : 1]
@@ -2267,7 +2300,8 @@ var MiniAWikiOntology = (function() {
     // A custom predicate cannot be retired while active manual statements still use it.
     if (target && target.predicate === "declaredAs" && target.object === "predicate" && target.state === "manual") {
       check(!data.claims.some(c => c.state === "manual" && (c.predicate === target.subject ||
-        constraintNames.includes(c.predicate) && c.subject === target.subject)), "predicate_in_use")
+        constraintNames.includes(c.predicate) && c.predicate !== "disjointWith" && c.subject === target.subject ||
+        c.predicate === "inverseOf" && c.object === target.subject)), "predicate_in_use")
     }
     // A formerly documented parent may have acquired a reverse link while hidden.
     var value = event.value

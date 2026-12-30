@@ -246,7 +246,7 @@ var MiniAFamilies = function(directory, scope, authorize) {
         if (!/^(reference|definition):/.test(key)) return
         var item = entries[key]
         if (!isMap(item) || !isString(item.subject) || !isDef(item.object)) return
-        var singular = ["domainClass", "rangeClass", "maxCardinality"].includes(item.predicate)
+        var singular = ["domainClass", "rangeClass", "maxCardinality", "inverseOf"].includes(item.predicate)
         if (!singular && !["mapsTo", "notMapsTo"].includes(item.predicate)) return
         var space = key.split("/")[0]
         var statement = canonical([space, item.scope, item.subject, singular ? item.predicate : item.object])
@@ -1161,10 +1161,11 @@ MiniAFamilies.propose = function(edges, namespace) {
   var disputed = new Set()
   edges.forEach(function(edge) {
     if (!["manual", "documented"].includes(edge.state) || edge.violations || !edge.subject || !edge.object) return
-    var definition = ["declaredAs", "subClassOf", "aliasOf", "maxCardinality", "domainClass", "rangeClass"].includes(edge.predicate)
+    var definition = ["declaredAs", "subClassOf", "aliasOf", "maxCardinality", "domainClass", "rangeClass",
+      "inverseOf", "characteristic", "disjointWith"].includes(edge.predicate)
     var row = { subject: definition ? edge.subject.value : edge.subject.kind, predicate: edge.predicate,
       object: definition ? edge.object.value : edge.object.kind }
-    var unique = ["maxCardinality", "domainClass", "rangeClass"].includes(edge.predicate)
+    var unique = ["maxCardinality", "domainClass", "rangeClass", "inverseOf"].includes(edge.predicate)
     var key = (definition ? "definition:" : "pattern:") + namespace + "/" +
       sha256(JSON.stringify([row.subject, row.predicate, unique ? null : row.object]))
     if (entries[key] && entries[key].object !== row.object) disputed.add(key)

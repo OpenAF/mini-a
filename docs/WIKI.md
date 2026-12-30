@@ -443,7 +443,7 @@ page, completed public Discovery runs, merged objects and reviewed edits into on
 | Relations | Ownership, dependencies, schema references, job order, table columns that name other entries, code mentions and page links |
 | Axioms | Declared constraints and allowed values, plus regularities observed in the data |
 | Annotations | Definitions, data types, defaults, alternative names and source offsets |
-| Issues | Conflicting defaults or types, defaults outside the allowed values, missing usual properties, overlapping, similar or empty classes, names used as both class and entry, cycles and disputed claims |
+| Issues | Conflicting defaults or types, defaults outside the allowed values, missing usual properties, overlapping, similar or empty classes, names used as both class and entry, entries of classes that should share nothing, cycles and disputed claims |
 
 Each entry has a status. `manual` records a reviewer's assertion. `documented` and
 `structural` entries cite their sources. A `candidate` needs further verification.

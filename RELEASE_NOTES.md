@@ -15,6 +15,9 @@
 - A reviewed class vocabulary can be imported from YAML, JSON or Turtle, previewed and undone.
   It gives one name to classes that pages label differently.
   With `wikiontologyadvisor=true`, `ontology.induce` suggests one from the current class list.
+- Reviewers can declare inverse predicates, transitive or symmetric predicates, and classes that
+  share nothing. The names `inverseOf`, `characteristic` and `disjointWith` are now reserved: a manual
+  relationship that already uses one is read as a rule.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

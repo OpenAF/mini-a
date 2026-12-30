@@ -337,7 +337,7 @@ async function exercise() {
       await page.getByRole("combobox", { name: "Taxonomy", exact: true }).selectOption(kind)
       await button("Create").click()
       for (var label of Object.keys(inputs)) {
-        var control = editor.getByRole(label.includes("predicate") || label === "Constraint" ? "combobox" : "textbox", { name: label, exact: true })
+        var control = editor.getByRole(label.endsWith("predicate") || label === "Constraint" ? "combobox" : "textbox", { name: label, exact: true })
         if (await control.evaluate(e => e.tagName === "SELECT")) await control.selectOption(inputs[label])
         else await control.fill(inputs[label])
       }
@@ -376,6 +376,13 @@ async function exercise() {
     await create("Constraint", { "Constrained predicate": "supplies", Constraint: "rangeClass", "Required class": "Product" })
     await inspector.getByText("Required object class not established.").waitFor()
     await capture("taxonomy-issue")
+    // Other rules need two predicates, a fixed value or two classes.
+    await create("Predicate", { Name: "suppliedBy" })
+    await create("Constraint", { Constraint: "inverseOf", "Constrained predicate": "supplies", "Inverse predicate": "suppliedBy" })
+    await inspector.getByText(/supplies inverse of suppliedBy/).first().waitFor()
+    await create("Constraint", { Constraint: "disjointWith", "First class": "Company", "Class that shares nothing with it": "Product" })
+    await capture("taxonomy-rules")
+    await page.locator(".onto-node, .onto-row").first().waitFor({ state: "attached" })
     await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("@issues")
     await inspector.getByText("Required object class not established.").waitFor()
     // Dismissal is reversible and does not change the underlying constraint.

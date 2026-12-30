@@ -873,15 +873,25 @@ MiniAWikiMan.prototype.curate = function(runner) {
       }
       if (!params.predicate) throw new Error("cancelled")
       if (constraints.includes(params.predicate)) {
-        params.subject = predicates[this.choose("Constrained predicate", predicates.concat("Back"))]
-        if (!params.subject) throw new Error("cancelled")
-        this.show("Constraint violations are flagged for review in this source.")
+        // Some rules pair two classes or two predicates instead of limiting one predicate.
+        if (params.predicate === "disjointWith") {
+          params.subject = this.input("First class", correcting ? edge.subject.value : "")
+        } else {
+          params.subject = predicates[this.choose("Constrained predicate", predicates.concat("Back"))]
+          if (!params.subject) throw new Error("cancelled")
+        }
+        var fixed = params.predicate === "characteristic" ? ["transitive", "symmetric"] : params.predicate === "inverseOf" ? predicates : __
+        if (fixed) {
+          params.object = fixed[this.choose(params.predicate === "inverseOf" ? "Inverse predicate" : "Characteristic", fixed.concat("Back"))]
+          if (!params.object) throw new Error("cancelled")
+        }
+        this.show(fixed ? "This describes the predicate. It does not add relationships." : "Constraint violations are flagged for review in this source.")
       } else {
         params.subject = this.input(kind === "subClassOf" ? "Subclass" : kind === "type" ? "Instance" : "Subject", edge ? edge.subject.value : "")
       }
-      var label = params.predicate === "maxCardinality" ? "Maximum targets" : constraints.includes(params.predicate) ?
+      var label = params.predicate === "maxCardinality" ? "Maximum targets" : params.predicate === "disjointWith" ? "Class that shares nothing with it" : constraints.includes(params.predicate) ?
         "Required class" : params.predicate === "subClassOf" ? "Parent class" : params.predicate === "type" ? "Class" : "Object"
-      params.object = this.input(label, correcting ? String(edge.object.value) : "")
+      if (!params.object) params.object = this.input(label, correcting ? String(edge.object.value) : "")
     }
   }
   params.author = this.input("Author (self-reported)")
