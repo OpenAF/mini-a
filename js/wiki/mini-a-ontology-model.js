@@ -9,7 +9,7 @@ var MiniAOntologyModel = (function() {
   var maxRefs = 12
 
   // Stronger statements win when several sources describe the same item.
-  var rank = { manual: 5, documented: 4, structural: 3, candidate: 2, derived: 1 }
+  var rank = { manual: 6, documented: 5, structural: 4, imported: 3, candidate: 2, derived: 1 }
 
   // Head nouns too vague to become a shared parent.
   var vagueHeads = new Set("name key type item value entry object thing field state data".split(" "))
@@ -102,7 +102,7 @@ var MiniAOntologyModel = (function() {
       target.count = (target.count || 0) + 1
       if (ref.source) target.sources.add(ref.source)
       if (ref.origin) target.origins.add(ref.origin)
-      if (target.refs.length < maxRefs && !target.refs.some(r => r.page === ref.page && r.start === ref.start && r.claim === ref.claim)) {
+      if (target.refs.length < maxRefs && !target.refs.some(r => r.page === ref.page && r.start === ref.start && r.claim === ref.claim && r.import === ref.import)) {
         target.refs.push(ref)
       }
     }
@@ -773,11 +773,141 @@ var MiniAOntologyModel = (function() {
       paired.push([item, general])
     })
 
+    // Imported files come last, so they can add to the wiki's own entries but never change how pages are read.
+    var imports = (input.imports || []).map(applyImport)
+
     hierarchy()
     conceptual()
     derive()
     validate()
     return finish()
+
+    // Add one reviewed file. An entry joins an existing one by identifier, or by name and class when only one fits.
+    function applyImport(source) {
+      var ref = { source: "Import: " + source.note, origin: "import", import: source.id,
+        quote: "Imported " + (source.format === "json" ? "JSON" : "Turtle") + " · " + source.note + " · " + source.author }
+      var report = { id: source.id, joined: [], skipped: 0 }
+      var state = row => row.weak ? "candidate" : "imported"
+      var nodes = new Map()
+      var ids = new Map(individuals.concat(Array.from(classes.values())).map(item => [item.id, item]))
+
+      // Keep the identifier of the file, so the same entry is recognized in a later import.
+      function claimId(item, id) {
+        if (identifiers.has(id)) return
+        identifiers.add(id)
+        item.id = id
+      }
+
+      function describe(item, row) {
+        cite(item, ref)
+        item.status = stronger(item.status, state(row))
+        row.definitions.forEach(value => define(item, value, ref))
+      }
+
+      source.content.classes.forEach(function(row) {
+        var key = classKey(row.name)
+        var item = ids.get(row.id) && ids.get(row.id).members ? ids.get(row.id) : classes.get(key)
+        if (row.known) {
+          if (item) nodes.set(row.id, item)
+          return
+        }
+        // Page types describe this wiki's own documents.
+        if (key === "wiki page" || categories.has(key)) {
+          report.skipped++
+          return
+        }
+        if (!item) {
+          item = classFor(row.name, state(row), ref)
+          identifiers.delete(item.id)
+          claimId(item, row.id)
+          if (row.concept) general.add(item.key)
+        } else {
+          describe(item, row)
+          if (!item.labels.has(row.name)) item.labels.set(row.name, 0)
+        }
+        row.definitions.forEach(value => define(item, value, ref))
+        row.labels.forEach(name => item.labels.set(name, item.labels.get(name) || 0))
+        nodes.set(row.id, item)
+      })
+      source.content.classes.forEach(function(row) {
+        ;(row.parents || []).forEach(function(link) {
+          var child = nodes.get(row.id)
+          var parent = nodes.get(link.id)
+          if (child && parent) subclass(child, parent, state(link), ref, "import")
+        })
+      })
+
+      // Find every match first. Two entries of one file must not collapse into the same existing entry.
+      var matches = new Map()
+      var uses = new Map()
+      source.content.entries.forEach(function(row) {
+        var item = ids.get(row.id)
+        if ((!item || item.members) && !row.known) {
+          var keys = row.classes.map(link => nodes.get(link.id)).filter(Boolean).map(c => c.key)
+          var fits = keys.some(facts.isMember) ? [] : (buckets.get(facts.nameKey(row.name)) || []).filter(i => !i.owner && !i.member && !i.binding &&
+            Array.from(i.classes.keys()).some(a => keys.some(b => alike(a, b))))
+          item = fits.length === 1 ? fits[0] : __
+        }
+        if (!item || item.members) return
+        matches.set(row.id, item)
+        uses.set(item, (uses.get(item) || 0) + 1)
+      })
+      source.content.entries.forEach(function(row) {
+        var item = matches.get(row.id)
+        if (item && item.id !== row.id && uses.get(item) > 1) item = __
+        if (row.known) {
+          if (item) nodes.set(row.id, item)
+          return
+        }
+        if (item && item.id !== row.id) report.joined.push(item.name)
+        if (!item) {
+          var key = facts.nameKey(row.name)
+          item = { key: key, name: row.name, project: "", member: false, classes: new Map(), labels: new Set(), definitions: [], props: new Map(),
+            status: state(row), sources: new Set(), origins: new Set(), refs: [], count: 0 }
+          claimId(item, row.id)
+          if (!item.id) item.id = identify("instance", row.name, ["import", source.id, row.id])
+          if (!buckets.has(key)) buckets.set(key, [])
+          buckets.get(key).push(item)
+          individuals.push(item)
+        }
+        describe(item, row)
+        row.labels.concat(row.name).forEach(name => name !== item.name && item.labels.add(name))
+        row.classes.forEach(function(link) {
+          var group = nodes.get(link.id)
+          if (!group) return
+          var status = state(link)
+          item.classes.set(group.key, item.classes.has(group.key) ? stronger(item.classes.get(group.key), status) : status)
+          group.members.add(item.id)
+          if (facts.isMember(group.key)) item.member = true
+        })
+        Object.keys(row.properties).forEach(name => row.properties[name].forEach(value => assign(item, name, value, ref)))
+        if (row.values && !item.values) item.values = { list: row.values, refs: [ref] }
+        nodes.set(row.id, item)
+      })
+
+      // A page can remove an entry after the import. Its links are then left out and counted.
+      source.content.relations.forEach(function(row) {
+        var from = nodes.get(row.s)
+        var to = nodes.get(row.o)
+        if (from && to) relate(from, row.p, to, state(row), ref)
+        else report.skipped++
+      })
+      source.content.rules.forEach(function(row) {
+        var classed = ["domainClass", "rangeClass", "disjointWith"].includes(row.kind)
+        var value = classed ? classKey(row.value) : row.value
+        var subject = row.kind === "disjointWith" ? classKey(row.subject) : row.subject
+        if (classed && !classes.has(value) || row.kind === "disjointWith" && !classes.has(subject)) {
+          report.skipped++
+          return
+        }
+        var axiom = row.kind === "disjointWith" ? { kind: row.kind, subject: classes.get(subject).id, label: subject } :
+          row.kind === "notMapsTo" ? { kind: row.kind, subject: subject } : { kind: row.kind, property: subject }
+        if (axioms.some(a => a.kind === row.kind && a.subject === axiom.subject && a.property === axiom.property &&
+          (classed ? classKey(a.value) : a.value) === value)) return
+        axioms.push(Object.assign(axiom, { value: value, status: "imported", refs: [ref] }))
+      })
+      return report
+    }
 
     // Read English compounds from the right: a helper function is a function.
     // Romance compounds start with their noun: a "servidor web" is a servidor.
@@ -824,7 +954,8 @@ var MiniAOntologyModel = (function() {
     function conceptual() {
       var used = new Set()
       classes.forEach(function(item) {
-        if (item.members.size || item.document || ["manual", "documented"].includes(item.status)) ancestors([item.key]).forEach(key => used.add(key))
+        var stated = ["manual", "documented"].includes(item.status) || item.status === "imported" && !general.has(item.key)
+        if (item.members.size || item.document || stated) ancestors([item.key]).forEach(key => used.add(key))
       })
       classes.forEach(function(item) {
         item.concept = general.has(item.key) && !used.has(item.key)
@@ -1115,6 +1246,7 @@ var MiniAOntologyModel = (function() {
         a.label.toLowerCase() < b.label.toLowerCase() ? -1 : a.label.toLowerCase() > b.label.toLowerCase() ? 1 : a.id < b.id ? -1 : 1))
       ;["relations", "taxonomy", "axioms", "issues"].forEach(k => out[k].sort((a, b) => a.id < b.id ? -1 : 1))
       out.properties.sort((a, b) => a.name < b.name ? -1 : 1)
+      if (imports.length) out.imports = imports
       out.quality = quality(out, counts, input.claims, input.groups || [])
       return out
     }
@@ -1228,6 +1360,7 @@ var MiniAOntologyModel = (function() {
         if (ref.page && docs.has(ref.page)) sources.add(iri(docs.get(ref.page)))
         var runs = ref.runs || (ref.run ? [ref.run] : [])
         runs.forEach(run => sources.add(iri("urn:mini-a:discovery:run:" + encodeURIComponent(run))))
+        if (ref.import) sources.add(iri("urn:mini-a:wiki:import:" + encodeURIComponent(ref.import)))
       })
       return Array.from(sources).map(source => ["prov:wasDerivedFrom", source])
     }

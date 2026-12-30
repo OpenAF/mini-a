@@ -56,6 +56,8 @@ help:
     Use ontology.importPreview with params content (YAML, JSON or Turtle classes) and mode merge or replace, then
     ontology.importApply with the same values, token, author, note and confirm=true. ontology.vocabulary shows the
     reviewed classes, and ontology.importUndo with its id and revision returns to the previous version.
+    Add scope=model to import a whole ontology (entries, relations and rules) from an ontology.export file or from
+    OWL or SKOS Turtle. ontology.vocabulary also lists these imports. Undo one with scope=model, its id and importRevision.
     With wikiontologyadvisor=true, ontology.induce sends the class list to the main model and returns classes to review.
     For ontology.curate, pass the current ontology.query snapshot, decision (add, correct,
     reject or restore), author and note. Include id for existing claims and subject, predicate

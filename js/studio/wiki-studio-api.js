@@ -614,6 +614,8 @@ WikiStudioServer.prototype.handle = function(ex) {
         var stream = ex.getRequestBody(), out = new java.io.ByteArrayOutputStream(), buffer = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, 8192), n, size = 0
         // Skill batches transport bounded base64 data, including selected directories.
         var maxBody = /^\/api\/v1\/wikis\/[^/]+\/skills\/import(Preview|Apply)$/.test(path) && role === "admin" ? 31457280 : c.maxBodyBytes
+        // An ontology file of 16 MB grows when it is quoted as JSON.
+        if (/^\/api\/v1\/wikis\/[^/]+\/knowledge\/import(Preview|Apply)$/.test(path) && role === "admin") maxBody = Math.max(maxBody, 31457280)
         try { while ((n = stream.read(buffer)) !== -1) { size += n; WikiStudio.assert(size <= maxBody, 413, "payload_limit", "Request exceeds byte limit"); out.write(buffer, 0, n) } } finally { stream.close() }
         if (size) {
           WikiStudio.assert(/^application\/json(?:;|$)/i.test(headers["content-type"] || ""), 415, "content_type", "Use application/json")

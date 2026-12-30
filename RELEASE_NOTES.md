@@ -15,6 +15,9 @@
 - A reviewed class vocabulary can be imported from YAML, JSON or Turtle, previewed and undone.
   It gives one name to classes that pages label differently.
   With `wikiontologyadvisor=true`, `ontology.induce` suggests one from the current class list.
+- A whole ontology can be imported from the formats that `ontology.export` writes, JSON and Turtle, or from
+  OWL and SKOS files of other tools. Use `scope=model` with the import operations, WikiMan or Studio. Each
+  import has a preview and an undo, and is never used as proof.
 - Reviewers can declare inverse predicates, transitive or symmetric predicates, and classes that
   share nothing. The names `inverseOf`, `characteristic` and `disjointWith` are now reserved: a manual
   relationship that already uses one is read as a rule.

@@ -1034,6 +1034,14 @@ When Studio starts with `wikiontologyadvisor=true`, **Suggest classes** asks for
 then puts the model's suggestion in the editor for you to correct.
 See [Class vocabulary](WIKI.md#class-vocabulary) for the format and its effects.
 
+#### Import another ontology
+
+**Import ontology** needs write access. Choose **Open ontology file** and pick a JSON or Turtle file from
+**Export**, or OWL or SKOS Turtle from another tool. The preview lists what the file adds, which entries it
+joins and what it leaves out. Enter a reviewer and a name or reason, then choose **Save import**.
+Each import is listed with its own **Undo import**. Pages stay unchanged.
+See [Import an ontology](WIKI.md#import-an-ontology) for the rules and limits.
+
 #### Maintain the page projection
 
 With **Wiki-wide** scope and write access, **Update from pages** refreshes

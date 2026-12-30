@@ -422,6 +422,7 @@ function ontologyView(content, pane) {
   if (wide && wiki.access === "rw") {
     ontologySourcePicker(tools, current, () => load())
     ontologyVocabularyPanel(tools, current, () => refreshModel(), wiki)
+    ontologyImportPanel(tools, current, () => refreshModel())
     var maintenance = disclosure(tools, "Restart or delete")
     var destructive = row(maintenance)
     var restart = button(destructive, "Restart ontology", () => changeOntology("restart"), "refresh")
@@ -2859,6 +2860,178 @@ function ontologyVocabularyPanel(root, active, reload, wiki) {
       accept(await StudioApi.wiki("knowledge/importUndo", "POST", { confirm: true, params: { id: latest.id, revision: state.revision } }))
       if (!active()) return
       await finish("Import undone.")
+    })
+  }
+
+  setBusy(false)
+}
+
+// Import whole ontology files. Each file is one import with its own preview and undo.
+function ontologyImportPanel(root, active, reload) {
+  var panel = el("disclosure", undefined, root)
+  panel.classList.add("onto-import")
+  var toggle = el("disclosure-toggle", "Import ontology", panel)
+  el("p", "Add the entries, relationships and rules of another ontology. Use a file from Export, or Turtle with OWL or SKOS. " +
+    "Pages stay unchanged, and answers never cite an import as proof.", panel)
+  var saved = el("div", undefined, panel)
+  saved.className = "onto-vocabulary-list"
+  var actions = row(panel)
+  var open = button(actions, "Open ontology file", () => picker.click(), "upload")
+  var picker = el("input", undefined, panel)
+  picker.type = "file"
+  picker.accept = ".ttl,.json"
+  picker.hidden = true
+  picker.setAttribute("aria-label", "Ontology file")
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  var review = el("div", undefined, panel)
+  var state
+  var busy = false
+  var messages = {
+    invalid_ontology_import: "This is not an exported ontology. Use JSON from Export, or Turtle.",
+    invalid_turtle: "The Turtle could not be read. Check its prefixes and punctuation.",
+    ontology_import_empty: "No classes or entries were found.",
+    ontology_import_limit: "The file is too large. Import up to 16 MB, 2,000 classes and 20,000 entries.",
+    payload_limit: "The file is too large. Import up to 16 MB, 2,000 classes and 20,000 entries.",
+    nothing_to_import: "The ontology already contains everything in this file.",
+    too_many_imports: "This wiki has 10 imports. Undo one first.",
+    revision_conflict: "The ontology changed. Open the file again to preview it.",
+    invalid_attribution: "Enter a reviewer and a name or reason.",
+    pending_writes: "Finish pending wiki writes before trying again.",
+    v2_required: "Reindex this wiki in Maintenance first."
+  }
+
+  function describe(counts) {
+    return [studioCount(counts.classes, "class", "classes"), studioCount(counts.entries, "entry", "entries"),
+      studioCount(counts.relations, "relationship"), studioCount(counts.rules, "rule")].join(" · ")
+  }
+
+  // Keep the review stable while a request is in flight.
+  function setBusy(value) {
+    busy = value
+    review.inert = value
+    saved.inert = value
+    open.disabled = value || !state
+  }
+
+  // Run one request, keep the review on failure and ignore a reply after navigation.
+  async function request(message, work) {
+    if (busy || !active()) return
+    setBusy(true)
+    status.textContent = message
+    try {
+      await work()
+    } catch (error) {
+      if (active()) status.textContent = messages[error.message] || messages[error.code] || "The request failed. Check the wiki index and try again."
+    } finally {
+      if (active()) setBusy(false)
+    }
+  }
+
+  function accept(result) {
+    if (!result.ok) throw new Error(result.error)
+    return result
+  }
+
+  // List the current imports. Each can be undone without touching the others.
+  async function refresh() {
+    var result = accept(await knowledgeRead("vocabulary", {}))
+    if (!active()) return
+    state = result
+    saved.replaceChildren()
+    state.imports.filter(item => !item.undone).forEach(function(item) {
+      var card = el("div", undefined, saved)
+      el("strong", item.note, card)
+      el("p", describe(item.counts), card)
+      el("small", item.author + " · " + new Date(item.recorded).toLocaleDateString(), card)
+      button(row(card), "Undo import", () => revert(item), "back")
+    })
+  }
+
+  toggle.addEventListener("click", function() {
+    if (!panel.open || busy || state) return
+    request("Loading imports…", async function() {
+      await refresh()
+      if (active()) status.textContent = saved.childElementCount ? "" : "No imported ontologies."
+    })
+  })
+
+  picker.onchange = async function() {
+    var file = picker.files[0]
+    picker.value = ""
+    if (!file || !active()) return
+    review.replaceChildren()
+    if (file.size > 33554432) {
+      status.textContent = messages.ontology_import_limit
+      return
+    }
+    request("Checking " + file.name + "…", async function() {
+      var params = { scope: "model", content: await file.text() }
+      var result = accept(await knowledgeRead("importPreview", params))
+      if (!active()) return
+      status.textContent = ""
+      show(result, params, file.name)
+    })
+  }
+
+  // Show what the file adds, what it joins and everything that was left out.
+  function show(result, params, name) {
+    var effect = result.effect
+    el("h4", "Preview · " + name, review)
+    el("p", "In the file: " + describe(result.found), review)
+    if (result.empty) el("p", messages.nothing_to_import, review)
+    else {
+      el("p", "New here: " + describe(result.counts), review)
+      el("p", ["Classes " + effect.before[0] + " → " + effect.after[0], "Entries " + effect.before[1] + " → " + effect.after[1],
+        "Relationships " + effect.before[2] + " → " + effect.after[2], effect.newIssues ? studioCount(effect.newIssues, "new issue") : ""].filter(Boolean).join(" · "), review)
+      list(studioCount(effect.total, "change"), effect.changes.map(c => human(c.change) + " " + c.kind + ": " + c.label), effect.total)
+      list("Joined with " + studioCount(effect.joinedTotal, "existing entry", "existing entries"), effect.joined, effect.joinedTotal)
+      list(studioCount(result.counts.rules, "rule"), effect.rules.map(r => r.subject + " · " + human(r.kind) + " · " + r.value), result.counts.rules)
+      if (effect.skipped) el("p", studioCount(effect.skipped, "link") + " left out because an entry is missing here.", review).className = "muted"
+    }
+    list(studioCount(result.issues.length, "skipped item"), result.issues.map(issue => human(issue.kind) + ": " + issue.detail), result.issues.length)
+    if (result.ignored) el("p", studioCount(result.ignored, "statement") + " with no place in this ontology left out.", review).className = "muted"
+    if (result.partial) el("p", "Some pages are pending or incomplete, so these counts can change.", review).className = "muted"
+    if (result.empty) return
+    var attribution = row(review)
+    var author = field(attribution, "Reviewer (self-reported)")
+    var note = field(attribution, "Name or reason")
+    author.maxLength = 80
+    note.maxLength = 500
+    button(attribution, "Save import", function() {
+      if (!author.value.trim() || !note.value.trim()) {
+        status.textContent = messages.invalid_attribution
+        ;(author.value.trim() ? note : author).focus()
+        return
+      }
+      return request("Importing ontology…", async function() {
+        accept(await StudioApi.wiki("knowledge/importApply", "POST", { confirm: true,
+          params: Object.assign({ token: result.token, author: author.value.trim(), note: note.value.trim() }, params) }))
+        if (active()) await finish("Ontology imported.")
+      })
+    }, "save")
+  }
+
+  function list(label, rows, total) {
+    if (!rows.length) return
+    var items = el("ul", undefined, disclosure(review, label))
+    rows.forEach(text => el("li", text, items))
+    if (total > rows.length) el("li", "… and " + (total - rows.length) + " more", items)
+  }
+
+  async function finish(message) {
+    await refresh()
+    if (!active()) return
+    review.replaceChildren()
+    status.textContent = message
+    reload()
+  }
+
+  async function revert(item) {
+    if (!await askConfirmation("Remove everything that \"" + item.note + "\" added (" + describe(item.counts) + ")? Import the file again to restore it.")) return
+    request("Undoing import…", async function() {
+      accept(await StudioApi.wiki("knowledge/importUndo", "POST", { confirm: true, params: { scope: "model", id: item.id, revision: state.importRevision } }))
+      if (active()) await finish("Import undone.")
     })
   }
 

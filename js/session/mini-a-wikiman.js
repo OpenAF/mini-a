@@ -1263,6 +1263,82 @@ MiniAWikiMan.prototype.classVocabulary = function(runner) {
   }
 }
 
+// Import whole ontology files. Each file is one import with its own preview and undo.
+MiniAWikiMan.prototype.importModel = function(runner) {
+  var self = this
+  var writable = runner.args.wikiaccess === "rw"
+  var reasons = {
+    invalid_ontology_import: "The file is not an exported ontology. Use JSON from Export or Turtle (OWL or SKOS).",
+    invalid_turtle: "The Turtle could not be read. Check its prefixes and punctuation.",
+    ontology_import_empty: "No classes or entries were found.",
+    ontology_import_limit: "The file is too large. Import up to 16 MB, 2,000 classes and 20,000 entries.",
+    nothing_to_import: "The ontology already contains everything in this file.",
+    too_many_imports: "This wiki has 10 imports. Undo one first.",
+    invalid_attribution: "Enter a reviewer and a reason.",
+    revision_conflict: "The ontology changed. Preview the file again."
+  }
+
+  function run(operation, params) {
+    var result = runner.execute(runner.spec("ontology." + operation, params), { confirm: true })
+    if (!result.ok) throw new Error(reasons[result.error] || result.error)
+    return result
+  }
+
+  function describe(counts) {
+    return counts.classes + " classes, " + counts.entries + " entries, " + counts.relations + " relationships, " + counts.rules + " rules"
+  }
+
+  // Show the effect before asking for one attributed confirmation.
+  function load() {
+    var path = self.input("Local .ttl or .json file")
+    self._fileAccess.assert(path)
+    if (!io.fileExists(path)) throw new Error("File not found")
+    if (new java.io.File(path).length() > 33554432) throw new Error(reasons.ontology_import_limit)
+    var content = io.readFileString(path)
+    var preview = run("importPreview", { scope: "model", content: content })
+    self.show("Found " + describe(preview.found) + ". New here: " + describe(preview.counts) + ".")
+    preview.issues.forEach(issue => self.show("Skipped · " + issue.kind.replace(/_/g, " ") + ": " + issue.detail))
+    if (preview.ignored) self.show(preview.ignored + " statements have no place in this ontology and are left out.")
+    if (preview.empty) return self.show(reasons.nothing_to_import)
+    var effect = preview.effect
+    effect.changes.slice(0, 20).forEach(c => self.show(c.change + " · " + c.kind + " · " + c.label))
+    if (effect.total > 20) self.show("… and " + (effect.total - 20) + " more")
+    if (effect.joinedTotal) self.show("Joined with existing entries: " + effect.joined.slice(0, 20).join(", ") + (effect.joinedTotal > 20 ? "…" : ""))
+    self.show({ classes: effect.before[0] + " → " + effect.after[0], entries: effect.before[1] + " → " + effect.after[1],
+      relationships: effect.before[2] + " → " + effect.after[2], newIssues: effect.newIssues, linksLeftOut: effect.skipped })
+    if (preview.partial) self.show("Some pages are pending or incomplete, so these counts can change.")
+    if (!writable) return self.show("Read-only preview. Reopen with wikiaccess=rw to import.")
+    var decision = { scope: "model", content: content, token: preview.token, author: self.input("Reviewer (self-reported)"), note: self.input("Name or reason for this import") }
+    if (!self.yes("Import " + describe(preview.counts) + "? Pages stay unchanged, and answers never cite an import as proof.")) return
+    run("importApply", decision)
+    self.show("Ontology imported.")
+  }
+
+  function undo(state, active) {
+    var item = active[self.choose("Undo which import", active.map(i => i.note + " · " + i.author + " · " + new Date(i.recorded).toISOString().slice(0, 10)).concat("Back"))]
+    if (!item || !self.yes("Remove everything that \"" + item.note + "\" added (" + describe(item.counts) + ")? Import the file again to restore it.")) return
+    run("importUndo", { scope: "model", id: item.id, revision: state.importRevision })
+    self.show("Import undone.")
+  }
+
+  while (true) {
+    var state = run("vocabulary", {})
+    var active = state.imports.filter(i => !i.undone)
+    active.forEach(i => self.show(i.note + " · " + i.author + " · " + describe(i.counts)))
+    if (!active.length) self.show("No imported ontologies.")
+    var steps = [["Import from a file", load]]
+    if (active.length && writable) steps.push(["Undo an import", () => undo(state, active)])
+    var pick = self.choose("Imported ontologies", steps.map(step => step[0]).concat("Back"))
+    if (!steps[pick]) return { ok: true, imports: active.length }
+    // An error or a cancelled prompt returns to this menu.
+    try {
+      steps[pick][1]()
+    } catch (e) {
+      if (String(e.message) !== "cancelled") self.show(String(e.message || e))
+    }
+  }
+}
+
 // Save the export to a new file instead of printing thousands of statements.
 MiniAWikiMan.prototype.exportModel = function(runner) {
   var formats = ["turtle", "json"]
@@ -1543,7 +1619,13 @@ MiniAWikiMan.prototype.pageMovePreview = function(runner, id, params) {
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (id === "discovery.guided" && !advanced) return this.reviewFindings(this.runner())
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
-  if (!advanced && ["ontology.vocabulary", "ontology.induce", "ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(id)) {
+  if (!advanced && ["ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(id)) {
+    var scope = this.choose("What to import or undo", ["Whole ontology (entries, relationships and rules)", "Class vocabulary only", "Back"])
+    if (scope === 0) return this.importModel(this.runner())
+    if (scope === 1) return this.classVocabulary(this.runner())
+    throw new Error("cancelled")
+  }
+  if (!advanced && ["ontology.vocabulary", "ontology.induce"].includes(id)) {
     return this.classVocabulary(this.runner())
   }
   if (!advanced && id === "ontology.explore") return this.exploreModel(this.runner())

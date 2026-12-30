@@ -116,13 +116,25 @@ var MiniAOntologyVocabulary = (function() {
       parents: list(row.parents).map(id => byId.get(id)).filter(isDef) }))
   }
 
-  // Read the part of Turtle that vocabularies use. Unknown statements are counted and ignored.
-  function turtle(content) {
+  // Read Turtle into plain statements. Lists are read for their syntax only.
+  function triples(content) {
     var pattern = /\s+|#[^\n\r]*|("""(?:[^"\\]|\\[\s\S]|"(?!""))*"""|'''(?:[^'\\]|\\[\s\S]|'(?!''))*'''|"(?:[^"\\\n\r]|\\.)*"|'(?:[^'\\\n\r]|\\.)*')|(<[^<>"{}|^`\\\s]*>)|(\^\^)|(@[A-Za-z]+(?:-[A-Za-z0-9]+)*)|([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?=[\s;,.\])]|$)|([\p{L}_][-\p{L}\p{M}\p{N}_.]{0,62}[-\p{L}\p{M}\p{N}_]|[\p{L}_])?:((?:[-\p{L}\p{M}\p{N}_:]|%[0-9A-Fa-f]{2}|\\[^\s]|\.(?=[-\p{L}\p{M}\p{N}_:%\\.]))*)|([A-Za-z]+)|([.;,[\]()])/uy
+    // Most tokens are plain ASCII. A simpler pattern reads them first, because large files hold millions of them.
+    var plain = /[ \t\r\n]*(?:<([^<>"{}|^`\\\s]*)>|"([^"\\\n\r]+)"|([A-Za-z][A-Za-z0-9]*):([A-Za-z0-9_-]+)(?=[\s;,])|([;,.\[\]])(?=\s))/y
     var tokens = []
     var at = 0
     var match
     while (at < content.length) {
+      plain.lastIndex = at
+      match = plain.exec(content)
+      if (match) {
+        at = plain.lastIndex
+        if (isDef(match[1])) tokens.push({ kind: "iri", value: match[1] })
+        else if (isDef(match[2])) tokens.push({ kind: "literal", value: match[2] })
+        else if (isDef(match[3])) tokens.push({ kind: "name", prefix: match[3], value: match[4] })
+        else tokens.push({ kind: match[5] })
+        continue
+      }
       pattern.lastIndex = at
       match = pattern.exec(content)
       check(match && match[0].length, "invalid_turtle")
@@ -139,7 +151,7 @@ var MiniAOntologyVocabulary = (function() {
 
     var prefixes = Object.create(null)
     var base = ""
-    var triples = []
+    var found = []
     var blanks = 0
     var i = 0
 
@@ -163,7 +175,7 @@ var MiniAOntologyVocabulary = (function() {
       return /^[A-Za-z][A-Za-z0-9+.-]*:/.test(iri) ? iri : base + iri
     }
 
-    // Blank nodes and lists are read for their syntax only.
+    // Blank nodes keep a local name, so a caller can group or ignore their statements.
     function node(depth) {
       check(depth < 50, "invalid_turtle")
       var token = tokens[i++]
@@ -205,7 +217,7 @@ var MiniAOntologyVocabulary = (function() {
         } else predicate = node(depth)
         check(isDef(predicate.iri), "invalid_turtle")
         while (true) {
-          triples.push({ s: subject.iri, p: predicate.iri, o: node(depth) })
+          found.push({ s: subject.iri, p: predicate.iri, o: node(depth) })
           if (!tokens[i] || tokens[i].kind !== ",") break
           i++
         }
@@ -236,18 +248,18 @@ var MiniAOntologyVocabulary = (function() {
       if (!(subject.blank && tokens[i] && tokens[i].kind === ".")) properties(subject, 0)
       expect(".")
     }
-    return vocabulary(triples)
+    return found
   }
 
   // Select classes and SKOS concepts with their labels, definitions and parents.
-  function vocabulary(triples) {
+  function vocabulary(statements) {
     var nodes = new Map()
     var ignored = 0
     var kinds = new Set([OWL + "Class", RDFS + "Class", SKOS + "Concept"])
-    triples.forEach(function(t) {
+    statements.forEach(function(t) {
       if (t.p === RDF + "type" && kinds.has(t.o.iri) && !t.s.startsWith("_:")) nodes.set(t.s, { names: [], labels: [], definitions: [], parents: [] })
     })
-    triples.forEach(function(t) {
+    statements.forEach(function(t) {
       var item = nodes.get(t.s)
       if (t.p === SKOS + "narrower" && nodes.has(t.o.iri) && item) return nodes.get(t.o.iri).parents.push(t.s)
       if (!item) {
@@ -313,7 +325,7 @@ var MiniAOntologyVocabulary = (function() {
     var ignored = 0
     var rows
     if (kind === "turtle") {
-      var read = turtle(content)
+      var read = vocabulary(triples(content))
       rows = read.rows
       ignored = read.ignored
     } else {
@@ -377,5 +389,5 @@ var MiniAOntologyVocabulary = (function() {
       changed: after.filter(c => old.has(facts.classKey(c.name)) && JSON.stringify(old.get(facts.classKey(c.name))) !== JSON.stringify(c)).map(c => c.name) }
   }
 
-  return { parse: parse, normalize: normalize, combine: combine, changes: changes, text: write, limits: limits }
+  return { parse: parse, triples: triples, shallow: shallow, normalize: normalize, combine: combine, changes: changes, text: write, limits: limits }
 })()

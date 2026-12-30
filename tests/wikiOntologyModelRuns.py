@@ -99,6 +99,27 @@ def exercise(folder, server):
             assert {graph.value(page, DCTERMS.identifier) for page in pages} == {Literal("Billing.md")}
             assert runs == {URIRef("urn:mini-a:discovery:run:orders")} and claims, link
 
+    # Another RDF library writes the same graph in its own order and style. It imports into an empty wiki unchanged.
+    other = folder/"other"
+    other.mkdir()
+    (other/"Empty.md").write_text("# Empty\nNothing here.\n")
+    text = dict(scope="model", content=graph.serialize(format="turtle"))
+    settings = os.environ["MINIA_WIKI_INTEGRATION"]
+    os.environ["MINIA_WIKI_INTEGRATION"] = json.dumps(dict(root=str(other), wikiontology=True, runs=[]))
+    os.environ.pop("MINIA_DISCOVERY_PROFILE")
+    _, _, preview = op(other, ["wiki.reindex"], ["ontology.reconcile"], ["ontology.importPreview", text])
+    assert preview["ok"] and not preview["issues"] and not preview["effect"]["joinedTotal"], preview
+    saved, copied = op(other, ["ontology.importApply", dict(text, token=preview["token"], author="Tester", note="Copy")],
+                       ["ontology.export", dict(format="json")])
+    assert saved["ok"], saved
+    assert {i["id"] for i in copied["data"]["instances"]} == {i["id"] for i in model["data"]["instances"]}
+    links = lambda data: {(r["subject"]["id"], r["predicate"], r["object"]["id"], r["status"] == "candidate") for r in data["relations"]
+                          if "document" not in (r["subject"]["kind"], r["object"]["kind"]) and r["status"] != "derived"}
+    ends = {i["id"] for i in model["data"]["instances"]}
+    assert {r for r in links(copied["data"]) if {r[0], r[2]} <= ends} == {r for r in links(model["data"]) if {r[0], r[2]} <= ends}
+    os.environ["MINIA_WIKI_INTEGRATION"] = settings
+    os.environ["MINIA_DISCOVERY_PROFILE"] = str(profile)
+
     # Revoking the profile removes the Discovery statements and keeps the pages.
     os.environ.pop("MINIA_DISCOVERY_PROFILE")
     alone, = op(root, ["ontology.model"])

@@ -446,7 +446,8 @@ page, completed public Discovery runs, merged objects and reviewed edits into on
 | Issues | Conflicting defaults or types, defaults outside the allowed values, missing usual properties, overlapping, similar or empty classes, names used as both class and entry, entries of classes that should share nothing, cycles and disputed claims |
 
 Each entry has a status. `manual` records a reviewer's assertion. `documented` and
-`structural` entries cite their sources. A `candidate` needs further verification.
+`structural` entries cite their sources. `imported` entries come from a
+[file that someone imported](#import-an-ontology). A `candidate` needs further verification.
 `derived` entries come from other entries and have no quotation. Structural matches
 consider the project, owner, class, type and default.
 The model uses wiki-wide identity decisions for both ends of a relationship.
@@ -457,7 +458,8 @@ Read it with `operation=ontology.model`. Set `view` to `classes`, `concepts`, `t
 `relations`, `properties`, `axioms`, `documents`, `issues` or `detail` (with `id`). Without a
 `view` it returns quality figures. `operation=ontology.export` writes Turtle using OWL, SKOS and
 PROV, or JSON. Turtle includes claim status and provenance for relationships.
-The export never states derived parents and regularities as OWL facts.
+The export never states derived parents and regularities as OWL facts. Both formats can be
+[imported](#import-an-ontology) into another wiki.
 
 Each completed refresh is compared with the previous one. `ontology.model` with `view=changes`
 lists the classes, concepts, entries and relations that were added, removed or retyped, newest
@@ -584,7 +586,8 @@ class, or a class into a label. The preview lists every added, changed, removed 
 
 Turtle can hold OWL or RDFS classes and SKOS concepts. Labels, alternative labels, definitions,
 comments, `subClassOf`, `broader` and `narrower` are read. Everything else is ignored and counted.
-An exported model can be imported too. Limits are 500 classes and 1 MB of text.
+An exported model can be read too, but only for its classes. To import its entries, relations and
+rules, [import the whole ontology](#import-an-ontology). Limits are 500 classes and 1 MB of text.
 
 The last 20 versions are kept in `.mini-a-wiki-state/ontology-vocabulary.json`. Restarting or
 deleting the ontology leaves this file intact. Back it up with your wiki.
@@ -597,6 +600,45 @@ advisor prompt, so its cached proposals are generated again.
 
 WikiMan offers the same steps in **Ontology → Class vocabulary**, and Studio in
 **Ontology → Class vocabulary**.
+
+### Import an ontology
+
+Both formats that `ontology.export` writes can be imported: JSON and Turtle. OWL, RDFS and SKOS
+Turtle from other tools works too. Use the import operations with `scope=model`:
+
+1. Call `ontology.importPreview` with `scope=model` and the file's text in `content`. It returns
+   what the file adds, which existing entries it joins, new issues and everything it left out.
+2. Call `ontology.importApply` with the same values, its `token`, an `author` and a `note`.
+3. To remove an import, take its `id` and `importRevision` from `ontology.vocabulary`. Pass them to
+   `ontology.importUndo` as `id` and `revision`, with `scope=model`.
+
+| Read | Left out |
+| --- | --- |
+| Classes and concepts, with labels, definitions and declared parents | Wiki pages, page classes and links to pages |
+| Entries, with classes, properties and allowed values | Derived parents and observed regularities, which this wiki works out itself |
+| Relations between entries, including candidates | `owl:sameAs` and links to anything the file does not describe |
+| Domain, range, inverse, transitive, symmetric, disjoint, `maxCardinality` and `notMapsTo` rules | OWL restrictions and other axioms |
+
+An import is added after the wiki's own pages, so it never changes what they mean. Its statements
+have the status `imported`, or stay `candidate`. They appear in the model, `ontology.explore` and later
+exports. They are never proof for `wiki.answer`, and exact-name lookups ignore them.
+
+An imported entry joins an existing one with the same identifier. Otherwise it joins only if exactly
+one entry has the same name and a matching class. Parameters, fields and other owned entries never
+join by name. Entries that stay separate keep the identifier from the file. Predicates and properties
+keep only the last part of their IRI, so `http://example.org/v#runsOn` becomes `runsOn`.
+
+What this wiki's pages and earlier decisions already state is not saved again. Importing a wiki's own
+export therefore adds nothing, and an old copy only adds what has since been removed. Check that part
+of the preview before you save it.
+
+Limits are 16 MB, 2,000 classes, 20,000 entries, 50,000 relations and 10 active imports. JSON is
+smaller and faster than Turtle. Imports are kept in `.mini-a-wiki-state/ontology-imports.json`.
+Restarting or deleting the ontology leaves this file intact. Undo removes the content from it, so
+import the file again to restore it.
+
+WikiMan offers these steps in **Ontology → Import an ontology or vocabulary → Whole ontology**, and
+Studio in **Ontology → Import ontology**.
 
 ### Unattended maintenance
 

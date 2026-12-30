@@ -29,7 +29,7 @@ var MiniASkillGuides = (function() {
       paths.push(".mini-a-wiki-serving/current.json", ".mini-a-wiki-state/ontology.json",
         ".mini-a-wiki-state/ontology-model.json", ".mini-a-wiki-state/ontology-edits.json",
         ".mini-a-wiki-state/ontology-sources.json", ".mini-a-wiki-state/ontology-merges.json",
-        ".mini-a-wiki-state/ontology-vocabulary.json")
+        ".mini-a-wiki-state/ontology-vocabulary.json", ".mini-a-wiki-state/ontology-imports.json")
     }
     if (options.graph) {
       check(wm._graph && wm._graph._state && wm._graph._graphDir &&

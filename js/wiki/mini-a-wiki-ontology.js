@@ -2,6 +2,7 @@
 loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ontology-model.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ontology-vocabulary.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ontology-import.js"))
 
 var MiniAWikiOntology = (function() {
   var rules = MiniADiscoveryOntology
@@ -771,13 +772,15 @@ var MiniAWikiOntology = (function() {
 
   // Keep one consolidated model. Its key covers every authorized page, claim and decision.
   var modelCache
-  // A preview or a strict lookup passes its own vocabulary instead of the saved one.
-  function consolidated(ctx, data, eligible, facts, vocabulary) {
+  var maxImportBytes = 33554432
+  // A preview or a strict lookup passes its own vocabulary or imports instead of the saved ones.
+  function consolidated(ctx, data, eligible, facts, vocabulary, imports) {
     var state = facts || readFacts(ctx, ctx.pin.manifest.catalogue.wikiId)
     if (isUnDef(vocabulary)) vocabulary = activeVocabulary(vocabularyLog(ctx))
+    if (isUnDef(imports)) imports = activeImports(importLog(ctx))
     var pages = eligible.filter(page => currentFacts(state.pages[page.path], page))
     var groups = data.groups ? Array.from(data.groups.values()) : []
-    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary,
+    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary, imports.map(i => [i.id, i.digest]),
       pages.map(page => page.path + page.revision)]))
     // Separate page files can change on their own, so a cached model also needs unchanged files.
     var stamps = state.version === 2 ? sha256(pages.map(page => shardStamp(ctx.modelFile, state.pages[page.path])).join("\n")) : ""
@@ -795,7 +798,7 @@ var MiniAWikiOntology = (function() {
         }
       })
       cached = { key: key, stamps: stamps, missing: missing.length, snapshot: missing.length ? sha256(JSON.stringify([key, missing])) : key,
-        model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized, vocabulary: vocabulary,
+        model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized, vocabulary: vocabulary, imports: imports,
           wiki: ctx.pin.manifest.catalogue.wikiId }) }
       modelCache = cached
     }
@@ -889,7 +892,8 @@ var MiniAWikiOntology = (function() {
   // Record what a completed refresh changed. The first one only saves the starting point.
   function recordHistory(ctx, data, eligible) {
     var log = historyLog(ctx)
-    var built = consolidated(ctx, data, eligible)
+    // A refresh reads pages and runs. What a file added is already on record with its import.
+    var built = consolidated(ctx, data, eligible, __, __, [])
     var items = historyItems(built.model)
     if (log.items) {
       var rows = historyChanges(log.items, items)
@@ -1421,13 +1425,98 @@ var MiniAWikiOntology = (function() {
       uncovered: left.sort((a, b) => b.members - a.members).slice(0, 50).map(c => c.label), uncoveredTotal: left.length }
   }
 
+  // Keep each imported ontology apart from pages, claims and the vocabulary, so any one can be undone.
+  function importLog(ctx) {
+    var file = new java.io.File(ctx.importsFile)
+    check(String(file.getCanonicalPath()) === ctx.importsFile &&
+      new MiniAFileAccess(ctx.cfg.fileallow).allows(ctx.importsFile), "scope_denied")
+    var wiki = ctx.pin.manifest.catalogue.wikiId
+    if (!file.exists()) return { version: 1, wiki: wiki, imports: [] }
+    check(file.isFile() && file.length() <= maxImportBytes, "invalid_import_store")
+    var log
+    try {
+      log = io.readFileJSON(ctx.importsFile)
+    } catch (e) {
+      check(false, "invalid_import_store")
+    }
+    check(isMap(log) && log.version === 1 && log.wiki === wiki && isArray(log.imports) && log.imports.every(i => isMap(i) && isString(i.id) &&
+      (i.undone || isMap(i.content) && ["classes", "entries", "relations", "rules"].every(k => isArray(i.content[k])))), "invalid_import_store")
+    return log
+  }
+
+  function activeImports(log) {
+    return log.imports.filter(i => !i.undone)
+  }
+
+  function importRevision(log) {
+    return sha256(JSON.stringify(log.imports.map(i => [i.id, i.undone || 0])))
+  }
+
+  function importList(log) {
+    return log.imports.slice().reverse().map(i => ({ id: i.id, recorded: i.recorded, author: i.author, note: i.note, format: i.format,
+      counts: i.counts, undone: i.undone }))
+  }
+
+  // Preview, save or undo a whole ontology file. Its statements are never cited as proof.
+  function ontologyImport(ctx, data, eligible, action, p) {
+    check(isUnDef(p.mode), "invalid_params")
+    var log = importLog(ctx)
+    var active = activeImports(log)
+    var revision = importRevision(log)
+    if (action === "importUndo") {
+      var chosen = active.find(i => i.id === p.id)
+      check(p.revision === revision && chosen, "revision_conflict")
+      chosen.undone = now()
+      delete chosen.content
+      __miniAWikiMaintenanceJson(ctx.importsFile, log)
+      return { ok: true, id: chosen.id, imports: active.length - 1 }
+    }
+    var parsed = MiniAOntologyImport.parse(p.content, p.format)
+    // Earlier imports can be undone, so they do not count as already known.
+    var own = consolidated(ctx, data, eligible, __, __, [])
+    var content = MiniAOntologyImport.difference(parsed.content, own.model)
+    var counts = MiniAOntologyImport.count(content)
+    var digest = sha256(JSON.stringify(parsed.content))
+    var token = sha256(JSON.stringify([revision, content]))
+    var empty = !Object.keys(counts).some(k => counts[k]) || active.some(i => i.digest === digest)
+    var added = { id: "preview", format: parsed.format, digest: digest, author: "Preview", note: "Preview", counts: counts, content: content }
+    if (action === "importPreview") {
+      var out = { ok: true, scope: "model", token: token, format: parsed.format, found: MiniAOntologyImport.count(parsed.content), counts: counts,
+        empty: empty, pages: parsed.pages, ignored: parsed.ignored, issues: parsed.issues, coverage: own.coverage, partial: own.partial }
+      if (empty) return out
+      var before = active.length ? consolidated(ctx, data, eligible).model : own.model
+      var after = consolidated(ctx, data, eligible, __, __, active.concat(added)).model
+      var changes = historyChanges(historyItems(before), historyItems(after))
+      var report = after.imports[after.imports.length - 1]
+      var size = model => [model.classes.filter(c => !c.document).length + model.concepts.length, model.instances.length, model.relations.length]
+      var found = new Set(before.issues.map(i => i.id))
+      out.effect = { before: size(before), after: size(after), changes: changes.slice(0, 200), total: changes.length,
+        joined: report.joined.slice(0, 200), joinedTotal: report.joined.length, skipped: report.skipped,
+        rules: content.rules.slice(0, 100), newIssues: after.issues.filter(i => !found.has(i.id)).length }
+      return out
+    }
+    check(p.token === token, "revision_conflict")
+    check(!empty, "nothing_to_import")
+    check(active.length < 10, "too_many_imports")
+    check(isString(p.author) && p.author.trim() && p.author.length <= 80 &&
+      isString(p.note) && p.note.trim() && p.note.length <= 500, "invalid_attribution")
+    Object.assign(added, { id: String(java.util.UUID.randomUUID()), recorded: now(), author: p.author.trim(), note: p.note.trim() })
+    log.imports = log.imports.filter(i => i.undone).slice(-20).concat(active, added)
+    check(byteLength(log) <= maxImportBytes, "ontology_import_limit")
+    __miniAWikiMaintenanceJson(ctx.importsFile, log)
+    return { ok: true, id: added.id, counts: counts }
+  }
+
   // Preview, save or undo a reviewed vocabulary. Pages, claims and proofs never change.
   function vocabularyOperation(ctx, data, eligible, action, p) {
+    check(isUnDef(p.scope) || ["classes", "model"].includes(p.scope), "invalid_params")
+    if (p.scope === "model") return ontologyImport(ctx, data, eligible, action, p)
     var log = vocabularyLog(ctx)
     var revision = sha256(JSON.stringify(log))
     var current = activeVocabulary(log)
     if (action === "vocabulary") {
-      return { ok: true, revision: revision, classes: current, content: current.length ? MiniAOntologyVocabulary.text(current) : "",
+      var files = importLog(ctx)
+      return { ok: true, imports: importList(files), importRevision: importRevision(files), revision: revision, classes: current, content: current.length ? MiniAOntologyVocabulary.text(current) : "",
         versions: log.versions.slice().reverse().map(v => ({ id: v.id, recorded: v.recorded, author: v.author, note: v.note,
           classes: v.classes.length, undone: v.undone })) }
     }
@@ -3235,7 +3324,8 @@ var MiniAWikiOntology = (function() {
     data.history = Object.create(null)
     curate(scoped, data, "query", {})
     // A shared class name must not join two entries here, so identity ignores the reviewed vocabulary.
-    var built = consolidated(scoped, data, pages, facts, [])
+    // Imported entries have no cited page, so they cannot answer an exact lookup either.
+    var built = consolidated(scoped, data, pages, facts, [], [])
     // Pages deliberately skipped by declaration extraction can still have
     // visible facts. Other coverage gaps may hide a competing identity.
     if (Object.keys(built.coverage).some(key => !["unsupportedDeclarations"].concat(informative).includes(key) && built.coverage[key] > 0) ||
@@ -4726,6 +4816,7 @@ var MiniAWikiOntology = (function() {
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
       vocabularyFile: settings.root + "/.mini-a-wiki-state/ontology-vocabulary.json",
+      importsFile: settings.root + "/.mini-a-wiki-state/ontology-imports.json",
       historyFile: settings.root + "/.mini-a-wiki-state/ontology-history.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
     // Several wikis can share the time available for one request.
@@ -4742,8 +4833,8 @@ var MiniAWikiOntology = (function() {
         reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: ["runId"], investigate: ["revision", "id", "runId"], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "subjectPage", "objectPage", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
-        induce: ["guidance", "maxCalls"], vocabulary: [], importPreview: ["content", "format", "mode"],
-        importApply: ["content", "format", "mode", "token", "author", "note"], importUndo: ["id", "revision"],
+        induce: ["guidance", "maxCalls"], vocabulary: [], importPreview: ["content", "format", "mode", "scope"],
+        importApply: ["content", "format", "mode", "scope", "token", "author", "note"], importUndo: ["id", "revision", "scope"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],
         answer: ["question", "applicability", "reasoning", "ontologyLookup"],

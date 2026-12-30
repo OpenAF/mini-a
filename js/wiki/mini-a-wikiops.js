@@ -161,12 +161,13 @@ MiniAWikiOps.catalog = (function() {
     "Reviewed classes with their definitions, parents and labels, and earlier versions.")
   add("ontology.induce", "Ontology", "Suggest a class vocabulary", false, [], {},
     "Requires wikiontologyadvisor=true. Sends class names, example entries and definitions to the main model. Nothing is saved.")
-  add("ontology.importPreview", "Ontology", "Preview a vocabulary import", false, [], {},
-    "Read YAML, JSON or Turtle (SKOS or OWL) in content and compare the model before and after.")
-  add("ontology.importApply", "Ontology", "Import a class vocabulary", true, [], {},
-    "Save the previewed classes with the preview token, author and note. Pages and statements stay unchanged.")
-  add("ontology.importUndo", "Ontology", "Undo the last vocabulary import", true, [], {},
-    "Return to the previous vocabulary. Needs the id and revision from ontology.vocabulary.")
+  add("ontology.importPreview", "Ontology", "Preview an ontology or vocabulary import", false, [], {},
+    "Read content and compare the model before and after. scope=classes (default) takes class names from YAML, JSON or Turtle. " +
+    "scope=model takes entries, relations and rules too, from an exported JSON or Turtle (OWL or SKOS) file.")
+  add("ontology.importApply", "Ontology", "Import an ontology or vocabulary", true, [], {},
+    "Save the preview with the same content, scope and token, plus author and note. Pages and statements stay unchanged.")
+  add("ontology.importUndo", "Ontology", "Undo an ontology or vocabulary import", true, [], {},
+    "Needs the id and revision from ontology.vocabulary. With scope=model, pass any import id and importRevision.")
   add("ontology.mergeCandidates", "Ontology", "List Discovery merge candidates", false)
   add("ontology.mergePreview", "Ontology", "Preview Discovery merge", false)
   add("ontology.mergeApply", "Ontology", "Merge Discovery objects", true)
