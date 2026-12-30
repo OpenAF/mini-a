@@ -529,6 +529,12 @@ its status is `candidate` until a table states it or a reviewer adds it. Sentenc
 question ownership are skipped. So are sections about past or planned ownership and examples. Verbs
 other than "owns" need an owner such as a team, person or company.
 
+Sentences about jobs, scripts, tasks, workers, pipelines, workflows and processes are read the same way:
+"The refresh-rates job reads the feed and fills rates-db". They suggest `reads`, `writes`, `removesFrom`,
+`calls` and `starts` relations to known entries. An identifier such as `refresh-rates` also becomes a
+candidate entry if nothing else has that name and the sentence links it to a known entry. Descriptions
+such as "the long-running job" are not names. Put an unusual name in backticks to make it clear.
+
 The model leaves out folded or hidden HTML sections, such as `<details>`, and reads the rest
 of the page. `withheld` counts these pages. If the end of a section is uncertain, or the page
 has a script or style sheet, the whole page is left out and counted in `hidden`. Neither count

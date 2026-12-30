@@ -8,9 +8,9 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 12
+  var version = 13
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
-  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40, owners: 200 }
+  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40, sentences: 200 }
 
   // Headings and columns that name a part of a document rather than a class of things.
   var notClasses = new Set(("note example step benefit advantage prerequisite basic detail question practice tip change " +
@@ -540,18 +540,29 @@ var MiniAOntologyFacts = (function() {
   var hedges = new RegExp("\\b(?:not|no|never|neither|nor|or|except|until|unless|if|when|once|but|longer|anymore|" +
     "former|formerly|previously|temporarily|partly)\\b|n['’]t\\b", "i")
 
-  // Read sentences that only state who owns something, such as "Basket owns Checkout and Pricing".
-  // The names stay unresolved here. Only the complete model knows whether both are entries.
-  function ownership(text, start, out) {
+  // Visit each sentence that plainly states something and contains one of the given words.
+  function sentences(text, start, words, out, visit) {
     var sentence = /\S[\s\S]*?(?:[.!?;](?=\s|$)|$)/g
     var m
     while ((m = sentence.exec(text))) {
       var raw = m[0].trimEnd()
       // Code samples, struck text and questions state nothing.
-      if (!/\b(?:own|maintain|look|care|responsible|charge)/i.test(raw) || raw.length > 400 || /~~|[<>]|\?$/.test(raw) || /`[^`]*\s[^`]*`/.test(raw)) continue
+      if (!words.test(raw) || raw.length > 400 || /~~|[<>]|\?$/.test(raw) || /`[^`]*\s[^`]*`/.test(raw)) continue
       var plain = clean(raw).replace(/\s+/g, " ").replace(/[.;]$/, "")
-      if (hedges.test(plain)) continue
-      plain = plain.replace(/, (?:which|who) .*$/, "")
+      // "Once a day" is a schedule. Any other "once" is a condition.
+      if (hedges.test(plain.replace(/\bonce (?:an?|per|every) /gi, ""))) continue
+      if (out.relations.length >= limits.sentences) {
+        out.trimmed = true
+        return
+      }
+      visit(plain.replace(/, (?:which|who) .*$/, ""), raw, { q: 1, a: start + m.index, b: start + m.index + raw.length })
+    }
+  }
+
+  // Read sentences that only state who owns something, such as "Basket owns Checkout and Pricing".
+  // The names stay unresolved here. Only the complete model knows whether both are entries.
+  function ownership(text, start, out) {
+    sentences(text, start, /\b(?:own|maintain|look|care|responsible|charge)/i, out, function(plain, raw, span) {
       var name = "([^,:()\"“”'’]{1,80}?)"
       var several = "([^:()\"“”'’]{1,300}?)"
       var active = new RegExp("^" + name + " (owns|maintains|looks after|takes care of|is responsible for|is in charge of) (.+)$").exec(plain) ||
@@ -560,20 +571,91 @@ var MiniAOntologyFacts = (function() {
         new RegExp("^" + several + " are (owned|maintained|looked after) by (.+)$").exec(plain)
       var found = passive || active
       // In "their own limits" the word is not a verb.
-      if (!found || /\b(?:its|their|your|our|his|her|my|whose)$/i.test(found[1])) continue
+      if (!found || /\b(?:its|their|your|our|his|her|my|whose)$/i.test(found[1])) return
       // A singular verb has one subject, so "Research and Development owns" names a single team.
       var single = /^(?:owns|maintains|looks|takes|is)\b/.test(found[2]) || passive && / is (?:owned|maintained|looked)/.test(plain)
       var subjects = single ? [found[1].replace(/^the /i, "")] : listed(found[1])
       var objects = listed(found[3])
-      if (!subjects.length || !objects.length || subjects.length > 20 || objects.length > 20) continue
-      if (out.relations.length >= limits.owners) {
-        out.trimmed = true
-        return
-      }
+      if (!subjects.length || !objects.length || subjects.length > 20 || objects.length > 20) return
       // Any owner can own. The softer verbs also describe software, so the model checks those owners.
-      out.relations.push({ p: "ownedBy", things: passive ? subjects : objects, owners: passive ? objects : subjects,
-        soft: /^own/.test(found[2]) ? __ : 1, whole: passive ? "things" : "owners", q: 1, a: start + m.index, b: start + m.index + raw.length })
+      out.relations.push(Object.assign({ p: "ownedBy", things: passive ? subjects : objects, owners: passive ? objects : subjects,
+        soft: /^own/.test(found[2]) ? __ : 1, whole: passive ? "things" : "owners" }, span))
+    })
+  }
+
+  // What a job does with its data. Some verbs name their target directly, others after a preposition.
+  var jobVerbs = {
+    reads: words("reads scans queries polls consumes fetches pulls collects extracts"),
+    moves: words("copies moves transfers loads imports exports syncs streams sends"),
+    writes: words("writes stores saves appends inserts pushes"),
+    fills: words("fills populates updates refreshes rebuilds"),
+    removes: words("removes deletes purges clears"),
+    calls: words("calls invokes"),
+    starts: words("starts triggers launches")
+  }
+  var jobVerb = [].concat.apply([], Object.keys(jobVerbs).map(kind => Array.from(jobVerbs[kind]))).join("|")
+  var jobKinds = "job|cronjob|script|task|worker|pipeline|workflow|process"
+  var jobSentence = new RegExp("^(?:the |our )?([^,:()\"“”'’]{1,60}?) (" + jobVerb + ") (.+)$", "i")
+  var jobClause = new RegExp("(?:,\\s*(?:and\\s+)?(?:then\\s+)?|\\s+and\\s+(?:then\\s+)?|\\s+then\\s+)(?=(?:" + jobVerb + ")\\s)")
+
+  // "The long-running job" describes a job. "The refresh-rates job" names one.
+  function describes(name) {
+    var parts = name.toLowerCase().split(/[-_]/)
+    return /^(?:long|short|high|low|end|one|two|three|multi|single|non|pre|post|re|self|full|half|first|second|third|last|well|cross|real|up|in|on|off|out|per|front|back|time|event|user|client|server|data|so|above|below|old|new|same|ad|cron|batch)$/.test(parts[0]) ||
+      /(?:ing|ed|en)$|^(?:off|time|level|priority|day|end|side|only|wide|specific|scale|term|hour|minute|week|month|free|safe|like|based|heavy|bound|intensive|critical|hoc|ready)$/.test(parts[parts.length - 1])
+  }
+
+  // Read what a job does, such as "The refresh-rates job reads the feed and fills rates-db".
+  function activity(text, start, out) {
+    sentences(text, start, new RegExp("\\b(?:" + jobVerb + ")\\b"), out, function(plain, raw, span) {
+      var found = jobSentence.exec(plain)
+      if (!found) return
+      var name = found[1]
+      var kind = new RegExp(" (?:cron |batch )?(" + jobKinds + ")$", "i").exec(name)
+      if (kind) name = name.slice(0, kind.index)
+      // Most sentences are about something else. Without "job", keep only a subject written as a name.
+      var parts = name.split(" ")
+      if (parts.length > 4 || /^(?:it|this|that|these|those|they|we|you|each|every|any|some|all|no|an?|if|then|when)$/i.test(parts[0])) return
+      if (!kind && !parts.every(part => /^[A-Z0-9]|[a-z0-9][-_][a-z0-9]/.test(part))) return
+      // Only an explicit identifier can introduce a job that no table or list describes.
+      var named = kind && /^[\w.-]+$/.test(name) && (raw.includes("`" + name + "`") || /[a-z0-9][-_][a-z0-9]/i.test(name) && !describes(name))
+      ;(found[2] + " " + found[3]).split(jobClause).forEach(function(clause) {
+        targets(clause).forEach(function(row) {
+          out.relations.push(Object.assign({ p: row[0], job: name, k: kind ? kind[1].toLowerCase() : __, x: named ? 1 : __, to: row[1] }, span))
+        })
+      })
+    })
+  }
+
+  // Find the targets of one verb. The text before a preposition is what moves, not where it goes.
+  function targets(clause) {
+    var space = clause.indexOf(" ")
+    var verb = clause.slice(0, space).toLowerCase()
+    var rest = clause.slice(space)
+    var is = kind => jobVerbs[kind].has(verb)
+    var lead = rest.split(/ (?:from|to|into|in) /)[0]
+    // Another subject and verb before the preposition mean that the target is not this job's.
+    if (new RegExp(" and .* (?:" + jobVerb + ")\\b").test(lead)) return []
+    var trail = / (?:with|after|before|every|each|at|for|by|using|via|during|on|once|daily|hourly|nightly|weekly|only|so|because|while|whenever|in|from|to|into|then)(?: .*)?$/
+    // Drop trailing phrases until only names are left.
+    function names(text) {
+      while (trail.test(text)) text = text.replace(trail, "")
+      return listed(text.trim())
     }
+    var from = / from (.+?)(?= (?:to|into) |$)/.exec(rest)
+    var into = / (?:to|into|in) (.+)$/.exec(rest)
+    var out = []
+    if (is("removes")) {
+      if (from) out.push(["removesFrom", names(from[1])])
+      return out
+    }
+    if (is("calls") || is("starts")) return [[is("calls") ? "calls" : "starts", names(rest)]]
+    if (from) out.push(["reads", names(from[1])])
+    if (is("fills")) out.push(["writes", names(rest)])
+    else if ((is("moves") || is("writes")) && into) out.push(["writes", names(into[1])])
+    else if (!from && /^(?:reads|scans|queries|polls|consumes)$/.test(verb)) out.push(["reads", names(rest)])
+    else if (!from && verb === "writes") out.push(["writes", names(rest)])
+    return out.filter(row => row[1].length && row[1].length <= 20)
   }
 
   // Split "A, B and C" into names without their articles.
@@ -770,7 +852,8 @@ var MiniAOntologyFacts = (function() {
       if (!known.slice(1).some(k => k)) {
         var numeric = t.head.filter(function(label, n) {
           var values = n ? t.rows.map(row => clean(row.cells[n] || "")).filter(v => !blank(v)) : []
-          return values.length && values.filter(v => /^[~≈<>+-]*\s*[$€]?\d/.test(v)).length / values.length > 0.6
+          // A time of day is a schedule, not a measurement.
+          return values.length && values.filter(v => !/^\d{1,2}:\d{2}\b/.test(v) && /^[~≈<>+-]*\s*[$€]?\d/.test(v)).length / values.length > 0.6
         }).length
         if (numeric * 2 >= t.head.length - 1) return
       }
@@ -816,16 +899,18 @@ var MiniAOntologyFacts = (function() {
       })
     }
 
-    // Sections about the past or about plans do not say who owns something now.
-    function owners(text, at) {
-      if (!/\b(?:former|previous|past|old|history|proposed|planned|examples?)\b/i.test(heading().text)) ownership(text, at, out)
+    // Sections about the past or about plans do not say who owns something or what a job does now.
+    function statements(text, at) {
+      if (/\b(?:former|previous|past|old|history|proposed|planned|examples?)\b/i.test(heading().text)) return
+      ownership(text, at, out)
+      activity(text, at, out)
     }
 
     // A list entry can continue on the next line. Read it only when the sentence ends here.
     function bullet(line, at, following) {
       var mark = /^\s{0,3}(?:[-*+]|\d+[.)])\s+/.exec(line)
       if (!mark || !/[.;]\s*$/.test(line) && following && following.trim() && !/^\s*(?:[-*+]|\d+[.)]|#{1,6})\s/.test(following)) return
-      owners(line.slice(mark[0].length), at + mark[0].length)
+      statements(line.slice(mark[0].length), at + mark[0].length)
     }
 
     function closeParagraph() {
@@ -833,7 +918,7 @@ var MiniAOntologyFacts = (function() {
       paragraph = __
       if (!p) return
       var text = raw.slice(p.a, p.b)
-      owners(text, p.a)
+      statements(text, p.a)
       // Read a definition only from the first paragraph below a heading.
       if (p.first && leads < 40) {
         leads++

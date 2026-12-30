@@ -22,7 +22,10 @@
   describe an entry, list its links or connect two entries.
 - The consolidated model shows what each refresh added, removed or retyped.
 - Sentences such as "Basket owns Checkout" suggest an `ownedBy` relation between known entries, as a
-  candidate to review. Pages are read again once after the upgrade.
+  candidate to review. Sentences such as "The refresh-rates job fills rates-db" suggest what a job reads,
+  writes, calls or starts, and can add the job as a candidate entry. Pages are read again once after
+  the upgrade.
+- Tables whose other columns hold only times of day, such as `Job | Schedule`, now list their entries.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

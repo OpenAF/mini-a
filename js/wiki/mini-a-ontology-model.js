@@ -357,6 +357,7 @@ var MiniAOntologyModel = (function() {
     var general = new Set()
     var pointers = []
     var holdings = []
+    var activities = []
     pages.forEach(function(page) {
       var doc = documents.get(page.path)
       var parts = page.path.split("/")
@@ -396,7 +397,7 @@ var MiniAOntologyModel = (function() {
         if (row.r || row.d) pointers.push({ item: item, row: row, ref: ref, doc: doc, project: project })
         if (owner) links.push({ item: item, row: row, ref: ref, doc: doc, scoped: owner !== page.path })
       })
-      page.facts.relations.forEach(row => (row.things ? holdings : links).push({ relation: row, ref: refOf(row), doc: doc, project: project }))
+      page.facts.relations.forEach(row => (row.things ? holdings : row.job ? activities : links).push({ relation: row, ref: refOf(row), doc: doc, project: project }))
     })
 
     function enrich(item, row, ref) {
@@ -640,6 +641,28 @@ var MiniAOntologyModel = (function() {
       var found = nearest(fits(words.slice(0, -1).join(" "), facts.className(last, true) || last), entry)
       return found || nearest(fits(words.slice(1).join(" "), words[0]), entry)
     }
+
+    // A sentence about a job links it to known entries. It can introduce a job by its identifier, but only
+    // when no entry has that name and the sentence says what the job works on. A second pass finds jobs
+    // that another sentence introduced.
+    var jobs = /(?:^| )(?:job|cronjob|script|task|worker|pipeline|workflow|process|batch)$/
+    ;[1, 2].forEach(function() {
+      activities.forEach(function(entry) {
+        var row = entry.relation
+        var goals = row.to.map(n => mentioned(n, entry)).filter(i => i && !(entry.done || []).includes(i))
+        if (!goals.length) return
+        var job = mentioned(row.k ? row.job + " " + row.k : row.job, entry)
+        if (!job && row.x && !(buckets.get(facts.nameKey(row.job)) || []).length && !retired(entry.ref, facts.nameKey(row.job), "type", classKey(row.k))) {
+          job = individual(row.job, row.k, { status: "candidate", ref: entry.ref, project: entry.project })
+          typeOf(job, row.k, "candidate", entry.ref)
+          job.document = job.document || entry.doc
+        }
+        if (!job || !Array.from(job.classes.keys()).some(c => jobs.test(c))) return
+        cite(job, entry.ref)
+        goals.forEach(to => relate(job, row.p, to, "candidate", entry.ref))
+        entry.done = (entry.done || []).concat(goals)
+      })
+    })
 
     // A sentence suggests an owner when both names are known entries. A reviewer decides whether it still holds.
     var keepers = /(?:^| )(?:team|squad|crew|group|guild|tribe|unit|department|division|office|organi[sz]ation|company|person|owner|maintainer|engineer|lead|contact|member|role|partner|vendor|supplier)$/
