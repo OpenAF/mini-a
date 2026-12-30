@@ -826,6 +826,112 @@ var MiniAWikiOntology = (function() {
     })
   }
 
+  // Read the record of past refreshes. It is informative only, so an unusable file counts as empty.
+  function historyLog(ctx) {
+    var file = new java.io.File(ctx.historyFile)
+    check(String(file.getCanonicalPath()) === ctx.historyFile &&
+      new MiniAFileAccess(ctx.cfg.fileallow).allows(ctx.historyFile), "scope_denied")
+    var empty = { version: 1, wiki: ctx.pin.manifest.catalogue.wikiId, refreshes: [] }
+    if (!file.isFile() || file.length() > 33554432) return empty
+    try {
+      var log = io.readFileJSON(ctx.historyFile)
+      if (isMap(log) && log.version === 1 && log.wiki === empty.wiki && isArray(log.refreshes) && isMap(log.items)) return log
+    } catch (ignore) { }
+    return empty
+  }
+
+  // Keep only what a later comparison needs: what an entry is, its name, its page and its classes.
+  function historyItems(model) {
+    var items = Object.create(null)
+    var page = item => item.path || (item.refs || []).map(ref => ref.page).find(isString) || ""
+    ;[["classes", "class"], ["concepts", "concept"], ["instances", "instance"]].forEach(function(kind) {
+      model[kind[0]].forEach(function(item) {
+        if (item.document) return
+        items[item.id] = [kind[1], item.label, page(item), (item.classes || []).map(c => c.label).sort().join(", ")]
+      })
+    })
+    model.relations.concat(model.taxonomy).forEach(function(item) {
+      if (["mentions", "references"].includes(item.predicate) || item.predicate === "partOf" && item.object.kind === "document") return
+      items[item.id] = ["relation", item.subject.label + " " + item.predicate + " " + item.object.label, page(item), ""]
+    })
+    return items
+  }
+
+  // Compare two inventories. An entry that keeps its name and page but gets another class is retyped, not replaced.
+  function historyChanges(before, after) {
+    var row = (change, id, item, was) => ({ change: change, id: id, kind: item[0], label: item[1], page: item[2] || __,
+      from: was && (was[3] || was[0]), to: was && (item[3] || item[0]) })
+    var gone = Object.keys(before).filter(id => !after[id])
+    var fresh = Object.keys(after).filter(id => !before[id])
+    var rows = Object.keys(after).filter(id => before[id] && before[id][3] !== after[id][3]).map(id => row("retyped", id, after[id], before[id]))
+    var place = item => item[0] === "relation" ? __ : JSON.stringify([item[1], item[2]])
+    function unique(ids, items) {
+      var found = new Map()
+      ids.forEach(function(id) {
+        var key = place(items[id])
+        if (isDef(key)) found.set(key, found.has(key) ? null : id)
+      })
+      return found
+    }
+    var left = unique(gone, before)
+    var right = unique(fresh, after)
+    var paired = new Set()
+    left.forEach(function(id, key) {
+      var next = right.get(key)
+      if (!id || !next) return
+      paired.add(id).add(next)
+      rows.push(row("retyped", next, after[next], before[id]))
+    })
+    return rows.concat(fresh.filter(id => !paired.has(id)).map(id => row("added", id, after[id])),
+      gone.filter(id => !paired.has(id)).map(id => row("removed", id, before[id])))
+  }
+
+  // Record what a completed refresh changed. The first one only saves the starting point.
+  function recordHistory(ctx, data, eligible) {
+    var log = historyLog(ctx)
+    var built = consolidated(ctx, data, eligible)
+    var items = historyItems(built.model)
+    if (log.items) {
+      var rows = historyChanges(log.items, items)
+      var count = change => rows.filter(r => r.change === change).length
+      var rules = log.extractor !== MiniAOntologyFacts.version
+      if (rows.length) log.refreshes.push({ at: now(), added: count("added"), removed: count("removed"), retyped: count("retyped"),
+        rulesChanged: rules ? true : __, items: rows.slice(0, 200) })
+    } else log.since = now()
+    log.refreshes = log.refreshes.slice(-20)
+    log.items = items
+    log.extractor = MiniAOntologyFacts.version
+    // Skip an inventory too large to compare cheaply, and start again when it shrinks.
+    if (byteLength(log) > 33554432) {
+      java.nio.file.Files.deleteIfExists(new java.io.File(ctx.historyFile).toPath())
+      return { ok: false, error: "history_limit" }
+    }
+    __miniAWikiMaintenanceJson(ctx.historyFile, log)
+    return { ok: true }
+  }
+
+  // List recorded changes, newest first. Hide entries from pages this caller may not read.
+  function browseHistory(ctx, p, out) {
+    var log = historyLog(ctx)
+    var readable = item => isUnDef(item.page) || ctx.wm._fileAccess.allows(ctx.settings.root + "/" + item.page)
+    var term = isString(p.search) ? p.search.trim().toLowerCase() : ""
+    var start = isDef(p.offset) ? p.offset : 0
+    var limit = isDef(p.limit) ? p.limit : 100
+    check(Number.isInteger(start) && start >= 0 && Number.isInteger(limit) && limit > 0 && limit <= 500, "invalid_range")
+    var rows = []
+    out.since = log.since
+    out.refreshes = log.refreshes.slice().reverse().map(function(refresh) {
+      refresh.items.filter(readable).forEach(item => rows.push(Object.assign({ at: refresh.at }, item)))
+      return { at: refresh.at, added: refresh.added, removed: refresh.removed, retyped: refresh.retyped, rulesChanged: refresh.rulesChanged,
+        listed: refresh.items.length }
+    })
+    if (term) rows = rows.filter(r => [r.label, r.page, r.from, r.to, r.change].some(v => isDef(v) && v.toLowerCase().includes(term)))
+    out.total = rows.length
+    out.items = rows.slice(start, start + limit)
+    out.more = start + out.items.length < rows.length
+    return out
+  }
+
   // Page one part of the model, or inspect one item with its links and quotes.
   function browseModel(ctx, data, eligible, p) {
     var built = consolidated(ctx, data, eligible)
@@ -833,11 +939,12 @@ var MiniAWikiOntology = (function() {
     var out = { ok: true, snapshot: built.snapshot, pending: built.coverage.pending, coverage: built.coverage, partial: built.partial }
     var view = p.view || "summary"
     var views = ["classes", "concepts", "taxonomy", "instances", "relations", "properties", "axioms", "documents", "issues"]
+    if (view === "changes") return browseHistory(ctx, p, out)
     if (view === "summary") {
       out.quality = model.quality
       out.proofSample = sampleDirectProofs(ctx, data)
       out.runs = ctx.settings.runs.slice()
-      out.views = views
+      out.views = views.concat("changes")
       return out
     }
     if (view === "detail") {
@@ -4265,7 +4372,7 @@ var MiniAWikiOntology = (function() {
     var selecting = action === "previewSources" || action === "saveSources"
     var selection = { pages: true, runs: settings.runs }
     // Keep page maintenance and investigation grants on the host's existing configuration.
-    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "explore", "export", "induce", "importPreview"].includes(action))) {
+    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "explore", "export", "induce", "importPreview", "record"].includes(action))) {
       selection = sourceSelection(ctx)
       var sourceRevision = sha256(JSON.stringify(selection))
       if (action === "sources") {
@@ -4317,7 +4424,7 @@ var MiniAWikiOntology = (function() {
     var reset = action === "delete" || action === "restart"
     var retired
     var vocabularies = ["vocabulary", "importPreview", "importApply", "importUndo"].includes(action)
-    var modelling = ["model", "explore", "export", "induce"].includes(action) || vocabularies
+    var modelling = ["model", "explore", "export", "induce", "record"].includes(action) || vocabularies
     var metadata
     if (reset || action === "status" || action === "query" && p.browse === "index" && !p.offset) {
       metadata = {
@@ -4334,6 +4441,7 @@ var MiniAWikiOntology = (function() {
       if (action === "delete") {
         java.nio.file.Files.delete(new java.io.File(ctx.file).toPath())
         java.nio.file.Files.deleteIfExists(new java.io.File(ctx.modelFile).toPath())
+        java.nio.file.Files.deleteIfExists(new java.io.File(ctx.historyFile).toPath())
         pruneShards(ctx.file, {}, true)
         pruneShards(ctx.modelFile, {}, true)
         return { ok: true, deleted: true }
@@ -4431,6 +4539,7 @@ var MiniAWikiOntology = (function() {
     if (action === "answer") return answer(ctx, data, p)
     if (!data.snapshot) data.snapshot = sha256(JSON.stringify([pin.generation, data.claims]))
     if (action === "model") return browseModel(ctx, data, eligible, p)
+    if (action === "record") return recordHistory(ctx, data, eligible)
     if (action === "explore") return exploreModel(ctx, data, eligible, p)
     if (vocabularies) return vocabularyOperation(ctx, data, eligible, action, p)
     if (action === "induce") return classInventory(ctx, data, eligible)
@@ -4608,6 +4717,7 @@ var MiniAWikiOntology = (function() {
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
       vocabularyFile: settings.root + "/.mini-a-wiki-state/ontology-vocabulary.json",
+      historyFile: settings.root + "/.mini-a-wiki-state/ontology-history.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
     // Several wikis can share the time available for one request.
     if (isNumber(sharedDeadline)) ctx.deadline = Math.min(ctx.deadline, sharedDeadline)
@@ -4644,6 +4754,18 @@ var MiniAWikiOntology = (function() {
         if (["advise", "incremental", "pending"].includes(action)) return advise(ctx, p, action)
         if (write) lock = __miniAWikiWriterLock(settings.root)
         var result = operation(ctx, action, p)
+        if (result.ok && ["reconcile", "restart"].includes(action) && !result.pending &&
+            (result.changed || result.removed || action === "restart" || !io.fileExists(ctx.historyFile))) {
+          // Compare under the same lock, with its own time limit. A failure here never undoes a finished refresh.
+          var recorder = Object.assign({}, ctx, { pin: __, state: __, selection: __, deadline: now() + 10000 })
+          try {
+            result.history = operation(recorder, "record", {})
+          } catch (error) {
+            result.history = { ok: false, error: error.ontologyCode || "history_unavailable" }
+          } finally {
+            if (recorder.pin) wm._retrievalV2.release(recorder.pin)
+          }
+        }
         if (result.ok && ctx.ontologySources && !result.ontologySources) result.ontologySources = ctx.ontologySources
         if (result.ok && isDef(p.ontologyLookup)) {
           var lookup

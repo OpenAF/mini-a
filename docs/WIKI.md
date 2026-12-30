@@ -459,6 +459,17 @@ Read it with `operation=ontology.model`. Set `view` to `classes`, `concepts`, `t
 PROV, or JSON. Turtle includes claim status and provenance for relationships.
 The export never states derived parents and regularities as OWL facts.
 
+Each completed refresh is compared with the previous one. `ontology.model` with `view=changes`
+lists the classes, concepts, entries and relations that were added, removed or retyped, newest
+first. Manual edits appear with the next refresh that changes a page. The last 20 comparisons are
+kept in `.mini-a-wiki-state/ontology-history.json`, with up to 200 entries each. Names of removed
+entries stay there until the comparison expires or you delete the ontology. `rulesChanged` marks a
+refresh after an upgrade that reads pages differently.
+
+The comparison builds the whole model, so it adds time to a refresh that changed something: about
+two seconds with 9,000 entries. It stops after ten seconds. The refresh is then still saved, its
+result has `history.error`, and the next comparison covers both refreshes.
+
 `ontology.explore` answers questions about single entries. Agents get it as the read-only
 `ontology` tool of `mcps/mcp-wiki.yaml` when `wikiontology=true`:
 

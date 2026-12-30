@@ -1061,7 +1061,7 @@ MiniAWikiMan.prototype.familySelection = function(runner) {
 
 // Page through the consolidated ontology and show the evidence of one entry.
 MiniAWikiMan.prototype.browseModel = function(runner) {
-  var views = ["classes", "concepts", "taxonomy", "instances", "relations", "axioms", "issues"]
+  var views = ["classes", "concepts", "taxonomy", "instances", "relations", "axioms", "issues", "changes"]
   var summary = runner.execute(runner.spec("ontology.model", {}))
   if (!summary.ok) throw new Error(summary.error)
   this.show(summary.quality)
@@ -1070,7 +1070,7 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   if (summary.coverage && summary.coverage.withheld) this.show(summary.coverage.withheld + " pages have folded or hidden sections, which the model leaves out.")
   if (summary.coverage && summary.coverage.hidden) this.show(summary.coverage.hidden + " pages are left out because of their HTML markup.")
   while (true) {
-    var pick = this.choose("Consolidated ontology", ["Classes", "Concepts", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Back"])
+    var pick = this.choose("Consolidated ontology", ["Classes", "Concepts", "Taxonomy", "Instances", "Relations", "Rules", "Issues", "Changes", "Back"])
     if (!(pick >= 0 && pick < views.length)) return summary
     var query = { view: views[pick], limit: 10, offset: 0 }
     var search = this.input("Search (blank lists all)", "")
@@ -1078,7 +1078,14 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
     while (true) {
       var page = runner.execute(runner.spec("ontology.model", query))
       if (!page.ok) throw new Error(page.error)
+      if (query.view === "changes" && !query.offset) {
+        if (!page.refreshes.length) this.show(page.since ? "No changes since " + new Date(page.since).toISOString() + "." : "Nothing recorded yet. Refresh from the pages first.")
+        page.refreshes.slice(0, 5).forEach(r => this.show(new Date(r.at).toISOString() + " · " + r.added + " added, " + r.removed + " removed, " +
+          r.retyped + " retyped" + (r.rulesChanged ? " · Mini-A reads pages differently since this refresh" : "") +
+          (r.listed < r.added + r.removed + r.retyped ? " · first " + r.listed + " listed" : "")))
+      }
       var labels = page.items.map(function(item) {
+        if (item.change) return item.change + " · " + item.label + " · " + item.kind + (item.from ? " · " + item.from + " → " + item.to : "") + (item.page ? " · " + item.page : "")
         var kinds = (item.classes || []).map(c => c.label).join(", ")
         if (item.subject && item.object) return item.subject.label + " " + item.predicate + " " + item.object.label + " · " + item.status
         return (item.label || item.kind) + (kinds ? " · " + kinds : "") + (item.detail ? " · " + item.detail : "") +
@@ -1093,7 +1100,12 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
         query.offset += navigation[choice - labels.length] === "Next page" ? 10 : -10
         continue
       }
-      this.show(runner.execute(runner.spec("ontology.model", { view: "detail", id: page.items[choice].id })))
+      if (page.items[choice].change === "removed") {
+        this.show("This entry is no longer in the model.")
+        continue
+      }
+      var detail = runner.execute(runner.spec("ontology.model", { view: "detail", id: page.items[choice].id }))
+      this.show(detail.error === "item_missing" ? "A later refresh changed this entry again." : detail)
     }
   }
 }

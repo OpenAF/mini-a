@@ -20,6 +20,7 @@
   relationship that already uses one is read as a rule.
 - With `wikiontology=true`, `mcps/mcp-wiki.yaml` also offers a read-only `ontology` tool. Agents can
   describe an entry, list its links or connect two entries.
+- The consolidated model shows what each refresh added, removed or retyped.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

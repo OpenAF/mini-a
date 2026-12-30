@@ -228,6 +228,11 @@ async function exercise() {
     await consolidated.press("Space")
     await page.locator(".onto-model .onto-figures dd").first().waitFor()
     await capture("model")
+    // Nothing changed since the first refresh, and the panel says so.
+    await button("Changes").click()
+    await page.getByText(/No changes since|Added ·|Nothing recorded yet/).first().waitFor()
+    await capture("changes")
+    await button("Classes").click()
     // An open entry connects to another one, or explains why not.
     await page.locator(".onto-model-list .onto-related").first().click()
     await button("Back to list").waitFor()

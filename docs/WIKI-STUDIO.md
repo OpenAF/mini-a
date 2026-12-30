@@ -1020,6 +1020,7 @@ With **Wiki-wide** scope, open **Consolidated model** to see one model of all pa
 completed Discovery runs and reviewed edits. Browse classes, concepts, taxonomy,
 instances, relations, rules and issues, open an entry to read its evidence, or download Turtle
 or JSON. See [Consolidated ontology](WIKI.md#consolidated-ontology).
+**Changes** in the consolidated model lists what the last refreshes added, removed or retyped.
 **Connect to another entry** in an open entry finds the shortest route between the two.
 When adding an independent relationship, **Link to existing entries** selects the
 entries it describes by page. Otherwise the **Issues** view lists equal names to resolve.

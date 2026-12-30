@@ -2315,8 +2315,8 @@ function ontologyModelPanel(root, active) {
   status.setAttribute("role", "status")
   var list = el("div", undefined, panel)
   var actions = row(panel)
-  var views = { classes: "Classes", concepts: "Concepts", taxonomy: "Taxonomy", instances: "Instances", relations: "Relations", axioms: "Rules", issues: "Issues" }
-  var icons = { classes: "tree", concepts: "pages", taxonomy: "tree", instances: "pages", relations: "graph", axioms: "pages", issues: "search" }
+  var views = { classes: "Classes", concepts: "Concepts", taxonomy: "Taxonomy", instances: "Instances", relations: "Relations", axioms: "Rules", issues: "Issues", changes: "Changes" }
+  var icons = { classes: "tree", concepts: "pages", taxonomy: "tree", instances: "pages", relations: "graph", axioms: "pages", issues: "search", changes: "clock" }
   var kinds = { oneOf: "allowed values", domainClass: "subject class", rangeClass: "object class", inverseOf: "inverse of",
     characteristic: "characteristic", disjointWith: "shares nothing with", maxCardinality: "maximum", expectedProperty: "usually has",
     notMapsTo: "does not map to" }
@@ -2352,7 +2352,8 @@ function ontologyModelPanel(root, active) {
   function explain(error) {
     var messages = {
       v2_required: "Reindex this wiki in Maintenance, then choose Update from pages.",
-      ontology_run_unavailable: "A selected run is unavailable. Review Ontology sources."
+      ontology_run_unavailable: "A selected run is unavailable. Review Ontology sources.",
+      item_missing: "A later refresh changed this entry again. Choose a tab to continue."
     }
     return messages[error.message] || "The model could not be loaded. Choose a tab to retry."
   }
@@ -2368,6 +2369,7 @@ function ontologyModelPanel(root, active) {
       return [(item.label || item.property || item.subject) + " · " + (kinds[item.kind] || item.kind), [item.label ? item.property : undefined, value].filter(v => v !== undefined).join(": ")]
     }
     if (view === "issues") return [human(item.kind), item.detail]
+    if (view === "changes") return [human(item.change) + " · " + item.label, [item.from ? item.from + " → " + item.to : item.kind, item.page].filter(Boolean).join(" · ")]
     return [item.label + " · " + item.classes.map(c => c.label).join(", "), (item.definitions || [])[0] || item.sources.join(", ")]
   }
 
@@ -2466,10 +2468,18 @@ function ontologyModelPanel(root, active) {
     status.textContent = page.total ? (offset + 1) + "–" + (offset + page.items.length) + " of " + page.total.toLocaleString() +
       (filter ? " in class " + filter.label : "") : search.value.trim() ? "No matches." : "Nothing here yet. Choose Update from pages to refresh."
     if (page.pending) status.textContent += " · " + studioCount(page.pending, "page") + " pending. Choose Update from pages to include pending evidence."
+    if (view === "changes") showRefreshes(page)
     var entries = el("div", undefined, list)
     entries.className = "onto-model-list"
     page.items.forEach(function(item) {
       var text = describe(item)
+      // A removed entry has nothing left to open.
+      if (item.change === "removed") {
+        var line = el("p", undefined, entries)
+        el("strong", text[0], line)
+        el("small", " " + text[1], line)
+        return
+      }
       var entry = el("button", undefined, entries)
       entry.type = "button"
       entry.className = "onto-related"
@@ -2482,6 +2492,20 @@ function ontologyModelPanel(root, active) {
     var pager = row(list)
     if (offset) button(pager, "Previous", () => turn(-size), "back")
     if (page.more) button(pager, "Next", () => turn(size), "open")
+  }
+
+  // Summarize the last refreshes above the entries they changed.
+  function showRefreshes(page) {
+    if (!page.total && !search.value.trim()) {
+      status.textContent = page.since ? "No changes since " + new Date(page.since).toLocaleString() + "." : "Nothing recorded yet. Choose Update from pages."
+    }
+    if (offset) return
+    page.refreshes.slice(0, 5).forEach(function(refresh) {
+      var count = refresh.added + refresh.removed + refresh.retyped
+      el("p", [new Date(refresh.at).toLocaleString(), refresh.added + " added, " + refresh.removed + " removed, " + refresh.retyped + " retyped",
+        refresh.rulesChanged ? "Mini-A reads pages differently since this refresh" : "",
+        refresh.listed < count ? "first " + refresh.listed + " listed" : ""].filter(Boolean).join(" · "), list).className = "muted"
+    })
   }
 
   function turn(step) {
