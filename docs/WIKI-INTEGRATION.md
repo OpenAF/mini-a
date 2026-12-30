@@ -720,6 +720,7 @@ oaf -f tests/wikiOntologyCoverage.js
 oaf -f tests/wikiOntologyStorage.js
 oaf -f tests/wikiOntologyPassages.js
 oaf -f tests/wikiOntologyModel.js
+oaf -f tests/wikiOntologyQuality.js
 oaf -f tests/wikiOntologyDream.js
 oaf -f tests/wikiOntologyAdvisorResume.js
 python3 -B tests/wikiOntologyModelRuns.py
