@@ -122,13 +122,36 @@ var MiniAWikiOntology = (function() {
     __miniAWikiMaintenanceJson(file, state)
   }
 
+  // Identify the file on disk without reading it. Any rewrite changes its time, size or identity.
+  function shardStamp(file, entry) {
+    try {
+      var attributes = java.nio.file.Files.readAttributes(shardFile(file, entry).toPath(),
+        java.nio.file.attribute.BasicFileAttributes)
+      return [entry.shard, entry.pageId, entry.revision, attributes.size(), attributes.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS),
+        attributes.fileKey()].join("/")
+    } catch (ignore) {
+      return "unavailable"
+    }
+  }
+
+  // Remember payloads that this process already verified, so unchanged files are not hashed again.
+  // Reading a payload for its content always verifies it.
+  var verifiedShards = new Map()
+
   // Refresh missing or damaged payloads within the normal bounded batch.
   function readableShard(file, entry) {
+    var key = file + "/" + entry.shard
+    var stamp = shardStamp(file, entry)
+    if (stamp !== "unavailable" && verifiedShards.get(key) === stamp) return true
     try {
-      return !!readShard(file, entry)
+      readShard(file, entry)
     } catch (ignore) {
+      verifiedShards.delete(key)
       return false
     }
+    if (verifiedShards.size >= 100000) verifiedShards.clear()
+    verifiedShards.set(key, stamp)
+    return true
   }
 
   // Give in-flight readers time to finish using the previous immutable payloads.
@@ -754,8 +777,10 @@ var MiniAWikiOntology = (function() {
     var groups = data.groups ? Array.from(data.groups.values()) : []
     var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary,
       pages.map(page => page.path + page.revision)]))
+    // Separate page files can change on their own, so a cached model also needs unchanged files.
+    var stamps = state.version === 2 ? sha256(pages.map(page => shardStamp(ctx.modelFile, state.pages[page.path])).join("\n")) : ""
     var cached = modelCache
-    if (!cached || cached.key !== key || state.version === 2) {
+    if (!cached || cached.key !== key || cached.stamps !== stamps) {
       var missing = []
       var materialized = []
       pages.forEach(function(page) {
@@ -767,7 +792,7 @@ var MiniAWikiOntology = (function() {
           missing.push(page.pageId)
         }
       })
-      cached = { key: key, missing: missing.length, snapshot: missing.length ? sha256(JSON.stringify([key, missing])) : key,
+      cached = { key: key, stamps: stamps, missing: missing.length, snapshot: missing.length ? sha256(JSON.stringify([key, missing])) : key,
         model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized, vocabulary: vocabulary,
           wiki: ctx.pin.manifest.catalogue.wikiId }) }
       modelCache = cached

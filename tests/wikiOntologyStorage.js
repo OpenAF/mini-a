@@ -108,8 +108,26 @@ try {
   expect(badManifest.partial && badManifest.status !== "supported", badManifest)
   io.writeFileString(file, saved)
 
-  // Structural corruption is reflected in exports and repaired independently.
+  // Repeated views reuse the model until a page file changes, even when nothing else did.
   var healthyModel = run("ontology.model")
+  var build = MiniAOntologyModel.build
+  var builds = 0
+  try {
+    MiniAOntologyModel.build = function(input) {
+      builds++
+      return build(input)
+    }
+    run("ontology.model", { view: "instances", limit: 5 })
+    run("ontology.export")
+    expect(builds === 0, "model reused")
+    var target = new java.io.File(modelFile + ".pages/" + io.readFileJSON(modelFile).pages["Guide.md"].shard + ".json").toPath()
+    java.nio.file.Files.setLastModifiedTime(target, java.nio.file.attribute.FileTime.fromMillis(now() - 5000))
+    expect(run("ontology.model").snapshot === healthyModel.snapshot && builds === 1, "touched page file")
+  } finally {
+    MiniAOntologyModel.build = build
+  }
+
+  // Structural corruption is reflected in exports and repaired independently.
   structural = io.readFileJSON(modelFile)
   io.writeFileString(modelFile + ".pages/" + structural.pages["Rival.md"].shard + ".json", "{}")
   var incomplete = run("ontology.model")
