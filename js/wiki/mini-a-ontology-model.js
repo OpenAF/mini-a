@@ -345,6 +345,7 @@ var MiniAOntologyModel = (function() {
         var item = individual(row.n, cls, { owner: owner, ownerLabel: row.o || (owned ? doc.name : __), project: project,
           datatype: row.p.datatype, fallback: row.p.default, status: status, ref: ref })
         typeOf(item, row.c, status, ref)
+        if (["pt", "es", "fr"].includes(page.facts.lang)) classes.get(cls).headFirst = true
         item.document = item.document || doc
         enrich(item, row, ref)
         if (owner) links.push({ item: item, row: row, ref: ref, doc: doc, scoped: owner !== page.path })
@@ -628,6 +629,7 @@ var MiniAOntologyModel = (function() {
     return finish()
 
     // Read English compounds from the right: a helper function is a function.
+    // Romance compounds start with their noun: a "servidor web" is a servidor.
     function hierarchy() {
       categories.forEach(function(count, label) {
         var item = classFor(label, "structural")
@@ -641,7 +643,7 @@ var MiniAOntologyModel = (function() {
       })
       var heads = new Map()
       classes.forEach(function(item) {
-        if (item.document) return
+        if (item.document || item.headFirst) return
         var words = item.key.split(" ")
         if (words.length < 2) return
         var head = words[words.length - 1]
@@ -658,7 +660,7 @@ var MiniAOntologyModel = (function() {
         if (item.document) return
         var words = item.key.split(" ")
         for (var i = 1; i < words.length; i++) {
-          var parent = classes.get(words.slice(i).join(" "))
+          var parent = classes.get((item.headFirst ? words.slice(0, -i) : words.slice(i)).join(" "))
           if (!parent || parent.document || vagueHeads.has(parent.key)) continue
           if (!parents.has(item.key) || !parents.get(item.key).size) subclass(item, parent, "derived", __, "compound name")
           break

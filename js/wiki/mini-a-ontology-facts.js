@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 7
+  var version = 8
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40 }
 
@@ -35,6 +35,42 @@ var MiniAOntologyFacts = (function() {
 
   // Rows of these classes belong to an owner. Equal names in different owners are different things.
   var memberHeads = new Set("argument parameter option field property column execarg flag key method attribute setting".split(" "))
+
+  // Small word lists for the other languages this reader knows. Any other language still gets
+  // classes from its column names, but no translated column meanings or section classes.
+  function words(text) {
+    return new Set(text.split(" "))
+  }
+  var languages = {
+    pt: { common: words("uma não são os das dos para com pelo também esta as"), articles: words("o a os as um uma"),
+      heads: words("nome chave"), members: words("parâmetro opção campo argumento atributo coluna propriedade"),
+      notClasses: words("nota exemplo passo página secção seção resumo introdução descrição total data valor número dado resultado detalhe pré-requisito"),
+      columns: [[/^tipo(?: de dados)?$/i, "datatype"], [/^(?:valor )?(?:padrão|por defeito|por omissão|predefinido)$/i, "default"],
+        [/^(?:descrição|finalidade|objetivo|significado)$/i, "definition"], [/^obrigatório$/i, "mandatory"], [/^exemplos?$/i, "example"]],
+      endings: [[/(?:ões|ães)$/, "ão"], [/ais$/, "al"], [/éis$/, "el"], [/eis$/, "el"], [/ns$/, "m"], [/([aeiouáéíóú][rz])es$/, "$1"], [/s$/, ""]] },
+    es: { common: words("una los las del para con por esta que y son"), articles: words("el la los las un una"),
+      heads: words("nombre clave"), members: words("parámetro opción campo argumento atributo columna propiedad"),
+      notClasses: words("nota ejemplo paso página sección resumen introducción descripción total fecha valor número dato resultado detalle requisito"),
+      columns: [[/^tipo(?: de datos?)?$/i, "datatype"], [/^(?:valor )?(?:predeterminado|por defecto)$/i, "default"],
+        [/^(?:descripción|propósito|objetivo|significado)$/i, "definition"], [/^(?:obligatorio|requerido)$/i, "mandatory"], [/^ejemplos?$/i, "example"]],
+      endings: [[/iones$/, "ión"], [/([aeiouáéíóú][rldn])es$/, "$1"], [/s$/, ""]] },
+    fr: { common: words("les des une est dans pour avec cette et sont du"), articles: words("le la les un une des"),
+      heads: words("nom clé"), members: words("paramètre option champ argument attribut colonne propriété"),
+      notClasses: words("note exemple étape page section résumé introduction description total date valeur numéro donnée résultat détail prérequis"),
+      columns: [[/^type(?: de données)?$/i, "datatype"], [/^(?:valeur )?(?:par )?défaut$/i, "default"],
+        [/^(?:description|but|rôle|signification)$/i, "definition"], [/^(?:obligatoire|requis)$/i, "mandatory"], [/^exemples?$/i, "example"]],
+      endings: [[/eaux$/, "eau"], [/aux$/, "al"], [/s$/, ""]] },
+    de: { common: words("der die das und ist nicht eine mit für sind"), articles: words("der die das ein eine"),
+      heads: words("name schlüssel"), members: words("parameter option feld argument attribut spalte eigenschaft"),
+      notClasses: words("notiz beispiel schritt seite abschnitt zusammenfassung einleitung beschreibung summe datum wert nummer daten ergebnis"),
+      columns: [[/^(?:daten)?typ$/i, "datatype"], [/^(?:standard(?:wert)?|vorgabe)$/i, "default"],
+        [/^(?:beschreibung|zweck|bedeutung)$/i, "definition"], [/^(?:pflicht|erforderlich)$/i, "mandatory"], [/^beispiele?$/i, "example"]] },
+    zh: { articles: words(""), heads: words("名称 名字 键 项目"), members: words("参数 选项 字段 属性"),
+      notClasses: words("步骤 示例 说明 总计 日期 值 编号 概述 备注 描述 结果 页面"),
+      columns: [[/^(?:数据)?类型$/, "datatype"], [/^默认值?$/, "default"], [/^(?:描述|说明|用途)$/, "definition"], [/^(?:必填|必需)$/, "mandatory"], [/^示例$/, "example"]] }
+  }
+  Object.keys(languages).forEach(name => languages[name].members.forEach(word => memberHeads.add(word)))
+  var english = words("the and of is to for with that are from")
 
   // Schema keys whose usual meaning differs from their spelling.
   var keyClasses = { expects: "argument", args: "argument", params: "parameter", execargs: "exec argument",
@@ -73,6 +109,34 @@ var MiniAOntologyFacts = (function() {
     return /s$/.test(w) ? word.slice(0, -1) : word
   }
 
+  // Romance nouns come first, so "bases de dados" loses the plural of its first words only.
+  function singulars(list, endings) {
+    var end = list.findIndex((w, i) => i && /^(?:de|do|da|dos|das|del|des|du|d|para|por|pour|con|com)$/i.test(w))
+    return list.map(function(word, i) {
+      var w = word.toLowerCase()
+      if (end >= 0 && i >= end || w.length < 4 || /(?:ss|us)$/.test(w)) return word
+      var rule = endings.find(e => e[0].test(w))
+      return rule ? w.replace(rule[0], rule[1]) : word
+    })
+  }
+
+  // Trust a declared language. Otherwise require several common words that outnumber the English ones.
+  function language(raw, meta) {
+    var declared = String(meta.lang || meta.language || "").toLowerCase().split(/[-_]/)[0]
+    if (declared) return languages[declared] ? declared : __
+    var sample = raw.slice(0, 20000).toLowerCase()
+    // Kana marks Japanese, which shares characters but not these column names.
+    if ((sample.match(/[\u4e00-\u9fff]/g) || []).length >= 4 && !/[\u3040-\u30ff]/.test(sample)) return "zh"
+    var tokens = sample.match(/\p{L}+/gu) || []
+    var count = set => tokens.filter(t => set.has(t)).length
+    var best
+    Object.keys(languages).forEach(function(name) {
+      var n = languages[name].common ? count(languages[name].common) : 0
+      if (n >= 3 && (!best || n > best.n)) best = { name: name, n: n }
+    })
+    if (best && best.n > count(english)) return best.name
+  }
+
   // Remove inline Markdown and HTML while keeping the words a reader sees.
   function clean(text) {
     return String(text).replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
@@ -94,19 +158,30 @@ var MiniAOntologyFacts = (function() {
   var verbEndings = new Set("contains requires provides includes returns supports needs allows means depends becomes".split(" "))
 
   // Normalize a class name. Acronyms keep their capitals and other words are lower case.
-  function className(text, plural) {
-    var words = clean(String(text).replace(/`[^`]*`/g, " ").replace(/\bI\/O\b/g, "IO"))
-      .replace(/^[^A-Za-z]+/, "")
+  function className(text, plural, lang) {
+    var local = languages[lang]
+    var words = clean(String(text).normalize("NFC").replace(/`[^`]*`/g, " ").replace(/\bI\/O\b/g, "IO"))
+      .replace(/^[^\p{L}]+/u, "")
       .replace(/\s*[(:—–].*$/, "")
       .replace(/\s+-\s.*$/, "")
-      .replace(/[^A-Za-z0-9 _-]+/g, " ")
+      .replace(/[^\p{L}\p{M}\p{N} _-]+/gu, " ")
       .trim().split(/[\s_]+/).filter(Boolean)
     // Dotted names are identifiers. A leading verb describes the section, not the class.
-    if (/[A-Za-z]\.[A-Za-z]|,/.test(clean(text))) return
-    while (words.length > 1 && (qualifiers.has(words[0].toLowerCase()) || plural && /^[a-z]{2,}ing$/i.test(words[0]))) words.shift()
+    if (/\p{L}\.\p{L}|[,、，]/u.test(clean(text))) return
+    while (words.length > 1 && (local && local.articles.has(words[0].toLowerCase()) || qualifiers.has(words[0].toLowerCase()) || plural && /^[a-z]{2,}ing$/i.test(words[0]))) words.shift()
     if (!words.length || words.length > 4) return
     if (plural && words.length > 1 && (instructions.has(words[0].toLowerCase()) || verbEndings.has(words[words.length - 1].toLowerCase()))) return
-    if (!words.every(w => /^[A-Za-z][A-Za-z0-9-]*$/.test(w))) return
+    if (!words.every(w => /^\p{L}[-\p{L}\p{M}\p{N}]*$/u.test(w))) return
+    // Chinese has no plural. Only a heading that calls itself a list names a class.
+    if (plural && /[\u3040-\u30ff\u4e00-\u9fff]/.test(words.join(""))) {
+      if (words.length > 1 || !/.(?:列表|清单|一览)$/.test(words[0])) return
+      return className(words[0].replace(/(?:列表|清单|一览)$/, ""), false, lang)
+    }
+    if (local) {
+      var base = local.endings ? singulars(words, local.endings) : words
+      if (plural && base.join(" ") === words.join(" ") || local.notClasses.has(base[0].toLowerCase()) && base.length === 1) return
+      return base.map(w => /^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase()).join(" ")
+    }
     var last = words[words.length - 1]
     var one = singular(last)
     if (plural && one === last) return
@@ -138,8 +213,8 @@ var MiniAOntologyFacts = (function() {
 
   // Accept short names with a letter. Sentences, numbers and hashes are not names.
   function validName(name) {
-    return name.length > 0 && name.length <= 64 && /[A-Za-z]/.test(name) && !/^[a-f0-9]{16,}$/i.test(name) &&
-      name.split(" ").length <= 5 && !/[.!?;]\s|[\x00-\x1f]|[.!?]$/.test(name) && !/^(?:true|false|null|none|yes|no|n\/a|total|all)$/i.test(name)
+    return name.length > 0 && name.length <= 64 && /\p{L}/u.test(name) && !/^[a-f0-9]{16,}$/i.test(name) &&
+      name.split(" ").length <= 5 && !/[.!?;]\s|[\x00-\x1f。！？；]|[.!?]$/.test(name) && !/^(?:true|false|null|none|yes|no|n\/a|total|all)$/i.test(name)
   }
 
   // One cell can list synonyms or related names as separate code spans.
@@ -181,7 +256,10 @@ var MiniAOntologyFacts = (function() {
     var word = clean(text).toLowerCase().split(/[\s,(/|]/)[0]
     var names = { bool: "boolean", boolean: "boolean", int: "integer", integer: "integer", long: "integer", number: "number",
       float: "number", double: "number", str: "string", string: "string", text: "string", array: "array", list: "array",
-      map: "object", object: "object", json: "object", func: "function", "function": "function" }
+      map: "object", object: "object", json: "object", func: "function", "function": "function",
+      texto: "string", texte: "string", cadena: "string", "número": "number", nombre: "number", zahl: "number",
+      inteiro: "integer", entero: "integer", entier: "integer", ganzzahl: "integer", booleano: "boolean", "booléen": "boolean",
+      "文本": "string", "字符串": "string", "数字": "number", "整数": "integer", "布尔": "boolean" }
     return names[word] || (/^[a-z][\w.<>\[\]-]{1,23}$/.test(word) ? word : __)
   }
 
@@ -198,8 +276,8 @@ var MiniAOntologyFacts = (function() {
 
   // Literal properties use short column names and values. Longer text is prose.
   function property(header) {
-    var words = clean(header).replace(/[^A-Za-z0-9 ]+/g, " ").trim().split(/\s+/)
-    if (!words[0] || words.length > 3 || !words.every(w => /^[A-Za-z][A-Za-z0-9]*$/.test(w))) return
+    var words = clean(header).normalize("NFC").replace(/[^\p{L}\p{M}\p{N} ]+/gu, " ").trim().split(/\s+/)
+    if (!words[0] || words.length > 3 || !words.every(w => /^\p{L}[\p{L}\p{M}\p{N}]*$/u.test(w))) return
     return words.map((w, i) => i ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase()).join("")
   }
 
@@ -229,8 +307,8 @@ var MiniAOntologyFacts = (function() {
       if (!value) return
     }
     if (kind === "mandatory") {
-      if (!/^(?:yes|no|true|false|required|optional|✅|✓|❌|✗)/i.test(value)) return
-      value = /^(?:yes|true|required|✅|✓)/i.test(value) ? "true" : "false"
+      if (!/^(?:yes|no|true|false|required|optional|✅|✓|❌|✗|sim|não|sí|oui|ja|nein|是|否)/i.test(value)) return
+      value = /^(?:yes|true|required|✅|✓|sim|sí|oui|ja|是)/i.test(value) ? "true" : "false"
     }
     if (value.length <= 80 && Object.keys(item.p).length < 8 && isUnDef(item.p[kind])) item.p[kind] = value
   }
@@ -518,6 +596,8 @@ var MiniAOntologyFacts = (function() {
       if (helpers && helpers.symbols) helpers.symbols(raw, page).forEach(row => typed(row, out))
       return out
     }
+    var lang = language(raw.slice(body), meta)
+    if (lang) out.lang = lang
     if (helpers && helpers.rfc) helpers.rfc(raw, page).forEach(row => typed(row, out))
     prose(raw, body, page, out)
     return out
@@ -575,6 +655,7 @@ var MiniAOntologyFacts = (function() {
     var leads = 0
     var tables = 0
     var members = []
+    var local = languages[out.lang]
 
     function heading() {
       return headings.length ? headings[headings.length - 1] : { text: out.doc.t, level: 0 }
@@ -583,7 +664,7 @@ var MiniAOntologyFacts = (function() {
     // The nearest heading in the plural names the class of the entries below it.
     // A page title describes the page, so only sections qualify.
     function headingClass() {
-      if (heading().level > 1) return className(heading().text, true)
+      if (heading().level > 1) return className(heading().text, true, out.lang)
     }
 
     // Owner names come only from a heading that starts with an identifier.
@@ -602,15 +683,15 @@ var MiniAOntologyFacts = (function() {
       var t = table
       table = __
       if (!t || !t.rows.length) return
-      var head = className(t.head[0])
+      var head = className(t.head[0], false, out.lang)
       // Rows below an empty corner cell are aspects of a comparison.
       if (!clean(t.head[0])) return
-      if (!head || genericHeads.has(head)) head = headingClass()
+      if (!head || genericHeads.has(head) || local && local.heads.has(head)) head = headingClass()
       if (!head || t.head.length < 2) return
       var named = t.rows.map(row => cellNames(row.cells[0] || ""))
       if (named.filter(n => n.length).length * 2 < t.rows.length) return
       // Benchmark tables report measurements. Their rows are not members of a class.
-      var known = t.head.map(label => columns.find(c => c[0].test(clean(label))))
+      var known = t.head.map(label => (local ? local.columns : []).concat(columns).find(c => c[0].test(clean(label).normalize("NFC"))))
       if (!known.slice(1).some(k => k)) {
         var numeric = t.head.filter(function(label, n) {
           var values = n ? t.rows.map(row => clean(row.cells[n] || "")).filter(v => !blank(v)) : []
@@ -728,7 +809,7 @@ var MiniAOntologyFacts = (function() {
         closeParagraph()
         var level = title[1].length
         while (headings.length && headings[headings.length - 1].level >= level) headings.pop()
-        var parent = headings.length ? className(headings[headings.length - 1].text, true) : __
+        var parent = headings.length ? className(headings[headings.length - 1].text, true, out.lang) : __
         var named = /^`([^`]+)`/.exec(title[2])
         if (parent && named && level > 2) {
           var id = identifier(named[1])

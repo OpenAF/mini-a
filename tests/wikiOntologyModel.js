@@ -432,6 +432,8 @@ try {
     .map(t => facts.className(t, true) || null), ["helper function", "property", "cache", null, null, null, null, null, "method"])
   same(["Cookies", "Time series", "Search indices", "Matrices", "Run modes", "Export formats", "Move skills between folders", "Undo last exchanges", "Source contains"]
     .map(t => facts.className(t, true) || null), ["cookie", null, "search index", "matrix", "run mode", "export format", null, null, null])
+  same([["Bases de dados", "pt"], ["Serviços externos", "pt"], ["Resumo", "pt"], ["Redes privadas", "es"], ["Réseaux", "fr"], ["服务列表", "zh"], ["概述", "zh"]]
+    .map(t => facts.className(t[0], true, t[1]) || null), ["base de dados", "serviço externo", null, "red privada", "réseau", "服务", null])
   checkCandidateExport()
   checkEntityDecisions()
   checkIdentifiers()
