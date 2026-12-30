@@ -155,6 +155,14 @@ MiniAWikiOps.catalog = (function() {
   add("ontology.model", "Ontology", "Browse consolidated ontology", false, [], {},
     "Classes, taxonomy, instances, relations, axioms and annotations across pages, merges and completed Discovery runs. Set view for one part.")
   add("ontology.export", "Ontology", "Export consolidated ontology", false, [], {}, "Turtle (OWL, SKOS and PROV) or format=json. Read-only.")
+  add("ontology.vocabulary", "Ontology", "Class vocabulary", false, [], {},
+    "Reviewed classes with their definitions, parents and labels, and earlier versions.")
+  add("ontology.importPreview", "Ontology", "Preview a vocabulary import", false, [], {},
+    "Read YAML, JSON or Turtle (SKOS or OWL) in content and compare the model before and after.")
+  add("ontology.importApply", "Ontology", "Import a class vocabulary", true, [], {},
+    "Save the previewed classes with the preview token, author and note. Pages and statements stay unchanged.")
+  add("ontology.importUndo", "Ontology", "Undo the last vocabulary import", true, [], {},
+    "Return to the previous vocabulary. Needs the id and revision from ontology.vocabulary.")
   add("ontology.mergeCandidates", "Ontology", "List Discovery merge candidates", false)
   add("ontology.mergePreview", "Ontology", "Preview Discovery merge", false)
   add("ontology.mergeApply", "Ontology", "Merge Discovery objects", true)

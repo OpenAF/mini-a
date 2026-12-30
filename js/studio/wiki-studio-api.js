@@ -331,7 +331,8 @@ WikiStudioServer.prototype.dispatch = function(req) {
       var operation = p[5]
       WikiStudio.assert(["answer", "query", "status", "gaps", "review", "investigate", "reconcile", "restart", "delete",
         "mergeCandidates", "mergePreview", "mergeApply", "mergeHistory", "mergeUndo",
-        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending", "model", "export"].includes(operation), 400, "invalid_operation", "Unknown operation")
+        "sources", "previewSources", "saveSources", "curate", "advise", "incremental", "pending", "model", "export",
+        "vocabulary", "importPreview", "importApply", "importUndo"].includes(operation), 400, "invalid_operation", "Unknown operation")
       WikiStudio.fields(body, ["params", "confirm"])
       if (operation === "investigate") {
         WikiStudio.assert(body.confirm === true, 400, "confirmation_required", "Confirm the online investigation.")
@@ -342,7 +343,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
           "Online maintenance requires a host-configured connection without browser-forwarded MCP credentials.")
       }
       var runner = this.discoveryRunner(w)
-      if (operation === "advise" || operation === "incremental") {
+      if (["advise", "incremental"].includes(operation)) {
         WikiStudio.authorize(role, "admin", w)
         WikiStudio.assert(this.config.ontologyAdvisor && body.confirm === true, 403, "advisor_disabled", "Confirm model access")
       }

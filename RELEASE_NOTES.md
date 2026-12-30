@@ -10,6 +10,10 @@
 - The ontology model links entries named in table columns, suggests parent classes from
   definitions, reads tables in other languages, reads around folded HTML sections and reports
   class problems as issues. Run `ontology.reconcile` once to rebuild the page facts.
+- General terms from glossaries are now concepts in the ontology model instead of entries. Run
+  `ontology.reconcile` once to rebuild the page facts.
+- A reviewed class vocabulary can be imported from YAML, JSON or Turtle, previewed and undone.
+  It gives one name to classes that pages label differently.
 - Ingestion with `wikiontologyingest=true` refreshes every imported page, for up to a minute.
 
 - Add standalone local Wiki Studio with token auth, explicit root allowlists,

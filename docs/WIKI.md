@@ -437,6 +437,7 @@ page, completed public Discovery runs, merged objects and reviewed edits into on
 | Part | Where it comes from |
 | --- | --- |
 | Classes | Section headings, table headers, definitions such as "X is a message broker", JSON and OpenAPI schemas, code declarations, and `type` relationships |
+| Concepts | Glossary terms and defined general ideas that no entry belongs to. They become classes when an entry uses them |
 | Taxonomy | Declared `subClassOf`, plus parents implied by compound names (`storage backend` → `backend`) |
 | Instances | Table rows, definition lists, named records, tools, jobs, parameters and symbols, joined across sources |
 | Relations | Ownership, dependencies, schema references, job order, table columns that name other entries, code mentions and page links |
@@ -452,7 +453,7 @@ The model uses wiki-wide identity decisions for both ends of a relationship.
 A rejection or correction retires the original structural assertion on its own
 page. A correction stays manual, and independent sources keep their evidence.
 
-Read it with `operation=ontology.model`. Set `view` to `classes`, `taxonomy`, `instances`,
+Read it with `operation=ontology.model`. Set `view` to `classes`, `concepts`, `taxonomy`, `instances`,
 `relations`, `properties`, `axioms`, `documents`, `issues` or `detail` (with `id`). Without a
 `view` it returns quality figures. `operation=ontology.export` writes Turtle using OWL, SKOS and
 PROV, or JSON. Turtle includes claim status and provenance for relationships.
@@ -486,6 +487,10 @@ matches several entries stays unlinked.
 "A relay is a network device" below a **Relay** heading suggests a parent class with
 `candidate` status. "The relay is…" and "Kafka is…" describe one entry.
 
+Rows of a glossary, such as a `Term | Meaning` table, explain concepts or an entry with the
+same name. They are never entries of a class called "term". Turtle exports write concepts as
+`skos:Concept`, not as OWL classes.
+
 Class names can use any alphabet. Portuguese, Spanish, French, German and Chinese pages
 also get translated column meanings, such as `Descrição` or `类型`. Set `lang` in the page
 header if the language is not detected. Definitions in sentences are read in English only.
@@ -507,6 +512,44 @@ storage. Full claim inventory reads have a 65,536-observation ceiling. Exact
 direct questions on partitioned wikis can select relevant pages and validate
 their passages within the answer budget. Broader reasoning and linked sources
 can require more pages and return a partial answer.
+
+### Class vocabulary
+
+Pages often name one kind of thing in several ways, such as `option`, `CLI setting` and
+`parameter`. A reviewed class vocabulary gives each kind one name:
+
+```yaml
+classes:
+  - name: Configuration parameter
+    definition: A named value that changes behaviour.
+    parent: Setting
+    labels: [option, CLI setting, parameter]
+  - name: Setting
+```
+
+The model then groups entries of all these labels under one class, with the reviewed definition
+and parent. Two entries become one only if their names match and the vocabulary gives them the
+same class. Pages, statements, `wiki.answer` proofs and exact-name lookups do not change.
+
+| Operation | Use |
+| --- | --- |
+| `ontology.vocabulary` | Show the current classes as text, and earlier versions |
+| `ontology.importPreview` | Compare the model before and after. Pass `content`, optional `format` (`yaml`, `json` or `turtle`) and `mode` (`merge` or `replace`) |
+| `ontology.importApply` | Save the preview. Pass the same values with its `token`, an `author` and a `note` |
+| `ontology.importUndo` | Return to the previous version. Pass the `id` and `revision` from `ontology.vocabulary` |
+
+With `merge`, the imported text wins over the current vocabulary. It can turn a label into a
+class, or a class into a label. The preview lists every added, changed, removed and skipped class.
+
+Turtle can hold OWL or RDFS classes and SKOS concepts. Labels, alternative labels, definitions,
+comments, `subClassOf`, `broader` and `narrower` are read. Everything else is ignored and counted.
+An exported model can be imported too. Limits are 500 classes and 1 MB of text.
+
+The last 20 versions are kept in `.mini-a-wiki-state/ontology-vocabulary.json`. Restarting or
+deleting the ontology leaves this file intact. Back it up with your wiki.
+
+WikiMan offers the same steps in **Ontology → Class vocabulary**, and Studio in
+**Ontology → Class vocabulary**.
 
 ### Unattended maintenance
 

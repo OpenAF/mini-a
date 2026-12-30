@@ -1,6 +1,7 @@
 // The page projection is disposable. Explicit merges retain assertions and refer back to Discovery evidence.
 loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ontology-model.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ontology-vocabulary.js"))
 
 var MiniAWikiOntology = (function() {
   var rules = MiniADiscoveryOntology
@@ -745,11 +746,13 @@ var MiniAWikiOntology = (function() {
 
   // Keep one consolidated model. Its key covers every authorized page, claim and decision.
   var modelCache
-  function consolidated(ctx, data, eligible, facts) {
+  // A preview or a strict lookup passes its own vocabulary instead of the saved one.
+  function consolidated(ctx, data, eligible, facts, vocabulary) {
     var state = facts || readFacts(ctx, ctx.pin.manifest.catalogue.wikiId)
+    if (isUnDef(vocabulary)) vocabulary = activeVocabulary(vocabularyLog(ctx))
     var pages = eligible.filter(page => currentFacts(state.pages[page.path], page))
     var groups = data.groups ? Array.from(data.groups.values()) : []
-    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups,
+    var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary,
       pages.map(page => page.path + page.revision)]))
     var cached = modelCache
     if (!cached || cached.key !== key || state.version === 2) {
@@ -765,7 +768,7 @@ var MiniAWikiOntology = (function() {
         }
       })
       cached = { key: key, missing: missing.length, snapshot: missing.length ? sha256(JSON.stringify([key, missing])) : key,
-        model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized,
+        model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized, vocabulary: vocabulary,
           wiki: ctx.pin.manifest.catalogue.wikiId }) }
       modelCache = cached
     }
@@ -1035,6 +1038,107 @@ var MiniAWikiOntology = (function() {
     var log = io.readFileJSON(ctx.mergeFile)
     check(log.version === 1 && log.wiki === wiki && isArray(log.batches), "invalid_merge_store")
     return log
+  }
+
+  // Keep each reviewed vocabulary as a complete version, so undo never has to reconstruct one.
+  function vocabularyLog(ctx) {
+    var file = new java.io.File(ctx.vocabularyFile)
+    check(String(file.getCanonicalPath()) === ctx.vocabularyFile &&
+      new MiniAFileAccess(ctx.cfg.fileallow).allows(ctx.vocabularyFile), "scope_denied")
+    var wiki = ctx.pin.manifest.catalogue.wikiId
+    if (!file.exists()) return { version: 1, wiki: wiki, versions: [] }
+    check(file.isFile() && file.length() <= 8388608, "invalid_vocabulary_store")
+    var log
+    try {
+      log = io.readFileJSON(ctx.vocabularyFile)
+    } catch (e) {
+      check(false, "invalid_vocabulary_store")
+    }
+    check(isMap(log) && log.version === 1 && log.wiki === wiki && isArray(log.versions) &&
+      log.versions.every(v => isMap(v) && isArray(v.classes)), "invalid_vocabulary_store")
+    return log
+  }
+
+  // The newest version that was not undone applies.
+  function activeVersion(log) {
+    return log.versions.slice().reverse().find(v => !v.undone)
+  }
+
+  function activeVocabulary(log) {
+    var version = activeVersion(log)
+    return version ? version.classes : []
+  }
+
+  // Every name that means the same class as the given one.
+  function classNames(vocabulary, kind) {
+    var key = MiniAOntologyFacts.classKey(kind)
+    var names = new Set([key])
+    vocabulary.forEach(function(c) {
+      var keys = [c.name].concat(c.labels).map(MiniAOntologyFacts.classKey)
+      if (keys.includes(key)) keys.forEach(k => names.add(k))
+    })
+    return names
+  }
+
+  function saveVocabulary(ctx, log) {
+    // Undo needs recent versions only.
+    log.versions = log.versions.slice(-20)
+    check(byteLength(log) <= 8388608, "vocabulary_limit")
+    __miniAWikiMaintenanceJson(ctx.vocabularyFile, log)
+  }
+
+  // Compare the model with and without a vocabulary, using the same pages.
+  function vocabularyEffect(before, after, vocabulary) {
+    var covered = new Set()
+    vocabulary.forEach(c => [c.name].concat(c.labels).forEach(name => covered.add(MiniAOntologyFacts.classKey(name))))
+    var domain = model => model.classes.filter(c => !c.document)
+    var members = new Map(domain(after).map(c => [MiniAOntologyFacts.classKey(c.label), c.members]))
+    var left = domain(after).filter(c => !covered.has(MiniAOntologyFacts.classKey(c.label)))
+    return { classes: [domain(before).length, domain(after).length], entries: [before.instances.length, after.instances.length],
+      issues: [before.issues.length, after.issues.length],
+      members: vocabulary.map(c => ({ name: c.name, entries: members.get(MiniAOntologyFacts.classKey(c.name)) || 0 })),
+      uncovered: left.sort((a, b) => b.members - a.members).slice(0, 50).map(c => c.label), uncoveredTotal: left.length }
+  }
+
+  // Preview, save or undo a reviewed vocabulary. Pages, claims and proofs never change.
+  function vocabularyOperation(ctx, data, eligible, action, p) {
+    var log = vocabularyLog(ctx)
+    var revision = sha256(JSON.stringify(log))
+    var current = activeVocabulary(log)
+    if (action === "vocabulary") {
+      return { ok: true, revision: revision, classes: current, content: current.length ? MiniAOntologyVocabulary.text(current) : "",
+        versions: log.versions.slice().reverse().map(v => ({ id: v.id, recorded: v.recorded, author: v.author, note: v.note,
+          classes: v.classes.length, undone: v.undone })) }
+    }
+    if (action === "importUndo") {
+      var latest = activeVersion(log)
+      check(latest, "nothing_to_undo")
+      check(p.revision === revision && p.id === latest.id, "revision_conflict")
+      latest.undone = now()
+      saveVocabulary(ctx, log)
+      return { ok: true, id: latest.id, classes: activeVocabulary(log).length }
+    }
+    check(isUnDef(p.mode) || ["merge", "replace"].includes(p.mode), "invalid_params")
+    var parsed = MiniAOntologyVocabulary.parse(p.content, p.format)
+    check(parsed.classes.length, "vocabulary_empty")
+    var next = p.mode === "replace" ? { classes: parsed.classes, issues: [] } : MiniAOntologyVocabulary.combine(current, parsed.classes)
+    var changes = MiniAOntologyVocabulary.changes(current, next.classes)
+    var token = sha256(JSON.stringify([revision, next.classes]))
+    if (action === "importPreview") {
+      var before = consolidated(ctx, data, eligible)
+      var after = consolidated(ctx, data, eligible, __, next.classes)
+      return { ok: true, token: token, format: parsed.format, ignored: parsed.ignored, classes: next.classes, changes: changes,
+        issues: parsed.issues.concat(next.issues), effect: vocabularyEffect(before.model, after.model, next.classes),
+        coverage: before.coverage, partial: before.partial }
+    }
+    check(p.token === token, "revision_conflict")
+    check(changes.added.length + changes.removed.length + changes.changed.length, "nothing_to_import")
+    check(isString(p.author) && p.author.trim() && p.author.length <= 80 &&
+      isString(p.note) && p.note.trim() && p.note.length <= 500, "invalid_attribution")
+    var version = { id: String(java.util.UUID.randomUUID()), recorded: now(), author: p.author.trim(), note: p.note.trim(), classes: next.classes }
+    log.versions.push(version)
+    saveVocabulary(ctx, log)
+    return { ok: true, id: version.id, classes: next.classes.length, changes: changes }
   }
 
   // Write one complete generation under the normal wiki writer lock.
@@ -2753,11 +2857,13 @@ var MiniAWikiOntology = (function() {
     data.stalePages = 0
     data.history = Object.create(null)
     curate(scoped, data, "query", {})
-    var built = consolidated(scoped, data, pages, facts)
+    // A shared class name must not join two entries here, so identity ignores the reviewed vocabulary.
+    var built = consolidated(scoped, data, pages, facts, [])
     // Pages deliberately skipped by declaration extraction can still have
     // visible facts. Other coverage gaps may hide a competing identity.
     if (Object.keys(built.coverage).some(key => !["unsupportedDeclarations"].concat(informative).includes(key) && built.coverage[key] > 0) ||
         now() >= deadline) return result
+    var kinds = lookup.kind ? classNames(activeVocabulary(vocabularyLog(ctx)), lookup.kind) : __
     var name = MiniAOntologyFacts.nameKey(lookup.name)
     var property = lookup.property || "definition"
     var matches = built.model.instances.filter(function(item) {
@@ -2766,7 +2872,7 @@ var MiniAWikiOntology = (function() {
       var labels = property === "alias" ? item.alternatives : [item.label].concat(item.alternatives)
       if (!labels.some(label => MiniAOntologyFacts.nameKey(label) === name)) return false
       if (lookup.owner && MiniAOntologyFacts.nameKey(item.owner || "") !== MiniAOntologyFacts.nameKey(lookup.owner)) return false
-      return !lookup.kind || item.classes.some(c => MiniAOntologyFacts.classKey(c.label) === MiniAOntologyFacts.classKey(lookup.kind))
+      return !kinds || item.classes.some(c => kinds.has(MiniAOntologyFacts.classKey(c.label)))
     })
     if (matches.length > 1 || property === "default" && matches[0]?.properties.default?.length > 1) {
       return { status: "ambiguous", citations: [] }
@@ -3510,6 +3616,20 @@ var MiniAWikiOntology = (function() {
       limits: limits, pending: pending, deadline: deadline }
   }
 
+  // Model access needs the host switch as well as a configured model.
+  function advisorModel(ctx) {
+    var cfg = ctx.wm._config
+    check(cfg.wikiontologyadvisor === true, "advisor_disabled")
+    var resolved
+    try {
+      resolved = MiniADiscoveryModel.resolve(cfg.discoveryOptions ? cfg.discoveryOptions() : {}, "main")
+    } catch (error) {
+      check(false, "advisor_invalid_model")
+    }
+    check(resolved, "advisor_model_required")
+    return resolved.descriptor
+  }
+
   // Release the retrieval generation before inference and rebuild the sample before returning any model text.
   function advise(ctx, p, action) {
     var incremental = action === "incremental" || action === "pending"
@@ -3518,14 +3638,7 @@ var MiniAWikiOntology = (function() {
     check(ctx.wm._config.wikiontologyadvisor === true, "advisor_disabled")
     check(isUnDef(p.dryRun) || p.dryRun === true, "advisor_dry_run_only")
     var cfg = ctx.wm._config
-    var resolved
-    try {
-      resolved = MiniADiscoveryModel.resolve(cfg.discoveryOptions ? cfg.discoveryOptions() : {}, "main")
-    } catch (error) {
-      check(false, "advisor_invalid_model")
-    }
-    check(resolved, "advisor_model_required")
-    var model = Object.assign({}, resolved.descriptor, { inputTokens: 16384, outputTokens: 4096 })
+    var model = Object.assign({}, advisorModel(ctx), { inputTokens: 16384, outputTokens: 4096 })
 
     // Each pass has an independent access check, decision log and time budget.
     ctx.resumable = incremental
@@ -3765,7 +3878,7 @@ var MiniAWikiOntology = (function() {
     var selecting = action === "previewSources" || action === "saveSources"
     var selection = { pages: true, runs: settings.runs }
     // Keep page maintenance and investigation grants on the host's existing configuration.
-    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "export"].includes(action))) {
+    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "export", "importPreview"].includes(action))) {
       selection = sourceSelection(ctx)
       var sourceRevision = sha256(JSON.stringify(selection))
       if (action === "sources") {
@@ -3816,7 +3929,8 @@ var MiniAWikiOntology = (function() {
     // Bind destructive actions to the exact local projection, including review decisions.
     var reset = action === "delete" || action === "restart"
     var retired
-    var modelling = action === "model" || action === "export"
+    var vocabularies = ["vocabulary", "importPreview", "importApply", "importUndo"].includes(action)
+    var modelling = ["model", "export"].includes(action) || vocabularies
     var metadata
     if (reset || action === "status" || action === "query" && p.browse === "index" && !p.offset) {
       metadata = {
@@ -3846,7 +3960,7 @@ var MiniAWikiOntology = (function() {
     // Resolve only the page shards for inventory. Check each contributed passage at use.
     var pages = {}
     if (selection.pages) {
-      var inventory = ["query", "status", "reconcile", "answer", "model", "export"].includes(action)
+      var inventory = ["query", "status", "reconcile", "answer"].includes(action) || modelling
       pages = inventory ? engine._resolveCatalogue(pin.dir, pin.manifest, __, true).pages : pin.catalog.pages
       check(Object.keys(pages).length === Number(pin.manifest.catalogue.stats.pageCount), "invalid_catalogue")
     }
@@ -3930,6 +4044,7 @@ var MiniAWikiOntology = (function() {
     if (action === "answer") return answer(ctx, data, p)
     if (!data.snapshot) data.snapshot = sha256(JSON.stringify([pin.generation, data.claims]))
     if (action === "model") return browseModel(ctx, data, eligible, p)
+    if (vocabularies) return vocabularyOperation(ctx, data, eligible, action, p)
     if (action === "export") {
       check(isUnDef(p.format) || ["turtle", "json"].includes(p.format), "invalid_params")
       var exported = consolidated(ctx, data, eligible)
@@ -4090,12 +4205,12 @@ var MiniAWikiOntology = (function() {
     // The Dream report reads the same state as status, with time to count reviewable items.
     var report = action === "report"
     if (report) action = "status"
-    var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate"].includes(action)
+    var write = ["reconcile", "review", "investigate", "delete", "restart", "saveSources", "mergeApply", "mergeUndo", "curate", "importApply", "importUndo"].includes(action)
     // Full inventory views revalidate every contributing page. Keep interactive answers at two seconds.
     var inventory = action === "status" || action === "query" && isMap(p) && ["index", "identities", "guided"].includes(p.browse)
     var whole = action === "model" || action === "export"
     // A merge or source preview reads a complete run, so it needs more time than an answer.
-    var preparing = ["mergeCandidates", "mergePreview", "previewSources"].includes(action)
+    var preparing = ["mergeCandidates", "mergePreview", "previewSources", "importPreview", "vocabulary"].includes(action)
     var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", report: report,
       deadline: now() + (write || report || whole || preparing ? 30000 : inventory ? 5000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
@@ -4103,6 +4218,7 @@ var MiniAWikiOntology = (function() {
       mergeFile: settings.root + "/.mini-a-wiki-state/ontology-merges.json",
       editsFile: settings.root + "/.mini-a-wiki-state/ontology-edits.json",
       sourcesFile: settings.root + "/.mini-a-wiki-state/ontology-sources.json",
+      vocabularyFile: settings.root + "/.mini-a-wiki-state/ontology-vocabulary.json",
       cfg: { root: settings.root, access: wm._access, fileallow: wm._config.fileallow, discoveryMcp: wm._config.discoveryMcp } }
     // Several wikis can share the time available for one request.
     if (isNumber(sharedDeadline)) ctx.deadline = Math.min(ctx.deadline, sharedDeadline)
@@ -4118,6 +4234,8 @@ var MiniAWikiOntology = (function() {
         reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: ["runId"], investigate: ["revision", "id", "runId"], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "subjectPage", "objectPage", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
+        vocabulary: [], importPreview: ["content", "format", "mode"],
+        importApply: ["content", "format", "mode", "token", "author", "note"], importUndo: ["id", "revision"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],
         answer: ["question", "applicability", "reasoning", "ontologyLookup"],

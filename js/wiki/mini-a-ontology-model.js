@@ -54,6 +54,24 @@ var MiniAOntologyModel = (function() {
     var wiki = input.wiki || ""
     var identifiers = new Set()
     var parents = new Map()
+    // A reviewed vocabulary gives other labels of a class one shared name.
+    var vocabulary = input.vocabulary || []
+    var aliases = new Map()
+    var chosen = new Set(vocabulary.map(c => facts.classKey(c.name)))
+    vocabulary.forEach(function(c) {
+      // Pages name classes in the singular, while a vocabulary may use plurals.
+      ;[c.name].concat(c.labels).forEach(function(name) {
+        var key = facts.classKey(name)
+        ;[key, key.replace(/\S+$/, w => facts.singular(w))].forEach(function(form) {
+          if (!chosen.has(form) && !aliases.has(form)) aliases.set(form, facts.classKey(c.name))
+        })
+      })
+    })
+
+    function classKey(label) {
+      var key = facts.classKey(label)
+      return aliases.get(key) || key
+    }
 
     // Hash what defines an entry and never its position, so an unrelated page cannot move an identifier.
     // Only entries that agree on everything else need the extra values.
@@ -91,7 +109,7 @@ var MiniAOntologyModel = (function() {
 
     // One class per normalized name across every source.
     function classFor(label, status, ref) {
-      var key = facts.classKey(label)
+      var key = classKey(label)
       var item = classes.get(key)
       if (!item) {
         item = { id: identify("class", key, [key]), key: key, labels: new Map(), status: status,
@@ -142,11 +160,12 @@ var MiniAOntologyModel = (function() {
     }
 
     // Resolve named page entities before using structural compatibility rules.
-    function individual(name, cls, options) {
+    function individual(name, label, options) {
       var key = facts.nameKey(name)
+      var cls = classKey(label)
       if (!buckets.has(key)) buckets.set(key, [])
       var bucket = buckets.get(key)
-      var candidate = { name: name, cls: cls, owner: options.owner, project: options.project, member: facts.isMember(cls),
+      var candidate = { name: name, cls: cls, owner: options.owner, project: options.project, member: facts.isMember(label),
         datatype: options.datatype, fallback: options.fallback }
       var binding = options.owner ? __ : bindingFor(pageSources.get(options.ref.page), name)
       var item = bucket.find(i => binding ? i.binding === binding : !i.binding && compatible(i, candidate))
@@ -231,8 +250,8 @@ var MiniAOntologyModel = (function() {
       var classLink = original.predicate === "subClassOf"
       var subject = o.subjectLabel || original.subject
       var object = o.objectLabel || original.object
-      var left = classLink ? facts.classKey(subject) : facts.nameKey(subject)
-      var right = classLink || original.predicate === "type" ? facts.classKey(object) : facts.nameKey(object)
+      var left = classLink ? classKey(subject) : facts.nameKey(subject)
+      var right = classLink || original.predicate === "type" ? classKey(object) : facts.nameKey(object)
       blocked.add(JSON.stringify([o.page, left, original.predicate, right]))
       // The heading reader also sees subtype declarations as definitions. Suppress only their passages.
       if (classLink || original.predicate === "type") {
@@ -300,6 +319,24 @@ var MiniAOntologyModel = (function() {
       }
     })
 
+    // Page types describe documents. A vocabulary cannot rename or reuse them.
+    ;["wiki page"].concat(Array.from(categories.keys())).forEach(name => aliases.delete(facts.classKey(name)))
+    vocabulary = vocabulary.filter(c => facts.classKey(c.name) !== "wiki page" && !categories.has(facts.classKey(c.name)))
+    vocabulary.forEach(function(c) {
+      var ref = { source: "Reviewed vocabulary", quote: c.definition || c.name }
+      var item = classFor(c.name, "manual")
+      item.preferred = c.name
+      item.refs.push(ref)
+      c.labels.forEach(name => item.labels.set(name, item.labels.get(name) || 0))
+      if (c.definition) define(item, c.definition, ref)
+    })
+    vocabulary.forEach(function(c) {
+      c.parents.forEach(function(name) {
+        var parent = classes.get(classKey(name))
+        if (parent) subclass(classes.get(classKey(c.name)), parent, "manual", { source: "Reviewed vocabulary", quote: c.name + " is a kind of " + name }, "vocabulary")
+      })
+    })
+
     // Read explicit hierarchies before resolving names, so compatibility can use them.
     input.claims.forEach(function(c) {
       if (!["documented", "manual"].includes(c.state)) return
@@ -339,16 +376,16 @@ var MiniAOntologyModel = (function() {
           untyped.push({ row: row, ref: ref, project: project, doc: doc })
           return
         }
-        var cls = facts.classKey(row.c)
+        var cls = classKey(row.c)
         if (retired(ref, facts.nameKey(row.n), "type", cls)) return
         // Records and declarations without a named owner belong to their document.
         var owned = row.o === ""
         var status = row.q ? "candidate" : "structural"
         var owner = row.o ? (row.s === "schema" ? page.path + "#" : "") + facts.nameKey(row.o) : owned ? page.path : __
-        var item = individual(row.n, cls, { owner: owner, ownerLabel: row.o || (owned ? doc.name : __), project: project,
+        var item = individual(row.n, row.c, { owner: owner, ownerLabel: row.o || (owned ? doc.name : __), project: project,
           datatype: row.p.datatype, fallback: row.p.default, status: status, ref: ref })
         typeOf(item, row.c, status, ref)
-        if (["pt", "es", "fr"].includes(page.facts.lang)) classes.get(cls).headFirst = true
+        if (["pt", "es", "fr"].includes(page.facts.lang) && cls === facts.classKey(row.c)) classes.get(cls).headFirst = true
         item.document = item.document || doc
         enrich(item, row, ref)
         if (row.r || row.d) pointers.push({ item: item, row: row, ref: ref, doc: doc, project: project })
@@ -387,7 +424,7 @@ var MiniAOntologyModel = (function() {
         if (local.length === 1) return local[0]
       }
       if (bucket.length) return
-      return classes.get(facts.classKey(name)) || classes.get(facts.classKey(name).replace(/\S+$/, w => facts.singular(w)))
+      return classes.get(classKey(name)) || classes.get(classKey(name).replace(/\S+$/, w => facts.singular(w)))
     }
 
     links.forEach(function(entry) {
@@ -496,7 +533,7 @@ var MiniAOntologyModel = (function() {
       if (c.predicate !== "type") return
       var key = JSON.stringify([endpointScope(c, 0), c.subjectLabel || c.subject])
       if (!declared.has(key)) declared.set(key, new Set())
-      declared.get(key).add(facts.classKey(c.object))
+      declared.get(key).add(classKey(c.object))
     })
     // Resolve local types before consulting independent, typed Discovery sources.
     function order(c) {
@@ -516,7 +553,7 @@ var MiniAOntologyModel = (function() {
         return
       }
       if (["maxCardinality", "domainClass", "rangeClass"].includes(c.predicate)) {
-        axioms.push({ kind: c.predicate, property: c.subject, value: c.object, status: c.state, refs: [ref],
+        axioms.push({ kind: c.predicate, property: c.subject, value: c.predicate !== "maxCardinality" && aliases.get(facts.classKey(c.object)) || c.object, status: c.state, refs: [ref],
           violations: (c.violations || []).length })
         return
       }
@@ -526,7 +563,7 @@ var MiniAOntologyModel = (function() {
         return
       }
       var subject = endpoint(c, c.subjectLabel || c.subject, 0, c.state, ref)
-      if (c.predicate === "type") typeOf(subject, facts.classKey(c.object), c.state, ref)
+      if (c.predicate === "type") typeOf(subject, classKey(c.object), c.state, ref)
       else if (literals[c.predicate]) assign(subject, literals[c.predicate], c.objectLabel || c.object, ref)
       else relate(subject, c.predicate, endpoint(c, c.objectLabel || c.object, 1, c.state, ref), c.state, ref)
     })
@@ -556,7 +593,7 @@ var MiniAOntologyModel = (function() {
     // A relation column names no class, so its value must be a described entry that is not a parameter.
     pointers.forEach(function(entry) {
       ;(entry.row.r || []).forEach(function(cell) {
-        var cls = cell[2] && facts.classKey(cell[2])
+        var cls = cell[2] && classKey(cell[2])
         var binding = bindingFor(pageSources.get(entry.doc.path), cell[1])
         var fits = i => cls ? Array.from(i.classes.keys()).filter(c => alike(c, cls)) : Array.from(i.classes.keys())
         var found = nearest((buckets.get(facts.nameKey(cell[1])) || []).filter(i => i !== entry.item && !i.owner && (cls || !i.member) &&
@@ -579,7 +616,7 @@ var MiniAOntologyModel = (function() {
     // so a suggestion never decides whether two entries with one name are the same thing.
     concepts.forEach(function(entry) {
       var row = entry.row
-      if (!row.c && !classes.has(facts.classKey(row.n))) {
+      if (!row.c && !classes.has(classKey(row.n))) {
         // A glossary can also explain one known entry, such as a parameter.
         var known = mentionable(row.n).filter(i => i.project === entry.project)
         if (known.length === 1) {
@@ -592,7 +629,7 @@ var MiniAOntologyModel = (function() {
       if (row.c && !subclass(term, classFor(row.c, "candidate", entry.ref), "candidate", entry.ref, "definition")) return
       if (row.d) define(term, row.d, entry.ref)
       general.add(term.key)
-      if (row.c) general.add(facts.classKey(row.c))
+      if (row.c) general.add(classKey(row.c))
     })
 
     // A tentative claim can reuse its own endpoint even if other sources use the same label.
@@ -610,7 +647,7 @@ var MiniAOntologyModel = (function() {
       var ref = claimRef(c)
       var doc = documents.get(ref.page)
       var subject = tentative(c, c.subjectLabel || c.subject, 0, doc)
-      var object = c.predicate === "type" ? classes.get(facts.classKey(c.objectLabel || c.object)) : tentative(c, c.objectLabel || c.object, 1, doc)
+      var object = c.predicate === "type" ? classes.get(classKey(c.objectLabel || c.object)) : tentative(c, c.objectLabel || c.object, 1, doc)
       if (!subject || !object || literals[c.predicate] || c.predicate.startsWith("has")) {
         counts.unanchored++
         omitCandidate(literals[c.predicate] || c.predicate.startsWith("has") ? "propertyFragment" : "unresolvedEndpoint")
@@ -686,7 +723,7 @@ var MiniAOntologyModel = (function() {
         subclass(item, documentClass(), "structural", __, "page type")
       })
       documents.forEach(function(doc) {
-        var item = doc.category ? classes.get(facts.classKey(doc.category)) : documentClass()
+        var item = doc.category ? classes.get(classKey(doc.category)) : documentClass()
         item.members.add(doc.id)
         item.document = true
       })
@@ -754,7 +791,7 @@ var MiniAOntologyModel = (function() {
     }
 
     function typesOf(node) {
-      if (node.path) return ancestors([facts.classKey(node.category || "wiki page")])
+      if (node.path) return ancestors([classKey(node.category || "wiki page")])
       return node.classes ? ancestors(node.classes.keys()) : new Set()
     }
 
@@ -950,6 +987,7 @@ var MiniAOntologyModel = (function() {
     }
 
     function labelOf(item) {
+      if (item.preferred) return item.preferred
       var best
       item.labels.forEach((n, label) => {
         if (!best || n > best.n || n === best.n && label < best.label) best = { n: n, label: label }

@@ -50,8 +50,11 @@ help:
     Preview the counts with params='{"dryrun":true}'. With wikiontologyadvisor=true also cache model proposals with
     params='{"proposals":true,"maxCalls":4,"maxTokens":32768,"maxSeconds":120}'.
     Use ontology.model for the model combined from all pages and completed Discovery runs. Set params view to
-    classes, taxonomy, instances, relations, properties, axioms, documents, issues or detail (with id), plus
+    classes, concepts, taxonomy, instances, relations, properties, axioms, documents, issues or detail (with id), plus
     search, limit and offset. ontology.export returns it as Turtle, or JSON with params='{"format":"json"}'.
+    Use ontology.importPreview with params content (YAML, JSON or Turtle classes) and mode merge or replace, then
+    ontology.importApply with the same values, token, author, note and confirm=true. ontology.vocabulary shows the
+    reviewed classes, and ontology.importUndo with its id and revision returns to the previous version.
     For ontology.curate, pass the current ontology.query snapshot, decision (add, correct,
     reject or restore), author and note. Include id for existing claims and subject, predicate
     and object for additions or corrections. Use predicate=aliasOf for aliases.

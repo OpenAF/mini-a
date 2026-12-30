@@ -421,6 +421,7 @@ function ontologyView(content, pane) {
   }
   if (wide && wiki.access === "rw") {
     ontologySourcePicker(tools, current, () => load())
+    ontologyVocabularyPanel(tools, current, () => refreshModel())
     var maintenance = disclosure(tools, "Restart or delete")
     var destructive = row(maintenance)
     var restart = button(destructive, "Restart ontology", () => changeOntology("restart"), "refresh")
@@ -2547,6 +2548,209 @@ function ontologyModelPanel(root, active) {
     list.replaceChildren()
     if (panel.open) load()
   }
+}
+
+// Review shared class names. Every import is previewed first and can be undone.
+function ontologyVocabularyPanel(root, active, reload) {
+  var panel = el("disclosure", undefined, root)
+  panel.classList.add("onto-vocabulary")
+  var toggle = el("disclosure-toggle", "Class vocabulary", panel)
+  el("p", "Give the wiki one name for each kind of thing, with a definition, a parent and the other labels that mean the same. Pages stay unchanged.", panel)
+  var summary = el("p", "", panel)
+  var starts = row(panel)
+  var edit = button(starts, "Edit current", () => fill(state.content), "edit")
+  var upload = button(starts, "Open file", () => picker.click(), "upload")
+  var undo = button(starts, "Undo last import", () => revert(), "back")
+  var picker = el("input", undefined, panel)
+  picker.type = "file"
+  picker.accept = ".yaml,.yml,.json,.ttl"
+  picker.hidden = true
+  var label = el("label", "Classes (YAML, JSON or Turtle)", panel)
+  var content = el("textarea", undefined, label)
+  content.rows = 10
+  content.spellcheck = false
+  content.placeholder = "classes:\n  - name: Service\n    definition: A program that answers requests.\n    parent: Component\n    labels: [web service, daemon]"
+  var options = row(panel)
+  var mode = field(options, "Import", ["Add to current", "Replace current"], "Add to current")
+  var check = button(options, "Preview import", () => preview(), "search")
+  var status = el("p", "", panel)
+  status.setAttribute("role", "status")
+  var review = el("div", undefined, panel)
+  var state
+  var busy = false
+  var messages = {
+    invalid_vocabulary: "This is not a class list. Use YAML or JSON with classes, or Turtle.",
+    invalid_turtle: "The Turtle could not be read. Check its prefixes and punctuation.",
+    vocabulary_empty: "No classes were found.",
+    vocabulary_limit: "The vocabulary is too large. Import up to 500 classes and 1 MB of text.",
+    revision_conflict: "The vocabulary changed. Preview it again.",
+    nothing_to_import: "These classes are already in the vocabulary.",
+    invalid_attribution: "Enter a reviewer and a reason.",
+    pending_writes: "Finish pending wiki writes before trying again.",
+    v2_required: "Reindex this wiki in Maintenance first."
+  }
+
+  // Keep the entered text stable while a request is in flight.
+  function setBusy(value) {
+    busy = value
+    review.inert = value
+    ;[upload, content, mode, check].forEach(node => node.disabled = value || !state)
+    edit.disabled = value || !state?.content
+    undo.disabled = value || !state?.versions.some(v => !v.undone)
+  }
+
+  function fill(text) {
+    content.value = text
+    changed()
+    content.focus()
+  }
+
+  // A preview describes one exact text. Drop it as soon as the text or the mode changes.
+  function changed() {
+    review.replaceChildren()
+    status.textContent = ""
+  }
+
+  // Run one request, keep the entered text on failure and ignore a reply after navigation.
+  async function request(message, work) {
+    if (busy || !active()) return
+    setBusy(true)
+    status.textContent = message
+    try {
+      await work()
+    } catch (error) {
+      if (active()) status.textContent = messages[error.message] || "The request failed. Check the wiki index and try again."
+    } finally {
+      if (active()) setBusy(false)
+    }
+  }
+
+  function accept(result) {
+    if (!result.ok) throw new Error(result.error)
+    return result
+  }
+
+  async function refresh() {
+    var result = accept(await knowledgeRead("vocabulary", {}))
+    if (!active()) return
+    state = result
+    var latest = state.versions.find(v => !v.undone)
+    summary.textContent = latest ? studioCount(state.classes.length, "reviewed class", "reviewed classes") + " · saved by " + latest.author + " · " + latest.note :
+      "No reviewed vocabulary."
+  }
+
+  toggle.addEventListener("click", function() {
+    if (!panel.open || busy || state) return
+    request("Loading vocabulary…", async function() {
+      await refresh()
+      if (active()) status.textContent = ""
+    })
+  })
+
+  picker.onchange = async function() {
+    var file = picker.files[0]
+    picker.value = ""
+    if (!file) return
+    if (file.size > 4194304) {
+      status.textContent = messages.vocabulary_limit
+      return
+    }
+    var text = await file.text()
+    if (active() && !busy) fill(text)
+  }
+  content.oninput = changed
+  mode.onchange = changed
+
+  function parameters() {
+    return { content: content.value, mode: mode.value === "Replace current" ? "replace" : "merge" }
+  }
+
+  function preview() {
+    if (!content.value.trim()) {
+      status.textContent = "Enter classes or open a file first."
+      return
+    }
+    review.replaceChildren()
+    return request("Checking classes…", async function() {
+      var params = parameters()
+      var result = accept(await knowledgeRead("importPreview", params))
+      if (!active()) return
+      status.textContent = ""
+      show(result, params)
+    })
+  }
+
+  // Show what changes in the vocabulary and in the model, with every skipped row.
+  function show(result, params) {
+    var effect = result.effect
+    var changes = result.changes
+    el("h4", "Preview", review)
+    el("p", [changes.added.length + " added", changes.changed.length + " changed", changes.removed.length + " removed",
+      "Model classes " + effect.classes.join(" → "), "Entries " + effect.entries.join(" → ")].join(" · "), review)
+    if (changes.removed.length) el("p", "Removed: " + changes.removed.join(", "), review)
+    if (result.partial) el("p", "Some pages are pending or incomplete, so these counts can change.", review).className = "muted"
+    var members = new Map(effect.members.map(item => [item.name, item.entries]))
+    var list = el("div", undefined, review)
+    list.className = "onto-vocabulary-list"
+    result.classes.forEach(function(item) {
+      var card = el("div", undefined, list)
+      el("strong", item.name, card)
+      if (item.definition) el("p", item.definition, card)
+      el("small", [studioCount(members.get(item.name) || 0, "entry", "entries"), item.parents.length ? "kind of " + item.parents.join(", ") : "",
+        item.labels.length ? "also " + item.labels.join(", ") : ""].filter(Boolean).join(" · "), card)
+    })
+    if (result.issues.length) {
+      var skipped = disclosure(review, studioCount(result.issues.length, "skipped item"))
+      var rows = el("ul", undefined, skipped)
+      result.issues.forEach(issue => el("li", human(issue.kind) + ": " + issue.detail, rows))
+    }
+    if (effect.uncoveredTotal) {
+      var left = disclosure(review, studioCount(effect.uncoveredTotal, "class", "classes") + " not covered")
+      el("p", effect.uncovered.join(", ") + (effect.uncoveredTotal > effect.uncovered.length ? "…" : ""), left)
+    }
+    if (!changes.added.length && !changes.changed.length && !changes.removed.length) {
+      el("p", messages.nothing_to_import, review)
+      return
+    }
+    var attribution = row(review)
+    var author = field(attribution, "Reviewer (self-reported)")
+    var note = field(attribution, "Reason")
+    author.maxLength = 80
+    note.maxLength = 500
+    button(attribution, "Import classes", function() {
+      if (!author.value.trim() || !note.value.trim()) {
+        status.textContent = messages.invalid_attribution
+        ;(author.value.trim() ? note : author).focus()
+        return
+      }
+      return request("Importing classes…", async function() {
+        accept(await StudioApi.wiki("knowledge/importApply", "POST", { confirm: true,
+          params: Object.assign({ token: result.token, author: author.value.trim(), note: note.value.trim() }, params) }))
+        if (!active()) return
+        await finish("Vocabulary saved.")
+      })
+    }, "save")
+  }
+
+  async function finish(message) {
+    await refresh()
+    if (!active()) return
+    review.replaceChildren()
+    status.textContent = message
+    reload()
+  }
+
+  async function revert() {
+    var latest = state.versions.find(v => !v.undone)
+    if (!latest || !await askConfirmation("Undo the import by " + latest.author + " (" + latest.note + ")?")) return
+    request("Undoing import…", async function() {
+      accept(await StudioApi.wiki("knowledge/importUndo", "POST", { confirm: true, params: { id: latest.id, revision: state.revision } }))
+      if (!active()) return
+      await finish("Import undone.")
+    })
+  }
+
+  setBusy(false)
 }
 
 // Edit the source selection without changing the saved Wiki-wide view until Save succeeds.

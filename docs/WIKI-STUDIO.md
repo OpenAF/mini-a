@@ -1017,11 +1017,18 @@ still be inspected as stale but cannot support a cited answer.
 #### Browse the consolidated model
 
 With **Wiki-wide** scope, open **Consolidated model** to see one model of all pages,
-completed Discovery runs and reviewed edits. Browse classes, taxonomy, instances,
-relations, rules and issues, open an entry to read its evidence, or download Turtle
+completed Discovery runs and reviewed edits. Browse classes, concepts, taxonomy,
+instances, relations, rules and issues, open an entry to read its evidence, or download Turtle
 or JSON. See [Consolidated ontology](WIKI.md#consolidated-ontology).
 When adding an independent relationship, **Link to existing entries** selects the
 entries it describes by page. Otherwise the **Issues** view lists equal names to resolve.
+
+#### Give classes one name
+
+**Class vocabulary** needs write access. Enter classes as YAML, JSON or Turtle, or open a file,
+then choose **Preview import**. The preview shows the effect on the model and every skipped row.
+Enter a reviewer and a reason to import. **Undo last import** returns to the previous version.
+See [Class vocabulary](WIKI.md#class-vocabulary) for the format and its effects.
 
 #### Maintain the page projection
 

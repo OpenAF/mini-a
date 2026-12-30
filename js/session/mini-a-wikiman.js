@@ -459,6 +459,10 @@ MiniAWikiMan.prototype.category = function(group) {
     if (group === "Ontology" && toBoolean(this.args.wikiontologyadvisor) !== true) {
       ops = ops.filter(op => !["ontology.advise", "ontology.incremental", "ontology.pending"].includes(op.id))
     }
+    // The class vocabulary screen already offers these steps in order.
+    if (group === "Ontology" && !advanced) {
+      ops = ops.filter(op => !["ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(op.id))
+    }
     if (group === "Inspect" && !MiniAWikiManager.integrationSettings(this.args, runner.args.wikiroot).wikiunifiedretrieval) {
       ops = ops.filter(op => op.id !== "wiki.answer")
     }
@@ -1084,6 +1088,84 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
   }
 }
 
+// Review the shared class names. Files follow the same preview, import and undo steps as Studio.
+MiniAWikiMan.prototype.classVocabulary = function(runner) {
+  var self = this
+  var writable = runner.args.wikiaccess === "rw"
+  var reasons = {
+    invalid_vocabulary: "The file is not a class list. Use YAML or JSON with classes, or Turtle.",
+    invalid_turtle: "The Turtle could not be read. Check its prefixes and punctuation.",
+    vocabulary_empty: "No classes were found.",
+    vocabulary_limit: "The vocabulary is too large. Import up to 500 classes and 1 MB of text.",
+    nothing_to_import: "These classes are already in the vocabulary.",
+    revision_conflict: "The vocabulary changed. Preview it again."
+  }
+
+  function run(operation, params) {
+    var result = runner.execute(runner.spec("ontology." + operation, params), { confirm: true })
+    if (!result.ok) throw new Error(reasons[result.error] || result.error)
+    return result
+  }
+
+  // Creating the file first refuses to replace an existing one.
+  function save(content) {
+    var out = self.input("New local .yaml file")
+    self._fileAccess.assert(out)
+    java.nio.file.Files.createFile(new java.io.File(out).toPath())
+    io.writeFileString(out, content)
+    self.show("Saved " + out)
+  }
+
+  // Show the effect before asking for one attributed confirmation.
+  function importing(content) {
+    var modes = ["merge", "replace"]
+    var mode = modes[self.choose("How to import", ["Add to the current vocabulary", "Replace the current vocabulary", "Back"])]
+    if (!mode) return
+    var preview = run("importPreview", { content: content, mode: mode })
+    preview.classes.forEach(c => self.show(c.name + (c.parents.length ? " · kind of " + c.parents.join(", ") : "") +
+      (c.labels.length ? " · also " + c.labels.join(", ") : "") + (c.definition ? " · " + c.definition : "")))
+    preview.issues.forEach(issue => self.show("Skipped · " + issue.kind.replace(/_/g, " ") + ": " + issue.detail))
+    var effect = preview.effect
+    self.show({ added: preview.changes.added.length, changed: preview.changes.changed.length, removed: preview.changes.removed,
+      modelClasses: effect.classes.join(" → "), entries: effect.entries.join(" → "), classesNotCovered: effect.uncoveredTotal })
+    if (preview.partial) self.show("Some pages are pending or incomplete, so these counts can change.")
+    if (!writable) return self.show("Read-only preview. Reopen with wikiaccess=rw to import.")
+    if (![].concat(preview.changes.added, preview.changes.changed, preview.changes.removed).length) return self.show(reasons.nothing_to_import)
+    var decision = { content: content, mode: mode, token: preview.token, author: self.input("Reviewer (self-reported)"), note: self.input("Reason") }
+    if (!self.yes("Save " + preview.classes.length + " classes as the reviewed vocabulary? Pages stay unchanged.")) return
+    run("importApply", decision)
+    self.show("Vocabulary saved.")
+  }
+
+  while (true) {
+    var state = run("vocabulary", {})
+    self.show(state.classes.length ? "Reviewed classes: " + state.classes.map(c => c.name).join(", ") : "No reviewed vocabulary.")
+    var steps = [["Import from a file", function() {
+      var path = self.input("Local .yaml, .json or .ttl file")
+      self._fileAccess.assert(path)
+      if (!io.fileExists(path)) throw new Error("File not found")
+      if (new java.io.File(path).length() > 4194304) throw new Error(reasons.vocabulary_limit)
+      importing(io.readFileString(path))
+    }]]
+    if (state.classes.length) steps.push(["Save the vocabulary to a file", () => save(state.content)])
+    var latest = state.versions.find(v => !v.undone)
+    if (latest && writable) steps.push(["Undo the last import", function() {
+      self.show({ author: latest.author, note: latest.note, classes: latest.classes })
+      if (!self.yes("Return to the previous vocabulary?")) return
+      run("importUndo", { id: latest.id, revision: state.revision })
+      self.show("Import undone.")
+    }])
+    var pick = self.choose("Class vocabulary", steps.map(step => step[0]).concat("Back"))
+    if (!steps[pick]) return { ok: true, classes: state.classes.length }
+    // An error or a cancelled prompt returns to this menu.
+    try {
+      steps[pick][1]()
+    } catch (e) {
+      if (String(e.message) !== "cancelled") self.show(String(e.message || e))
+    }
+  }
+}
+
 // Save the export to a new file instead of printing thousands of statements.
 MiniAWikiMan.prototype.exportModel = function(runner) {
   var formats = ["turtle", "json"]
@@ -1364,6 +1446,9 @@ MiniAWikiMan.prototype.pageMovePreview = function(runner, id, params) {
 MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (id === "discovery.guided" && !advanced) return this.reviewFindings(this.runner())
   if (["ontology.advise", "ontology.incremental", "ontology.pending"].includes(id)) return this.reviewAdvisor(this.runner(), id)
+  if (!advanced && ["ontology.vocabulary", "ontology.importPreview", "ontology.importApply", "ontology.importUndo"].includes(id)) {
+    return this.classVocabulary(this.runner())
+  }
   if (!advanced && id === "ontology.model") return this.browseModel(this.runner())
   if (!advanced && id === "ontology.export") return this.exportModel(this.runner())
   var op = MiniAWikiOps.operation(id), runner = this.runner(), params = merge({}, op.defaults), self = this
