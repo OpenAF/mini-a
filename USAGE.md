@@ -5758,6 +5758,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |
 | `wikidiscoverydir` | string | unset | Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR). |
 | `wikidiscoveryprofile` | string | unset | Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml. |
+| `wikifamilies` | string | unset | Startup only, private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS). |
 
 ### Context, embeddings and delegation
 
@@ -5814,7 +5815,9 @@ See the [wiki guide](docs/WIKI.md), [delegation guide](docs/DELEGATION.md), and 
 
 ### Reliable automatic orchestration
 
-`orchestration=auto` tracks progress from relevant new tool evidence and accepted task results. Repeating a successful call with unchanged output does not reset the progress guard. Four active steps without progress request a changed approach; two unsuccessful recovery attempts leave the goal blocked. Child waiting is excluded, while existing delegation timeouts still apply. Manual orchestration retains its existing execution behavior.
+`orchestration=auto` tracks progress from relevant new tool evidence and accepted task results. Repeating a successful call with unchanged output does not reset the progress guard. Mini-A changes approach after four active steps without progress or when the same acceptance check blocks two consecutive drafts without new evidence. Both paths share a limit of two recovery attempts. Missing source passages use the separate evidence repair budget. Waiting for a child does not count toward the progress limit. Delegation timeouts still apply.
+
+If a failed read-only research task blocks a queued task, Mini-A can check the parent's draft and retrieved evidence against the original research criteria. The queue advances only after those checks pass. For numbered wiki citations, the reviewer receives excerpts and supporting lines from the cited page ranges within the existing evidence budget.
 
 With `usedecide=true` and a configured decision model, automatic execution may
 use bounded decision calls to recommend a recovery, skip a low-value automatic

@@ -59,6 +59,8 @@ headers, capability metadata and a complete manifest check.
 | Setting | Default | Scope |
 | --- | --- | --- |
 | `skillsmcpskills` | true when supported and modern | Master switch on both descriptors |
+| `skillsmcpvskills` | false | Replace the standard bundled guide with [vskills](VSKILLS.md). A valid operator override wins. Choose either this option or a local gateway |
+| `skillsmcppins` | false | Allow persistent shortcut identities on standard exact results independently of native publication. Each use requires fresh authorization |
 | `skillsmcpguide` | bundled mini-a-virtual-skills | One trusted visible primary Markdown file with valid name, description and body. Invalid overrides fall back to the bundle |
 | `skillsmcppublish` | absent | JSON array of canonical wiki refs. No glob, recursion or automatic selection |
 | `skillsmcpmaxpublished` | 50 | Integer 0–50. Reject the entire selection if over the configured limit, including duplicates |

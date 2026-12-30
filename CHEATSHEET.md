@@ -2514,6 +2514,7 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 | `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |
 | `wikidiscoverydir` | string | unset | Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR). |
 | `wikidiscoveryprofile` | string | unset | Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml. |
+| `wikifamilies` | string | unset | Startup only, private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS). |
 
 ### Context, embeddings and delegation
 

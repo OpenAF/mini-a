@@ -64,7 +64,7 @@ MiniALauncher._KNOWN_ARGUMENT_NAMES = (function() {
     "wikigraphreconcilemaxpages", "wikigraphreconcilemaxdf", "wikigraphembeddingmaxcalls", "wikigraphembeddingmaxcomparisons",
     "historyembeddings", "skillsembeddings", "embeddingmaxcalls", "delegationmaxrepairs",
     "wikidiscover", "discoveryoperation", "discoveryparams", "discoverypolicy",
-    "wikidiscoverydir", "wikidiscoveryprofile", "discoverycalls", "discoveryintro",
+    "wikidiscoverydir", "wikidiscoveryprofile", "wikifamilies", "discoverycalls", "discoveryintro",
     "discoveryinteractive", "discoverygoal", "ingestrepository", "ingestreponame", "ingestindexpolicy", "pluginquery",
     "pluginacquisition", "pluginop", "pluginman", "pluginsource",
     "pluginout", "plugintarget", "pluginformat", "pluginspec",

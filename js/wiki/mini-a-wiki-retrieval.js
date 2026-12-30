@@ -1774,6 +1774,13 @@ MiniAWikiRetrievalV2.prototype.build = function(changes, options) {
         var doc = new L.document.Document()
         doc.add(new L.document.StringField("id", passage.passageId, L.document.Field.Store.YES))
         doc.add(new L.document.StringField("page", path, L.document.Field.Store.YES))
+        // Index identities once per page. A coverage marker detects mixed generations.
+        doc.add(new L.document.StringField("vskillReady", "1", L.document.Field.Store.NO))
+        if (page.passageIds.length === 1) {
+          m._skillKeys(meta).forEach(function(key) {
+            doc.add(new L.document.StringField("vskill0", key, L.document.Field.Store.NO))
+          })
+        }
         if (isString(meta.repository_source)) {
           var repository = (isString(meta.repository_name) ? meta.repository_name : meta.repository_source.split("/")[0]).toLowerCase()
           doc.add(new L.document.StringField("repository", repository, L.document.Field.Store.NO))

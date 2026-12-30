@@ -408,6 +408,12 @@ function __miniASkillRawHits(wm, query, opts, overFetch) {
 // ── skills-search (§8) ────────────────────────────────────────────────────────
 function __miniASkillSearch(wm, options, logFn) {
   var opts = merge(isMap(wm._skillEmbeddingOptions) ? wm._skillEmbeddingOptions : {}, isObject(options) ? options : {})
+  if (isDef(opts.match)) {
+    if (opts.match !== "exact") return { error: "unsupported-match" }
+    loadLib(__miniAPath("js/skills/mini-a-vskills.js"))
+    __miniASkillMetricsIncr("searches")
+    return __miniAVSkillsExact(wm, opts)
+  }
   var query = isString(opts.query) ? opts.query.trim() : ""
   var limit = isNumber(opts.limit) && opts.limit > 0 ? Math.min(Math.floor(opts.limit), 50) : 10
   var typeFilter = isDef(opts.type) ? String(opts.type).trim().toLowerCase() : "skill"
@@ -484,13 +490,15 @@ function __miniASkillOpen(wm, ref, options, logFn) {
   var opts = isObject(options) ? options : {}
   var ttl = wm._retrievalV2 ? 0 : (isNumber(opts.cacheTtlMs) && opts.cacheTtlMs >= 0 ? opts.cacheTtlMs : 15000)
   var cacheKey = __miniASkillWikiIdentity(wm) + "|" + String(ref) + "|" + String(opts.maxHeadings)
+  if (isString(opts.revision)) ttl = 0
   if (ttl > 0) {
     var cached = __miniASkillCacheGet(__miniASkillOpenCache, cacheKey, ttl)
     if (isDef(cached)) return cached
   }
-  var descriptor = wm.open(ref, { maxHeadings: opts.maxHeadings })
+  var descriptor = wm.open(ref, { maxHeadings: opts.maxHeadings, includeRevision: isString(opts.revision) })
   if (!isObject(descriptor)) return { error: "not-found", ref: ref }
   if (descriptor.error) return descriptor
+  if (isString(opts.revision) && opts.revision !== descriptor.revision) return { error: "stale-evidence" }
   var fm = isMap(descriptor.frontmatter) ? descriptor.frontmatter : {}
   if (!__miniASkillIsSkillMeta(fm)) return { error: "not-skill", ref: ref }
   var appliesToRaw = isDef(fm.applies_to) ? fm.applies_to : fm.appliesTo

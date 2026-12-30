@@ -62,6 +62,10 @@ def stdio(work):
         uris = {h["wiki"]: h["skillUri"] for h in hits}
         assert len(set(uris.values())) == 2
         uri = uris["primary"]
+        assert tool(rpc, "search", query="inspect-device", match="exact", limit=1)["error"] == "ambiguous-skill"
+        for wiki in ("primary", "ops"):
+            exact = tool(rpc, "search", query="inspect-device", match="exact", wiki=wiki)
+            assert len(exact) == 1 and exact[0]["skillUri"] == uris[wiki]
         assert re.fullmatch(r"skill://virtual-[0-9a-f]{40}/SKILL.md", uri)
         assert tool(rpc, "recommend", task="quartz", wiki="primary")[0]["skillUri"] == uri
         assert "mounted-marker" in skill_text(rpc, {"uri": uris["ops"]}, "SKILL.md")
@@ -173,6 +177,7 @@ def http(work):
         first = tool(rpc, "search", query="quartz", wiki="primary")[0]["skillUri"]
         second = tool(client("second"), "recommend", task="quartz")[0]["skillUri"]
         assert first != second
+        assert tool(rpc, "search", query="inspect-device", match="exact")[0]["skillUri"] == first
         for key in ["second", "tenant", "bob", "limited", "anonymous"]:
             denied(client(key), first)
         for key in ["limited", "anonymous"]:

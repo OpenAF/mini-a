@@ -8,6 +8,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import uuid
 
@@ -17,6 +18,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
     home = Path(work).resolve()
     root = home / "wikis" / "b"
     root.mkdir(parents=True)
+    (root / "guide.md").write_text("# Widgets\n")
     catalog = home / "catalog"
     catalog.mkdir()
     raw = json.dumps(dict(format=1, name="core", version=1, imports=[],
@@ -25,24 +27,25 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
     (catalog / (pin + ".json")).write_text(raw)
     grant = home / "grants.json"
     grant.write_text(json.dumps([dict(root=str(root), directory=str(catalog), scope="test",
-                                      pins=[pin], select=True, publish=True, contract="test-v1")]))
+                                      pins=[pin], select=True, publish=True, capture=True, contract="test-v1")]))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     origin = f"http://127.0.0.1:{port}"
     token = uuid.uuid4().hex
     env = {k: v for k, v in os.environ.items() if not k.startswith("OAF_")}
-    env.update(STUDIO_TOKEN=token, MINIA_FAMILY_GRANTS=str(grant))
+    env.pop("MINIA_FAMILY_GRANTS", None)
+    env.update(STUDIO_TOKEN=token)
 
-    def request(path, data=None):
+    def request(path, data=None, headers=None):
         req = urllib.request.Request(origin + "/api/v1/" + path,
             data=json.dumps(data).encode() if data is not None else None,
-            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+            headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", **(headers or {})})
         return json.load(urllib.request.urlopen(req, timeout=15))
 
     server = subprocess.Popen(["ojob", str(base / "mini-a-wiki-studio.yaml"), f"onport={port}",
         f"studiohome={home / 'state'}", "studioallowroots=" + json.dumps([str(root.parent)]),
-        "openbrowser=false"], cwd=home, env=env, start_new_session=True, stdout=subprocess.DEVNULL)
+        "wikifamilies=grants.json", "openbrowser=false"], cwd=home, env=env, start_new_session=True, stdout=subprocess.DEVNULL)
     try:
         for i in range(100):
             if server.poll() is not None:
@@ -54,7 +57,27 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
                 time.sleep(.25)
         request("wikis", dict(id="b", name="B", root=str(root), access="rw"))
         path = "wikis/b/families/"
+        assert "grants.json" not in (home / "state" / "config.json").read_text()
         assert request(path + "status", {})["available"] == [pin]
+        alternate = home / "other.json"
+        alternate.write_text("[]")
+        try:
+            request(path + "status", dict(params=dict(wikifamilies=str(alternate))))
+            raise AssertionError("Studio accepted a request-level grants path")
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+        status = request(path + "status", {})
+        assert status["available"] == [pin] and "grants.json" not in json.dumps(status)
+
+        # A structural build captures no model output, but only a granted worker reports a draft count.
+        job = request("wikis/b/graph/rebuild", dict(semantic=False), {"Idempotency-Key": uuid.uuid4().hex})
+        for _ in range(180):
+            job = request("jobs/" + job["id"])
+            if job["status"] in {"completed", "failed", "recovery-required", "partial"}:
+                break
+            time.sleep(.5)
+        assert job["status"] == "completed" and job["result"]["familyDraft"] == {"count": 0}, job
+        assert "grants.json" not in json.dumps(job)
         for theme, width in [("light", 1280), ("dark", 390)]:
             subprocess.run(["oaf", "-f", "tests/run.js", "--", "wikiFamiliesBrowser", origin,
                             token, theme, str(width), str(home)], cwd=base, check=True, timeout=60)

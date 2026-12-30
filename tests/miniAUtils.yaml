@@ -9,6 +9,10 @@ jobs:
   to: oJob Test
   exec: args.func = args.tests.testCategoryChartsAndDashboards
 
+- name: MiniA Utils Tests::WikiSkillExactSearch
+  to: oJob Test
+  exec: args.func = require("tests/miniAUtils.js").testWikiSkillExactSearch
+
 - name: MiniA Utils Tests::WikiSkillRenderedBudget
   to: oJob Test
   exec: args.func = require("tests/miniAUtils.js").testWikiSkillRenderedBudget
@@ -297,6 +301,7 @@ ojob:
 todo:
 - MiniA Utils Tests::BarChartAnsiColors
 - MiniA Utils Tests::CategoryChartsAndDashboards
+- MiniA Utils Tests::WikiSkillExactSearch
 - MiniA Utils Tests::WikiSkillRenderedBudget
 - MiniA Bundled Skills::testBundledSkillRootsAndOverrides
 - MiniA Utils Tests::FileAllowBoundary

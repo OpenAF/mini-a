@@ -28,6 +28,40 @@
     return agent
   }
 
+  // Borrowing a selective MCP connection must still initialize private skill resolution.
+  exports.testBorrowedWikiHandoff = function() {
+    fixture(function(root) {
+      io.writeFileString(root + "/guide.md", "---\ntype: skill\nname: guide\ndescription: Retrieve evidence\n---\n# Steps\nRETRIEVE_SOURCE\n")
+      var parent = agentFor(root)
+      parent._mcpConnections = { fixture: {} }
+      parent._mcpConnectionInfo = {}
+      parent._mcpConnectionAliases = {}
+      parent._toolCacheSettings = {}
+      parent.mcpTools = [{ name: "wiki", description: "Read a wiki", inputSchema: { type: "object" } }]
+      parent.mcpToolToConnection = { wiki: "fixture" }
+      var args = {
+        model: "(type: openai, model: fixture, key: fixture)", goal: "Retrieve evidence", usedecide: false,
+        useskillswiki: true, skillwikiroot: root, skillsautosearch: false, wikiretrievalv2: false,
+        _mcpHandoffTools: ["wiki"], _skillHandoff: [{ ref: "wiki:guide.md", required: true }]
+      }
+      var child = new MiniA()
+      child.fnI = function() {}
+      try {
+        parent._prepareChildMcpHandoff(child, args, { id: "worker" })
+        child.init(args)
+        ow.test.assert(child._consultSkillsForRun(args), [], "Required wiki skill resolves with borrowed tools")
+        ow.test.assert(child._skillGuidanceContext().indexOf("RETRIEVE_SOURCE") >= 0, true, "Child receives the actual guidance")
+        ow.test.assert(child._isMcpHandoffToolAllowed("skillwiki", {}), false, "No extra callable tool is granted")
+        ow.test.assert(child.mcpToolNames.indexOf("skillwiki"), -1, "Borrowed catalog remains narrow")
+        child._resetSkillRuntime(args)
+        args._skillHandoff[0].revision = "stale"
+        ow.test.assert(child._consultSkillsForRun(args).length, 1, "Stale revision cannot be accepted")
+      } finally {
+        child._stopAgentResources()
+      }
+    })
+  }
+
   exports.testWikiSkillActivationRetainsArguments = function() {
     var originalOpen = MiniAWikiSkillProvider.prototype.open
     var wm = {}, descriptor = { name: "report", ref: "wiki:report.md", version: "v1" }

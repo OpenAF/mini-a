@@ -27,6 +27,8 @@ MiniAWikiOps.settings = function(args) {
   if (isDef(repositories)) out.studiogitrepositories = repositories
   delete out.wikiman
   delete out.wikimanager
+  // Only trusted startup code sets runner.familyGrants. Never copy it from operation settings.
+  delete out.wikifamilies
   out.usewiki = true
   out.wikiaccess = String(out.wikiaccess || "ro").toLowerCase()
   if (["ro", "rw"].indexOf(out.wikiaccess) < 0) throw new Error("wikiaccess must be ro or rw")
@@ -356,6 +358,7 @@ MiniAWikiOps.prototype.unavailable = function(spec) {
 MiniAWikiOps.prototype.command = function(spec, gates) {
   var values = merge(clone(this.args), { operation: spec.operation, params: spec.params }), required = [], self = this
   delete values.editor
+  if (this.familyGrants) required.push("Set MINIA_FAMILY_GRANTS to the original wikifamilies file before replay")
   var discovery = /^(discovery\.|ontology\.|wiki\.answer$)/.test(spec.operation)
   if (spec.operation !== "ingest.run" && !discovery) delete values.mcp
   if (MiniAWikiOps.mutates(spec)) values.confirm = gates && toBoolean(gates.confirm) === true
@@ -401,9 +404,9 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
     if (id === "wiki.compact" && MiniAWikiOps.mutates(spec) && toBoolean(p.offline) !== true) throw new Error("Compaction requires params.offline=true after stopping other readers and writers")
     var a = merge({}, this.args), cfg = this.targetConfig(), group = id.split(".")[0], action = id.split(".")[1]
     var host
-    if (!a.wikitarget && getEnv("MINIA_FAMILY_GRANTS") && ["family", "discovery", "ontology", "graph", "ingest", "dream"].includes(group)) {
+    if (!a.wikitarget && (this.familyGrants || getEnv("MINIA_FAMILY_GRANTS")) && ["family", "discovery", "ontology", "graph", "ingest", "dream"].includes(group)) {
       loadLib(__miniAPath("js/wiki/mini-a-families.js"))
-      host = MiniAFamilies.host(cfg)
+      host = MiniAFamilies.host(cfg, this.familyGrants)
       if (host && pending) pending.close = host.close
     }
     if (group === "family") {
@@ -564,7 +567,8 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
         p.git = WikiStudio.gitSelectionValues(saved, a)
         if (isDef(p.commit)) p.git.commit = p.commit
       }
-      return MiniASkillLibrary.run(wm, action, p, a)
+      // Only a trusted local caller can supply a Studio directory resolver.
+      return MiniASkillLibrary.run(wm, action, p, this.skillHost || a)
     }
     if (group === "ontology") return wm.ontology(action, p)
     if (id === "wiki.answer") return wm.answer(p.question, p)
@@ -684,6 +688,7 @@ MiniAWikiOps.prototype.utility = function(name, args) {
     var builder = new java.lang.ProcessBuilder(command).redirectErrorStream(true)
     // A profile given as wikidiscoveryprofile= exists only in this process; pass it on.
     if (typeof MiniADiscoveryProfile !== "undefined") MiniADiscoveryProfile.exportTo(builder)
+    if (this.familyGrants) builder.environment().put("MINIA_FAMILY_GRANTS", this.familyGrants)
     child = builder.start()
     var reader = new java.io.BufferedReader(new java.io.InputStreamReader(child.getInputStream(), "UTF-8")), line, output = "", truncated = false
     try {

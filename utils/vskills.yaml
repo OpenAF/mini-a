@@ -1,0 +1,25 @@
+help:
+  text: |
+    Manage vskills for Codex, Claude Code and OpenCode. See docs/VSKILLS.md.
+    ojob utils/vskills.yaml operation=install client=codex scope=project server=library
+    Use update, uninstall, pin, unpin, sync or list. Set dryrun=true to preview.
+    Use scope=user for your home or scope=plugin root=/absolute/output for distribution.
+ojob:
+  logToConsole: false
+  catch: |
+    printErr(String(exception))
+    exit(1)
+todo:
+- Manage vskills
+jobs:
+- name: Manage vskills
+  exec: | #js
+    var root = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent())
+    if (!io.fileExists(root + "/js/mini-a-paths.js")) root = getOPackPath("mini-a")
+    loadLib(root + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(root)
+    loadLib(__miniAPath("js/skills/mini-a-plugins.js"))
+    loadLib(__miniAPath("js/skills/mini-a-vskills.js"))
+    loadLib(__miniAPath("js/skills/mini-a-vskills-manager.js"))
+    var manager = new MiniAPluginManager({ fileallow: args.fileallow })
+    print(JSON.stringify(manager.vskills(args)))

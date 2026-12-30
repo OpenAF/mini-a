@@ -429,11 +429,11 @@ async function studioSkills(content, path) {
     async function reviewSelected(items) {
       if (busy || !active()) return
       await studioGitBatch(host, items, function(detail, item) {
-        return reviewPlan(detail, { git: item.git }, true)
+        return reviewPlan(detail, { git: item.git }, true, item.entry)
       }, importSkills)
     }
 
-    async function reviewPlan(review, request, batch) {
+    async function reviewPlan(review, request, batch, saved) {
       var plan = await call("importPreview", request)
       if (plan.git) el("p", plan.git.ref + " · " + (plan.git.folder || "Repository root") + " · " + plan.git.commit.slice(0, 12), review)
       el("p", "Destination for new skills and copies · " + plan.layout.destination +
@@ -470,15 +470,48 @@ async function studioSkills(content, path) {
           return result.gitTrackingWarning || (matching ? "Matching revision recorded" : "Imported " + studioCount(result.written.length, "page"))
         }
       }
-      if (batch) return prepare
-      if (choices.some(Boolean) || matching) action(review, matching ? "Record matching revision" : "Import selected", async function() {
+      if (!batch && (choices.some(Boolean) || matching)) action(review, matching ? "Record matching revision" : "Import selected", async function() {
         var apply = prepare()
         if (!apply) throw new Error("Select at least one skill.")
         if (!(await askConfirmation(matching ? "Use this matching Git revision for future update checks?" : "Apply the reviewed changes to " + currentWiki.name + "?"))) return
         if (!active() || !review.isConnected) return
         message(await apply())
         await browse()
+        if (automation && active()) host.append(automation)
       })
+
+      // Browser bytes and one-time revision tokens never belong in scheduler commands.
+      if (studioSession.importCommand) {
+        var automation = el("div", undefined, review)
+        var show = studioImportAutomation(automation)
+        var input = { ...request }
+        var selectionName
+        if (input.git) {
+          input.git = { ...input.git }
+          delete input.git.commit
+          if (saved && studioGitKey(saved) === studioGitKey(input.git) &&
+              (saved.destination || "skills") === input.git.destination &&
+              (saved.preserveHierarchy === true) === input.git.preserveHierarchy) selectionName = saved.name
+        }
+
+        // Match by skill, original file and destination, independent of future inventory order.
+        function updateAutomation() {
+          if (input.files) return show(null, "Browser files are available once. Choose installed skills, a server directory or a Git repository for recurring imports.")
+          if (plan.unsupported.length) return show(null, "Remove unsupported files from the source before scheduling this selection.")
+          if (choices.some(choice => choice?.value.startsWith("Copy"))) return show(null, "Copies need a new name each time. Choose Add, Replace or Skip for recurring imports.")
+          var selected = plan.items.filter((item, index) => !choices[index] || choices[index].value !== "Skip")
+            .map(item => [item.name, item.source, item.path])
+          if (!selected.length) return show(null, "Choose at least one skill to automate.")
+          var label = selectionName ? "Saved Git selection “" + selectionName + "” · " : ""
+          show({ input, selectionName, selected }, label + studioCount(selected.length, "skill") +
+            " including existing matches. Identical skills are skipped. New arrivals need a separate review.")
+        }
+        choices.forEach(function(choice) {
+          if (choice) choice.addEventListener("change", updateAutomation)
+        })
+        updateAutomation()
+      }
+      if (batch) return prepare
     }
 
     var preview = action(host, "Preview import", async function() {
@@ -502,7 +535,7 @@ async function studioSkills(content, path) {
           request = { files: await Promise.all(files.map(upload)), browserFolder: source.value === "Folder", ignoreNonSkills: ignoreNonSkills?.checked }
         }
         if (layout) Object.assign(request, layout.read())
-        await reviewPlan(review, request, false)
+        await reviewPlan(review, request, false, request.git && gitSelection.saved())
       } finally {
         source.disabled = false
         picker.inert = false

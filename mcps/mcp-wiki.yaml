@@ -66,6 +66,10 @@ help:
     mandatory: false
   - name     : wikiunifiedretrieval
     desc     : Offer the read-only answer tool on local primary or mounted wikis (default false)
+  - name     : wikifamilies
+    desc     : Private Ontology Families grants JSON file for vocabulary search (requires an mcp grant)
+    example  : grants.json
+    mandatory: false
   - name     : wikiontology
     desc     : Consult current local typed evidence when answering (default false)
   - name     : wikiretrievalv2
@@ -678,6 +682,7 @@ jobs:
       agenticRetrieval: true,
       logPrefix: "mcp-wiki"
     })
+    info.familyGrants = MiniAWikiManager.familyGrantsPath(args.wikifamilies)
     info.guides = __miniAMcpWikiGuides(global.__wikiManager, args.wikiguide)
     __miniAMcpWikiSkills(args, info, false)
 
@@ -793,9 +798,9 @@ jobs:
       var info = global.__miniAMcpWiki
       try {
         if (info.restriction.enabled || args.wiki !== "primary" || args.path || args.regex || isDef(args.applicability) ||
-            !getEnv("MINIA_FAMILY_GRANTS")) throw new Error("Unavailable")
+            !(info.familyGrants || getEnv("MINIA_FAMILY_GRANTS"))) throw new Error("Unavailable")
         loadLib(__miniAPath("js/wiki/mini-a-families.js"))
-        var host = MiniAFamilies.host(info.config)
+        var host = MiniAFamilies.host(info.config, info.familyGrants)
         var bytes = isDef(args.maxBytes) ? Number(args.maxBytes) : 16384
         if (!host || !isFinite(bytes) || bytes < 128) throw new Error("Unavailable")
         return { vocabulary: host.vocabulary(args.query, args.limit, bytes), localEvidence: false }

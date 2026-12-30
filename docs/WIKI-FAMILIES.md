@@ -41,7 +41,17 @@ This is an experimental checkout feature. No migration runs at startup. Existing
 ]
 ```
 
-4. Export the grants path in the CLI or Studio host environment. File paths and permissions cannot be set by an operation. Select **Ontology Families** in Wiki Manager or in the Studio admin view. Inspect, preview and attach a selection. The CLI uses the same service.
+4. Pass `wikifamilies=grants.json` at startup. Relative paths resolve from the launch directory. For example, from the checkout with the private file in `/srv/private`, choose one of these commands.
+
+```sh
+mini-a wikiman=true wikiroot=/srv/wikis/destination wikiaccess=rw wikifamilies=/srv/private/grants.json
+ojob mini-a-wiki-studio.yaml studioallowroots='["/srv/wikis"]' wikifamilies=/srv/private/grants.json
+ojob utils/wikiOps.yaml operation=family.status wikiroot=/srv/wikis/destination wikifamilies=/srv/private/grants.json
+```
+
+The same startup option works with `utils/wikiDiscover.yaml` and the ordinary `mcps/mcp-wiki.yaml` server. MCP vocabulary still requires an explicit `mcp` grant. Studio workers inherit the file path. Individual operations, browser requests and `/set` cannot change it. Changes to the file take effect when the host rechecks grants.
+
+You can also export `MINIA_FAMILY_GRANTS` once for a series of commands. If both settings are present, they must name the same file. Select **Ontology Families** in Wiki Manager or Studio admin, then inspect, preview and attach a selection. The CLI uses the same service.
 
 ```sh
 export MINIA_FAMILY_GRANTS=/srv/private/grants.json

@@ -191,10 +191,19 @@ MiniAPluginManager.prototype.writeState = function(path, state) {
 // Serialize lifecycle writes across threads and processes sharing the same home.
 MiniAPluginManager.prototype.request = (function(__miniAPluginUnlockedRequest) {
   return function(request) {
-  if (["install", "enable", "disable", "remove"].indexOf(request.op) < 0) return __miniAPluginUnlockedRequest.call(this, request)
-  this.access.assert(this.root)
-  io.mkdir(this.root)
-  var file = new java.io.RandomAccessFile(this.root + "/.lock", "rw")
+    if (!["install", "enable", "disable", "remove"].includes(request.op)) return __miniAPluginUnlockedRequest.call(this, request)
+    var self = this
+    return this.withRegistryLock(this.root, function() {
+      return __miniAPluginUnlockedRequest.call(self, request)
+    })
+  }
+})(MiniAPluginManager.prototype.request)
+
+// Keep each managed deployment independent of the global plugin registry.
+MiniAPluginManager.prototype.withRegistryLock = function(root, action) {
+  this.access.assert(root)
+  io.mkdir(root)
+  var file = new java.io.RandomAccessFile(root + "/.lock", "rw")
   var channel = file.getChannel()
   var lock = null
   var deadline = now() + 10000
@@ -208,14 +217,13 @@ MiniAPluginManager.prototype.request = (function(__miniAPluginUnlockedRequest) {
         java.lang.Thread.sleep(10)
       }
     }
-    return __miniAPluginUnlockedRequest.call(this, request)
+    return action()
   } finally {
     if (lock !== null) lock.release()
     channel.close()
     file.close()
   }
-  }
-})(MiniAPluginManager.prototype.request)
+}
 
 // Export a converted package as a ZIP while retaining executable file modes.
 MiniAPluginManager.prototype.exportZip = function(source, options) {

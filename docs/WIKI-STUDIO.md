@@ -311,6 +311,68 @@ option. Structured pages preserve the original text and source locations and use
 normalization for the Office parts.
 Run Preview to inspect the proposed index and parts before applying.
 
+### Automate an import
+
+1. In **Import**, preview a source kept in the source library. For skills,
+   open **Skills → Import skills**, preview the selection and choose which
+   changes to include. For a batch, each source has its own command.
+2. Expand **Automate this import** at the bottom. Open **Review command
+   settings**, then copy **Preview**. Run the command as the local account
+   that owns the Studio home and wiki.
+3. Review the terminal output. Choose **Update** to preview and apply in one
+   run, or **Daily crontab · 03:00** for a user crontab entry. Adjust the first
+   five fields for the scheduler's local time. Monitor the exit status.
+   Once you copy the command you can close Studio. Studio does not install
+   a schedule.
+
+The commands run `utils/wikiOps.yaml` directly. They need no Studio listener
+or `STUDIO_TOKEN`. The oJob resolves `wiki` through the registry in
+`studiohome` and uses the source directories, Git allowlist and local skill
+roots saved in the private `config.json` on Studio startup. After upgrading,
+launch Studio once with the approved paths and repositories to populate these
+settings. Keep those same paths accessible to the scheduler. Supply any
+required model configuration, cloud credentials or `MINIA_STUDIO_SOURCE_SECRET`
+through its protected environment.
+
+For a short cron line, select **Use a separate JSON settings file**. Download
+the file and place it at the indicated path. Studio selects this option
+automatically for long commands. For example, with the downloaded files
+renamed to `docs.json` and `skills.json`, run these from the Mini-A directory.
+
+```sh
+ojob utils/wikiOps.yaml operation=ingest.run studiohome=/data/studio wiki=demo source=docs settingsfile="$HOME/docs.json"
+ojob utils/wikiOps.yaml operation=skills.importApply studiohome=/data/studio wiki=demo settingsfile="$HOME/skills.json" wikiaccess=rw confirm=true
+```
+
+Inline `settings` carries the same JSON encoded as base64url. Keep either form
+private. Content preview refreshes the library and leaves wiki pages untouched.
+Content jobs retain Activity records and pre-update backups for review when
+Studio reopens. Skill updates run a fresh `skills.importPreview` before applying.
+
+**Content** follows the registered source ID and keeps the previewed destination,
+filters, layout and tuning. Configured directories read the current files on disk.
+Update a local checkout separately if it needs a pull. Git repositories resolve
+the selected ref on each run. Webpages, public captions and S3 or Browse sources
+with reusable access refresh automatically. For older registrations missing
+acquisition details, use **Update source** once and copy a fresh command.
+Uploads, MCP captures, captions requiring Google sign-in and connections without
+reusable credentials use the latest staged revision. Update those manually.
+Ad-hoc imports have no recurring command.
+
+**Skills** supports installed skills, configured directories and Git selections.
+A named Git selection must still match its saved ref, folder and layout. Each
+run matches the reviewed names, source files and destination paths. It skips
+identical skills, ignores new arrivals and stops for missing or moved entries.
+Review copies and unsupported files manually. Browser uploads are one-time inputs.
+
+**Update** requires `wikiaccess=rw confirm=true`. Pruning content and replacing
+changed skills require separate consent (`prune=true` or `replace=true`). Replacement
+also covers local edits to those skills and their supporting pages. The oJob
+exits nonzero on errors, stale selections, skipped files or index replacements
+that need review. Check Activity and pending recovery before retrying an
+interrupted content job. Review backups and clear old Activity history
+periodically. Each content update creates two jobs and a backup.
+
 ### Import selected Office content
 
 New Office imports in Studio group the whole document by default with the current Tika reader. Existing imports retain their layout until you select dividers. In **Preview and import**, choose **Choose Office content…** to inspect small or large documents. Select worksheets or Word headings by name, or enter slide ranges such as `2–6, 10–12`. Each range, sheet, or selected section gets a folder with a contents page and searchable text parts. Speaker notes stay with their slides. **Preview changes** lists writes and removals, including the conversion of a previously flat import. Divider selection requires the Tika oPack version 20261201 or later.

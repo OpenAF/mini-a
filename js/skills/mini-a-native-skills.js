@@ -86,7 +86,7 @@ var MiniANativeSkills = (function() {
     if (pin) {
       check(remaining >= af.fromString2Bytes(body, "UTF-8").length +
         af.fromString2Bytes(header, "UTF-8").length, "Oversized direct skill")
-      return { revision: revision, skill: skill, manager: t.manager }
+      return { revision: revision, skill: skill, manager: t.manager, sourceRevision: sha1(doc.raw) }
     }
     files["SKILL.md"] = header + body
     var bytes = 0
@@ -268,6 +268,7 @@ var MiniANativeSkills = (function() {
     function issue(hit, owner, ctx) {
       var name = "virtual-" + sha256(genUUID(true)).substring(0, 40)
       var snapshot = materialize(wm, hit.ref, { name: name, pinOnly: true })
+      if (hit.revision) check(snapshot.sourceRevision === hit.revision, "Stale exact result")
       var skill = snapshot.skill
       check(["name", "wiki", "path", "risk", "compatibility", "requires", "version", "tags", "appliesTo"]
         .every(field => JSON.stringify(hit[field]) === JSON.stringify(skill[field])), "Stale result")

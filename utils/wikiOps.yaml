@@ -2,8 +2,14 @@ help:
   text: |
     Run the same wiki operations as mini-a wikiman=true without interactive menus.
     ojob utils/wikiOps.yaml operation=wiki.lint wikiroot=/path/to/wiki
+    ojob utils/wikiOps.yaml operation=family.status wikiroot=/path/to/wiki wikifamilies=grants.json
     ojob utils/wikiOps.yaml operation=wiki.reindex wikiroot=/path/to/wiki wikiaccess=rw confirm=true
     ojob utils/wikiOps.yaml operation=skills.list wikiroot=/path/to/wiki
+    Repeat Studio imports locally with the commands from Automate this import.
+    Use operation=ingest.run with source=<library ID>, or skills.importPreview
+    and skills.importApply. Supply studiohome, wiki and settings or settingsfile.
+    Preview refreshes the source library without writing wiki pages. Updates require
+    wikiaccess=rw confirm=true. See docs/WIKI-STUDIO.md#automate-an-import.
     Use skills.summary, skills.inspect, skills.validate and skills.try for model-free checks.
     Use skills.guides and skills.guidePreview to review domain vocabulary. For example,
     params='{"id":"devices","paths":["ops/skill.md"]}'. Use skills.guideReview with
@@ -76,6 +82,8 @@ help:
     backupconfirmed=true dreamwikireorg=true dreamwikiapproval=auto.
     Secrets may be supplied using existing configuration or shell environment expansion.
   expects:
+  - name: wikifamilies
+    desc: Private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS)
   - name: wikiontologyadvisor
     desc: Enable advisor model requests and cached review (default false)
   - name: wikidiscoverydir
@@ -93,6 +101,20 @@ help:
     desc: Optional read-only mount name
   - name: confirm
     desc: Explicitly authorize mutation (default false)
+  - name: studiohome
+    desc: Absolute local Studio state directory for saved imports
+  - name: wiki
+    desc: Registered wiki ID within studiohome
+  - name: source
+    desc: Saved source ID for Studio content imports
+  - name: settings
+    desc: Base64url JSON import settings from Studio
+  - name: settingsfile
+    desc: Local JSON settings file instead of inline settings
+  - name: replace
+    desc: Allow changed skills in a saved selection to be replaced (default false)
+  - name: prune
+    desc: Allow missing content to be pruned when enabled in saved settings (default false)
   - name: backupconfirmed
     desc: Acknowledge an external reorg recovery point (default false)
 ojob:
@@ -110,16 +132,25 @@ jobs:
     if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
     loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
     __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
-    loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
-    loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
-    // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
-    MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
-    MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
-    var runner = new MiniAWikiOps(args, function(msg) { print(MiniAWikiOps.sanitize(msg, args)) })
-    var spec = runner.spec(args.operation, args.params)
-    var gates = { confirm: toBoolean(args.confirm) === true, backupconfirmed: toBoolean(args.backupconfirmed) === true }
-    var result = runner.execute(spec, gates)
-    print(printTree(MiniAWikiOps.sanitize(result, runner.args), __, { tableArrays: false, wordWrap: false }))
-    var replay = runner.command(spec, gates)
-    print(MiniAWikiOps.formatReplay(replay))
-    if (isMap(result) && result.ok === false) exit(1)
+    // Local Studio imports use the same operations and never start an HTTP listener.
+    if (isDef(args.settings) || isDef(args.settingsfile)) {
+      loadLib(__miniAPath("js/studio/wiki-studio-bootstrap.js"))
+      wikiStudioBootstrap(miniALibraryRoot)
+      loadLib(__miniAPath("js/studio/wiki-studio-import.js"))
+      wikiStudioImport(args, miniALibraryRoot)
+    } else {
+      loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+      loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
+      // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
+      MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+      MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
+      var runner = new MiniAWikiOps(args, function(msg) { print(MiniAWikiOps.sanitize(msg, args)) })
+      runner.familyGrants = MiniAWikiManager.familyGrantsPath(args.wikifamilies)
+      var spec = runner.spec(args.operation, args.params)
+      var gates = { confirm: toBoolean(args.confirm) === true, backupconfirmed: toBoolean(args.backupconfirmed) === true }
+      var result = runner.execute(spec, gates)
+      print(printTree(MiniAWikiOps.sanitize(result, runner.args), __, { tableArrays: false, wordWrap: false }))
+      var replay = runner.command(spec, gates)
+      print(MiniAWikiOps.formatReplay(replay))
+      if (isMap(result) && result.ok === false) exit(1)
+    }

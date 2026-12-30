@@ -5208,6 +5208,7 @@ MiniUtilsTool._metadataByFn = (function() {
           ref          : { type: "string", description: "Skill reference returned by search/recommend/open/related. Required for open/read/related/compose/resolve." },
           args         : { type: "string", description: "Invocation arguments for operation=resolve; rendered guidance counts toward skillsmaxchars." },
           argv         : { type: "array", items: { type: "string" }, description: "Tokenized invocation arguments for operation=resolve; takes precedence over args." },
+          match        : { type: "string", enum: ["exact"], description: "Resolve one exact virtual skill name or alias." },
           query        : { type: "string", description: "Lexical keyword query for operation=search." },
           task         : { type: "string", description: "Natural-language task description for operation=recommend." },
           environment  : { type: "object", description: "Optional free-form environment hints for operation=recommend, e.g. {language: 'java', platform: 'kubernetes'}." },

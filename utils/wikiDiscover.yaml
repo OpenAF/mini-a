@@ -13,6 +13,8 @@ help:
   - name: wikiroot
     desc: Local primary wiki in the Discovery profile
     mandatory: false
+  - name: wikifamilies
+    desc: Private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS)
   - name: wikidiscoverydir
     desc: Managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)
   - name: wikidiscoveryprofile
@@ -72,6 +74,7 @@ jobs:
       exit(1)
     }
     var runner = new MiniAWikiOps(args)
+    runner.familyGrants = MiniAWikiManager.familyGrantsPath(args.wikifamilies)
     var action = toBoolean(args.dryrun) ? "preview" : "start"
     if (toBoolean(args.discoverypolicy)) action = "policy"
     // Preview and policy shortcuts cannot be overridden by an action.

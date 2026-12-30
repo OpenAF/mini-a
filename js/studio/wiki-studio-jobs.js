@@ -45,7 +45,7 @@ WikiStudioJobs.prototype.event = function(id, phase, message, severity) {
   WikiStudio.atomic(dir + "/cursor.json", { seq: seq })
   })
 }
-WikiStudioJobs.prototype.submit = function(w, operation, params, key, role) {
+WikiStudioJobs.prototype.submit = function(w, operation, params, key, role, inline) {
   WikiStudio.assert(isString(key) && /^[a-zA-Z0-9_-]{8,120}$/.test(key), 400, "idempotency_required", "Use an Idempotency-Key header (8–120 letters/digits/_/-)")
   var self = this, digest = WikiStudio.hash(JSON.stringify({ operation: operation, params: params })), scope = WikiStudio.hash(role + ":" + w.id + ":" + operation + ":" + key)
   return WikiStudio.lock(this.config.home, "queue", function() {
@@ -65,8 +65,16 @@ WikiStudioJobs.prototype.submit = function(w, operation, params, key, role) {
     WikiStudio.assert(self.list().length < 1000, 507, "job_retention_limit", "Job inventory is full; delete eligible history in Activity")
     var id = WikiStudio.id(), dir = self.dir(id)
     WikiStudio.privateDir(dir)
-    var j = { version: 1, id: id, wikiId: w.id, operation: operation, params: params, root: w.root, rootIdentity: w.identity, status: "queued", phase: "queued", createdAt: WikiStudio.now(), updatedAt: WikiStudio.now(), idempotency: scope, payloadHash: digest, role: role, cancelRequested: false }
-    WikiStudio.atomic(dir + "/job.json", j); self.event(id, "queued", "Job persisted; waiting for an exclusive Studio lock")
+    // A local wikiOps invocation owns its worker immediately. A live Studio
+    // scheduler must never see the same import as available for dispatch.
+    var status = inline === true ? "acquiring-lock" : "queued"
+    var j = {
+      version: 1, id: id, wikiId: w.id, operation: operation, params: params, root: w.root, rootIdentity: w.identity,
+      status: status, phase: status, createdAt: WikiStudio.now(), updatedAt: WikiStudio.now(),
+      idempotency: scope, payloadHash: digest, role: role, cancelRequested: false
+    }
+    WikiStudio.atomic(dir + "/job.json", j)
+    self.event(id, status, inline === true ? "Started locally by wikiOps" : "Job persisted; waiting for an exclusive Studio lock")
     return j
   })
 }
@@ -111,6 +119,8 @@ WikiStudioServer.prototype.startJobs = function() {
               }
               self.tokenUsage.attach(builder)
               MiniADiscoveryProfile.exportTo(builder)
+              // Keep the private path out of job records and persisted Studio settings.
+              if (c.familyGrants) builder.environment().put("MINIA_FAMILY_GRANTS", c.familyGrants)
               child = builder.start()
               var code = Number(child.waitFor()), final = WikiStudio.json(self.jobs.dir(j.id) + "/job.json")
               if (!final) return // Terminal history may have been removed after worker finalization.

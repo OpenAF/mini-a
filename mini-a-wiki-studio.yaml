@@ -78,6 +78,10 @@ help:
     mandatory: false
   - name     : wikidiscoverydir
     desc     : "Private managed Discovery directory outside Studio allowroots (MINIA_DISCOVERY_DIR)."
+  - name     : wikifamilies
+    desc     : Private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS)
+    example  : grants.json
+    mandatory: false
   - name     : wikidiscoveryprofile
     desc     : "Absolute path to a Discovery profile (.json, .yaml or .yml) outside the wiki and allowroots; alternative to MINIA_DISCOVERY_PROFILE (both must match when set). Create one with ojob utils/wikiDiscoveryProfile.yaml."
     example  : "/data/operator/discovery-profile.yaml"

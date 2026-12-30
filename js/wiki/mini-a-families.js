@@ -573,18 +573,28 @@ MiniAFamilies.compose = function(before, after, overlay) {
   return { entries: entries, states: states, conflicts: conflicts }
 }
 
+// Check the startup file and re-read it for revocations without exposing its contents in errors.
+MiniAFamilies.readGrants = function(file) {
+  try {
+    var grants = io.readFileJSON(file)
+    if (isArray(grants) && grants.every(row => isMap(row))) return grants
+  } catch (ignore) {
+    // Use the same error for unreadable files and malformed grants.
+  }
+  throw new Error("Expected a readable JSON array of family grants")
+}
+
 // Host-managed grants bind one canonical root to a private catalog and an explicit allowlist.
 // The selection is outside the wiki so a page upload cannot change inheritance.
-MiniAFamilies.host = function(cfg) {
-  var file = getEnv("MINIA_FAMILY_GRANTS")
+MiniAFamilies.host = function(cfg, grantsPath) {
+  var file = grantsPath || getEnv("MINIA_FAMILY_GRANTS")
   if (!file || cfg.backend !== "fs" || cfg.__catalog || !cfg.root) return
   var root = String(new java.io.File(cfg.root).getCanonicalPath())
   if (isDef(cfg.fileallow) && !new MiniAFileAccess(cfg.fileallow).allows(root)) return
 
-  // Re-read grants so a long-running process sees revocations.
+  // A root has exactly one policy or stays standalone.
   function grant() {
-    var grants = io.readFileJSON(file)
-    var matches = grants.filter(row => row.root === root)
+    var matches = MiniAFamilies.readGrants(file).filter(row => row.root === root)
     if (matches.length > 1) throw new Error("Ambiguous family grant")
     return matches[0]
   }
@@ -681,7 +691,7 @@ MiniAFamilies.host = function(cfg) {
     var path = active && active.peers && active.peers[alias]
     if (!isString(path) || String(new java.io.File(path).getCanonicalPath()) !== path || path === root ||
         !new MiniAFileAccess(cfg.fileallow).allows(path)) throw new Error("Peer unavailable")
-    var grants = io.readFileJSON(file).filter(row => row.root === path)
+    var grants = MiniAFamilies.readGrants(file).filter(row => row.root === path)
     if (grants.length !== 1 || grants[0].scope !== policy.scope || !isArray(grants[0].shareWith) ||
         !grants[0].shareWith.includes(root)) throw new Error("Peer unavailable")
     return new MiniAWikiOps({ wikiroot: path, wikiaccess: "ro", fileallow: cfg.fileallow,

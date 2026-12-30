@@ -319,6 +319,12 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 click("Preview import")
                 page.get_by_text(expected + " · new", exact=True).wait_for()
+                if method == "Git repository":
+                    click("Automate this import")
+                    page.get_by_text("Saved Git selection “Tagged skills”", exact=False).wait_for()
+                    page.locator(".import-automation select").first.select_option(index=1)
+                    page.get_by_label("Allow replacing changed skills").check()
+                    skill_command = page.get_by_label("Import command", exact=True).input_value()
                 click("Import selected")
                 click("Confirm")
                 page.get_by_role("button", name=expected, exact=True).wait_for()
@@ -410,6 +416,9 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             click("Preview changes")
             click("4. Import into wiki")
             page.get_by_role("button", name="Open tagged-content/intro.md").wait_for(timeout=90000)
+            click("Automate this import")
+            page.locator(".import-automation select").first.select_option(index=1)
+            content_command = page.get_by_label("Import command", exact=True).input_value()
             assert "Tagged document" in (root / "tagged-content" / "intro.md").read_text()
             assert api("wikis/demo/git/updates", docs)["previous"] == tagged
             assert not api("wikis/demo/git/updates", docs)["files"]
@@ -503,6 +512,23 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             report = api("wikis/demo/skills/gitUpdates", {"git": batch})
             assert report["skills"] == [{"name": "two", "status": "added"}]
             assert report["files"] == [{"path": "two/SKILL.md", "status": "added"}]
+
+            # Commands copied against the original tag must follow it without reusing an old revision.
+            (skills / "example.py").write_text("print('scheduled example')")
+            (checkout / "docs" / "intro.md").write_text("# Scheduled document")
+            commit("commit", "-qam", "Scheduled refresh")
+            commit("tag", "-f", "release")
+            for command in [skill_command, content_command]:
+                assert token not in command and "settings=" in command and "/utils/wikiOps.yaml" in command
+                local_env = env.copy()
+                local_env.pop("STUDIO_TOKEN")
+                local_env.pop("STUDIO_GIT_REPOSITORIES")
+                result = subprocess.run(shlex.split(command), cwd=home, env=local_env, text=True, capture_output=True, timeout=120)
+                assert result.returncode == 0, result.stdout + result.stderr
+            assert "scheduled example" in (root / "team/engineering/tagged-sample/example.py.md").read_text()
+            assert "Scheduled document" in (root / "tagged-content/intro.md").read_text()
+            assert not api("wikis/demo/git/updates", docs)["files"]
+            assert not api("wikis/demo/skills/gitUpdates", {"git": selection})["files"]
 
             # A removed folder is an upstream removal, never an instruction to delete wiki pages.
             commit("rm", "-rq", "collection", "docs")

@@ -22,6 +22,7 @@ WikiStudioServer.prototype.auth = function(headers, method) {
 // Use the same host registry for the navigation check, profiles, runs and answers.
 WikiStudioServer.prototype.discoveryRunner = function(w, req) {
   var runner = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: w.access, usewikigraph: w.graph && w.graph.enabled })
+  runner.familyGrants = this.config.familyGrants
   if (this.config.ontologyAdvisor && w.access === "rw") {
     runner.args.wikiontologyadvisor = true
     if (!this.advisorSessions) this.advisorSessions = Object.create(null)
@@ -51,9 +52,9 @@ WikiStudioServer.prototype.publicWiki = function(w, role) {
   var result = JSON.parse(JSON.stringify(w)); delete result.identity
   if (role !== "admin") delete result.root
   if (role === "admin" && w.root) {
-    if (getEnv("MINIA_FAMILY_GRANTS")) {
+    if (this.config.familyGrants || getEnv("MINIA_FAMILY_GRANTS")) {
       loadLib(__miniAPath("js/wiki/mini-a-families.js"))
-      if (MiniAFamilies.host({ root: w.root, backend: w.backend || "fs" })) result.families = true
+      if (MiniAFamilies.host({ root: w.root, backend: w.backend || "fs" }, this.config.familyGrants)) result.families = true
     }
     // Integration flags come from launch arguments or the root-bound MINIA_WIKI_INTEGRATION profile.
     if (MiniAWikiManager.integrationRequested()) {
@@ -151,6 +152,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
     return {
       role: role, version: 1, browseUri: c.browseUri || "/browse", models: models,
       webJob: c.base + "/mini-a-web.yaml", canTestWiki: models.actions.test,
+      importCommand: role === "admin" ? [String(new java.io.File(getOpenAFPath(), "ojob")), c.base + "/utils/wikiOps.yaml", "studiohome=" + c.home] : __,
       discoveryProfile: role === "admin" ? WikiStudioServer.discoveryStatus() : __,
       csrf: "bearer-header-and-same-origin",
       backends: {
@@ -310,7 +312,13 @@ WikiStudioServer.prototype.dispatch = function(req) {
       WikiStudio.fields(body, ["params", "confirm"])
       WikiStudio.assert(MiniAWikiOps.catalog.some(entry => entry.id === "family." + p[5]), 400, "invalid_operation", "Unknown operation")
       var familyRunner = this.discoveryRunner(w)
-      var request = familyRunner.spec("family." + p[5], body.params || {})
+      // Reject configuration overrides as invalid input before opening a family catalog.
+      var request
+      try {
+        request = familyRunner.spec("family." + p[5], body.params || {})
+      } catch (e) {
+        WikiStudio.fail(400, "invalid_params", "Invalid family operation parameters")
+      }
       var mutation = MiniAWikiOps.mutates(request)
       if (mutation) WikiStudio.authorize(role, "admin", w)
       if (this.assertIdle) this.assertIdle(w.id, !mutation)

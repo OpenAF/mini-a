@@ -21,7 +21,8 @@ section = manifest.split("\nfiles:\n", 1)[1].split("\nfilesHash:", 1)[0]
 files = [line[2:].strip() for line in section.splitlines() if line.startswith("- ")]
 assert len(files) == len(set(files)), "Duplicate package members"
 required = [p.relative_to(base).as_posix() for p in (base / "js/studio").glob("wiki-studio-*.js")]
-required += ["mini-a-wiki-studio.yaml", "mini-a-wiki-studio-worker.yaml", "js/core/mini-a-launcher.js"]
+required += ["mini-a-wiki-studio.yaml", "mini-a-wiki-studio-worker.yaml", "js/core/mini-a-launcher.js",
+             "utils/wikiOps.yaml"]
 required += [p.relative_to(base).as_posix() for p in (base / "public/studio").rglob("*") if p.is_file()]
 required += ["public/workspace-views.js", "public/mcp-arguments.js", "mini-a-mcptest-web.yaml", "js/session/mini-a-mcp-client.js", "js/web/mini-a-mcp-context.js",
              "js/web/mini-a-mcptest-web.js", "js/web/mini-a-call-flow.js", "public/call-views.js", "public/call-views.css",

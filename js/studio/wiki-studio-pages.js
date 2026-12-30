@@ -177,6 +177,21 @@ WikiStudioServer.prototype.cachedLint = function(w, inventory, paging) {
   return out
 }
 
+// Share the approved local directories and transfer restrictions with scheduled wikiOps runs.
+WikiStudioServer.prototype.skillHost = function(w) {
+  var self = this
+  return {
+    studio: true, wikilocalskillroots: self.config.wikilocalskillroots, gitConfig: self.config,
+    directory: function(id, folder) {
+      var root = self.importDirectory(w, id).path
+      var selected = isDef(folder) && folder !== "" ? WikiStudio.safeFile(root, folder, false) : root
+      WikiStudio.assert(!WikiStudio.inside(self.config.home, selected) && !WikiStudio.inside(selected, self.config.home),
+        403, "source_overlap", "Choose a folder outside Studio storage")
+      return selected
+    }
+  }
+}
+
 WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
   var self = this, q = req.query || {}, body = req.body || {}, route = parts.join("/"), read = req.method === "GET"
   if (this.jobWikiRoute && ["collections/preview", "collections/draft", "dreams", "dreams/settings", "ingestions", "absorptions", "graph/rebuild", "graph/settings", "graph/preview", "graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile", "backups", "changes", "maintenance", "sources", "folders/preview", "folders/move", "folders/delete", "selection/preview", "selection/move", "selection/delete", "exports"].indexOf(route) >= 0 || this.jobWikiRoute && /^(backups|exports|sources)\//.test(route)) return this.jobWikiRoute(req, w, parts, role)
@@ -206,15 +221,7 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       return self.manager(w, writing, function(wm) {
         var result
         try {
-          result = MiniASkillLibrary.run(wm, action, read ? q : body, {
-            studio: true, wikilocalskillroots: self.config.wikilocalskillroots, gitConfig: self.config,
-            directory: function(id, folder) {
-              var root = self.importDirectory(w, id).path
-              var selected = isDef(folder) && folder !== "" ? WikiStudio.safeFile(root, folder, false) : root
-              WikiStudio.assert(!WikiStudio.inside(self.config.home, selected) && !WikiStudio.inside(selected, self.config.home), 403, "source_overlap", "Choose a folder outside Studio storage")
-              return selected
-            }
-          })
+          result = MiniASkillLibrary.run(wm, action, read ? q : body, self.skillHost(w))
         } catch(e) {
           if (e.status && e.code) throw e
           var error = String(e.message || e)

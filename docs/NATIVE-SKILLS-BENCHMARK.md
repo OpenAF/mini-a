@@ -1,5 +1,8 @@
 # Native Skills measurements
 
+See the [vskills comparison](VSKILLS-BENCHMARK.md) for before and after results
+with exact selection, authenticated native grants and restricted retrieval.
+
 ## Phase 4 with authenticated grants
 
 The [deployment guide](NATIVE-SKILLS.md#direct-lookup-on-openaf-t8) describes

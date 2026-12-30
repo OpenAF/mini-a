@@ -19,6 +19,12 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
     home = Path(tmp)
     root = home / "wikis" / "demo"
     root.mkdir(parents=True)
+    inputs = home / "inputs"
+    template = inputs / "collection/nightly-review/SKILL.md"
+    template.parent.mkdir(parents=True)
+    template.write_text("---\nname: nightly-review\ndescription: Check changes\n---\n# Procedure\nFirst version\n")
+    lesson = inputs / "lesson.md"
+    lesson.write_text("# Lesson\n\nFirst draft\n")
     token = uuid.uuid4().hex
     env = {k: v for k, v in os.environ.items() if not k.startswith("OAF_")}
     env["STUDIO_TOKEN"] = token
@@ -32,6 +38,7 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
     log = home / "log"
     proc = subprocess.Popen(["ojob", str(base / "mini-a-wiki-studio.yaml"), "openbrowser=false",
                              "onport=" + url.split(":")[-1], "studiohome=" + str(home / "state"),
+                             "studiosourcedirs=" + json.dumps([dict(id="inputs", path=str(inputs))]),
                              "studiogitrepositories=" + json.dumps([repo]),
                              "wikilocalskillroots=" + json.dumps([str(base / "skills")]),
                              "studioallowroots=" + json.dumps([str(root.parent)])],
@@ -131,6 +138,13 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             page.get_by_role("combobox", name="Source", exact=True).select_option(label="Installed skills")
             page.get_by_label("mini-a-files · directory 1").check()
             click("Preview import")
+            click("Automate this import")
+            installed_command = page.get_by_label("Import command", exact=True).input_value()
+            preview_env = env.copy()
+            preview_env.pop("STUDIO_TOKEN")
+            preview_run = subprocess.run(["/bin/sh", "-c", installed_command], cwd=home, env=preview_env,
+                                         capture_output=True, text=True, timeout=60)
+            assert preview_run.returncode == 0 and "mini-a-files new" in preview_run.stdout, preview_run.stderr
             click("Import selected")
             click("Confirm")
             page.get_by_role("button", name="mini-a-files", exact=True).wait_for()
@@ -250,6 +264,98 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             expect(warning).to_contain_text("This deletes 1 skill and 1 supporting file")
             warning.get_by_role("button", name="Cancel").click()
             assert (root / "teams/files/references/names.md").is_file()
+            # Run the actual copied commands using disposable sources and the registered wiki.
+            offline = dict(env, HOME=str(home))
+            offline.pop("STUDIO_TOKEN")
+
+            def copied(expect_success=True, value=None):
+                value = value or page.get_by_label("Import command", exact=True).input_value()
+                assert "/utils/wikiOps.yaml" in value and "studiohome=" in value and "studio=" not in value
+                assert url not in value and "STUDIO_TOKEN" not in value
+                assert token not in value and "\n" not in value and "%" not in value
+                line = value.removeprefix("0 3 * * * ")
+                result = subprocess.run(["/bin/sh", "-c", line], cwd=home, env=offline, text=True,
+                                        capture_output=True, timeout=120)
+                assert (result.returncode == 0) == expect_success, (result.returncode, result.stdout, result.stderr)
+                return result.stdout + result.stderr
+
+            def automation():
+                toggle = page.get_by_role("button", name="Automate this import")
+                expect(toggle).to_have_attribute("aria-expanded", "false")
+                toggle.click()
+                return page.locator(".import-automation select").first
+
+            click("Skills")
+            click("Import skills")
+            page.get_by_role("combobox", name="Source", exact=True).select_option(label="Local directory / checkout")
+            page.get_by_label("Skill subfolder").fill("collection")
+            page.get_by_label("Wiki destination folder").fill("nightly")
+            click("Preview import")
+            kind = automation()
+            target = root / "nightly/nightly-review/skill.md"
+            assert "nightly-review new" in copied() and not target.exists()
+            page.get_by_label("Use a separate JSON settings file").check()
+            with page.expect_download() as downloaded:
+                click("Download settings")
+            downloaded.value.save_as(home / downloaded.value.suggested_filename)
+            assert token not in (home / downloaded.value.suggested_filename).read_text()
+            kind.select_option(index=2)
+            assert page.get_by_label("Import command", exact=True).input_value().startswith("0 3 * * * ")
+            assert "Written 1" in copied() and "First version" in target.read_text()
+            page.get_by_label("Use a separate JSON settings file").uncheck()
+            assert "identical" in copied()
+            template.write_text(template.read_text().replace("First version", "Second version"))
+            assert "replace=true" in copied(False) and "First version" in target.read_text()
+            page.get_by_label("Allow replacing changed skills").check()
+            skill_update = page.get_by_label("Import command", exact=True).input_value()
+            assert "Written 1" in copied() and "Second version" in target.read_text()
+            page.get_by_label("Action for nightly-review").select_option(label="Skip")
+            expect(page.get_by_label("Import command", exact=True)).to_be_hidden()
+            click("Import")
+            click("Add source")
+            page.get_by_label("Source method").select_option(label="Local directory / checkout")
+            page.get_by_label("Source name", exact=True).fill("Manual")
+            click("Prepare source")
+            folder = page.get_by_label("Import into folder")
+            folder.fill("Team's notes")
+            click("Advanced options")
+            page.get_by_label("Remove source-owned pages missing from this revision").check()
+            click("Preview changes")
+            kind = automation()
+            consent = page.get_by_label("Allow pruning missing source-owned pages")
+            expect(consent).to_be_visible(timeout=60000)
+            expect(page.get_by_label("Import command", exact=True)).to_be_hidden()
+            consent.check()
+            expect(page.get_by_label("Import command", exact=True)).to_be_visible(timeout=60000)
+            page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+            click("Copy command")
+            expect(page.locator(".import-automation [role=status]")).to_have_text("Copied.")
+            assert page.evaluate("navigator.clipboard.readText()") == page.get_by_label("Import command", exact=True).input_value()
+            # All remaining commands run after the server and its workers are gone.
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=30)
+            with socket.socket() as probe:
+                assert probe.connect_ex(("127.0.0.1", urllib.parse.urlsplit(url).port)) != 0
+            template.write_text(template.read_text().replace("Second version", "Offline revision"))
+            assert "Written 1" in copied(value=skill_update) and "Offline revision" in target.read_text()
+            target = root / "Team's notes/lesson.md"
+            lesson.write_text("# Lesson\n\nFresh from server\n")
+            assert "Planned writes" in copied() and not target.exists()
+            kind.select_option(index=1)
+            assert "Written" in copied() and "Fresh from server" in target.read_text()
+            lesson.write_text("# Lesson\n\nNext revision\n")
+            kind.select_option(index=2)
+            assert "Written" in copied() and "Next revision" in target.read_text()
+            lesson.unlink()
+            assert "removed 1" in copied() and not target.exists()
+            for theme, width in [("light", 1280), ("dark", 390)]:
+                page.emulate_media(color_scheme=theme)
+                page.set_viewport_size({"width": width, "height": 850})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if os.getenv("SKILLS_CAPTURE"):
+                    page.locator(".import-automation").screenshot(path=os.environ["SKILLS_CAPTURE"] + "/automation-" + theme + ".png")
+            folder.fill("Different")
+            expect(page.get_by_label("Import command", exact=True)).to_be_hidden()
             assert not errors, errors
             browser.close()
             print("PASS Studio skills browser checks")

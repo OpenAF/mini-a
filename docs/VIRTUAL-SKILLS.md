@@ -8,6 +8,11 @@ does not add another tool or slash command.
 Virtual skills reuse the existing wiki storage, search and graph engine. They can
 share a wiki with ordinary knowledge pages or live in a separate library.
 
+For direct invocation in Codex, Claude Code or OpenCode, install
+[vskills](VSKILLS.md). One local gateway handles named requests, browsing and
+recommendations. The [measurements](VSKILLS-BENCHMARK.md) compare ranked
+retrieval and exact selection on the same fixtures.
+
 ## Quick start
 
 With OpenAF, the Mini-A oPack and `OAF_MODEL` configured, create a wiki directory
@@ -399,6 +404,12 @@ choice per skill. Avoid putting private instructions on a shell command line.
 
 ### Ingest skills and check for updates with oJobs
 
+In Wiki Studio, use [Automate this import](WIKI-STUDIO.md#automate-an-import)
+after a skill preview to copy a local `utils/wikiOps.yaml` command or a daily
+crontab entry. The command works with Studio closed and rechecks the selection
+on every run. Enable recurring replacement
+only for skills whose upstream changes you trust.
+
 Run these Bash examples from the Mini-A package directory. Set
 `wiki=/data/wikis/main` to your own local wiki path and keep it the same
 for every step. Skill imports use
@@ -735,10 +746,10 @@ object without changing any caller.
   decoration path. This cache is versioned (`__MINI_A_WIKI_META_RECORD_VERSION`):
   upgrading mini-a self-heals any existing cached wiki the first time each page
   is touched again -- no manual reindex step is required.
-- There is intentionally **no** structured Lucene field for `type`/`tags`/etc.
-  today -- filtering by them is a cheap post-filter over the already-cached
-  per-page record after a normal lexical search, not a second index. This keeps
-  `mcp-wiki.yaml` and plain wiki search completely unaffected.
+- Ranked search filters type and tags using cached page records. For optional
+  `match="exact"`, the same Lucene index stores separate keyword fields for
+  names, skill IDs and aliases. Rebuild each existing index to enable exact
+  selection at scale. See [resolution limits](VSKILLS.md#resolution-and-troubleshooting).
 - `skills-context`'s `skillCount` is a full scan of cached metadata records
   behind a short TTL (default 30s) -- cheap once the per-page cache is warm, but
   not instantaneous cold on a very large corpus. See "Scale" below.

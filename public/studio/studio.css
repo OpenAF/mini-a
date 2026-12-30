@@ -821,3 +821,12 @@ dialog.skill-workspace > .row { margin-bottom: 0; }
 .skill-workspace .skill-title .badge { margin-inline-start: auto; }
 .skill-workspace .row > label { min-width: 0; max-width: 100%; }
 .skill-workspace [aria-busy="true"], .skill-workspace[aria-busy="true"] { cursor: progress; }
+
+/* Keep the single scheduler line selectable on narrow screens. */
+.import-automation textarea {
+  min-height: 7em;
+  height: 9em;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.import-automation p { overflow-wrap: anywhere; }

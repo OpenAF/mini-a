@@ -2,6 +2,12 @@
 help:
   text   : A standalone STDIO/HTTP MCP virtual skill-library server (read-only). Backed by the same wiki engine as mcp-wiki.yaml -- see docs/VIRTUAL-SKILLS.md.
   expects:
+  - name     : skillsmcpvskills
+    desc     : Offer vskills in place of the default native guide (standard modern only)
+    mandatory: false
+  - name     : skillsmcppins
+    desc     : Permit persistent identities on exact results for client shortcuts (default false)
+    mandatory: false
   - name     : skillsmcpskills
     desc     : Enable trusted retrieval guidance on supported modern MCP servers (default true)
     mandatory: false
@@ -169,6 +175,13 @@ todo:
         inputSchema:
           type      : object
           properties:
+            pin:
+              type       : string
+              description: "Require the same persistentId on exact lookup. Never authorizes access."
+            match:
+              type       : string
+              enum       : [exact]
+              description: "Exact name or declared alias. Returns one verified hit with revision, [] or an ambiguity/unavailable error. Never rank."
             query:
               type       : string
               description: "Lexical keyword query (terms, names, aliases). Omit to browse by tags/appliesTo/compatibility alone."
@@ -243,6 +256,7 @@ todo:
             ref:
               type       : string
               description: "Skill reference returned by search/recommend/related."
+            revision: { type: string, description: "Required revision from exact search." }
             maxHeadings:
               type       : integer
               default    : 40
@@ -452,6 +466,8 @@ jobs:
 - name : Skills search
   check:
     in:
+      pin          : isString.default(__)
+      match        : isString.default(__)
       query        : isString.default("")
       limit        : toNumber.isNumber.default(10)
       wiki         : default(__)
@@ -478,6 +494,7 @@ jobs:
   check:
     in:
       ref        : isString
+      revision   : isString.default(__)
       maxHeadings: toNumber.isNumber.default(40)
   exec : | #js
     return __miniAMcpSkillsOpen(args)

@@ -21,7 +21,7 @@ MiniACitations.markers = function(text, replace) {
     return line.replace(/(`+).*?\1|\\\[|<[^>]*>|!?\[[^\]]*\]\([^)]*\)|\[(\d{1,9}(?:\s*,\s*\d{1,9})*|[a-f0-9]{64})\](?!\(|\[[a-zA-Z])/g,
       function(match, code, ids, offset) {
         if (!ids || /[\w$]/.test(line.charAt(offset - 1))) return match
-        return replace(ids.split(/\s*,\s*/), match)
+        return replace(ids.split(/\s*,\s*/), match, line)
       })
   }).join("\n")
 }

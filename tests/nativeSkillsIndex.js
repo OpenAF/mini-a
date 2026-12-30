@@ -6,23 +6,25 @@ if (!isString(fixture) || !io.fileExists(fixture + "/quartz000000.md")) throw ne
 var manager = new MiniAWikiManager({ backend: "fs", root: fixture, access: "rw", wikiretrievalv2: false })
 try {
   var started = now()
-  if (fixture.endsWith("/100000")) {
+  var count = Number(fixture.split("/").pop())
+  if (fixture.endsWith("/100000") || getEnv("SKILL_BULK") === "true") {
     // Bulk-load this disposable fixture through searchdb to avoid 100,000 disk commits.
     if (!manager._ensureLucene()) throw new Error("Missing Lucene")
     var name = manager._luceneChName()
     $ch(name).create("searchdb", manager._luceneOptions())
     try {
-      for (var i = 0; i < 100000; i += 1000) {
+      for (var i = 0; i < count; i += 1000) {
         var ids = []
         var docs = []
-        for (var j = i; j < i + 1000; j++) {
+        for (var j = i; j < Math.min(count, i + 1000); j++) {
           var path = "quartz" + String(j).padStart(6, "0") + ".md"
           ids.push({ id: path })
-          docs.push({ content: manager._backend.read(path), payload: { path: path, title: path } })
+          var raw = manager._backend.read(path)
+          docs.push(typeof manager._lexicalDocument === "function" ? manager._lexicalDocument(path, raw, path) : { content: raw, payload: { path: path, title: path } })
         }
         ow.ch.__types.searchdb.setAll(name, ids, docs)
       }
-      if ($ch(name).size() !== 100000) throw new Error("Incomplete index")
+      if ($ch(name).size() !== count) throw new Error("Incomplete index")
     } finally {
       manager._closeLucene(name)
     }

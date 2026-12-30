@@ -8,6 +8,7 @@ loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 var MiniAWikiMan = function(args, ui) {
   this.args = MiniAWikiOps.settings(args || {})
+  this._familyGrants = MiniAWikiManager.familyGrantsPath(args && args.wikifamilies)
   this._fileallow = this.args.fileallow
   this._fileAccess = new MiniAFileAccess(this._fileallow)
   this._reviewedContent = {}
@@ -88,6 +89,7 @@ MiniAWikiMan.prototype.runner = function() {
   var self = this
   this.args.fileallow = this._fileallow
   var runner = new MiniAWikiOps(this.args, function(msg) { self.show(msg) })
+  runner.familyGrants = this._familyGrants
   runner.onGraphProgress = function(p) {
     var roles = p.callsByRole || {}
     self.ui.print(ansiColor("FG(249)", p.stage + " · " + p.processed + " pages visited · " + (p.sectionsCompleted || 0) + "/" + (p.sectionsTotal || 0) + " sections complete · " + (p.failedAttempts || 0) + " failed attempts · " + (p.deferredSections || 0) + " deferred sections · " + (p.relationshipsAccepted || 0) + " relationships accepted · " + p.calls + "/" + p.effective.maxCalls + " calls (LC " + (roles.lc || 0) + ", main " + (roles.main || 0) + ", decision " + (roles.decision || 0) + ") · " + p.estimatedTokens + "/" + p.effective.maxTokens + " estimated tokens · " + ((p.elapsedMs || 0) / 60000).toFixed(2) + "/" + p.effective.maxMinutes + " minutes" + (p.resumable ? " · runnable work remains; run again to continue" : "") + (p.retryRequired ? " · Retry failed sections resets failure limits and preserves successes" : "")))
@@ -1463,6 +1465,7 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
         if (!["model", "modelvisual", "debugvisualch", "modeldec", "usedecide", "dreamwikillm", "dreammaxsteps", "maxcontext", "contextguard", "toolresultmaxinline", "readresultmaxmatches"].includes(k) && !/^(ingest|absorb)/.test(k)) throw new Error("Unsupported tuning argument: " + k)
       })
       runner = new MiniAWikiOps(merge(clone(this.args), tuning), runner.log)
+      runner.familyGrants = this._familyGrants
     }
   }
   // Pin the reviewed policy in the replay command as well as this operation.
@@ -1689,7 +1692,9 @@ MiniAWikiMan.prototype.run = function() {
   groups.splice(groups.indexOf("Session"), 0, "Skills")
   if (MiniADiscoveryProfile.configured()) groups.splice(groups.indexOf("Session"), 0, "Discovery")
   else groups.splice(groups.indexOf("Session"), 0, "Discovery setup")
-  if (!this.args.wikitarget && getEnv("MINIA_FAMILY_GRANTS")) groups.splice(groups.indexOf("Session"), 0, "Ontology Families")
+  if (!this.args.wikitarget && (this._familyGrants || getEnv("MINIA_FAMILY_GRANTS"))) {
+    groups.splice(groups.indexOf("Session"), 0, "Ontology Families")
+  }
   if (MiniAWikiManager.integrationSettings(this.args, this.args.wikiroot).wikiontology) groups.splice(groups.indexOf("Session"), 0, "Ontology")
   try {
     try { this.runner().targetConfig(); if (!this.args.wikitarget && this.mounts().length > 0) this.selectTarget() } catch(e) { this.show(String(e.message || e)); this.setup() }

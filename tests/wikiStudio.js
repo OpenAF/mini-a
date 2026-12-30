@@ -933,6 +933,29 @@
     assert(local.type,"git","Allowlisted local checkout adapter")
     assert(!!local.files["doc.md"],true,"Directory snapshot inventory")
     assert(Object.keys(local.files).sort().join(","), "budget.xlsx,doc.md", "Directory snapshots include Office and skip unsupported extensions")
+
+    // Repeat from the registered directory and reject stale commands after it is repointed.
+    var binding = local.automation.binding
+    function refresh() {
+      return s.refreshSource(w, "local", binding)
+    }
+    assert(isUnDef(local.refreshInputs), true, "Refresh inputs stay private")
+    assert(refresh().revision, local.revision, "Identical refresh keeps the revision")
+    io.writeFileString(t + "/checkout/doc.md", "# Updated checkout\n")
+    var updatedRevision = refresh().revision
+    assert(updatedRevision !== local.revision, true, "Changed files refresh the source")
+    assert(refresh().revision, updatedRevision, "Command remains valid after refresh")
+    var checkout = s.config.directories
+    s.config.directories = [{ id: "checkout", path: sourceDir, identity: WikiStudio.identity(sourceDir) }]
+    rejects(refresh, "source_changed")
+    s.config.directories = checkout
+    s.sourceAdd(w, { id: "local", name: "Local", type: "git", directoryId: "checkout", excludeRegex: ["xlsx$"] })
+    rejects(refresh, "source_changed")
+    var uploadSource = WikiStudioServer.publicSource(s.sourceGet(w, "docs"))
+    assert(uploadSource.automation.refresh, false, "Uploads can only use the staged revision")
+    assert(s.refreshSource(w, "docs", uploadSource.automation.binding).revision, id, "Resolve staged upload")
+    assert(isUnDef(WikiStudioServer.sourceAutomation({ adhoc: true })), true, "No ad-hoc automation")
+
     // YouTube captions: the operator chooses the Markdown (page) file name.
     assert(WikiStudio.markdownFileName("My Talk.md"),"my-talk.md","File names use page slug rules")
     rejects(function(){WikiStudio.markdownFileName("index")},"invalid_filename")
@@ -942,6 +965,7 @@
     try {
       var named=s.sourceAdd(w,{id:"talk",name:"Talk",type:"youtube",video:"abc",filename:"Keynote 2026"})
       assert(Object.keys(named.files).join(),"keynote-2026.md","Chosen caption file name is staged")
+      assert(s.refreshSource(w, "talk", named.automation.binding).revision, named.revision, "Scheduled captions keep the chosen file name")
       var unnamed=s.sourceAdd(w,{id:"talk2",name:"Talk 2",type:"youtube",video:"abc"})
       assert(Object.keys(unnamed.files).join(),"youtube-abc.md","Default caption file name kept")
       rejects(function(){s.sourceAdd(w,{id:"talk3",name:"Talk 3",type:"youtube",video:"abc",filename:"log"})},"invalid_filename")

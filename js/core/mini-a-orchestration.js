@@ -197,14 +197,23 @@ MiniAExecution.prototype.observe = function(kind, key, value, taskId) {
   if (this.state.evidence.length > 128) this.state.evidence.shift()
   return true
 }
-MiniAExecution.prototype.tick = function(waiting) {
+
+// Keep child waits outside the no-progress counter.
+MiniAExecution.prototype.tick = function(waiting, repeatedBlocker) {
   var s = this.state
   if (waiting) return "wait"
-  if (s.progress !== s.lastProgress) { s.lastProgress = s.progress; s.idle = 0; s.recoveries = 0; return "progress" }
-  if (++s.idle < 4) return "continue"
+  if (s.progress !== s.lastProgress) {
+    s.lastProgress = s.progress
+    s.idle = 0
+    s.recoveries = 0
+    return "progress"
+  }
+  // A repeated dependency rejection uses the same bounded recovery budget.
+  if (repeatedBlocker !== true && ++s.idle < 4) return "continue"
   s.idle = 0
   if (++s.recoveries <= 2) return "recover"
-  s.outcome = "blocked"; s.reason = "No verified progress after two strategy changes"
+  s.outcome = "blocked"
+  s.reason = "No verified progress after two strategy changes"
   return "blocked"
 }
 MiniAExecution.prototype.put = function(spec) {

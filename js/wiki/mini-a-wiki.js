@@ -1100,6 +1100,30 @@ MiniAWikiManager.prototype._handleLuceneIncrementalFailure = function(op, e) {
   }
 }
 
+// Keep identity keys out of analyzed content and its relevance scores.
+MiniAWikiManager.prototype._skillKeys = function(meta) {
+  var names = [meta.name]
+  if (isString(meta.id) && meta.id.startsWith("skill:")) names.push(meta.id.substring(6))
+  if (isArray(meta.aliases)) names = names.concat(meta.aliases)
+  return names.filter(function(value) {
+    return isString(value) && value.length > 0 && value.length <= 256
+  })
+}
+
+// searchdb stores one keyword per field. Missing coverage forces a rebuild or bounded fallback.
+MiniAWikiManager.prototype._lexicalDocument = function(path, raw, title) {
+  var meta = this.parseFrontmatter(raw).meta
+  var fields = {}
+  var keys = this._skillKeys(meta)
+  if (keys.length <= 66) {
+    fields.vskill0 = ""
+    keys.forEach(function(value, index) {
+      fields["vskill" + index] = value
+    })
+  }
+  return { content: raw, fields: fields, payload: { path: path, title: title, sourceBrowser: meta.source_browser } }
+}
+
 MiniAWikiManager.prototype._luceneSet = function(path, raw, title) {
   if (this._access !== "rw") return
   if (!this._ensureLucene()) return
@@ -1112,7 +1136,7 @@ MiniAWikiManager.prototype._luceneSet = function(path, raw, title) {
       return false
     }
     try {
-      $ch(chName).set({ id: path }, { content: raw, payload: { path: path, title: title, sourceBrowser: this.parseFrontmatter(raw).meta.source_browser } })
+      $ch(chName).set({ id: path }, this._lexicalDocument(path, raw, title))
       this._stats.luceneSets++
       if (newIndex) this._writeLexicalManifest()
       return true
@@ -1816,7 +1840,7 @@ MiniAWikiManager.prototype._rebuildLuceneIndex = function(docs, options) {
       $ch(chName).create("searchdb", this._luceneOptions())
       var manager = this
       ;(isArray(docs) ? docs : []).forEach(function(d) {
-        $ch(chName).set({ id: d.path }, { content: d.raw, payload: { path: d.path, title: d.title, sourceBrowser: manager.parseFrontmatter(d.raw).meta.source_browser } })
+        $ch(chName).set({ id: d.path }, manager._lexicalDocument(d.path, d.raw, d.title))
       })
       try {
         var known = {}
@@ -4499,6 +4523,7 @@ MiniAWikiManager.prototype.open = function(pathOrRef, options) {
   var links = isArray(page.links) ? page.links.slice(0, 40) : []
   var size = new java.lang.String(String(page.raw || "")).getBytes("UTF-8").length
   var out = { ref: this._agenticRef(page.path), path: page.path, title: (page.meta && page.meta.title) || page.path, description: (page.meta && page.meta.description) || "", size: size, frontmatter: page.meta || {}, headings: headings.slice(0, maxHeadings), links: links }
+  if (opts.includeRevision === true) out.revision = sha1(String(page.raw || ""))
   if (headings.length > maxHeadings) out.headingsTruncated = true
   if (links.length < (page.links || []).length) out.linksTruncated = true
   this._copySourceLinks(out, page)
@@ -4781,6 +4806,26 @@ MiniAWikiManager.prototype.integrationWarnings = function() {
     if (writers.length) warnings.push(writers.join(", ") + " has no effect on mounted wikis, which are read-only. Set wikiroot to the wiki to maintain.")
   }
   return warnings
+}
+
+// Resolve a host's startup option before handing work to another directory or process.
+MiniAWikiManager.familyGrantsPath = function(value) {
+  if (isUnDef(value)) return
+  var path = String(value).trim()
+  var file = new java.io.File(path)
+  var env = getEnv("MINIA_FAMILY_GRANTS")
+  if (!path.length || !file.isFile() || !file.canRead()) {
+    throw new Error("wikifamilies requires a readable JSON grants file")
+  }
+  if (env && String(new java.io.File(env).getCanonicalPath()) !== String(file.getCanonicalPath())) {
+    throw new Error("wikifamilies and MINIA_FAMILY_GRANTS name different files. Set only one.")
+  }
+
+  // Keep the operator's path so replacements and revocations are visible on every read.
+  var absolute = String(file.getAbsolutePath())
+  loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+  MiniAFamilies.readGrants(absolute)
+  return absolute
 }
 
 // Capability flags shared by integration profiles, launch arguments and managers.

@@ -241,6 +241,11 @@ function MiniAInteractiveSession(args, adapter) {
     }
   }
 
+  // Keep the host's grants path separate from mode defaults and editable session settings.
+  var familyGrants
+  if (!adapter && !helpRequested && !cheatsheetRequested) familyGrants = args.wikifamilies
+  delete args.wikifamilies
+
   // Init
   MiniALauncher.applyLauncherEnvDefaults(args)
 
@@ -297,7 +302,7 @@ function MiniAInteractiveSession(args, adapter) {
         if (isObject(value) || isArray(value)) value = af.toSLON(value)
         if (isString(key) && key.length > 0) {
           var normalizedKey = key.toLowerCase()
-          if (normalizedKey !== "mode" && isObject(explicitKeys) && explicitKeys[normalizedKey] === true) {
+          if (normalizedKey === "wikifamilies" || (normalizedKey !== "mode" && isObject(explicitKeys) && explicitKeys[normalizedKey] === true)) {
             skipped.push(key)
             return
           }
@@ -508,7 +513,7 @@ function MiniAInteractiveSession(args, adapter) {
       var wikiManConflicts = ["modelman", "mcptest", "memoryman", "dream", "workermode", "web"].filter(function(key) { return toBoolean(args[key]) === true })
       if (isDef(args.onport) || hasRunnableExecArg || isDef(args.goal) || isDef(args.agent) || isDef(args.agentfile)) wikiManConflicts.push("onport/exec/goal/agent")
       if (wikiManConflicts.length) { logErr("wikiman=true conflicts with " + wikiManConflicts.join(", ")); exit(1, true) }
-      global._args = args
+      global._args = Object.assign({}, args, { wikifamilies: familyGrants })
       ensureAgentLoaded()
       loadLib(miniABasePath + "/mini-a-wikiman.js", true)
       exit(0, true)
@@ -1198,6 +1203,7 @@ function MiniAInteractiveSession(args, adapter) {
     discoveryparams: { type: "string", description: "Discovery parameters as JSON or SLON." },
     discoverypolicy: { type: "boolean", description: "With wikidiscover, inspect policy without connecting to sources." },
     wikidiscoverydir: { type: "string", description: "Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)." },
+    wikifamilies: { type: "string", description: "Startup only, private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS)." },
     wikidiscoveryprofile: { type: "string", description: "Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml." },
     discoverycalls : { type: "number", description: "Reduce the Wiki Discovery call ceiling." },
     discoveryintro : { type: "string", description: "Local ranking context for Wiki Discovery." },
@@ -1351,7 +1357,7 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "citations wikiontology wikiontologyadvisor wikiontologyadvisordream wikiontologyadvisorbudget wikiontologyadvisorcalls wikiontologyadvisorseconds wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikirepositorysearch wikirepositorystructured wikirepositorylexical wikirepositoryselection wikirepositorycoverage wikirepositoryadaptive wikirepositorydecision wikirepositoryblocks wikirepositoryneighbors wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover wikidiscoverydir wikidiscoveryprofile discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman studiogitrepositories wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover wikidiscoverydir wikidiscoveryprofile wikifamilies discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman studiogitrepositories wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
     { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestrepository ingestreponame ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikipolicy dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
@@ -4785,6 +4791,10 @@ function MiniAInteractiveSession(args, adapter) {
   function setOption(name, rawValue, literal) {
     if (adapter) adapter.validateOption(String(name).toLowerCase())
     var key = name.toLowerCase()
+    if (key === "wikifamilies") {
+      printErr("Set wikifamilies at startup to choose a family grants file.")
+      return
+    }
     if (!Object.prototype.hasOwnProperty.call(parameterDefinitions, key)) {
       print(colorifyText(buildUnknownParameterMessage(name), errorColor))
       return
@@ -7700,6 +7710,7 @@ function MiniAInteractiveSession(args, adapter) {
       try {
         loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
         var runner = new MiniAWikiOps(sessionOptions)
+        runner.familyGrants = MiniAWikiManager.familyGrantsPath(familyGrants)
         var match = /^discovery(?:\s+(\w+))?(?:\s+([\s\S]+))?$/i.exec(subcmdRaw)
         if (match[1] === "configure") {
           var previousMode = global.__mini_a_wikiman_lib_mode

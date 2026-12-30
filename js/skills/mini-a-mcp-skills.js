@@ -20,6 +20,7 @@ function __miniAMcpSkillsInit(args, options) {
   options = Object.assign({}, options, { boundedStartup: !!mcp })
   var info = __miniAMcpWikiInit(args, options)
   info.skills = []
+  info.persistentSkills = options.safe !== true && !info.restriction.enabled && toBoolean(args.skillsmcppins) === true
   if (!mcp) return info
 
   // The safe descriptor owns its instructions even when its operator disables grants.
@@ -64,7 +65,12 @@ function __miniAMcpSkillsInit(args, options) {
   if (!source) {
     try {
       var bundled = __miniAPath("skills/mini-a-virtual-skills/SKILL.md")
-      source = singleGuide(io.readFileString(bundled), bundled)
+      if (toBoolean(args.skillsmcpvskills) === true) {
+        loadLib(__miniAPath("js/skills/mini-a-vskills.js"))
+        source = singleGuide(__miniAVSkillsGuide(), "vskills/SKILL.md")
+      } else {
+        source = singleGuide(io.readFileString(bundled), bundled)
+      }
     } catch (error) {
       printErrnl("[mcp-skills] Bundled guidance unavailable. Using tools only.")
       return info
@@ -108,9 +114,20 @@ function __miniAMcpSkillsContext(args) {
 }
 
 function __miniAMcpSkillsSearch(args) {
-  var results = __miniASkillSearch(global.__wikiManager, args, __miniAMcpSkillsLogFn())
   var state = global.__miniAMcpWiki
-  return state && state.directResults ? state.directResults(results, "search") : results
+  if (isDef(args.pin) && (args.match !== "exact" || !state.persistentSkills)) return { error: "pin-unavailable" }
+  var results = __miniASkillSearch(global.__wikiManager, args, __miniAMcpSkillsLogFn())
+
+  // Bind shortcuts to a stable source and name. This identifier confers no authority.
+  if (args.match === "exact" && state && state.persistentSkills && isArray(results) && results.length === 1) {
+    var hit = results[0]
+    var selected = global.__wikiManager.resolveWikiSelection(hit.wiki)
+    if (!selected.ok || selected.targets.length !== 1) return []
+    var manager = selected.targets[0].manager
+    hit.persistentId = sha256(JSON.stringify([manager._getBackendIdentity(), hit.ref, hit.name, hit.skillId]))
+    if (isDef(args.pin) && hit.persistentId !== args.pin) return { error: "pin-unavailable" }
+  }
+  return isArray(results) && state && state.directResults ? state.directResults(results, "search") : results
 }
 
 function __miniAMcpSkillsRecommend(args) {
@@ -154,6 +171,7 @@ function __miniAMcpRestrictedSkillTitle(title, path, limit) {
 }
 
 function __miniAMcpSkillsRestrictedSearch(args) {
+  if (isDef(args.match) || isDef(args.pin)) return __miniAMcpWikiRestrictedError("restricted-query-rejected")
   var state = global.__miniAMcpWiki && global.__miniAMcpWiki.restriction
   if (!state || !state.enabled) return __miniAMcpSkillsSearch(args)
   var q = isString(args.query) ? args.query.trim() : ""

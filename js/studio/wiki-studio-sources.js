@@ -127,7 +127,54 @@ WikiStudioServer.prototype.importDirectory = function(w, id) {
   return selected
 }
 
-WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigin) {
+// Reconstruct only inputs that can be acquired without another browser grant.
+WikiStudioServer.refreshInputs = function(source) {
+  if (source.git && source.git.repository) {
+    return { repository: source.git.repository, ref: source.git.ref, folder: source.git.folder || "" }
+  }
+  var remote = source.remote
+  if (remote && (!remote.requiresCredentials || remote.savedCredentials)) {
+    var spec = remote.spec
+    return { remote: {
+      bucket: spec.bucket, prefix: spec.prefix, endpoint: spec.endpoint, region: spec.region, mount: spec.mount,
+      browser: remote.links.browser, browserPrefix: remote.links.prefix, raw: remote.links.raw,
+      reuseCredentials: remote.savedCredentials === true
+    } }
+  }
+  return source.refreshInputs
+}
+
+// Follow a moving revision, but stop if the source was repointed or its filters changed.
+WikiStudioServer.sourceAutomation = function(source) {
+  if (source.adhoc) return
+  var inputs = WikiStudioServer.refreshInputs(source)
+  return {
+    refresh: isDef(inputs),
+    binding: WikiStudio.hash(JSON.stringify([source.wikiId, source.id, source.type, inputs, source.directoryIdentity, source.excludeRegex || []]))
+  }
+}
+
+// Revalidate the configured directory even after a Studio restart.
+WikiStudioServer.prototype.refreshSource = function(w, id, binding) {
+  var source = this.sourceGet(w, id)
+  var automation = source && WikiStudioServer.sourceAutomation(source)
+  WikiStudio.assert(automation && automation.binding === binding, 409, "source_changed",
+    "Review the saved source and copy a fresh automation command.")
+  if (!automation.refresh) return { revision: source.revision, refreshed: false }
+  if (source.directoryIdentity) {
+    var directory = this.importDirectory(w, source.refreshInputs.directoryId)
+    WikiStudio.assert(directory.identity === source.directoryIdentity, 409, "source_changed",
+      "The configured directory changed. Update the source and preview again.")
+  }
+  var request = Object.assign({
+    id: id, name: source.name, type: source.type, excludeRegex: source.excludeRegex,
+    expectedRevision: source.revision
+  }, WikiStudioServer.refreshInputs(source))
+  var latest = this.sourceAdd(w, request, __, __, true)
+  return { revision: latest.revision, refreshed: true }
+}
+
+WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigin, refreshing) {
   WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "google", "filename", "adhoc", "remote", "excludeRegex", "format", "repository", "ref", "folder", "commit", "expectedRevision"])
   WikiStudio.name(body.id)
 
@@ -148,6 +195,11 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
   }
 
   var sourceType = mcpSource ? "mcp" : body.type
+  var expectedRevision = body.expectedRevision
+  var refreshInputs
+  if (body.type === "directory" || body.type === "git") refreshInputs = { directoryId: body.directoryId }
+  if (body.type === "web") refreshInputs = { url: body.url, format: body.format }
+  if (body.type === "youtube" && !body.google) refreshInputs = { video: body.video, lang: body.lang, filename: fileName }
   var origin = mcpSource ? mcpSource.origin : __
   var filter = __miniAIngestPatterns(body.excludeRegex)
   var remote
@@ -166,7 +218,7 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
     var fetched
     if (body.type === "web") {
       WikiStudio.assert(isString(body.url) && body.url.length <= 2048, 400, "invalid_url", "Provide a URL")
-      fetched = WikiStudioOutbound.webpage(body.url, body.format, skip, !this.config.reuseSnapshot)
+      fetched = WikiStudioOutbound.webpage(body.url, body.format, skip, !this.config.reuseSnapshot && !refreshing)
     } else {
       WikiStudio.assert(isString(body.video), 400, "invalid_video", "Provide a YouTube URL or video ID")
       if (body.google) {
@@ -174,7 +226,7 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
       } else {
         // Only a public retrieval failure can offer consent. Never retry a staging error.
         try {
-          fetched = WikiStudioOutbound.youtube(body.video, body.lang, !this.config.reuseSnapshot)
+          fetched = WikiStudioOutbound.youtube(body.video, body.lang, !this.config.reuseSnapshot && !refreshing)
         } catch (error) {
           if (browserOrigin === this.config.origin && error.status >= 403 &&
               ["outbound_blocked", "upstream_error", "youtube_unavailable", "no_captions", "bad_response", "empty_conversion"].includes(error.code) &&
@@ -235,9 +287,9 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
   return WikiStudio.sourceLock(this.config.home, w.id, body.id, function() {
     return WikiStudio.lock(self.config.home, "upload-" + body.uploadId, function() {
       var existing = self.sourceGet(w, body.id)
-      // A batch preview may only replace the library revision selected during the check.
-      if (snapshot && Object.prototype.hasOwnProperty.call(body, "expectedRevision") &&
-          (existing ? existing.revision : null) !== body.expectedRevision) {
+      // Both batch checks and scheduled refreshes must still own the selected revision.
+      if ((refreshing || snapshot && Object.prototype.hasOwnProperty.call(body, "expectedRevision")) &&
+          (existing ? existing.revision : null) !== expectedRevision) {
         io.rm(dir)
         WikiStudio.fail(409, "source_changed", "Source ID already exists or its revision changed. Check for updates again.")
       }
@@ -259,10 +311,11 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
       }
       var source = { id: body.id, wikiId: w.id, name: body.name, type: sourceType, origin: origin, revision: body.uploadId, inventoryChecksum: WikiStudio.fingerprint(inventory), staging: staging, createdAt: WikiStudio.now(), lineage: existing ? (existing.lineage || []).concat([existing.revision]).slice(-100) : [], files: inventory, status: "staged" }
       // A scheduled acquisition with identical inputs keeps the approved revision.
-      if (self.config.reuseSnapshot && existing && existing.inventoryChecksum === source.inventoryChecksum &&
+      if ((self.config.reuseSnapshot || refreshing) && existing && existing.inventoryChecksum === source.inventoryChecksum &&
           existing.type === source.type && JSON.stringify(existing.git) === JSON.stringify(snapshot?.git) &&
           JSON.stringify(existing.captions) === JSON.stringify(fetched?.captions) && !mcpSource &&
-          (!remote || existing.remote?.spec.origin === remote.spec.origin)) {
+          (!remote || existing.remote?.spec.origin === remote.spec.origin &&
+            (!refreshing || JSON.stringify(existing.remote.skipped) === JSON.stringify(remote.skipped)))) {
         io.rm(dir)
         return WikiStudioServer.publicSource(existing)
       }
@@ -279,6 +332,8 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigi
         source.origin = remote.spec.origin
       }
       if (snapshot) source.git = snapshot.git
+      if (refreshInputs && !adhoc) source.refreshInputs = refreshInputs
+      if (selected && !adhoc) source.directoryIdentity = selected.identity
       if (fetched && fetched.captions) source.captions = fetched.captions
       if (filter.values.length) source.excludeRegex = filter.values
       if (adhoc) source.adhoc = true
@@ -342,6 +397,9 @@ WikiStudioServer.prototype.sourcePurge = function(w, record) {
 // Include one concrete citation example and bounded exclusion details.
 WikiStudioServer.publicSource = function(s) {
   var out = JSON.parse(JSON.stringify(s))
+  out.automation = WikiStudioServer.sourceAutomation(s)
+  delete out.refreshInputs
+  delete out.directoryIdentity
   delete out.staging
   delete out.captions
   if (out.remote) {

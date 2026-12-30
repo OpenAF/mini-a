@@ -2,6 +2,7 @@
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
+loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 // Integration flags accepted on the Studio command line (mirrors MiniAWikiManager.INTEGRATION_KEYS).
@@ -53,6 +54,8 @@ var wikiStudioConfig = function(args, base) {
     if (!e.discoveryCode) throw e
     WikiStudio.fail(400, "invalid_config", e.message || hints[e.discoveryCode] || e.discoveryCode)
   }
+  var familyGrants
+  if (isDef(args.wikifamilies)) familyGrants = MiniAWikiManager.familyGrantsPath(args.wikifamilies)
   var listener = wikiStudioListener(args, "Wiki Studio", "STUDIO_TOKEN")
   // Accept parsed arrays and prefer JSON before falling back to SLON.
   var directories = args.studiosourcedirs
@@ -112,6 +115,7 @@ var wikiStudioConfig = function(args, base) {
   c.studiogitrepositories = isDef(args.studiogitrepositories) ? args.studiogitrepositories :
     isDef(args.STUDIO_GIT_REPOSITORIES) ? args.STUDIO_GIT_REPOSITORIES : args.studio_git_repositories
   c.browseUri = browseUri
+  c.familyGrants = familyGrants
 
   // Apply the same snapshot quota to the listener and every worker.
   c.maxBackupInternalBytes = Number(isDef(args.studiomaxbackupinternalbytes) ? args.studiomaxbackupinternalbytes : WikiStudio.defaultMaxBackupInternalBytes)
@@ -136,7 +140,20 @@ var wikiStudioConfig = function(args, base) {
   })
   if (typeof MiniAWikiManager !== "undefined") MiniAWikiManager.setIntegrationDefaults(c.integration)
   ;["sources", "jobs", "backups", "graph-cache", "locks", "audit"].forEach(function(d) { WikiStudio.privateDir(home + "/" + d) })
-  WikiStudio.atomic(home + "/config.json", { version: 1, host: c.host, port: c.port, roots: roots, maxPageBytes: c.maxPageBytes, maxSourceBytes: c.maxSourceBytes, maxOfficeSourceBytes: c.maxOfficeSourceBytes, maxBatchBytes: c.maxBatchBytes, maxStageBytes: c.maxStageBytes, maxBackupInternalBytes: c.maxBackupInternalBytes, workers: c.workers, integration: c.integration })
+  // Persist only the operator's import allowlists and worker limits. A malformed
+  // optional Git list disables Git locally just as it does in the Studio picker.
+  var repositories = []
+  try {
+    repositories = WikiStudio.gitRepositories(c)
+  } catch (error) {
+    if (error.code !== "invalid_repository") throw error
+  }
+  WikiStudio.atomic(home + "/config.json", {
+    version: 1, host: c.host, port: c.port, roots: roots, workers: c.workers, integration: c.integration,
+    maxPageBytes: c.maxPageBytes, maxSourceBytes: c.maxSourceBytes, maxOfficeSourceBytes: c.maxOfficeSourceBytes,
+    maxBatchBytes: c.maxBatchBytes, maxStageBytes: c.maxStageBytes, maxBackupInternalBytes: c.maxBackupInternalBytes,
+    directories: directories, studiogitrepositories: repositories, wikilocalskillroots: c.wikilocalskillroots
+  })
   return c
 }
 

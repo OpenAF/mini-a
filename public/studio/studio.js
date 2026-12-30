@@ -4272,10 +4272,12 @@ function studioGitPicker(parent, kind, options) {
   })
   box.append(status, changes)
   if (options.checkOnOpen) checkUpdates.click()
-  return function() {
+  function readSelection() {
     if (checkUpdates.disabled) throw new Error("Wait for the update review to finish.")
     return { ...selection(), commit: commit, ignoreNonSkills: filter?.checked }
   }
+  readSelection.saved = selectedEntry
+  return readSelection
 }
 
 // Keep technical tuning hidden until explicitly requested.
@@ -4746,6 +4748,112 @@ async function youtubeGrant(settings, active) {
     clearInterval(timer)
     channel?.close()
     popup.close()
+  }
+}
+
+// Keep shell arguments, cron syntax and browser credentials separate from the import data.
+function studioImportAutomation(parent, source) {
+  var panel = disclosure(parent, "Automate this import")
+  panel.classList.add("import-automation")
+  var wiki = currentWiki.id
+  var summary = el("p", "", panel)
+  var controls = el("div", undefined, panel)
+  var format = field(controls, "Command", ["Preview", "Update", "Daily crontab · 03:00"])
+  var consent = check(controls, source ? "Allow pruning missing source-owned pages on every run" :
+    "Allow replacing changed skills and their supporting files on every run")
+  var separate = check(controls, "Use a separate JSON settings file")
+  var output = el("div", undefined, controls)
+  var command = el("textarea", undefined, output)
+  command.readOnly = true
+  command.spellcheck = false
+  command.setAttribute("aria-label", "Import command")
+  var actions = row(output)
+  var status = el("span", "", actions)
+  status.setAttribute("role", "status")
+  var settings
+  var json
+  var filename
+  var warning = el("p", "", controls)
+  var info = el("p", "Run locally with access to this Studio home and wiki. Studio can be closed. Preview refreshes the input without writing wiki pages. Update previews again before applying. Supply any required models or source credentials in the scheduler environment.", controls)
+  info.className = "muted"
+  var details = el("div", undefined, controls)
+
+  // Select the entire line when the browser denies clipboard access.
+  var copy = button(actions, "Copy command", async function() {
+    var value = command.value
+    try {
+      await navigator.clipboard.writeText(value)
+      if (value === command.value) status.textContent = "Copied."
+    } catch (error) {
+      if (value !== command.value) return
+      command.focus()
+      command.select()
+      status.textContent = "Press Command-C or Ctrl-C to copy."
+    }
+  }, "save")
+  actions.prepend(copy)
+
+  // Long selections exceed common crontab line limits. Keep them in a separate JSON file.
+  var download = button(actions, "Download settings", function() {
+    var link = el("a", undefined, output)
+    link.href = URL.createObjectURL(new Blob([json], { type: "application/json" }))
+    link.download = filename
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+  }, "download")
+
+  // Encode UTF-8 once so OpenAF argument parsing preserves quotes, regexes and percent signs.
+  function render() {
+    status.textContent = ""
+    var cron = format.selectedIndex === 2
+    var write = format.selectedIndex !== 0
+    var prune = settings.options?.prune === true
+    consent.parentElement.hidden = !!source && !prune
+    output.hidden = prune && !consent.checked
+    warning.textContent = output.hidden ? "Confirm recurring pruning or turn it off and preview again." :
+      !source && write && !consent.checked ? "The job stops for review if a selected skill changes." : ""
+    var operation = source ? "ingest.run" : write ? "skills.importApply" : "skills.importPreview"
+    var args = studioSession.importCommand.concat(["operation=" + operation, "wiki=" + wiki])
+    if (source) args.push("source=" + source.id)
+    if (prune && consent.checked) args.push("prune=true")
+    if (!source && write && consent.checked) args.push("replace=true")
+    if (write) args.push("wikiaccess=rw", "confirm=true")
+    var line = args.map(studioShellQuote).join(" ")
+    var bytes = new TextEncoder().encode(json)
+    var encoded = bytes.length < 750 ? btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "") : ""
+    separate.disabled = !encoded || line.length + encoded.length > 960
+    if (separate.disabled) separate.checked = true
+    var file = separate.checked
+    download.hidden = !file
+    if (file) {
+      warning.textContent += " Save the downloaded settings as $HOME/" + filename + " on the scheduler host."
+      line += ' settingsfile="$HOME/' + filename + '"'
+    } else line += " settings=" + encoded
+    command.value = output.hidden ? "" : cron ? "0 3 * * * " + line.replace(/%/g, "\\%") : line
+  }
+  format.onchange = render
+  consent.onchange = render
+  separate.onchange = render
+
+  // Invalidate stale lines whenever the reviewed options or skill choices change.
+  return function(value, note) {
+    summary.textContent = note
+    controls.hidden = !value
+    command.value = ""
+    consent.checked = false
+    separate.checked = false
+    format.selectedIndex = 0
+    details.replaceChildren()
+    if (!value) return
+    settings = value
+    technical(value, details, "Review command settings")
+    json = JSON.stringify(value)
+    filename = "mini-a-" + wiki + "-" + (source?.id || "skills") + "-" + crypto.randomUUID().slice(0, 8) + ".json"
+    render()
   }
 }
 
@@ -5314,6 +5422,7 @@ async function sourcesView(content, onStaged) {
           return { digest: doc.digest, groups: groups, rendered: doc.rendered, layoutHash: doc.layoutHash, excludedParts: excludedParts }
         }
         function updateChoice() {
+          resetAutomation()
           approved = null
           apply.disabled = true
           try {
@@ -5338,6 +5447,10 @@ async function sourcesView(content, onStaged) {
       if (importValidation.value !== "saved") selected.reconcileLlm = importValidation.value
       return selected
     }
+    // Commands are valid only for the options in a completed preview.
+    function resetAutomation() {
+      if (automation) automation(null, "Preview changes to generate commands for these settings.")
+    }
     var signature = () => JSON.stringify(options())
     var preview = button(actions, "Preview changes", previewChanges)
     disable(preview, writeReason())
@@ -5346,6 +5459,7 @@ async function sourcesView(content, onStaged) {
       working = true
       approved = null
       indexChoices = []
+      resetAutomation()
       preview.disabled = true
       apply.disabled = true
       try {
@@ -5369,6 +5483,12 @@ async function sourcesView(content, onStaged) {
         if (finished.status === "completed" && !finished.result?.truncated && requested === signature() && !finished.result?.office_documents?.some(doc => doc.selectionStale) && !noEligible) {
           officeReceipts = Object.fromEntries((finished.result?.office_documents || []).map(doc => [doc.source, doc.receipt]))
           approved = requested
+          if (automation) {
+            var note = source.automation.refresh ? "Each run refreshes “" + source.name + "” in the library before previewing." :
+              "Each run uses the latest staged revision of “" + source.name + "”. Update the source in Studio when the original changes."
+            automation({ binding: source.automation.binding, options: JSON.parse(requested) },
+              note + " Index replacements and skipped files require review.")
+          }
           indexChoices = (finished.result?.index_replacements || []).map(function(entry) {
             var line = el("label", undefined, result)
             var choice = el("input", undefined, line)
@@ -5401,6 +5521,7 @@ async function sourcesView(content, onStaged) {
         apply.disabled = true
         approved = null
         try {
+          resetAutomation()
           var opts = options()
           delete opts.officeSelections
           opts.officeparts = "always"
@@ -5492,6 +5613,7 @@ async function sourcesView(content, onStaged) {
     // Any destination or option change refreshes the expected paths and requires a new preview
     var changed = function() {
       showDestination()
+      resetAutomation()
       approved = null
       apply.disabled = true
       if (!working) {
@@ -5504,6 +5626,8 @@ async function sourcesView(content, onStaged) {
     destination.addEventListener("input", changed)
     indexPolicy.addEventListener("change", changed)
     technical(source, body, "Source revision details")
+    var automation = source.automation && studioSession.importCommand ? studioImportAutomation(body, source) : null
+    resetAutomation()
     if (batch) {
       await previewChanges()
       return validatePreview

@@ -20,15 +20,25 @@ with tempfile.TemporaryDirectory() as work:
     key = hashlib.sha256(json.dumps([str(root), "test", ""], separators=(",", ":")).encode()).hexdigest()
     selection = dict(revision=1, current=dict(pins=[], overlay={"definition:test/Table": {"value": "Private vocabulary"}}))
     (catalog / (key + ".selection")).write_text(json.dumps(selection))
-    with server(home) as rpc:
-        def search(**kwargs):
-            return tool(rpc, "search", modern=False, query="Table", **kwargs)
+    def search(**kwargs):
+        return tool(rpc, "search", modern=False, query="Table", **kwargs)
 
+    with server(home) as rpc:
         assert "Private vocabulary" not in json.dumps(search())
         assert "Private vocabulary" not in json.dumps(search(familyVocabulary=True))
         result = search(familyVocabulary=True, wiki="primary")
         assert "Private vocabulary" in json.dumps(result) and not result["localEvidence"], result
         grant["mcp"] = False
         grants.write_text(json.dumps([grant]))
+        assert "Private vocabulary" not in json.dumps(search(familyVocabulary=True, wiki="primary"))
+
+    # Only the server startup option can choose a grants file.
+    os.environ.pop("MINIA_FAMILY_GRANTS")
+    grant["mcp"] = True
+    grants.write_text(json.dumps([grant]))
+    with server(home, extra=["wikifamilies=grants.json"]) as rpc:
+        result = search(familyVocabulary=True, wiki="primary")
+        assert "Private vocabulary" in json.dumps(result) and not result["localEvidence"], result
+        grants.write_text("[]")
         assert "Private vocabulary" not in json.dumps(search(familyVocabulary=True, wiki="primary"))
     print("MCP vocabulary isolation passed")
