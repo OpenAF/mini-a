@@ -259,9 +259,9 @@ MiniAWikiOps.catalog = (function() {
   add("discovery.delete", "Discovery", "Delete a saved run", true,
     [["runId", "Run ID"], ["revision", "Revision from saved runs"]], {},
     "Permanently delete findings and history. The ID stays reserved and published pages remain.")
-  ;["policy", "preview", "start", "refresh", "status", "pause", "resume", "cancel", "redirect", "clarify", "correct", "review", "query", "history", "export"].forEach(function(action) {
-    var write = ["policy", "preview", "status", "query", "history", "export"].indexOf(action) < 0
-    var fields = action === "preview" || action === "policy" ? [] : [["runId", "Run ID", "default"]]
+  ;["policy", "preview", "assess", "start", "refresh", "status", "pause", "resume", "cancel", "redirect", "clarify", "correct", "review", "query", "history", "export"].forEach(function(action) {
+    var write = ["policy", "preview", "assess", "status", "query", "history", "export"].indexOf(action) < 0
+    var fields = ["preview", "assess", "policy"].includes(action) ? [] : [["runId", "Run ID", "default"]]
     if (action === "redirect") fields.push(["goal", "Updated goal"])
     if (action === "correct" || action === "review") fields.push(["claim", "Claim ID"], ["reviewer", "Reviewer"])
     if (action === "correct") fields.push(["value", "Corrected identifier"])
@@ -475,6 +475,22 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       if (action === "guided") {
         loadLib(__miniAPath("js/wiki/mini-a-discovery-review.js"))
         return MiniADiscoveryReview(this, cfg, p)
+      }
+      // Compare a goal with the ontology that already exists, including imports. It is read locally.
+      if (["assess", "start", "refresh"].includes(action) && !a.wikitarget && !cfg.__catalog &&
+          MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath())).wikiontology) {
+        cfg.knownOntology = function() {
+          try {
+            var read = view => self.execute(self.spec("ontology.model", { view: view, limit: 500 }))
+            var entries = read("instances")
+            var relations = read("relations")
+            if (!entries.ok || !relations.ok) return
+            var things = entries.items.filter(i => !i.owner)
+            var ids = new Set(things.map(i => i.id))
+            return { names: things.map(i => i.label), links: relations.items.filter(r => ids.has(r.subject.id) && ids.has(r.object.id) &&
+              !["mentions", "references"].includes(r.predicate)).map(r => [r.subject.label, r.predicate, r.object.label]) }
+          } catch (ignore) {}
+        }
       }
       return MiniADiscovery.execute(cfg, action, p)
     }

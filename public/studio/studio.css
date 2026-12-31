@@ -564,6 +564,9 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
 .discovery-sources .check-field { margin: 0; font-weight: 600; cursor: pointer; }
 .discovery-sources .badge { margin: 0 0 0 auto; text-transform: none; }
 .discovery-estimate p { margin: 0; color: var(--ink); }
+.discovery-focus textarea { width: 100%; min-height: 6em; height: 6em; }
+.discovery-focus > label { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 8px 0; }
+.discovery-focus > label[hidden] { display: none; }
 .discovery-review > .row:first-child { justify-content: space-between; }
 .discovery-review h4 { margin: 0; }
 .discovery-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 18px 0; border-block: 1px solid var(--line); }

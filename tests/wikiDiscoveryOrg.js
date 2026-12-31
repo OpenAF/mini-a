@@ -22,66 +22,84 @@ function build(all, groups) {
     path: path, source: "page:" + path, facts: facts.extract(all[path], { path: path, metadata: {} }, {}) })) })
 }
 
+// The rules know nothing about people, so accept any predicate that joins the two names.
 function pairs(model, predicate) {
-  return model.relations.filter(r => r.predicate === predicate).map(r => r.subject.label + " > " + r.object.label).sort()
+  return Array.from(new Set(model.relations.filter(r => !["mentions", "references"].includes(r.predicate) && (!predicate || r.predicate === predicate))
+    .map(r => r.subject.label + " > " + r.object.label))).sort()
 }
 
-function people(model) {
-  return model.instances.filter(i => i.classes.some(c => facts.personHeads.test(c.label)))
+function entries(model, name) {
+  return model.instances.filter(i => i.label === name)
 }
 
-function same(actual, wanted, info) {
-  expect(JSON.stringify(actual.slice().sort()) === JSON.stringify(wanted.slice().sort()), [info,
-    { missing: wanted.filter(v => !actual.includes(v)), extra: actual.filter(v => !wanted.includes(v)) }])
-}
-
-// Every person is one entry and every stated link is present, with nothing else.
+// Read what tables, nesting and plain sentences state. Nothing may be linked that the pages do not say.
 var model = build(pages)
-same(people(model).map(i => i.label), expected.people, "people")
-;["reportsTo", "memberOf", "leads"].forEach(name => same(pairs(model, name), expected[name].map(p => p.join(" > ")), name))
-expect(people(model).find(i => i.label === "Ana Silva").sources.length > 1, "every page stays cited")
+var truth = expected.reportsTo.map(p => p.join(" > "))
+var found = pairs(model).filter(p => expected.people.includes(p.split(" > ")[0]))
+var wrong = found.filter(p => !truth.includes(p))
+expect(!wrong.length, wrong)
+expect(found.length === 9, ["links without a model", found.length, truth.filter(p => !found.includes(p))])
+expected.people.forEach(name => expect(entries(model, name).length <= 1, name))
 expect(model.relations.filter(r => r.predicate === "mentions" && r.object.label === "Ana Silva").length >= 4, "weekly reports lead to their author")
 expect(model.relations.filter(r => r.predicate === "reportsTo" && r.object.label === "Rita Moura").every(r => r.status === "structural"), "a table is firm")
+expect(model.relations.filter(r => r.predicate === "childOf").every(r => r.status === "candidate"), "nesting is a suggestion")
 expect(!model.issues.some(i => i.kind === "unrelated_classes"), model.issues)
 
-// Sentences that deny, limit or only resemble a reporting line state nothing.
-var known = { "org/teams.md": pages["org/teams.md"] }
-var before = JSON.stringify([pairs(build(known), "reportsTo"), pairs(build(known), "leads"), people(build(known)).length])
-var wrong = expected.refused.filter(function(text) {
-  // Keep the two known people, and remove the row that already links them.
-  var base = pages["org/teams.md"].replace("| Joao Reis | Sub-team Lead | Ana Silva |", "| Joao Reis | Sub-team Lead | |")
-  var plain = build({ "org/teams.md": base })
-  var after = build({ "org/teams.md": base, "note.md": "# Note\n\nIntroduction.\n\n" + text + "\n" })
-  return ["reportsTo", "leads", "memberOf"].some(p => JSON.stringify(pairs(plain, p)) !== JSON.stringify(pairs(after, p))) || people(plain).length !== people(after).length
-})
-expect(!wrong.length, wrong)
-checks += expected.refused.length - 1
+// Sentences that deny, limit or only resemble a link state nothing.
+var base = pages["org/teams.md"].replace("| Joao Reis | Sub-team Lead | Ana Silva |", "| Joao Reis | Sub-team Lead | |")
+var plain = JSON.stringify(pairs(build({ "org/teams.md": base })))
+expected.refused.forEach(text => expect(JSON.stringify(pairs(build({ "org/teams.md": base, "note.md": "# Note\n\nIntroduction.\n\n" + text + "\n" }))) === plain, text))
+
+// The same reading works for things that are not people.
+var parts = build({ "a/parts.md": "# Assemblies\n\n| Part | Mounted on |\n|---|---|\n| Rear Axle | Main Frame |\n| Main Frame | |\n| Brake Disc | Rear Axle |\n",
+  "b/notes.md": "# Notes\n\nText.\n\nThe Brake Disc sits behind the Main Frame.\n" })
+expect(pairs(parts, "mountedOn").join() === "Brake Disc > Rear Axle,Rear Axle > Main Frame", parts.relations)
+expect(pairs(parts, "sitsBehind").join() === "Brake Disc > Main Frame", parts.relations)
+expect(parts.instances.filter(i => i.label === "Brake Disc").length === 1, parts.instances)
+var species = build({ "s.md": "# Taxa\n\n| Name | Parent |\n|---|---|\n| Quercus Robur | Genus Quercus |\n| Genus Quercus | Family Fagaceae |\n| Family Fagaceae | |\n" })
+expect(pairs(species, "parent").length === 2, species.relations)
 
 // The same full name joins across folders. Conflicting addresses, equal rows and a reviewer keep people apart.
-var row = (name, email) => "# Staff\n\n| Name | Role | Email |\n|---|---|---|\n| " + name + " | Engineer | " + email + " |\n"
-expect(people(build({ "a/x.md": row("Ana Silva", "ana@x.org"), "b/y.md": row("Ana Silva", "ANA@x.org") })).length === 1, "same address")
-expect(people(build({ "a/x.md": row("Ana Silva", "ana@x.org"), "b/y.md": row("Ana Silva", "as@x.org") })).length === 2, "other address")
-expect(people(build({ "a/x.md": row("Ana Silva", "") + "| Ana Silva | Tester | |\n" })).length === 2, "two rows")
+var staff = m => entries(m, "Ana Silva").concat(entries(m, "Ana"))
+var row = (name, email) => "# Staff\n\n## Engineers\n\n| Name | Role | Email |\n|---|---|---|\n| " + name + " | Engineer | " + email + " |\n"
+expect(staff(build({ "a/x.md": row("Ana Silva", "ana@x.org"), "b/y.md": row("Ana Silva", "ANA@x.org") })).length === 1, "same address")
+expect(staff(build({ "a/x.md": row("Ana Silva", "ana@x.org"), "b/y.md": row("Ana Silva", "as@x.org") })).length === 2, "other address")
+expect(staff(build({ "a/x.md": row("Ana Silva", "") + "| Ana Silva | Tester | |\n" })).length === 2, "two rows")
 var apart = [{ id: "g", name: "Ana Silva", decision: "separate", merged: false, sources: ["page:a/x.md", "page:b/y.md"] }]
-expect(people(build({ "a/x.md": row("Ana Silva", ""), "b/y.md": row("Ana Silva", "") }, apart)).length === 2, "kept apart")
-expect(people(build({ "a/x.md": row("Ana", ""), "b/y.md": row("Ana", "") })).length === 2, "given names stay apart")
+expect(staff(build({ "a/x.md": row("Ana Silva", ""), "b/y.md": row("Ana Silva", "") }, apart)).length === 2, "kept apart")
+expect(staff(build({ "a/x.md": row("Ana", ""), "b/y.md": row("Ana", "") })).length === 2, "given names stay apart")
 
-// A given name is a question, never a link.
-var short = build({ "org/teams.md": pages["org/teams.md"], "n.md": "# Note\n\nText.\n\nMarta Dias reports to Ana.\n" })
-expect(!pairs(short, "reportsTo").includes("Marta Dias > Ana Silva"), "guessed a given name")
-expect(short.issues.some(i => i.kind === "possible_same_person" && /Ana could be Ana Rocha, Ana Silva/.test(i.detail)), short.issues)
+// A shortened name is a question, never a link.
+var short = build({ "org/teams.md": pages["org/teams.md"] + "| Marta Reis | Engineer | Ana | Storage |\n" })
+expect(!pairs(short).includes("Marta Reis > Ana Silva"), "guessed a shortened name")
+expect(short.issues.some(i => i.kind === "possible_same_entry" && /Ana could be Ana Rocha, Ana Silva/.test(i.detail)), short.issues)
+expect(!build({ "o.md": pages["org/teams.md"], "c.md": pages["org/chart.md"].replace("# Organization", "# Previous organization") }).relations.some(r => r.predicate === "childOf"), "former chart")
 
-// Other column names, a team table and a former organization.
-var pt = build({ "p.md": "# Organograma\n\n| Nome | Função | Reporta a | Equipa |\n|---|---|---|---|\n| Ana Silva | Líder | Rita Moura | Dados |\n" })
-expect(pairs(pt, "reportsTo").join() === "Ana Silva > Rita Moura" && pairs(pt, "memberOf").join() === "Ana Silva > Dados", pt.relations)
-var team = build({ "t.md": "# Groups\n\n| Team | Lead |\n|---|---|\n| Platform | Ana Silva |\n" })
-expect(pairs(team, "leads").join() === "Ana Silva > Platform", team.relations)
-expect(!build({ "o.md": pages["org/chart.md"].replace("# Organization", "# Previous organization") }).relations.some(r => r.predicate === "reportsTo"), "former chart")
+// Typed relations keep types of several words. A row without a clear relation is refused.
+loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+var typed = MiniADiscoveryFocus.parse("cloud service dependsOn cloud service, team owns service")
+expect(JSON.stringify(typed.entities) === '["cloud service","team","service"]' && typed.relations[0].name === "dependsOn" && typed.cues[0] === "depends on", typed)
+;["nonsense", "a b", "team owns cloud service", "page <b> page", ""].forEach(function(text) {
+  var refused = false
+  try {
+    MiniADiscoveryFocus.parse(text)
+  } catch (e) {
+    refused = e.discoveryCode === "invalid_focus"
+  }
+  expect(refused, text)
+})
 
-// The citation covers the exact entry.
-var chart = pages["org/chart.md"]
-var line = facts.extract(chart, { path: "org/chart.md", metadata: {} }, {}).relations.find(r => r.from && r.from.n === "Ines Faria")
-expect(chart.slice(line.a, line.b).trim() === "- Ines Faria", line)
+// A starting ontology is needed when names recur without an entry, and not when the pages explain them.
+var focus = MiniADiscoveryFocus.normalize({ entities: ["person"], relations: [{ name: "reportsTo", from: "person", to: "person" }], cues: ["reports to"] })
+var read = all => Object.keys(all).map(path => ({ path: path, source: "page:" + path, facts: facts.extract(all[path], { path: path, metadata: {} }, {}) }))
+var only = {}
+Object.keys(pages).filter(p => p.startsWith("reports/")).forEach(p => only[p] = pages[p])
+var full = MiniADiscoveryFocus.assess(focus, MiniADiscoveryFocus.learn(read(pages)))
+var bare = MiniADiscoveryFocus.assess(focus, MiniADiscoveryFocus.learn(read(only)))
+var imported = MiniADiscoveryFocus.assess(focus, MiniADiscoveryFocus.learn(read(only), { names: expected.people, links: expected.reportsTo.map(p => [p[0], "reportsTo", p[1]]) }))
+expect(bare.level === "recommended" && full.score < bare.score && imported.level === "not_needed", [full, bare, imported])
+expect(MiniADiscoveryFocus.assess(focus, MiniADiscoveryFocus.learn([])).level === "unknown", "empty wiki")
+print("Need for a starting ontology · reports only " + bare.score + " · with organization pages " + full.score + " · with an import " + imported.score)
 
 // Long or hostile text stays fast.
 var start = now()

@@ -1691,14 +1691,27 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   // Offer short local controls without requiring advanced JSON.
   if (!advanced && id.indexOf("discovery.") === 0) {
     var action = id.slice("discovery.".length)
-    if (["preview", "start", "refresh"].includes(action)) {
+    if (["preview", "assess", "start", "refresh"].includes(action)) {
       var sources = this.input("Approved source IDs, comma separated (blank keeps selection)", "")
       if (sources.trim()) params.sources = MiniAWikiOps.items(sources)
     }
-    if (["preview", "start", "refresh"].includes(action)) {
-      var goal = this.input("Optional discovery focus", "")
+    if (["preview", "assess", "start", "refresh"].includes(action)) {
+      var goal = this.input("Goal (optional)", "")
       if (goal.trim()) params.goal = goal
-      var intro = action === "preview" ? "" : this.input("Optional local ranking context", "")
+      if (goal.trim()) {
+        // The same three choices as in Studio. A failed plan falls back to an unplanned run and says so.
+        var how = action === "assess" ? 1 + this.choose("What should the assessment look for?", ["Everything on the pages", "Relations I enter", "Back"]) :
+          this.choose("How should Discovery decide what to look for?", ["Plan it from the goal (one model call)", "Do not plan", "Relations I enter", "Back"])
+        if (action === "assess" ? how < 1 || how > 2 : how < 0 || how > 2) throw new Error("cancelled")
+        if (how === 0) params.focus = "auto"
+        if (how === 2) {
+          var relations = this.input("Relations, comma separated, for example service dependsOn service", "")
+          if (!relations.trim()) throw new Error("cancelled")
+          loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+          params.focus = MiniADiscoveryFocus.parse(relations, this.input("Words that signal them, comma separated (optional)", ""))
+        }
+      }
+      var intro = ["preview", "assess"].includes(action) ? "" : this.input("Optional local ranking context", "")
       if (intro.trim()) params.introduction = intro
     }
     if (["start", "refresh", "resume", "redirect", "preview"].includes(action)) {

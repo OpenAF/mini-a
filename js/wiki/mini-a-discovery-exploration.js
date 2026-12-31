@@ -1,6 +1,7 @@
 // Autonomous runs share the WikiOps policy, checkpoint and MCP client lifecycle.
 loadLib(__miniAPath("js/core/mini-a-mcp-helpers.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-model.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-focus.js"))
 
 var MiniADiscoveryExploration = (function() {
   var identifier = MiniADiscoveryPolicy.identifier
@@ -92,6 +93,23 @@ var MiniADiscoveryExploration = (function() {
       reply.output >= reply.outputLimit ? "goal_output_limit" : "invalid_goal")
     check(goal.length <= 512, "goal_too_long")
     return { goal: goal, inputTokens: reply.input, outputTokens: reply.output }
+  }
+
+  // Propose what to extract for a goal, for the operator to review before a run. Share only the goal.
+  function deriveFocus(cfg, policy, params) {
+    var goal = isString(params.goal) ? params.goal.trim() : ""
+    check(goal.length > 0 && goal.length <= 512, "invalid_goal")
+    var model = goalModels(cfg).find(item => item.recipient === params.recipient)
+    check(model && policy.control && policy.audience === "public", "wiki_model_consent_required")
+    var reply = MiniADiscoveryModel.complete(cfg, Object.assign({}, model, { inputTokens: 8192, outputTokens: 2048 }),
+      { messages: MiniADiscoveryFocus.request(goal) }, now() + 30000, { requests: 0 })
+    var value
+    try {
+      value = JSON.parse(reply.content)
+    } catch (invalid) {
+      check(false, "invalid_focus")
+    }
+    return { focus: MiniADiscoveryFocus.normalize(value, "model"), inputTokens: reply.input, outputTokens: reply.output }
   }
 
   // Keep credentials inside the host. A launch definition is independent of the model and profile.
@@ -403,6 +421,11 @@ var MiniADiscoveryExploration = (function() {
     return "term-" + sha256(JSON.stringify([scope, label])).slice(0, 24)
   }
 
+  // Identify a full name by its source and type, so statements of different pages meet.
+  function named(label, type, source) {
+    return "term-" + sha256(JSON.stringify([source, type, MiniAOntologyFacts.nameKey(label)])).slice(0, 24)
+  }
+
   // A page is evidence for its topics. A heading or folder alone never asserts inheritance.
   function wiki(task, raw, rows, deadline, visibleOnly) {
     var page = task.page
@@ -527,6 +550,7 @@ var MiniADiscoveryExploration = (function() {
       })
     })
     task.samples = samples
+    if (!scan && !visibleOnly) headed(samples, page, index.pin, raw)
     if (first || !graph || !isFunction(graph.groundedRelations) || !samples.length) return
     // Reuse only fresh, local Graph V2 concept memberships with literal support.
     graph.groundedRelations(page.path, page.revision, true).forEach(function(edge) {
@@ -539,7 +563,33 @@ var MiniADiscoveryExploration = (function() {
         graph: { from: edge.from, to: edge.to, type: edge.type }, lineage: task.rule.name,
         method: "graph", kind: "inferred", confidence: 0.7, support: "candidate" })
       delete row.excerpt
+      delete row.headers
       rows.push(row)
+    })
+  }
+
+  // Bind each excerpt to its title and nearest heading. Both keep their own passage and range, so a
+  // statement below "Weekly report: Ana Silva" can cite the title for the name and the text for the rest.
+  function headed(samples, page, pin, raw) {
+    var headings = []
+    var offset = 0
+    var fence = false
+    raw.split("\n").forEach(function(line) {
+      if (/^ {0,3}(?:`{3,}|~{3,})/.test(line)) fence = !fence
+      else if (!fence && /^#{1,6}\s+\S/.test(line) && line.length <= 200) headings.push({ start: offset, end: offset + line.replace(/\s+$/, "").length })
+      offset += line.length + 1
+    })
+    if (!headings.length) return
+    samples.forEach(function(sample) {
+      var at = sample.passage.charStart
+      var above = headings.filter(h => h.start < at)
+      sample.headers = Array.from(new Set([above[0], above[above.length - 1]])).filter(isDef).map(function(h) {
+        var id = page.passageIds.find(k => pin.catalog.passages[k].charStart <= h.start && pin.catalog.passages[k].charEnd >= h.end)
+        if (!id) return
+        var text = raw.slice(h.start, h.end)
+        return { text: text, line: raw.slice(0, h.start).split("\n").length, passageId: id, charStart: h.start, charEnd: h.end, textHash: sha1(text) }
+      }).filter(isDef)
+      if (!sample.headers.length) delete sample.headers
     })
   }
 
@@ -739,7 +789,7 @@ var MiniADiscoveryExploration = (function() {
   }
 
   // Resolve only visible evidence indices and literal endpoints. A model cannot assert a fact.
-  function infer(tuple, visible, samples, reject, review, wrapped, prose) {
+  function infer(tuple, visible, samples, reject, review, wrapped, prose, headers) {
     // Named fields keep evidence references distinct from entity IDs. Preserve the tuple protocol.
     if (isMap(tuple) && Object.keys(tuple).length === 6 &&
         ["from", "subject", "predicate", "to", "object", "confidence"].every(k => Object.prototype.hasOwnProperty.call(tuple, k))) {
@@ -803,7 +853,19 @@ var MiniADiscoveryExploration = (function() {
         relocated = true
       }
     }
-    if (!supports(a, subject) || !supports(b, object)) return reject("label_not_found")
+    // A focused review also shows the title and heading above an excerpt. Cite that line, not the excerpt.
+    function above(sample, value) {
+      var line = headers && !supports(samples.indexOf(sample), value) && (sample.headers || []).find(function(h) {
+        var at = h.text.indexOf(value)
+        return at >= 0 && !/[\w-]/.test((h.text.charAt(at - 1) || "") + (h.text.charAt(at + value.length) || ""))
+      })
+      if (!line) return sample
+      return Object.assign({}, sample, { excerpt: line.text, line: line.line, passage: Object.assign({}, sample.passage,
+        { passageId: line.passageId, charStart: line.charStart, charEnd: line.charEnd, textHash: line.textHash }) })
+    }
+    left = above(left, subject)
+    right = above(right, object)
+    if (left === samples[a] && !supports(a, subject) || right === samples[b] && !supports(b, object)) return reject("label_not_found")
     // A possessive noun phrase identifies an association, not who performed an action.
     if (a === b && /^(?:created|founded|built|developed|produced|designed|invented)$/i.test(predicate)) {
       var owner = subject.replace(/['’]s(?:\s+\([^)]*\))?$/i, "")
@@ -832,7 +894,12 @@ var MiniADiscoveryExploration = (function() {
       row.subjectRelocated = true
       row.kind = "hypothesis"
     }
-    if (a !== b) row.witness = right
+    if (a !== b || JSON.stringify(left.passage) !== JSON.stringify(right.passage)) row.witness = right
+    delete row.headers
+    if (row.witness && row.witness.headers) {
+      row.witness = Object.assign({}, row.witness)
+      delete row.witness.headers
+    }
     if (left.source !== right.source) {
       row.targetSource = right.source
       row.targetDomain = right.domain
@@ -995,8 +1062,19 @@ var MiniADiscoveryExploration = (function() {
           if (isString(tuple[i])) tuple[i] = tuple[i].replace(/^(?:[Aa]n?|[Tt]he) /, "")
         })
       }
-      var row = infer(tuple, result.visible, state.exploration.samples, reject, review, blind)
+      var row = infer(tuple, result.visible, state.exploration.samples, reject, review, blind, __, !!state.focus)
       if (!row) return
+      // Keep the types of a relation the goal asks for. Other relations from wiki text are off the goal.
+      var wanted = MiniADiscoveryFocus.relation(state.focus, row.predicate)
+      if (wanted) {
+        row.endpointTypes = [wanted.from, wanted.to]
+        // A full name of a stated type is one thing in the whole source. Other labels stay apart by page.
+        if (row.passage && !row.rfcScan && MiniAOntologyFacts.properName(row.subjectLabel)) row.subject = named(row.subjectLabel, wanted.from, row.source)
+        var target = row.witness || row
+        if (target.passage && !target.rfcScan && MiniAOntologyFacts.properName(row.objectLabel)) row.object = named(row.objectLabel, wanted.to, target.source)
+        if (row.subject === row.object) return reject("self_link")
+      }
+      else if (state.focus && row.passage && !row.rfcScan && !anchors) return reject("off_focus")
       if ((managed(row) || (row.witness && managed(row.witness))) && !anchors?.get(row.passage)?.context) {
         return reject("statement_mismatch")
       }
@@ -1079,6 +1157,16 @@ var MiniADiscoveryExploration = (function() {
       emphasis || "Prefer explicit hierarchy edges (type for instance of, subClassOf for subclass of). Otherwise extract specific named fields from each distinct record, using its stable ID or short name as subject and the field value as object. Preserve direction and use camelCase predicates without spaces. Favor the goal. Cover different records before repeating one. Respect record boundaries across excerpts. Never link by proximity or shared names alone. For uncertain identity across sources use possibleMatch only with corroboration.",
       'Return up to ' + count + ' facts. If none are explicit return {"claims":[],"gap":"short reason"}.'
     ].join(" ")
+  }
+
+  // Ask for the goal's relations wherever they are written, including the lists and tables other prompts skip.
+  function focusPrompt(focus, limit) {
+    var first = focus.relations[0]
+    return extractionPrompt(limit, [0, "Name A", first.name, 0, "Name B", 0.9], MiniADiscoveryFocus.guidance(focus) +
+      " Read sentences, tables and nested lists. An indented entry belongs to the entry above it, and a table cell to its row and column header." +
+      " title and heading describe the excerpt with the same id, so labels may come from them. Copy full names without titles, roles or the type word." +
+      " known lists names and links found earlier. Reuse that spelling and prefer missing links, but cite only evidence." +
+      " Two names in one text are not a relation. Skip past, planned, denied and uncertain statements.")
   }
 
   // Use a directional example suited to the visible records. Keep evidence untrusted.
@@ -1633,7 +1721,12 @@ var MiniADiscoveryExploration = (function() {
     for (var i = cursor; i < phase.total && visible.length < (blind ? 4 : wikiBatchSize); i++) {
       var sample = x.samples[i]
       if ((sample.rfcScan === true) !== blind) break
-      context.evidence.push({ id: i, source: sample.source, tool: sample.tool, page: sample.page || sample.staged?.path, excerpt: sample.excerpt })
+      var shown = { id: i, source: sample.source, tool: sample.tool, page: sample.page || sample.staged?.path, excerpt: sample.excerpt }
+      if (state.focus && sample.headers) {
+        shown.title = sample.headers[0].text.replace(/^#+\s+/, "")
+        if (sample.headers[1]) shown.heading = sample.headers[1].text.replace(/^#+\s+/, "")
+      }
+      context.evidence.push(shown)
       body.messages[1].content = JSON.stringify(context)
       if (af.fromString2Bytes(JSON.stringify(body)).length + 128 > model.inputTokens) {
         context.evidence.pop()
@@ -1652,7 +1745,10 @@ var MiniADiscoveryExploration = (function() {
     var apiBatch = wikiBatch && visible.every(i => managed(x.samples[i]))
     var standards = wikiBatch && !apiBatch && !operations.size && visible.every(i => standardPage(x.samples[i]))
     var statements = new Map()
-    if (wikiBatch && !apiBatch && !operations.size && (standards || x.samples.length > wikiSampleLimit)) {
+    // An operator's focus decides what to extract from ordinary pages. Standards and API pages keep their readers.
+    var focused = state.focus && !blind && !standards && !apiBatch && !operations?.size && visible.every(i => x.samples[i].passage)
+    if (focused) prompt = focusPrompt(state.focus, limit)
+    if (!focused && wikiBatch && !apiBatch && !operations.size && (standards || x.samples.length > wikiSampleLimit)) {
       context.evidence.forEach(function(e) {
         var statement = standards ? rfcStatement(e.excerpt) : wikiStatement(e.excerpt)
         if (statement) statements.set(e.id, statement)
@@ -1660,7 +1756,7 @@ var MiniADiscoveryExploration = (function() {
     }
     if (wikiBatch && (operations.size || statements.size)) {
       var anchors = new Map()
-      var focused = context.evidence.map(function(e) {
+      var offeredRows = context.evidence.map(function(e) {
         var anchor = operations.get(x.samples[e.id].passage) || statements.get(e.id)
         if (anchor) anchors.set(x.samples[e.id].passage, anchor)
         return { id: e.id, excerpt: e.excerpt, candidate: anchor && {
@@ -1683,7 +1779,7 @@ var MiniADiscoveryExploration = (function() {
           'If none qualify return {"claims":[],"gap":"no supported statement"}. Maximum ' + Math.min(limit, choices.length) + ' selections.'
         ].join(" ")
       }
-      var guided = [{ role: "system", content: guidance }, { role: "user", content: JSON.stringify({ goal: state.goal, evidence: focused }) }]
+      var guided = [{ role: "system", content: guidance }, { role: "user", content: JSON.stringify({ goal: state.goal, evidence: offeredRows }) }]
       if (af.fromString2Bytes(JSON.stringify(Object.assign({}, body, { messages: guided }))).length + 128 <= model.inputTokens) body.messages = guided
       else anchors = __
     }
@@ -1708,6 +1804,14 @@ var MiniADiscoveryExploration = (function() {
       ].join(" ")
     }
     if (prompt) {
+      // Carry the vocabulary found so far into the next batch. Leave it out when the excerpts need the room.
+      var known = focused && MiniADiscoveryFocus.hints(state.focus, x.knowledge, state.observations, context.evidence)
+      if (known) {
+        var plain = body.messages
+        body.messages = [{ role: "system", content: prompt + comparison }, { role: "user", content: JSON.stringify(Object.assign({}, context, { known: known })) }]
+        if (af.fromString2Bytes(JSON.stringify(body)).length + 128 <= model.inputTokens) context.known = known
+        body.messages = plain
+      }
       var original = body.messages
       var input = apiBatch || blind ? { goal: state.goal, evidence: context.evidence.map(e => ({ id: e.id, excerpt: e.excerpt })) } : context
       body.messages = [
@@ -1739,7 +1843,7 @@ var MiniADiscoveryExploration = (function() {
     var accepted = priorRows.concat(result.rows).slice(-claimLimit * maxClaimPages)
     var missing = missingSiblings(x.samples, visible, accepted)
     var uncovered = catalog ? catalog.targets(accepted, limit) : []
-    var prose = !catalog && !more && !missing.length && !x.continuation?.checked ?
+    var prose = !focused && !catalog && !more && !missing.length && !x.continuation?.checked ?
       proseGaps(x.samples, visible, accepted) : []
     var backoff = prose.length > 0 && meter.outputCeiling && !accepted.length
     var gaps = uncovered.length || missing.length || prose.length
@@ -1770,6 +1874,11 @@ var MiniADiscoveryExploration = (function() {
   function decide(cfg, policy, task, state, deadline, post, meter, inventory) {
     var model = policy.explorer
     var x = state.exploration
+    if (task.focusing) {
+      var reply = complete(cfg, model, { model: model.model, temperature: 0, stream: false, max_tokens: model.outputTokens,
+        messages: MiniADiscoveryFocus.request(state.goal) }, deadline, post, meter)
+      return { rows: [], visible: [], focus: MiniADiscoveryFocus.normalize(reply, "model") }
+    }
     if (x.consolidation) return extract(cfg, model, state, deadline, post, meter)
     var samples = x.samples
     // Give the model prior outcomes and changed capabilities, without exposing old argument values.
@@ -1816,6 +1925,8 @@ var MiniADiscoveryExploration = (function() {
         body.messages[0].content += ' savedResult gives the stored sample range. Only a window is visible. Do not fetch the list again. Use {"offset":N} with nextOffset for the next unread page or {"readresult":{"op":"grep","pattern":"literal"}} to locate text in it. Include claims on each page. A null nextOffset means all stored pages were shown.'
       }
     }
+
+    if (state.focus) body.messages[0].content += " Prefer these relations: " + MiniADiscoveryFocus.guidance(state.focus).replace(/^[^:]*: /, "")
 
     // An upper bound in UTF-8 bytes complements gateway tokenizer enforcement.
     function fits() {
@@ -2180,13 +2291,23 @@ var MiniADiscoveryExploration = (function() {
         return
       }
 
+      // Decide what to look for once, before any excerpt is shown. Keep two calls for the evidence itself.
+      if (x.focusMode === "auto" && !state.focus && !x.focusTried && state.goal && x.samples.some(s => s.passage && !s.rfcScan)) {
+        if (Math.min(policy.calls, state.limit) - state.calls >= 3 && Math.floor(remaining / tokens) >= 3) {
+          return { adaptive: true, focusing: true, tokens: tokens, source: source, tools: plan.tools, rule: { name: "focus" } }
+        }
+        x.focusTried = true
+        x.focusError = "budget"
+      }
+
       // Long, read-only wiki runs have no tool to request. Spend the first call on evidence too.
       if (!plan.tools.length && x.samples.length && !x.seen.length && !x.consolidation &&
           !x.similarities.length && x.samples.every(sample => sample.passage) &&
-          (!getEnv("OAF_EMBED_MODEL") || x.samples.every(sample => sample.rfcScan))) {
+          (state.focus || !getEnv("OAF_EMBED_MODEL") || x.samples.every(sample => sample.rfcScan))) {
         var operations = operationCandidates(state, x.samples)
-        if (x.samples.length > wikiSampleLimit || operations.size || x.samples.every(standardPage) || x.samples.every(apiPages(state))) {
-          x.samples = prioritizeWiki(x.samples, state.goal, operations)
+        if (state.focus || x.samples.length > wikiSampleLimit || operations.size || x.samples.every(standardPage) || x.samples.every(apiPages(state))) {
+          x.samples = state.focus && !operations.size && !x.samples.every(standardPage) ? MiniADiscoveryFocus.rank(state.focus, x.samples, x.knowledge ? x.knowledge.names.concat(x.knowledge.local) : []) :
+            prioritizeWiki(x.samples, state.goal, operations)
           consolidate(x, false)
         }
       }
@@ -3403,6 +3524,14 @@ var MiniADiscoveryExploration = (function() {
       return
     }
     if (!task.adaptive) return
+    if (task.focusing) {
+      // Without a usable focus the run continues as it would without one, and says why.
+      x.focusTried = true
+      if (result.focus) state.focus = result.focus
+      else x.focusError = result.error || "unavailable"
+      if (!result.uncertain) state.queue.push("@explore")
+      return
+    }
     delete x.next
     // A finish with no evidence cannot resolve a preceding failed attempt.
     if (!result.finish || x.samples.length || state.observations?.length) delete x.lastError
@@ -3497,6 +3626,15 @@ var MiniADiscoveryExploration = (function() {
             phase.lastStop = result.partial
           }
         }
+        // Names found so far point at more evidence. Reorder only excerpts that no claim or batch refers to.
+        if (state.focus && result.rows.length && phase.cursor < phase.total && x.seen.every(i => i < phase.cursor) &&
+            x.samples.every(s => s.passage && !s.rfcScan)) {
+          var names = new Set(x.knowledge ? x.knowledge.names.concat(x.knowledge.local) : [])
+          state.observations.concat(result.rows).forEach(function(o) {
+            if (o.endpointTypes) names.add(o.subjectLabel).add(o.objectLabel)
+          })
+          x.samples = x.samples.slice(0, phase.cursor).concat(MiniADiscoveryFocus.rank(state.focus, x.samples.slice(phase.cursor), Array.from(names)))
+        }
         phase.batches++
         if (result.gap) phase.explanation = result.gap
         // Seen IDs, not the high-water mark, determine completion. Revisit only
@@ -3556,6 +3694,6 @@ var MiniADiscoveryExploration = (function() {
     if (!result.finish) state.queue.push("@explore")
   }
 
-  return { authorizationScope: authorizationScope, consolidate: consolidate, permitted: permitted, goalModels: goalModels, suggestGoal: suggestGoal, directed: directed, catalog: catalog, capacity: capacity, validate: validate, inventory: inventory, wiki: wiki, similarities: similarities,
+  return { authorizationScope: authorizationScope, consolidate: consolidate, permitted: permitted, goalModels: goalModels, suggestGoal: suggestGoal, deriveFocus: deriveFocus, directed: directed, catalog: catalog, capacity: capacity, validate: validate, inventory: inventory, wiki: wiki, similarities: similarities,
     step: step, begin: begin, unchanged: unchanged, accept: accept, readTool: readTool, decide: decide }
 })()

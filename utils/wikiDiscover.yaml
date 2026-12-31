@@ -32,7 +32,9 @@ help:
   - name: discoverycalls
     desc: Reduce the investigative call ceiling
   - name: discoverygoal
-    desc: Optional template ranking focus
+    desc: Optional goal. Ranks the evidence and, with discoveryfocus, decides what to look for
+  - name: discoveryfocus
+    desc: auto plans entity types and relations from the goal with one model call. none skips it. Or enter relations such as "service dependsOn service, service ownedBy team"
   - name: discoveryintro
     desc: Optional local context for ranking, up to 4096 characters
   - name: discoveryinteractive
@@ -89,6 +91,14 @@ jobs:
       else if (action !== "delete") params.runId = "default"
     }
     if (isDef(args.discoverygoal)) params.goal = args.discoverygoal
+    if (isDef(args.discoveryfocus) && ["preview", "assess", "start", "refresh"].includes(action)) {
+      try {
+        params.focus = ["auto", "none"].includes(args.discoveryfocus) ? args.discoveryfocus : MiniADiscoveryFocus.parse(args.discoveryfocus)
+      } catch (e) {
+        print(JSON.stringify({ ok: false, error: "invalid_focus" }))
+        exit(1)
+      }
+    }
     if (isDef(args.discoverycalls)) params.calls = Number(args.discoverycalls)
     if (["start", "refresh"].includes(action) && isDef(args.discoveryintro)) params.introduction = args.discoveryintro
     var spec = runner.spec("discovery." + action, params)

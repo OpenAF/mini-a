@@ -116,6 +116,82 @@ mcp='[{"id":"reef","type":"remote","url":"http://127.0.0.1:8123/mcp","discovery"
 mcp='[(id: reef, type: remote, url: "http://127.0.0.1:8123/mcp", discovery: (reads: ["collections"|"inspect"], readOnly: true, publicRelease: true, enforcedLimits: true, zeroCost: true, roots: ["/data/wikis/main"]))]'
 ```
 
+### Decide what a goal looks for
+
+A goal alone only ranks the evidence. A **search plan** also says which types of
+things and which directed relations to extract. It works for any subject, for
+example `service dependsOn service` or `person reportsTo person`.
+
+| `focus` | Effect |
+|---|---|
+| omitted | No plan. Runs started through the API behave as before. |
+| `"auto"` | The first model call turns the goal into a plan. It receives only the goal. It needs a budget of at least three calls. |
+| an object | Uses your `entities`, `relations` and `cues`. No planning call. |
+| `"none"` | No plan, also on a refresh of a run that had one. |
+
+Studio and `wikiman=true` ask when you enter a goal and offer `auto` first. In
+Studio, **Plan now** shows the plan so that you can edit it before the run. The
+CLI uses `discoveryfocus`:
+
+```bash
+ojob utils/wikiDiscover.yaml wikiroot=/data/wiki wikiaccess=rw \
+  discoverygoal="Trace service dependencies" \
+  discoveryfocus="service dependsOn service, service ownedBy team"
+```
+
+With a plan, a run:
+
+- Reads passages with the cue words first, counting titles and headings.
+- Lets the model read lists and tables, and sends the page title and nearest
+  heading with each excerpt. A name found there is cited at that line.
+- Passes the names and links found so far to the next batch, so later findings
+  use the same spelling. Only names already visible in that batch are sent.
+- Rejects other relations from ordinary wiki pages as `off_focus`. RFC and
+  OpenAPI pages keep their own readers.
+- Gives a full name of two or more words one entry per run and type, across
+  pages. Two different things with the same name and type are joined, so check
+  common names.
+- Hides page topics in the run's ontology. **Show page topics** or
+  `topics: true` in the query brings them back.
+
+The status reports links found per relation as `focusCoverage`. These count
+candidates and do not measure what was missed. If planning fails, the run
+continues without a plan and reports `focusError`.
+
+### Assess the need for a starting ontology
+
+`discovery.assess` compares the goal with what the wiki already states. It reads
+up to 400 approved pages for up to 10 seconds, and calls no model or MCP tool.
+Studio offers it as **Assess starting point**. A run with a plan stores the same
+result as `readiness` before its first model call.
+
+```bash
+ojob utils/wikiDiscover.yaml wikiroot=/data/wiki discoveryoperation=assess \
+  discoverygoal="Trace service dependencies" discoveryfocus="service dependsOn service"
+```
+
+| Part | Weight | Known when |
+|---|---|---|
+| `relations` | 40 | At least three links state the relation under the same name. Needs a plan. |
+| `names` | 40 | A proper name found on two or more pages is an entry. Needs three such names. |
+| `connections` | 20 | An entry is linked to another entry. |
+
+The score is the weighted share that is missing, from 0 to 100. From 60 a
+starting ontology is `recommended`, from 30 `helpful`, below that `not_needed`.
+The weights and limits are a rule of thumb, so read the parts with the score.
+`unexplained` lists recurring names without an entry.
+
+The score never blocks a run. When a starting ontology is recommended, either
+let the run build one from the wiki, or import a reviewed one first (see
+[WIKI.md](WIKI.md)). With `wikiontology=true` the assessment also counts existing
+entries and imports. Names from that ontology only rank passages and are not
+sent to the model.
+
+The run saves its findings after every batch, so its own ontology grows while it
+works. Finished runs join the wiki's ontology as candidates, either
+automatically or when listed in `wikiontologyruns`. A new name can enter this
+way because the plan states its type.
+
 ### Select a model and set limits
 
 `utils/wikiDiscover.yaml`, `utils/wikiDiscovery.yaml` and `utils/wikiOps.yaml`
@@ -2359,7 +2435,8 @@ selects a fresh named run. The default ID is `default`.
 | runs | List saved runs for the current wiki and profile, newest first. Each entry includes a revision and a deletion restriction when applicable. |
 | delete | Supply an explicit runId and its revision from runs. Permanently remove the confirmed run and all its snapshots, retaining an ID reservation. |
 | preview | Inspect eligibility, skipped sources and call ceiling without investigation or writes. |
-| start | Optional goal, introduction, deferral and a reduced calls ceiling. A repeated ID returns the existing receipt unless createOnly is true, as in Studio. |
+| assess | Score the need for a starting ontology from local pages. Accepts goal, focus and sources. |
+| start | Optional goal, focus, introduction, deferral and a reduced calls ceiling. A repeated ID returns the existing receipt unless createOnly is true, as in Studio. |
 | status | Inspect budget, deadline, observations, pending questions and publication. |
 | pause, resume, cancel | Use another process while a call is running. Pause allows an in-flight reply to finish. Cancel discards it. Resume keeps the original deadline. |
 | redirect, clarify | Set goal and optionally calls for an active queue. Clarify can also defer a question. Use refresh for a new investigation. |

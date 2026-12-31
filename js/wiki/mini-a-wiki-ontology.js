@@ -1109,7 +1109,18 @@ var MiniAWikiOntology = (function() {
       out.issues = model.issues.filter(i => (i.items || []).includes(item.id)).slice(0, 5).map(i => ({ kind: i.kind, detail: i.detail.slice(0, 300) }))
       out.evidence = modelEvidence(ctx, (item.refs || []).slice(0, 3), eligible, data).filter(ref => isString(ref.quote))
         .map(ref => ({ page: ref.page, source: ref.page ? __ : ref.source, line: ref.line, quote: ref.quote.slice(0, 300) }))
-      out.links = links().filter(row => row.subject.id === item.id || row.object.id === item.id).length
+      var all = links()
+      out.links = all.filter(row => row.subject.id === item.id || row.object.id === item.id).length
+
+      // Entries with the same link to the same thing are its peers. Derive them here and never store them.
+      if (from.kind === "instance") {
+        out.peers = all.filter(row => row.subject.id === item.id && row.object.kind === "instance" && !navigational(row) && row.predicate !== "type")
+          .map(function(link) {
+            var others = all.filter(row => row.predicate === link.predicate && row.object.id === link.object.id && row.subject.id !== item.id)
+            return { predicate: link.predicate, of: link.object.label, total: others.length, entries: others.slice(0, 20).map(row => row.subject.label),
+              derived: true, status: [link].concat(others).some(row => row.status === "candidate") ? "candidate" : link.status }
+          }).filter(group => group.total > 0).slice(0, 5)
+      }
       return out
     }
 

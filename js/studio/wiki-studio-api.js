@@ -448,14 +448,16 @@ WikiStudioServer.prototype.dispatch = function(req) {
         return this.discoveryImport(w, runner, body)
       }
       // Re-read the active policy and recipient on each explicit suggestion request.
-      if (p[5] === "suggestGoal") {
+      if (["suggestGoal", "deriveFocus"].includes(p[5])) {
         WikiStudio.authorize(role, "admin", w)
-        WikiStudio.fields(body.params, ["sources", "recipient"])
+        var planning = p[5] === "deriveFocus"
+        WikiStudio.fields(body.params, planning ? ["goal", "recipient"] : ["sources", "recipient"])
         WikiStudio.assert(body.confirm === true, 403, "confirmation_required", "Confirm the model request.")
         var policy = runner.execute(runner.spec("discovery.policy", {}))
         WikiStudio.assert(policy.ok && policy.control && policy.audience === "public", 403, "control_denied",
           "Goal suggestions require a public Discovery profile with controls enabled.")
         try {
+          if (planning) return MiniADiscoveryExploration.deriveFocus(runner.targetConfig(), policy, body.params)
           return MiniADiscoveryExploration.suggestGoal(runner.targetConfig(), policy, body.params)
         } catch (error) {
           var hints = {
@@ -463,15 +465,17 @@ WikiStudioServer.prototype.dispatch = function(req) {
             goal_input_limit: "Select fewer sources or tools for this suggestion.",
             goal_output_limit: "The model reached its output limit. Check the configured token cap or choose another model.",
             goal_too_long: "The suggested goal exceeded 512 characters. Retry or select fewer sources.",
-            invalid_goal: "The model returned an empty or malformed goal. Retry or choose another model.",
+            invalid_goal: planning ? "Enter a goal of up to 512 characters first." : "The model returned an empty or malformed goal. Retry or choose another model.",
+            invalid_focus: "The model returned an unusable plan. Retry, choose another model or enter the relations yourself.",
             invalid_decision: "The model returned an unreadable response. Retry or choose another model.",
             model_usage_exceeded: "The model exceeded the token allowance. Select fewer sources or another model.",
             wiki_model_consent_required: "The model changed. Reopen Sources and select it again.",
             model_usage_required: "Select a model that reports token usage.",
             deadline: "The model timed out. Retry or select another model."
           }
-          WikiStudio.fail(400, "goal_unavailable", hints[error.discoveryCode] ||
-            "Could not generate a goal. Retry, choose another model or enter a goal manually.")
+          WikiStudio.fail(400, planning ? "focus_unavailable" : "goal_unavailable", hints[error.discoveryCode] || (planning ?
+            "Could not plan the search. Retry, choose another model or enter the relations yourself." :
+            "Could not generate a goal. Retry, choose another model or enter a goal manually."))
         }
       }
       var spec = runner.spec("discovery." + p[5], body.params)

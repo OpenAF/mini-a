@@ -1166,6 +1166,7 @@ var MiniADiscovery = (function() {
           claim.confidence = o.confidence
           claim.subjectLabel = o.subjectLabel
           claim.objectLabel = o.objectLabel
+          if (o.endpointTypes) claim.endpointTypes = o.endpointTypes
           if (o.rule) claim.rule = o.rule
           if (o.statementSpan) claim.statementSpan = o.statementSpan
         }
@@ -1481,6 +1482,12 @@ var MiniADiscovery = (function() {
       generations: versions.filter(v => v.completed && v.completed <= cutoff).map(v => ({ started: v.started, completed: v.completed }))
     }
     if (p.browse === "index") {
+      // Page topics only say where a word is written. A focused run lists the goal's findings first.
+      if (state.focus && p.topics !== true) {
+        var kept = rows.filter(c => c.endpointTypes || !["describes", "covers", "mentions"].includes(c.predicate))
+        result.pageTopics = rows.length - kept.length
+        rows = kept
+      }
       var start = p.offset || 0
       var page = rows.slice(start, start + Math.min(p.limit || 500, 500))
       result.more = start + page.length < rows.length
@@ -1990,7 +1997,9 @@ var MiniADiscovery = (function() {
       uncertain: !!(state.reservation || state.uncertain), observations: state.observations.length,
       execution: state.execution, budget: state.budget, traffic: state.traffic,
       trigger: state.trigger, strategies: state.strategies,
-      exploration: state.exploration ? { gap: state.exploration.gap, calls: state.exploration.history,
+      focus: state.focus, focusCoverage: state.focus && MiniADiscoveryFocus.coverage(state.focus, state.observations),
+      readiness: state.exploration?.knowledge && MiniADiscoveryFocus.assess(state.focus, state.exploration.knowledge),
+      exploration: state.exploration ? { focusError: state.exploration.focusError, gap: state.exploration.gap, calls: state.exploration.history,
         claims: state.exploration.claims, consolidation: state.exploration.consolidation,
         sampleCoverage: sampleCoverage(state),
         canReprocess: state.status === "completed" && state.exploration.samples.length > 0 &&
@@ -2471,9 +2480,36 @@ var MiniADiscovery = (function() {
     return new Set(tasks.filter(t => rank(t) === 2 || target && rank(t) === 1))
   }
 
+  // Read what the approved wiki pages and an existing ontology already state. No model or tool is contacted.
+  // Hidden content is left out as in a run, and the page and time limits are reported.
+  function startingKnowledge(cfg, tasks, deadline) {
+    var until = Math.min(deadline, now() + 10000)
+    var pages = []
+    var skipped = 0
+    var wikiTasks = tasks.filter(t => t.page && t.wikiIndex)
+    wikiTasks.some(function(task) {
+      if (pages.length >= 400 || now() >= until) return true
+      try {
+        var raw = task.wikiIndex.engine._body(task.wikiIndex.pin, task.page, until)
+        var view = acquisition.visibility(raw)
+        if (view.hidden || view.skipped) skipped++
+        else pages.push({ path: task.page.path, source: "page:" + task.page.path, facts: MiniAOntologyFacts.extract(raw, { path: task.page.path, metadata: {} }, {}) })
+      } catch (ignore) {
+        skipped++
+      }
+      return false
+    })
+    var known = isFunction(cfg.knownOntology) ? cfg.knownOntology() : __
+    var out = MiniADiscoveryFocus.learn(pages, known)
+    out.skipped = skipped
+    out.partial = pages.length + skipped < wikiTasks.length
+    out.ontology = known ? "included" : isFunction(cfg.knownOntology) ? "unavailable" : "off"
+    return out
+  }
+
   // Checkpoint before dispatch and reconcile only a matching reservation.
   function run(cfg, policy, action, p, deadline, trigger, target) {
-    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "claim", "reviewer", "decision", "note", "value", "calls", "format", "incremental", "continueCoverage", "coverageWindows", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document", "wikiBatchRounds", "wikiCheckpointRounds"].indexOf(k) >= 0), "invalid_parameters")
+    requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "focus", "topics", "claim", "reviewer", "decision", "note", "value", "calls", "format", "incremental", "continueCoverage", "coverageWindows", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document", "wikiBatchRounds", "wikiCheckpointRounds"].indexOf(k) >= 0), "invalid_parameters")
     // Local scheduling options apply only to this request, including resumes of older runs.
     if (isDef(p.wikiBatchRounds) || isDef(p.wikiCheckpointRounds)) {
       requireSafe(!trigger && ["start", "resume", "refresh"].includes(action), "invalid_parameters")
@@ -2483,8 +2519,14 @@ var MiniADiscovery = (function() {
     // Saved evidence is a separate refresh mode. Never fall back to a live inventory.
     if (isDef(p.reprocess)) {
       requireSafe(action === "refresh" && p.reprocess === true && !trigger && policy.exploration &&
-        Object.keys(p).every(k => ["runId", "reprocess", "revision", "calls"].includes(k)), "invalid_parameters")
+        Object.keys(p).every(k => ["runId", "reprocess", "revision", "calls", "focus"].includes(k)), "invalid_parameters")
     }
+    var requestedFocus
+    if (isDef(p.focus)) {
+      requireSafe(["start", "refresh"].includes(action) && !trigger && policy.exploration, "invalid_focus")
+      if (!["auto", "none"].includes(p.focus)) requestedFocus = MiniADiscoveryFocus.normalize(p.focus)
+    }
+    if (isDef(p.topics)) requireSafe(action === "query" && p.browse === "index" && isBoolean(p.topics), "invalid_view")
     if (isDef(p.createOnly)) requireSafe(action === "start" && p.createOnly === true, "invalid_parameters")
     if (isDef(p.generation)) requireSafe(["pause", "cancel"].includes(action) && isNumber(p.generation), "invalid_generation")
     if (Object.prototype.hasOwnProperty.call(p, "sources")) {
@@ -2499,7 +2541,7 @@ var MiniADiscovery = (function() {
       if (isDef(p.limit)) limit(p.limit, 500)
       if (isDef(p.offset)) requireSafe(isNumber(p.offset) && p.offset >= 0 && p.offset <= 2147483647 && Math.floor(p.offset) === p.offset, "invalid_offset")
       requireSafe(action === "query" && p.view === "ontology" && ["index", "detail"].includes(p.browse) &&
-        Object.keys(p).every(k => ["runId", "asOf", "view", "browse", "id", "offset", "limit"].includes(k)) &&
+        Object.keys(p).every(k => ["runId", "asOf", "view", "browse", "id", "offset", "limit", "topics"].includes(k)) &&
         (p.browse === "detail" ? identifier(p.id) && isUnDef(p.offset) && isUnDef(p.limit) : isUnDef(p.id)), "invalid_view")
     }
     if (isDef(p.node) || isDef(p.document)) {
@@ -2591,6 +2633,11 @@ var MiniADiscovery = (function() {
           // Never dispatch a write planned for an earlier goal.
           if (state.exploration?.next?.write) delete state.exploration.next
           state.goal = policy.exploration ? p.goal : acquisition.focus(policy, p.goal)
+          if (policy.exploration && state.exploration) {
+            delete state.focus
+            delete state.exploration.focusTried
+            delete state.exploration.focusError
+          }
           var focus = state.goal.split(" ").filter(t => t.length > 1)
           var labels = {}
           policy.sources.forEach(function(source) {
@@ -2704,6 +2751,10 @@ var MiniADiscovery = (function() {
     var key = function(t) { return t.source.id + "/" + t.rule.name }
     var goal = acquisition.focus(policy, isDef(p.goal) ? p.goal : (base && base.goal) || (prior && prior.goal) || "")
     if (policy.exploration) goal = isDef(p.goal) ? p.goal : (base && base.goal) || (prior && prior.goal) || ""
+    // An explicit focus wins. A refresh of the same goal keeps the one it had.
+    var focusMode = requestedFocus ? "set" : isString(p.focus) ? p.focus : base?.goal === goal && base.exploration?.focusMode || __
+    var extraction = policy.exploration && focusMode !== "none" ? requestedFocus ||
+      (base?.goal === goal && isUnDef(p.focus) ? base.focus : __) : __
     var focus = acquisition.focus(policy, goal + " " + (p.introduction || ""))
     // Use free text only for local page ranking. Never forward it to a planner.
     var terms = String(p.goal || "").toLowerCase().split(/[^a-z0-9_-]+/).filter(t => t.length > 1)
@@ -2765,7 +2816,8 @@ var MiniADiscovery = (function() {
     tasks.forEach(t => byName[key(t)] = t)
     // A complete, fresh, single-source scan is reusable only for the identical ordered index.
     // Older checkpoints without the extractor revision must be rebuilt once.
-    if (!requested?.size && p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === scan.extractor &&
+    var refocused = action === "refresh" && JSON.stringify(base.focus) !== JSON.stringify(extraction)
+    if (!refocused && !requested?.size && p.incremental && !trigger && policy.sources.length === 1 && scanTasks.length && base.passageScan?.extractor === scan.extractor &&
         base.scope === policy.fingerprint && base.wikiRevision === wikiRevision && base.goal === goal &&
         base.reason === "exhausted" && !base.failures && !base.uncertain && !base.skipped.length &&
         !plan.skipped.length && base.passageScan.total === scan.total && base.passageScan.examined === scan.total &&
@@ -2775,7 +2827,7 @@ var MiniADiscovery = (function() {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
       return { ok: true, runId: id, status: "completed", reason: "unchanged", calls: 0, reused: scan.total, traffic: plan.traffic }
     }
-    if (!requested?.size && policy.exploration && p.incremental && base.scope === policy.fingerprint && base.wikiRevision === wikiRevision &&
+    if (!refocused && !requested?.size && policy.exploration && p.incremental && base.scope === policy.fingerprint && base.wikiRevision === wikiRevision &&
         exploration.unchanged(base, plan, reuse, sources, goal, policy.freshSeconds)) {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
       return { ok: true, runId: id, status: "completed", reason: "unchanged", calls: 0, reused: reuse.count, traffic: plan.traffic }
@@ -2794,6 +2846,9 @@ var MiniADiscovery = (function() {
       requireSafe(plan.tools.some(t => !t.write), "goal_required")
     }
     if (savedEvidence || policy.exploration && (plan.tools.some(t => exploration.permitted(t, goal, trigger)) || wikiTasks.length)) queue.push("@explore")
+    // Only a run that looks for something specific pays for reading the starting point.
+    var knowledge = action !== "resume" && policy.exploration && (extraction || focusMode === "auto") ?
+      savedEvidence ? base.exploration.knowledge : startingKnowledge(cfg, wikiTasks, deadline) : __
     var proposal = action === "resume" ? __ : MiniADiscoveryPlanner.prepare(policy, tasks, goal)
     var planToken = String(java.util.UUID.randomUUID())
     var state = locked(policy, function() {
@@ -2839,6 +2894,8 @@ var MiniADiscovery = (function() {
         var investigation
         if (policy.exploration) {
           investigation = exploration.begin(base, reuse, sources, plan.tools, p.incremental, policy.explorer.label || policy.explorer.model, plan.tasks.some(t => t.staged))
+          if (focusMode) investigation.focusMode = focusMode
+          if (knowledge) investigation.knowledge = knowledge
           if (policy.sources.some(source => source.wiki?.modelPassages === "all")) investigation.allPassages = true
           if (scan && !p.reprocess) {
             investigation.samples = investigation.samples.filter(sample => !sample.rfcScan)
@@ -2851,7 +2908,10 @@ var MiniADiscovery = (function() {
             exploration.consolidate(investigation, true)
             // A large inventory may take several separately confirmed budgets.
             var phase = base.exploration.consolidation
-            if (phase && (phase.cursor < phase.total || base.exploration.continuation)) {
+            // A different focus asks a new question of the same evidence, so it starts from the first excerpt.
+            if (refocused && extraction && investigation.samples.every(s => s.passage && !s.rfcScan)) {
+              investigation.samples = MiniADiscoveryFocus.rank(extraction, investigation.samples)
+            } else if (phase && (phase.cursor < phase.total || base.exploration.continuation)) {
               investigation.consolidation = Object.assign({}, phase, { reprocess: true, batches: 0 })
               investigation.continuation = base.exploration.continuation
               investigation.deferredWindows = base.exploration.deferredWindows
@@ -2869,7 +2929,7 @@ var MiniADiscovery = (function() {
           traffic: plan.traffic, execution: { mode: "sequential", peak: 0, local: 0, remote: 0 },
           budget: { workload: 0, responseBytes: 0, rows: 0, received: 0, childTokens: 0, childCost: 0 },
           corrections: corrections, freshSeconds: policy.freshSeconds, root: policy.root,
-          wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, scope: policy.fingerprint,
+          wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, focus: extraction, scope: policy.fingerprint,
           stagedDigests: staged.digests(policy), reusedPartial: reusedPartial, reusedFiles: reuse.files?.length ? reuse.files : __,
           authorizationScope: policy.authorizationScope, queue: queue, targetEnd: target ? requested.size : __,
           exploration: investigation, passageScan: scan,
@@ -3357,9 +3417,23 @@ var MiniADiscovery = (function() {
       }
       if (action === "runs") return savedRuns(cfg, policy, params)
       if (action === "delete") return deleteRun(cfg, policy, params)
+      if (action === "assess") {
+        var q = params || {}
+        requireSafe(isMap(q) && Object.keys(q).every(k => ["runId", "goal", "focus", "sources"].includes(k)), "invalid_parameters")
+        requireSafe(isUnDef(q.goal) || isString(q.goal) && q.goal.length <= 512, "invalid_goal")
+        var wikis = policy.sources.filter(s => s.wiki).map(s => s.id)
+        var chosen = isDef(q.sources) ? isArray(q.sources) && q.sources.filter(id => wikis.includes(id)) : wikis
+        requireSafe(chosen && chosen.length > 0, "wiki_source_required")
+        var target = isDef(q.focus) && !isString(q.focus) ? MiniADiscoveryFocus.normalize(q.focus) : __
+        var listed = inventory(cfg, policy, deadline, true, chosen, q.runId || "default")
+        var knowledge = startingKnowledge(cfg, listed.tasks, deadline)
+        requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
+        return { ok: true, focus: target, readiness: MiniADiscoveryFocus.assess(target, knowledge), unexplained: knowledge.unexplained,
+          entries: knowledge.entries, skipped: knowledge.skipped, partial: knowledge.partial, ontology: knowledge.ontology }
+      }
       if (action === "preview" || action === "policy") {
         var p = params || {}
-        requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "goal", "calls", "sources"].indexOf(k) >= 0), "invalid_parameters")
+        requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "goal", "focus", "calls", "sources"].indexOf(k) >= 0), "invalid_parameters")
         requireSafe(isUnDef(p.goal) || isString(p.goal) && p.goal.length <= 512, "invalid_goal")
         if (Object.prototype.hasOwnProperty.call(p, "sources")) requireSafe(isArray(p.sources), "invalid_sources")
         var calls = isDef(p.calls) ? limit(p.calls, policy.calls) : policy.calls
@@ -3389,6 +3463,8 @@ var MiniADiscovery = (function() {
         }
         settings.excluded = plan.inspected - settings.eligible.length
         settings.skipped = plan.skipped
+        if (isDef(p.focus) && !isString(p.focus)) settings.focus = MiniADiscoveryFocus.normalize(p.focus)
+        settings.focusPending = !settings.focus && p.focus === "auto" && !!policy.exploration && !!p.goal
         settings.inventory = plan.inventory
         settings.traffic = plan.traffic
         settings.maxCalls = Math.min(calls, plan.tasks.filter(t => !t.page || t.source.model).length)

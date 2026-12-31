@@ -1562,6 +1562,7 @@ function ontologyView(content, pane) {
   var portrait = matchMedia("(max-width: 600px)")
   var mode = "Explorer"
   var neighbors = 8
+  var topics = false
   var typeNames = { role: "Declaration kind", entity: "Entity", type: "Class", alias: "Alias", predicate: "Property", integer: "Integer", invalid: "Invalid value" }
 
   // The pane switch is only needed on narrow screens.
@@ -1668,6 +1669,7 @@ function ontologyView(content, pane) {
 
   // Retain explicit links, including historical claim selections.
   async function loadRuns(id, initial) {
+    topics = false
     if (wide) {
       if (feedback) feedback.textContent = ""
       return load(initial)
@@ -1699,7 +1701,7 @@ function ontologyView(content, pane) {
       if (!wide && !run.value) return clear("No saved runs. Start a run in Discovery.")
       var page
       do {
-        page = await request({ browse: "index", offset: all.length })
+        page = await request(topics ? { browse: "index", offset: all.length, topics: true } : { browse: "index", offset: all.length })
         if (!active(ticket)) return
         if (wide && !stamp) {
           local = page.local
@@ -1742,11 +1744,17 @@ function ontologyView(content, pane) {
       if (mergeButton) mergeButton.disabled = !all.length
       if (wide && all.some(e => e.violations)) el("option", "Constraint issues", state).value = "@issues"
       reload.disabled = false
-      if (!all.length) {
-        notice.textContent = "No relationships recorded for this snapshot."
-        return
+      notice.textContent = all.length ? "" : "No relationships recorded for this snapshot."
+
+      // A run with a goal lists its findings first. Page topics only say where a word is written.
+      if (page.pageTopics || topics) {
+        el("span", topics ? "Page topics are included. " : studioCount(page.pageTopics, "page topic") + " hidden. ", notice)
+        button(notice, topics ? "Hide page topics" : "Show page topics", function() {
+          topics = !topics
+          load()
+        }, "pages")
       }
-      notice.textContent = ""
+      if (!all.length) return
       workspace.hidden = views.hidden = false
       if (initial && !all.some(e => e.claim === initial)) {
         notice.textContent = "The selected relationship is unavailable in this snapshot. Load the run to browse all relationships."

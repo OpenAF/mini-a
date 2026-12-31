@@ -6837,6 +6837,7 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
   var preview
   var tabs = {}
   var sourceList
+  var readFocus
   var info = el("p", "", toolbar)
   info.className = "muted discovery-run-info"
   info.setAttribute("role", "status")
@@ -7020,6 +7021,121 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     return invalidate
   }
 
+  // Decide what a goal should look for. Planning is one confirmed model call that receives only the goal.
+  function focusEditor(host, policy) {
+    if (!policy.exploration) return
+    var box = disclosure(host, "What to look for")
+    box.classList.add("discovery-focus")
+    var mode = field(row(box), "Search plan", ["Plan from the goal when the run starts", "Use the relations below", "No plan"])
+    var relations = el("textarea", undefined, el("label", "Relations (one per line)", box))
+    relations.placeholder = "service dependsOn service\nservice ownedBy team"
+    var cues = field(box, "Words that signal them (optional)")
+    cues.placeholder = "depends on, owned by"
+    var actions = row(box)
+    var message = el("div", undefined, box)
+    message.setAttribute("role", "status")
+    var generation = 0
+
+    function sync() {
+      relations.parentElement.hidden = cues.parentElement.hidden = mode.selectedIndex !== 1
+    }
+
+    // An edited plan makes the displayed estimate and the assessment out of date.
+    function changed() {
+      generation++
+      message.replaceChildren()
+      sync()
+      if (preview) clearPreview()
+    }
+    mode.onchange = relations.oninput = cues.oninput = changed
+
+    // Read the form like the console does. Report the line that cannot be used.
+    function value() {
+      if (mode.selectedIndex === 2) return "none"
+      if (!mode.selectedIndex) return fields.goal.value.trim() ? "auto" : undefined
+      var rows = relations.value.split(/[\n,]/).map(line => line.trim()).filter(Boolean).map(function(line) {
+        var words = line.split(/\s+/)
+        var at = words.length === 3 ? 1 : words.findIndex((word, i) => i > 0 && /^[a-z]+[A-Z]/.test(word))
+        if (at < 1 || at === words.length - 1) throw new Error("Write each relation as type relation type. Check “" + line + "”.")
+        return { name: words[at], from: words.slice(0, at).join(" ").toLowerCase(), to: words.slice(at + 1).join(" ").toLowerCase() }
+      })
+      if (!rows.length) throw new Error("Enter at least one relation, or choose another search plan.")
+      var signals = cues.value.split(",").map(cue => cue.trim()).filter(Boolean)
+      return { entities: Array.from(new Set(rows.flatMap(r => [r.from, r.to]))), relations: rows,
+        cues: signals.length ? signals : rows.map(r => r.name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase()) }
+    }
+
+    // Keep one request at a time and drop answers to an older question.
+    async function ask(trigger, waiting, work) {
+      if (pending || trigger.disabled) return
+      var ticket = ++generation
+      var current = () => attached() && box.isConnected && ticket === generation
+      trigger.disabled = true
+      message.className = ""
+      message.textContent = waiting
+      try {
+        await work(current)
+      } catch (error) {
+        if (!current()) return
+        message.className = "error"
+        message.textContent = error.message
+      } finally {
+        trigger.disabled = false
+      }
+    }
+
+    if (policy.goalModels?.length) {
+      var planner = field(actions, "Planning model", policy.goalModels.map(item => item.label))
+      var plan = button(actions, "Plan now", () => ask(plan, "Planning from the goal…", async function(current) {
+        if (!fields.goal.value.trim()) throw new Error("Enter a goal first.")
+        var result = await request("deriveFocus", { goal: fields.goal.value.trim(), recipient: policy.goalModels[planner.selectedIndex].recipient }, true)
+        if (!current()) return
+        mode.selectedIndex = 1
+        relations.value = result.focus.relations.map(r => r.from + " " + r.name + " " + r.to).join("\n")
+        cues.value = result.focus.cues.join(", ")
+        changed()
+        message.textContent = "Review the relations before starting. " + result.inputTokens + " input · " + result.outputTokens + " output tokens."
+      }), "tokens")
+    }
+    var assess = button(actions, "Assess starting point", () => ask(assess, "Reading what the wiki already states…", async function(current) {
+      var params = { sources: picked.slice(), goal: fields.goal.value.trim() }
+      var focus = value()
+      if (focus) params.focus = focus
+      var result = await request("assess", params, false, false)
+      if (!current()) return
+      if (!result.ok) throw new Error(result.error === "wiki_source_required" ? "Choose a wiki source to assess." : human(result.error))
+      message.replaceChildren()
+      renderReadiness(result.readiness, message)
+      if (result.unexplained.length) el("p", "Often mentioned, not yet an entry · " + result.unexplained.join(", "), message)
+      if (result.partial || result.skipped) el("p", "Not every page was read" + (result.skipped ? " · " + result.skipped + " skipped" : "") + ".", message)
+    }), "search")
+    el("p", "Plan now sends only the goal to the model. The assessment reads local pages and calls no model.", box).className = "muted"
+    sync()
+    return value
+  }
+
+  // Show the reason next to the score, because the weights are only a rule of thumb.
+  function renderReadiness(result, host) {
+    if (!result || result.level === "unknown") {
+      el("p", "No readable wiki pages to assess.", host)
+      return
+    }
+    var levels = {
+      recommended: "A starting ontology is recommended. This run can build one from the wiki, or you can import a reviewed one first.",
+      helpful: "A starting ontology would help. The wiki states only part of what the goal needs.",
+      not_needed: "No starting ontology is needed. The wiki already states most of it."
+    }
+    var line = row(host)
+    var badge = el("span", "Need " + result.score + "/100", line)
+    badge.className = "badge"
+    if (result.level === "not_needed") badge.dataset.state = "completed"
+    el("span", levels[result.level], line)
+    var labels = { relations: "Goal relations already stated", names: "Recurring names that are entries", connections: "Entries linked to another entry" }
+    var list = el("ul", undefined, host)
+    result.parts.forEach(part => el("li", labels[part.name] + " · " + part.known + " of " + part.total, list))
+    if (!result.focused) el("p", "Not compared with the goal. Plan now or enter relations for a goal-specific score.", host).className = "muted"
+  }
+
   // Load only local profile metadata. Contact sources only on explicit preview or start.
   async function sourcePicker(host) {
     var token = StudioApi.token
@@ -7045,6 +7161,7 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       }
       var boxes = []
       var invalidateGoal = policy.goalModels?.length ? goalSuggestions(policy) : null
+      readFocus = focusEditor(inputs, policy)
 
       // Keep the goal label consistent with the currently selected tool permissions.
       function updateSelection() {
@@ -7085,6 +7202,7 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     options.open = false
     advanced.value = "{}"
     fields = {}
+    readFocus = undefined
     sourceList = undefined
     form.hidden = false
     submit.disabled = false
@@ -7270,6 +7388,8 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
         el("p", "Choose New run to start separately, or Refresh evidence to update the selected run.", report)
       }
     }
+    if (result.focus) el("p", "Looks for " + result.focus.relations.map(r => r.from + " " + r.name + " " + r.to).join(", "), report)
+    else if (result.focusPending) el("p", "Plans what to look for with the first model call.", report)
     if (result.modelRole) {
       el("p", result.exploration + " · Up to " + result.maxModelCalls + " model calls · " + result.maxTokens +
         " reserved tokens · " + (result.maxCostUsd === null ? "Cost unknown" : "Up to USD " + result.maxCostUsd), report)
@@ -7608,6 +7728,14 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
         scan.windows + " windows · " + scan.excluded + " excluded · " + scan.modelExamined +
         " examined by the model" + (scan.complete ? "" : " · Incomplete scan"), output)
     }
+    if (result.focus) {
+      var plan = disclosure(output, "Search plan and starting point")
+      result.focusCoverage.relations.forEach(r => el("p", r.from + " " + r.name + " " + r.to + " · " + studioCount(r.links, "link"), plan))
+      el("p", result.focusCoverage.entities.map(e => studioCount(e.found, e.name + " name", e.name + " names")).join(" · ") + " found by the model in this run", plan).className = "muted"
+      if (result.readiness) renderReadiness(result.readiness, plan)
+    } else if (result.exploration?.focusError) {
+      el("p", "The goal was not planned · " + human(result.exploration.focusError) + ". The run continued without a search plan.", output)
+    }
     if (result.exploration) {
       var details = result.exploration
       if (details.consolidation) {
@@ -7928,6 +8056,11 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
         } else if (key === "incremental") params[key] = value !== "Full"
         else if (value.length) params[key] = ["calls", "asOf", "wikiBatchRounds", "wikiCheckpointRounds"].includes(key) ? Number(value) : value
       })
+      // Additional parameters stay in charge when an operator writes the plan there.
+      if (readFocus && ["preview", "start"].includes(task) && !("focus" in params)) {
+        var focus = readFocus()
+        if (focus) params.focus = focus
+      }
       if (graphOnly && (params.workflow || params.instanceOf)) throw new Error("Use Discovery for workflow and membership queries.")
       if (task === "query" && !params.workflow && !params.instanceOf) params.view = "ontology"
       if (["correct", "review"].includes(task) && !params.revision) throw new Error("Open history to select a current claim.")

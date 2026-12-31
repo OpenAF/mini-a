@@ -477,9 +477,12 @@ result has `history.error`, and the next comparison covers both refreshes.
 
 | `operation` | Returns |
 | --- | --- |
-| `describe` | Definition, classes, properties, issues and up to three source lines of `name` |
+| `describe` | Definition, classes, properties, issues, up to three source lines of `name` and its `peers` |
 | `neighbors` | Direct links of `name`. Limit them with `predicate`, `limit` and `offset` |
 | `path` | The shortest route from `name` to `to`, up to `depth` links (default 4, at most 6) |
+
+`peers` lists other entries with the same link to the same thing, such as every service on one
+cluster or everyone with the same manager. They are derived when you ask and never stored.
 
 Names must match exactly. If several entries match, the result is `ambiguous` and lists them, so
 the caller can choose with `id` or `page` (`toId` or `toPage` for the other end). Every link has
@@ -515,6 +518,20 @@ matches several entries stays unlinked.
 
 "A relay is a network device" below a **Relay** heading suggests a parent class with
 `candidate` status. "The relay is…" and "Kafka is…" describe one entry.
+
+Some structures need no class name. Their entries get the placeholder class `entry` until a page or
+a Discovery run names a better one:
+
+- A table with a column that mostly names other rows, such as `Name | Reports to` or
+  `Part | Mounted on`, links those rows under the column name.
+- A nested list links an indented entry to the one above it as `childOf`, only when both are
+  already entries. Lists under words such as "former", "planned" or "example" are ignored.
+- A plain sentence such as "The Brake Disc sits behind the Main Frame" links two known entries
+  with its verb. Past, denied, conditional and quoted sentences are ignored.
+
+Lists and sentences give `candidate` relations. A proper name of two or more words is one entry in
+every folder, unless two rows of one table share it or an identifying value, class or definition
+differs. A shortened name is reported as a `possible_same_entry` issue and never joined.
 
 Rows of a glossary, such as a `Term | Meaning` table, explain concepts or an entry with the
 same name. They are never entries of a class called "term". Turtle exports write concepts as
