@@ -16,6 +16,14 @@ var MiniAWikiOps = function(args, logFn) {
   })
 }
 
+// Load operator libraries for standalone jobs. Explicit libs replace OAF_MINI_A_LIBS, as in the console.
+MiniAWikiOps.loadLibraries = function(args) {
+  loadLib(__miniAPath("js/core/mini-a-launcher.js"))
+  // Leave the job arguments unchanged and keep stdout free for JSON results.
+  var libs = MiniALauncher.applyLibEnvDefault({ libs: args.libs }).libs
+  __miniALoadLibraries(libs, printErr, printErr)
+}
+
 MiniAWikiOps.settings = function(args) {
   var out = {}
   Object.keys(args).forEach(function(k) {

@@ -118,6 +118,12 @@ mcp='[(id: reef, type: remote, url: "http://127.0.0.1:8123/mcp", discovery: (rea
 
 ### Select a model and set limits
 
+`utils/wikiDiscover.yaml`, `utils/wikiDiscovery.yaml` and `utils/wikiOps.yaml`
+load the libraries in `OAF_MINI_A_LIBS` before running, as Studio and
+`mini-a wikiman=true` do. Set `libs=` to use a different list. Loading messages
+go to stderr. The worker, maintenance and MCP jobs do not load these libraries.
+Libraries do not extend the supported model providers listed below.
+
 Start Studio or WikiMan with the same `OAF_MODEL` and optional `OAF_LC_MODEL`
 that you use for Mini-A. Existing JSON, SLON and model bucket aliases work.
 You can use a remote or paid provider. No separate Discovery gateway is required.

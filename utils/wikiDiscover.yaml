@@ -10,6 +10,8 @@ help:
     Inventory approved gateways with dryrun=true. Start with
     wikiaccess=rw. Use discoveryoperation=status to inspect a run.
   expects:
+  - name: libs
+    desc: Comma-separated libraries to load first (default OAF_MINI_A_LIBS)
   - name: wikiroot
     desc: Local primary wiki in the Discovery profile
     mandatory: false
@@ -47,6 +49,7 @@ jobs:
   exec: |
     var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
     loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    MiniAWikiOps.loadLibraries(args)
     loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
     if (isDef(args.dryrun) && !["true", "false"].includes(String(args.dryrun).toLowerCase())) {
       print(JSON.stringify({ ok: false, error: "invalid_dryrun" }))

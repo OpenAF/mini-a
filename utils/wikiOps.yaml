@@ -90,6 +90,8 @@ help:
     backupconfirmed=true dreamwikireorg=true dreamwikiapproval=auto.
     Secrets may be supplied using existing configuration or shell environment expansion.
   expects:
+  - name: libs
+    desc: Comma-separated libraries to load first (default OAF_MINI_A_LIBS)
   - name: wikifamilies
     desc: Private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS)
   - name: wikiontologyadvisor
@@ -148,6 +150,7 @@ jobs:
       wikiStudioImport(args, miniALibraryRoot)
     } else {
       loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+      MiniAWikiOps.loadLibraries(args)
       loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
       // An operator may name the profile here instead of MINIA_DISCOVERY_PROFILE.
       MiniADiscoveryProfile.register(args.wikidiscoveryprofile)

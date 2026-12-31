@@ -3,6 +3,8 @@ help:
     Acquire a bounded source and run local ontology Discovery in a dedicated private workspace.
     Use a private JSON policy with schedule= for repeated passes. See docs/WIKI-DISCOVERY.md.
   expects:
+  - name: libs
+    desc: Comma-separated libraries to load first (default OAF_MINI_A_LIBS)
   - name: wikiroot
     desc: Existing local wiki
   - name: source
@@ -35,6 +37,7 @@ jobs:
   exec: |
     var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
     loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    MiniAWikiOps.loadLibraries(args)
     loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
     loadLib(__miniAPath("js/studio/wiki-studio-api.js"))
     loadLib(__miniAPath("js/studio/wiki-studio-sources.js"))
