@@ -184,6 +184,20 @@ var MiniAOntologyModel = (function() {
       return related(a, b) || related(b, a) || a.endsWith(" " + b) || b.endsWith(" " + a)
     }
 
+    // A class of people, whatever the pages call it.
+    function peopleClass(label) {
+      return facts.personHeads.test(facts.classKey(label))
+    }
+
+    // Two full names that match are one person in any folder. A second row of the same table or another
+    // address says otherwise. Class names differ because a role is often used as the class.
+    function samePerson(item, candidate) {
+      if (!item.person || !candidate.person || item.owner || candidate.owner) return false
+      var address = item.props.get("email")
+      if (address && candidate.email && !Array.from(address.keys()).some(v => v.toLowerCase() === candidate.email.toLowerCase())) return false
+      return !candidate.table || !item.tables || !item.tables.has(candidate.table)
+    }
+
     // Decide identity from owner, project, class and declared datatype. A shared name alone is not enough.
     function compatible(item, candidate) {
       if ((item.owner || "") !== (candidate.owner || "")) return false
@@ -243,11 +257,16 @@ var MiniAOntologyModel = (function() {
       if (!buckets.has(key)) buckets.set(key, [])
       var bucket = buckets.get(key)
       var candidate = { name: name, cls: cls, owner: options.owner, project: options.project, member: facts.isMember(label),
-        datatype: options.datatype, fallback: options.fallback }
+        datatype: options.datatype, fallback: options.fallback, person: peopleClass(label) && facts.fullName(name),
+        email: options.email, table: options.table }
       var binding = options.owner ? __ : bindingFor(pageSources.get(options.ref.page), name)
-      var same = i => binding ? i.binding === binding : !i.binding && compatible(i, candidate)
+      // Several people can share a full name. Then only the folder can tell which one a page means.
+      var known = candidate.person && !binding ? bucket.filter(i => !i.binding && samePerson(i, candidate)) : []
+      if (known.length > 1) known = known.filter(i => i.project === options.project)
+      var same = i => binding ? i.binding === binding : !i.binding && (candidate.person && i.person ? i === known[0] : compatible(i, candidate))
       // Members of any kind can join, so the first page to name one must not decide its identity.
       var basis = [key, options.owner || "", options.project || "", binding || (candidate.member ? "member" : cls)]
+      if (candidate.person && !binding && !primary) basis = [key, "person"]
       var extra = [options.datatype || "", options.fallback || ""]
       var item
       if (primary) {
@@ -267,6 +286,11 @@ var MiniAOntologyModel = (function() {
         item.id = identify("instance", name, basis, extra)
         bucket.push(item)
         individuals.push(item)
+      }
+      if (candidate.person) item.person = true
+      if (candidate.table) {
+        if (!item.tables) item.tables = new Set()
+        item.tables.add(candidate.table)
       }
       item.status = stronger(item.status, options.status)
       cite(item, options.ref)
@@ -464,6 +488,7 @@ var MiniAOntologyModel = (function() {
     var pointers = []
     var holdings = []
     var activities = []
+    var placements = []
     pages.forEach(function(page) {
       var doc = documents.get(page.path)
       var parts = page.path.split("/")
@@ -495,7 +520,8 @@ var MiniAOntologyModel = (function() {
         var status = row.q ? "candidate" : "structural"
         var owner = row.o ? (row.s === "schema" ? page.path + "#" : "") + facts.nameKey(row.o) : owned ? page.path : __
         var item = individual(row.n, row.c, { owner: owner, ownerLabel: row.o || (owned ? doc.name : __), project: project,
-          datatype: row.p.datatype, fallback: row.p.default, status: status, ref: ref })
+          datatype: row.p.datatype, fallback: row.p.default, status: status, ref: ref,
+          email: row.p.email, table: row.s === "table" ? page.path + "#" + row.headerStart : __ })
         typeOf(item, row.c, status, ref)
         if (["pt", "es", "fr"].includes(page.facts.lang) && cls === facts.classKey(row.c)) classes.get(cls).headFirst = true
         item.document = item.document || doc
@@ -503,7 +529,7 @@ var MiniAOntologyModel = (function() {
         if (row.r || row.d) pointers.push({ item: item, row: row, ref: ref, doc: doc, project: project })
         if (owner) links.push({ item: item, row: row, ref: ref, doc: doc, scoped: owner !== page.path })
       })
-      page.facts.relations.forEach(row => (row.things ? holdings : row.job ? activities : links).push({ relation: row, ref: refOf(row), doc: doc, project: project }))
+      page.facts.relations.forEach(row => (row.org ? placements : row.things ? holdings : row.job ? activities : links).push({ relation: row, ref: refOf(row), doc: doc, project: project }))
     })
 
     function enrich(item, row, ref) {
@@ -611,7 +637,7 @@ var MiniAOntologyModel = (function() {
           Array.from(known).some(cls => i.classes.has(cls))
         if (ref.page && pageSources.get(ref.page) === scope && i.sources.has(ref.page)) return true
         if (known) return Array.from(known).some(k => Array.from(i.classes.keys()).some(j => alike(j, k)))
-        return distinctive(label)
+        return distinctive(label) || i.person === true
       })
       var identity = ["endpoint", key, binding || scope, label]
       if (primary && !matches.length && known && !listed.has(nextIdentifier("instance", label, identity))) {
@@ -714,6 +740,58 @@ var MiniAOntologyModel = (function() {
       }
       cite(bucket[0], entry.ref)
       enrich(bucket[0], entry.row, entry.ref)
+    })
+
+    // Connect people and teams. A stated reporting line can introduce a person that no table lists,
+    // because the sentence, row or chart entry already says what kind of thing the name is.
+    function introduced(name, label, entry) {
+      var item = individual(name, label, { status: "candidate", ref: entry.ref, project: label === "person" && facts.fullName(name) ? "" : entry.project })
+      if (!item.classes.size) typeOf(item, label, "candidate", entry.ref)
+      item.document = item.document || entry.doc
+      return item
+    }
+
+    function placed(end, entry) {
+      var bucket = (buckets.get(facts.nameKey(end.n)) || []).filter(i => !i.owner && !i.member && !i.basis)
+      var kinds = end.c ? [end.c] : ["person", "team"]
+      for (var kind of kinds) {
+        var fits = bucket.filter(i => Array.from(i.classes.keys()).some(c => (kind === "person" ? facts.personHeads : facts.teamHeads).test(c)))
+        if (fits.length) {
+          var found = nearest(fits, entry)
+          return found && { item: found, kind: kind }
+        }
+      }
+      if (end.c === "team") return { item: introduced(end.n, "team", entry), kind: "team" }
+      // A given name alone can mean anybody, so it stays unlinked and becomes a question for a reviewer.
+      if (facts.fullName(end.n)) return { item: introduced(end.n, "person", entry), kind: "person" }
+      if (facts.personName(end.n) && end.c) partial.push({ name: end.n, ref: entry.ref })
+    }
+
+    var partial = []
+    // Tables first, so that charts and sentences find the people they list.
+    placements.sort((a, b) => Number(!!b.relation.firm) - Number(!!a.relation.firm))
+    placements.forEach(function(entry) {
+      var row = entry.relation
+      if (facts.nameKey(row.from.n) === facts.nameKey(row.to.n)) return
+      var from = placed(row.from, entry)
+      var to = from && placed(row.to, entry)
+      if (!to) return
+      var status = row.firm ? "structural" : "candidate"
+      if (row.org === "manages") {
+        if (to.kind === "person") relate(to.item, "reportsTo", from.item, status, entry.ref)
+        else relate(from.item, "leads", to.item, status, entry.ref)
+      } else if (row.org !== "memberOf" || to.kind === "team") relate(from.item, row.org, to.item, status, entry.ref)
+    })
+
+    // Say who a given name could be. Only a person can confirm it.
+    var asked = new Set()
+    partial.forEach(function(entry) {
+      var key = facts.nameKey(entry.name)
+      if (asked.has(key)) return
+      asked.add(key)
+      var fits = individuals.filter(i => i.person && (facts.nameKey(i.name) + " ").startsWith(key + " "))
+      if (fits.length) issues.push({ kind: "possible_same_person", items: fits.slice(0, maxRefs).map(i => i.id), detail: entry.name + " could be " +
+        sample(fits) + ". Add an aliasOf statement to confirm.", refs: [entry.ref] })
     })
 
     // Prefer an entry of the same page, then of the same project. Several matches stay unlinked.
@@ -859,6 +937,11 @@ var MiniAOntologyModel = (function() {
       page.facts.links.forEach(function(link) {
         relate(doc, "references", documents.get(link[0]), "structural",
           { page: page.path, source: page.path, origin: "wiki", start: link[1], end: link[2] })
+      })
+      ;(page.facts.names || []).forEach(function(name) {
+        var fits = (buckets.get(facts.nameKey(name[0])) || []).filter(i => i.person)
+        if (fits.length === 1) relate(doc, "mentions", fits[0], "structural",
+          { page: page.path, source: page.path, origin: "wiki", start: name[1], end: name[1] + name[0].length })
       })
       page.facts.mentions.forEach(function(mention) {
         var bucket = mentionable(mention[0])
@@ -1450,7 +1533,7 @@ var MiniAOntologyModel = (function() {
           detail: item.name + " is an entry of " + Array.from(item.classes.keys()).join(", ") + " and also a class", refs: item.refs.slice(0, 2).concat(group.refs.slice(0, 2)) })
         var keys = Array.from(item.classes.keys()).sort()
         keys.forEach((a, n) => keys.slice(n + 1).forEach(function(b) {
-          if (alike(a, b)) return
+          if (alike(a, b) || facts.personHeads.test(a) && facts.personHeads.test(b)) return
           var id = JSON.stringify([a, b])
           if (!overlaps.has(id)) overlaps.set(id, [])
           overlaps.get(id).push(item)

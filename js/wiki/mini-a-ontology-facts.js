@@ -8,9 +8,9 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 13
+  var version = 14
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
-  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40, sentences: 200 }
+  var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40, sentences: 200, names: 200 }
 
   // Headings and columns that name a part of a document rather than a class of things.
   var notClasses = new Set(("note example step benefit advantage prerequisite basic detail question practice tip change " +
@@ -86,6 +86,49 @@ var MiniAOntologyFacts = (function() {
   // Column names that state a relation instead of naming the class of their values.
   var relationHeads = { "depends on": "requires", dependencies: "requires", dependency: "requires", requires: "requires", uses: "uses",
     calls: "calls", "owned by": "ownedBy", "runs on": "runsOn", "stored in": "storedIn" }
+
+  // Classes whose entries are people, and classes whose entries are groups of people.
+  var personHeads = /(?:^| )(?:person|people|employee|engineer|developer|manager|director|lead|leader|colleague|staff|member|analyst|designer|architect|contact|pessoa|colaborador|funcionário|membro|persona|empleado|miembro|personne|employé|membre)$/
+  var teamHeads = /(?:^| )(?:team|squad|crew|tribe|guild|chapter|unit|department|division|equipa|equipe|departamento|equipo|département)$/
+
+  // Columns that say where a person stands. They apply only to tables about people or teams.
+  var orgColumns = [
+    [/^(?:reports? to|(?:line |direct )?manager|supervisor|boss|reporta a|gestor|chefia|chefe|reporta a|jefe|responsable|rattaché à|supérieur)$/i, "reportsTo"],
+    [/^(?:(?:sub-?)?teams?|squads?|crew|tribe|department|division|equipas?|equipes?|departamento|equipos?|équipes?|département)$/i, "memberOf"],
+    [/^(?:(?:job )?(?:role|title|position)|função|cargo|papel|puesto|rol|poste|rôle)$/i, "role"],
+    [/^(?:e-?mail(?: address)?|correio|correo|courriel)$/i, "email"]
+  ]
+  var leadColumn = /^(?:(?:team |squad )?(?:lead|leader|manager|head)|líder|responsável|chefe|jefe|responsable|chef)$/i
+
+  // Titles and headings that announce who works where.
+  var orgContext = /\b(?:org(?:ani[sz]ation(?:al)?)?[- ](?:chart|structure)|organi[sz]ation|organigram|teams?(?:[- ](?:structure|organi[sz]ation|chart|hierarchy|members|directory))?|reporting (?:lines?|structure)|who['’]?s who)$|organograma|organigrama|organigramme|\bestrutura (?:da|das) equipas?\b|\bestructura del equipo\b/i
+  var leadRole = /\b(?:lead|leader|head|manager|director|chief|líder|responsável|chefe|diretor|gestor|jefe|responsable|chef)\b/i
+  var personRole = /\b(?:lead|leader|head|manager|director|chief|c[etfpio]o|vp|president|engineer|developer|analyst|designer|architect|consultant|specialist|administrator|coordinator|tester|intern|owner|master|líder|responsável|chefe|diretor|gestor|engenheir[oa]|programador[a]?|analista|arquitet[oa]|consultor[a]?|jefe|ingenier[oa]|responsable|chef|ingénieure?)\b/i
+
+  // Two capitalized words can also name a product or a group. These words settle it.
+  var unitWords = new Set(("platform data service services cloud engineering security operations support quality product products infrastructure " +
+    "development design finance storage network client server browser engine cache bus web mobile core shared project projects program budget " +
+    "calendar report reports release training planning system systems api team squad group department division unit office tools research " +
+    "delivery business sales marketing customer payments billing search index queue database").split(" "))
+  var particles = new Set("de da do dos das e van von der den la le di del du el y bin al".split(" "))
+
+  // Recognize the shape of a personal name. The shape alone never proves that it names a person.
+  function personName(name) {
+    if (name.length > 64 || !/^[\p{Lu}][\p{L}\p{M}'’.-]*(?: [\p{L}\p{M}'’.-]+){0,5}$/u.test(name)) return false
+    return name.split(" ").every(w => particles.has(w) || /^\p{Lu}/u.test(w) && !/^[\p{Lu}]{4,}$/u.test(w) && !unitWords.has(w.toLowerCase()))
+  }
+
+  // A given name alone can mean several people. Initials count as neither.
+  function fullName(name) {
+    return personName(name) && name.split(" ").filter(w => !particles.has(w) && w.replace(/[.'’-]/g, "").length > 1).length > 1
+  }
+
+  // Remove the word that marks a group, so "the Platform team" and "Platform" are one name.
+  function teamName(name) {
+    var m = /^(?:the )?(.+?) (?:sub-?)?(?:team|squad|crew|tribe|guild|department|division)$/i.exec(name) ||
+      /^(?:[Tt]he )?(?:[Tt]eam|[Ss]quad|[Cc]rew|[Tt]ribe|[Dd]epartment|[Ee]quipa|[Ee]quipe|[Ee]quipo|[ÉéEe]quipe)(?: de| da| do)? (\p{Lu}.*)$/u.exec(name)
+    if (m && validName(m[1]) && /^[\p{Lu}\p{N}]/u.test(m[1])) return m[1]
+  }
 
   // Recognize the columns shared by most reference tables.
   var columns = [
@@ -583,6 +626,59 @@ var MiniAOntologyFacts = (function() {
     })
   }
 
+  // Read sentences that state a reporting line or a place in a team.
+  function placement(text, start, out) {
+    sentences(text, start, /\b(?:reports? to|leads?|manages?|heads|led by|managed by|members? of|belongs? to|lead of|manager of|head of)\b/i, out, function(plain, raw, span) {
+      if (/^(?:>|`)/.test(raw) || /`/.test(raw)) return
+      var one = "([^,:()\"“”]{2,64}?)"
+      var many = "([^:()\"“”]{2,200}?)"
+      var found
+      function people(text) {
+        var names = listed(text)
+        return names.length && names.length <= 20 && names.every(personName) ? names : __
+      }
+      function add(from, predicate, to) {
+        out.relations.push(Object.assign({ org: predicate, from: from, to: to }, span))
+      }
+      if ((found = new RegExp("^" + one + " reports to " + one + "$").exec(plain)) || (found = new RegExp("^" + many + " report to " + one + "$").exec(plain))) {
+        var staff = people(found[1])
+        if (staff && personName(found[2])) staff.forEach(name => add({ n: name, c: "person" }, "reportsTo", { n: found[2], c: "person" }))
+        return
+      }
+      found = new RegExp("^" + one + " (?:leads|heads|manages|is (?:the |a )?(?:team )?(?:lead|leader|manager|head) of) " + many + "$").exec(plain)
+      var passive = !found && new RegExp("^" + one + " is (?:led|managed) by " + one + "$").exec(plain)
+      if (passive) found = [passive[0], passive[2], passive[1]]
+      if (found) {
+        if (!personName(found[1])) return
+        listed(found[2]).forEach(function(name) {
+          var team = teamName(name)
+          // Without the word "team", the complete model decides whether this names a person or a team.
+          if (team || personName(name) || /^\p{Lu}/u.test(name)) add({ n: found[1], c: "person" }, team ? "leads" : "manages", { n: team || name, c: team ? "team" : __ })
+        })
+        return
+      }
+      found = new RegExp("^" + many + " (?:is (?:a |an )?(?:new )?member of|are members of|belongs? to) " + one + "$").exec(plain)
+      if (!found) return
+      var members = people(found[1])
+      var group = teamName(found[2])
+      if (members && (group || /^\p{Lu}/u.test(found[2]))) members.forEach(name => add({ n: name, c: "person" }, "memberOf", { n: group || found[2], c: group ? "team" : __ }))
+    })
+  }
+
+  // Reduce an entry of an organization chart to its name, kind and role.
+  function chartEntry(text) {
+    var plain = clean(text)
+    var led = /^(?:(?:sub-?)?team lead|squad lead|lead|leader|manager|head|director|líder|responsável|chefe|jefe|responsable)\s*[:–—-]\s*(.+)$/i.exec(plain)
+    if (led) return personName(led[1]) ? { n: led[1], c: "person", role: plain.slice(0, plain.length - led[1].length).replace(/\s*[:–—-]\s*$/, ""), lead: true } : __
+    var m = /^(.+?)\s*(?:\(([^()]{2,60})\)|\s[–—-]\s+(.{2,60})|[,:]\s+(.{2,60}))$/.exec(plain)
+    var name = (m ? m[1] : plain).replace(/:$/, "")
+    var role = m && (m[2] || m[3] || m[4])
+    var team = teamName(name)
+    if (team) return { n: team, c: "team" }
+    if (role && personName(name) && personRole.test(role)) return { n: name, c: "person", role: role, lead: leadRole.test(role) }
+    if (!m && fullName(name)) return { n: name }
+  }
+
   // What a job does with its data. Some verbs name their target directly, others after a preposition.
   var jobVerbs = {
     reads: words("reads scans queries polls consumes fetches pulls collects extracts"),
@@ -805,6 +901,7 @@ var MiniAOntologyFacts = (function() {
     var paragraph
     var seen = new Set()
     var linked = new Set()
+    var called = new Set()
     var leads = 0
     var tables = 0
     var members = []
@@ -843,9 +940,22 @@ var MiniAOntologyFacts = (function() {
       var head = className(t.head[0], false, out.lang)
       // Rows below an empty corner cell are aspects of a comparison.
       if (!clean(t.head[0])) return
-      if (!head || genericHeads.has(head) || local && local.heads.has(head)) head = headingClass()
-      if (!head || t.head.length < 2) return
       var named = t.rows.map(row => cellNames(row.cells[0] || ""))
+      var places = t.head.map(function(label) {
+        var column = orgColumns.find(c => c[0].test(clean(label).normalize("NFC")))
+        return column && column[1]
+      })
+      // A manager, or a role next to a team or address, means that the rows are people.
+      var staff = (places.includes("reportsTo") || places.includes("role") && (places.includes("memberOf") || places.includes("email"))) &&
+        named.every(n => !n.length || n.length === 1 && personName(n[0]))
+      // A short page does not reveal its language, so these three words for "name" always count here.
+      if (!head || genericHeads.has(head) || local && local.heads.has(head) || staff && /^(?:nome|nombre|nom)$/.test(head)) {
+        head = headingClass()
+        if (staff && !(head && personHeads.test(head))) head = "person"
+      }
+      if (!head || t.head.length < 2) return
+      var people = personHeads.test(head) && named.every(n => !n.length || n.length === 1 && personName(n[0]))
+      var teams = teamHeads.test(head)
       if (named.filter(n => n.length).length * 2 < t.rows.length) return
       // Benchmark tables report measurements. Their rows are not members of a class.
       var known = t.head.map(label => (local ? local.columns : []).concat(columns).find(c => c[0].test(clean(label).normalize("NFC"))))
@@ -859,7 +969,8 @@ var MiniAOntologyFacts = (function() {
       }
       // Only the complete model knows whether a value is an entry of the class its column names.
       var pointers = t.head.map(function(label, n) {
-        if (!n || known[n]) return
+        if (!n || known[n] || people && ["reportsTo", "memberOf"].includes(places[n])) return
+        if (teams && leadColumn.test(clean(label))) return
         var predicate = relationHeads[clean(label).toLowerCase()]
         if (predicate) return { predicate: predicate }
         var cls = className(label, false, out.lang)
@@ -894,15 +1005,87 @@ var MiniAOntologyFacts = (function() {
           })
           if (member && !scope) members.push({ item: item, table: tables, heading: clean(heading().text).slice(0, 64) })
           if (named[i].length > 1 && !member) item.al = named[i].filter(other => other !== name)
+          if (people || teams) seat(name, row, t, places, people)
           push(item)
         })
       })
+    }
+
+    // Turn the columns of a table about people or teams into directed links.
+    function seat(name, row, t, places, people) {
+      var span = { a: row.a, b: row.b, firm: 1 }
+      if (chartless()) return
+      t.head.forEach(function(label, n) {
+        if (!n || !row.cells[n]) return
+        cellLinks(row.cells[n]).forEach(function(to) {
+          if (out.relations.length >= limits.items) {
+            out.truncated = true
+            return
+          }
+          if (!people) {
+            if (leadColumn.test(clean(label)) && personName(to)) {
+              out.relations.push(Object.assign({ org: "leads", from: { n: to, c: "person" }, to: { n: teamName(name) || name, c: "team" } }, span))
+            }
+          } else if (places[n] === "reportsTo" && personName(to)) {
+            out.relations.push(Object.assign({ org: "reportsTo", from: { n: name, c: "person" }, to: { n: to, c: "person" } }, span))
+          } else if (places[n] === "memberOf") {
+            out.relations.push(Object.assign({ org: "memberOf", from: { n: name, c: "person" }, to: { n: teamName(to) || to, c: "team" } }, span))
+          }
+        })
+      })
+    }
+
+    // Former or planned organizations do not describe the present one.
+    function chartless() {
+      return [out.doc.t].concat(headings.map(h => h.text)).some(text => /\b(?:former|previous|past|old|history|proposed|planned|examples?|template)\b/i.test(text))
+    }
+
+    // An indented entry belongs below the previous entry with a smaller indentation.
+    var chart = []
+    function chartLine(line, at) {
+      var m = /^(\s*)(?:[-*+]|\d+[.)])\s+(.+?)\s*$/.exec(line)
+      if (!m) return
+      var depth = m[1].replace(/\t/g, "    ").length
+      while (chart.length && chart[chart.length - 1].depth >= depth) chart.pop()
+      var texts = [out.doc.t].concat(headings.map(h => clean(h.text)))
+      if (chartless() || !texts.some(text => orgContext.test(text))) return
+      var entry = chartEntry(m[2])
+      var parent = chart[chart.length - 1]
+      chart.push({ depth: depth, entry: entry })
+      if (!entry || out.relations.length >= limits.sentences) return
+      var span = { q: 1, a: at, b: at + line.length }
+      function link(from, predicate, to) {
+        out.relations.push(Object.assign({ org: predicate, from: { n: from.n, c: from.c }, to: { n: to.n, c: to.c } }, span))
+      }
+      if (parent) {
+        // A name below an unreadable entry has no known place.
+        if (!parent.entry) return
+        var above = parent.entry
+        if (!above.c) return
+        // Below a person, a plain full name is another person. Below a team it is a member.
+        if (!entry.c) entry.c = "person"
+        if (entry.c === "person") link(entry, above.c === "person" ? "reportsTo" : "memberOf", above)
+        else link(above.c === "person" ? above : entry, above.c === "person" ? "leads" : "partOf", above.c === "person" ? entry : above)
+        if (above.c === "team" && entry.lead) link(entry, "leads", above)
+      } else if (entry.c === "person") {
+        // A section named after a team lists its people. A section named after a class does not name a team.
+        var title = clean(heading().text)
+        var team = teamName(title)
+        if (!team && heading().level > 1 && !orgContext.test(title) && !className(title, true, out.lang) && !notClasses.has(title.toLowerCase()) &&
+            /^\p{Lu}[\p{L}\p{N} &-]{1,40}$/u.test(title) && !fullName(title)) team = title
+        if (team) {
+          link(entry, "memberOf", { n: team, c: "team" })
+          if (entry.lead) link(entry, "leads", { n: team, c: "team" })
+        }
+      }
+      if (entry.role) push({ n: entry.n, c: "person", p: { role: entry.role }, s: "list", q: 1, a: at, b: at + line.length })
     }
 
     // Sections about the past or about plans do not say who owns something or what a job does now.
     function statements(text, at) {
       if (/\b(?:former|previous|past|old|history|proposed|planned|examples?)\b/i.test(heading().text)) return
       ownership(text, at, out)
+      placement(text, at, out)
       activity(text, at, out)
     }
 
@@ -933,6 +1116,22 @@ var MiniAOntologyFacts = (function() {
         m[2].match(/`[^`]+`/g).map(s => identifier(s.slice(1, -1))).filter(validName).forEach(function(name) {
           push({ n: name, c: cls, p: {}, s: "list", a: p.a + m.index, b: p.a + m.index + m[0].trimEnd().length })
         })
+      }
+    }
+
+    // Record where full names appear. The complete model keeps only the ones that belong to a known person.
+    function appearances(line, at) {
+      var m
+      var words = /\p{Lu}[\p{L}'’-]{1,24}(?: (?:d[aeo]s?|van|von|del|la|e|y|\p{Lu}[\p{L}'’-]{1,24})){1,4}/gu
+      while (m = words.exec(line)) {
+        if (!fullName(m[0]) || called.has(m[0])) continue
+        if (called.size >= limits.names) {
+          out.trimmed = true
+          return
+        }
+        called.add(m[0])
+        if (!out.names) out.names = []
+        out.names.push([m[0], at + m.index])
       }
     }
 
@@ -992,6 +1191,8 @@ var MiniAOntologyFacts = (function() {
       if (title) {
         closeTable()
         closeParagraph()
+        chart = []
+        appearances(line, at)
         var level = title[1].length
         while (headings.length && headings[headings.length - 1].level >= level) headings.pop()
         var parent = headings.length ? className(headings[headings.length - 1].text, true, out.lang) : __
@@ -1004,6 +1205,9 @@ var MiniAOntologyFacts = (function() {
         return
       }
       references(line, at)
+      appearances(line, at)
+      if (/^\s*(?:[-*+]|\d+[.)])\s/.test(line)) chartLine(line, at)
+      else if (line.trim()) chart = []
       if (/^\s*\|?.*\|/.test(line) && (table || /^\s*\|?\s*:?-{2,}:?\s*\|[-:| ]*\r?$/.test(lines[i + 1] || ""))) {
         closeParagraph()
         if (!table) table = { head: cells(line), rows: [], a: at, b: at + line.length }
@@ -1071,5 +1275,5 @@ var MiniAOntologyFacts = (function() {
   }
 
   return { version: version, extract: extract, classKey: classKey, className: className, nameKey: nameKey,
-    isMember: isMember, singular: singular, validName: validName, datatype: datatype, notClasses: notClasses }
+    isMember: isMember, personName: personName, fullName: fullName, personHeads: personHeads, teamHeads: teamHeads, singular: singular, validName: validName, datatype: datatype, notClasses: notClasses }
 })()
