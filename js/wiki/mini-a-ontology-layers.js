@@ -12,6 +12,8 @@ var MiniAOntologyLayers = (function() {
   var RELEASE = "mini-a-ontology-release"
   var ceiling = 33554432
   var maxLabels = 50
+  // All selected layers together. One layer has the limits of an import.
+  var combined = { classes: 5000, entries: 20000 }
 
   function fail(code, detail) {
     throw new Error(code + (detail ? ": " + String(detail).slice(0, 400) : ""))
@@ -47,7 +49,7 @@ var MiniAOntologyLayers = (function() {
 
     var read
     try {
-      read = MiniAOntologyImport.normalize({ classes: content.classes.map(plain), entries: content.entries.map(plain), relations: content.relations, rules: content.rules })
+      read = MiniAOntologyImport.normalize({ classes: content.classes.map(plain), entries: content.entries.map(plain), relations: content.relations, rules: content.rules, partial: true })
     } catch (error) {
       fail(error.ontologyCode || "invalid_layer", name)
     }
@@ -496,5 +498,272 @@ var MiniAOntologyLayers = (function() {
     return Object.assign({ ok: true, applied: true }, out)
   }
 
-  return { validate: validate, verify: verify, prepare: prepare, digest: digest, summary: summary, pack: pack, unpack: unpack, install: install, fail: fail }
+  // Put parents before children. Names break ties, so the order in which pins were chosen never matters.
+  function ordered(layers) {
+    var selected = new Map(layers.map(layer => [layer.pin, layer]))
+    var out = []
+    var done = new Set()
+    var rest = layers.slice().sort((a, b) => a.name < b.name ? -1 : 1)
+    while (rest.length) {
+      var next = rest.find(layer => layer.parents.every(pin => done.has(pin) || !selected.has(pin)))
+      if (!next) fail("layer_cycle")
+      done.add(next.pin)
+      out.push(next)
+      rest = rest.filter(layer => layer !== next)
+    }
+    return out
+  }
+
+  // Release digests identify the content, so the last result can be used again. Callers never change it.
+  var last
+  function combine(layers) {
+    var key = layers.map(layer => layer.digest).sort().join()
+    if (!last || last.key !== key) last = { key: key, value: merged(layers) }
+    return last.value
+  }
+
+  // Merge layers into the one basis that pages fit into. Every row keeps the layer that stated it first.
+  // An ancestor's statement stays. If two siblings exclude each other, neither statement is used.
+  function merged(layers) {
+    layers = ordered(layers)
+    var label = layer => layer.name + " " + layer.version
+    var above = new Map()
+    layers.forEach(function(layer) {
+      var all = new Set([layer.pin])
+      layer.parents.forEach(pin => (above.get(pin) || new Set()).forEach(item => all.add(item)))
+      above.set(layer.pin, all)
+    })
+    var items = new Map()
+    var groups = { classes: [], entries: [] }
+    layers.forEach(function(layer) {
+      ;["classes", "entries"].forEach(group => layer.entry.content[group].forEach(function(row) {
+        if (row.known) return
+        var item = items.get(row.id)
+        if (!item) {
+          item = { id: row.id, name: row.name, group: group, labels: [], definitions: [], layer: layer }
+          if (row.concept) item.concept = 1
+          if (group === "entries") item.properties = {}
+          items.set(row.id, item)
+          groups[group].push(item)
+        } else if (item.group !== group) fail("layer_conflict", item.name + " is a class and an entry")
+        item.labels = Array.from(new Set(item.labels.concat(row.labels)))
+        item.definitions = Array.from(new Set(item.definitions.concat(row.definitions)))
+        Object.keys(row.properties || {}).forEach(key => item.properties[key] = Array.from(new Set((item.properties[key] || []).concat(row.properties[key]))))
+        if (row.values) item.values = Array.from(new Set((item.values || []).concat(row.values)))
+      }))
+    })
+    if (groups.classes.length > combined.classes || groups.entries.length > combined.entries) fail("layer_limit", groups.classes.length + " classes and " + groups.entries.length + " entries")
+
+    // Two classes with one name cannot be told apart on a page yet.
+    var names = new Map()
+    groups.classes.forEach(function(item) {
+      var key = facts.classKey(item.name)
+      var other = names.get(key)
+      if (other) fail("layer_homonym", item.name + " means different things in " + label(other.layer) + " and " + label(item.layer))
+      names.set(key, item)
+    })
+    var labels = index(groups.classes, item => item.labels.map(facts.classKey))
+    var classOf = function(name) {
+      var key = facts.classKey(name)
+      var found = names.get(key) || labels(key).length === 1 && labels(key)[0]
+      return found ? found.id : __
+    }
+    var entriesNamed = index(groups.entries, item => [item.name].concat(item.labels).map(facts.nameKey))
+    var nameOf = id => items.has(id) ? items.get(id).name : id
+
+    // List the statements of all layers once, in the order in which they apply.
+    var statements = []
+    layers.forEach(function(layer) {
+      var content = layer.entry.content
+      var add = (kind, key, values) => statements.push(Object.assign({ kind: kind, key: JSON.stringify([kind].concat(key)), layer: layer }, values))
+      content.classes.forEach(row => (row.parents || []).forEach(link => add("up", [row.id, link.id], { from: row.id, to: link.id, text: nameOf(row.id) + " is a kind of " + nameOf(link.id) })))
+      content.entries.forEach(row => (row.classes || []).forEach(link => add("up", [row.id, link.id], { from: row.id, to: link.id, text: nameOf(row.id) + " is a " + nameOf(link.id) })))
+      content.relations.forEach(row => add("relation", [row.s, row.p, row.o], { row: row, text: nameOf(row.s) + " " + row.p + " " + nameOf(row.o) }))
+      content.rules.forEach(row => add("rule", [ruleKey(row)], { row: row, text: row.subject + " " + row.kind + " " + row.value }))
+    })
+
+    var withdrawn = new Set()
+    var clashes = new Map()
+    for (var round = 0; round < 50; round++) {
+      var size = withdrawn.size
+      var result = apply()
+      if (withdrawn.size === size) break
+      if (round === 49) fail("layer_conflict", "Too many statements exclude each other")
+    }
+
+    // Apply what is left. A conflict between siblings withdraws both sides and starts again.
+    function apply() {
+      var accepted = new Map()
+      var up = new Map()
+      var down = new Map()
+      var targets = new Map()
+      var longest = new Map()
+      var disjoint = []
+      var ruled = new Map()
+      var refused = new Map()
+      var slot = (subject, predicate) => subject + " " + predicate
+      var rulesOf = (kind, subject) => ruled.get(JSON.stringify([kind, facts.classKey(subject)])) || []
+
+      // Return the statements that lead from one item to a class above it.
+      function path(from, to) {
+        if (from === to) return []
+        var seen = new Map([[from, null]])
+        var pending = [from]
+        while (pending.length) {
+          var id = pending.shift()
+          var links = up.get(id) || []
+          for (var i = 0; i < links.length; i++) {
+            if (seen.has(links[i].to)) continue
+            seen.set(links[i].to, links[i])
+            if (links[i].to === to) {
+              var out = []
+              for (var step = links[i]; step; step = seen.get(step.from)) out.push(step)
+              return out
+            }
+            pending.push(links[i].to)
+          }
+        }
+      }
+
+      function below(id) {
+        var out = new Set([id])
+        var pending = [id]
+        while (pending.length) (down.get(pending.pop()) || []).forEach(function(child) {
+          if (out.has(child)) return
+          out.add(child)
+          pending.push(child)
+        })
+        return out
+      }
+
+      // Find accepted statements that cannot be true together with this one.
+      function against(s) {
+        if (s.kind === "up") {
+          var loop = path(s.to, s.from)
+          if (loop) return loop
+          for (var i = 0; i < disjoint.length; i++) {
+            var rule = disjoint[i]
+            var sides = [[rule.a, rule.b], [rule.b, rule.a]]
+            for (var j = 0; j < 2; j++) {
+              var upper = path(s.to, sides[j][0])
+              if (!upper) continue
+              var other = below(sides[j][1])
+              var shared = Array.from(below(s.from)).find(id => other.has(id))
+              if (shared) return [rule].concat(upper, path(shared, s.from), path(shared, sides[j][1]))
+            }
+          }
+          return
+        }
+        if (s.kind === "relation") {
+          var stated = targets.get(slot(s.row.s, s.row.p)) || []
+          var most = rulesOf("maxCardinality", s.row.p)[0]
+          if (most && stated.length + 1 > Number(most.row.value)) return [most].concat(stated)
+          if (s.row.p === "mapsTo") return rulesOf("notMapsTo", nameOf(s.row.s)).filter(r => facts.nameKey(r.row.value) === facts.nameKey(nameOf(s.row.o)))
+          return
+        }
+        var row = s.row
+        var same = rulesOf(row.kind, row.subject)
+        if (row.kind === "maxCardinality") {
+          var looser = same.filter(r => Number(r.row.value) < Number(row.value))
+          if (looser.length) return looser
+          // A stricter limit needs no exception, unless it comes from a sibling or relations already exceed it.
+          var siblings = same.filter(r => Number(r.row.value) !== Number(row.value) && !inherits(s, r))
+          if (siblings.length) return siblings
+          var longestList = longest.get(row.subject)
+          return longestList && longestList.length > Number(row.value) ? longestList : __
+        }
+        if (row.kind === "domainClass" || row.kind === "rangeClass") {
+          return same.filter(r => r.layer !== s.layer && !path(classOf(row.value), classOf(r.row.value)))
+        }
+        if (row.kind === "inverseOf") return same.filter(r => r.layer !== s.layer && r.row.value !== row.value)
+        if (row.kind === "notMapsTo") {
+          return Array.from(accepted.values()).filter(r => r.kind === "relation" && r.row.p === "mapsTo" &&
+            facts.nameKey(nameOf(r.row.s)) === facts.nameKey(row.subject) && facts.nameKey(nameOf(r.row.o)) === facts.nameKey(row.value))
+        }
+        if (row.kind === "disjointWith") {
+          s.a = classOf(row.subject)
+          s.b = classOf(row.value)
+          if (!s.a || !s.b) return
+          var right = below(s.b)
+          var common = Array.from(below(s.a)).find(id => right.has(id))
+          if (common) return path(common, s.a).concat(path(common, s.b))
+        }
+      }
+
+      function inherits(s, other) {
+        return other.owners.some(pin => above.get(s.layer.pin).has(pin))
+      }
+
+      statements.forEach(function(s) {
+        if (withdrawn.has(s.key)) return
+        if (accepted.has(s.key)) return accepted.get(s.key).owners.push(s.layer.pin)
+        s.owners = [s.layer.pin]
+        var found = against(s)
+        if (found && found.length) {
+          var siblings = found.filter(other => !inherits(s, other))
+          if (!siblings.length) {
+            refused.set(s.key + s.layer.pin, { kind: "needs_exception", layer: label(s.layer),
+              detail: label(s.layer) + " says that " + s.text + ", which contradicts " + describe(found) })
+            return
+          }
+          clashes.set(s.key, { kind: "layer_conflict", layer: label(s.layer),
+            detail: label(s.layer) + " says that " + s.text + ", which contradicts " + describe(siblings) + ". Neither is used" })
+          withdrawn.add(s.key)
+          siblings.forEach(other => withdrawn.add(other.key))
+          return
+        }
+        accepted.set(s.key, s)
+        if (s.kind === "up") {
+          if (!up.has(s.from)) up.set(s.from, [])
+          up.get(s.from).push(s)
+          if (!down.has(s.to)) down.set(s.to, [])
+          down.get(s.to).push(s.from)
+        } else if (s.kind === "relation") {
+          var place = slot(s.row.s, s.row.p)
+          if (!targets.has(place)) targets.set(place, [])
+          targets.get(place).push(s)
+          if (!longest.has(s.row.p) || longest.get(s.row.p).length < targets.get(place).length) longest.set(s.row.p, targets.get(place))
+        } else {
+          var key = JSON.stringify([s.row.kind, facts.classKey(s.row.subject)])
+          var list = ruled.get(key) || []
+          // Only the strictest limit applies.
+          if (s.row.kind === "maxCardinality") {
+            list.forEach(old => accepted.delete(old.key))
+            list = []
+          }
+          ruled.set(key, list.concat(s))
+          if (s.a && s.b) disjoint.push(s)
+        }
+      })
+      return { accepted: accepted, refused: refused }
+    }
+
+    function describe(found) {
+      var texts = Array.from(new Set(found.map(s => s.text + " (" + label(s.layer) + ")")))
+      return texts.slice(0, 3).join(" and ") + (texts.length > 3 ? " and " + (texts.length - 3) + " more" : "")
+    }
+
+    // Write the basis in the form of an imported file.
+    var source = layer => ({ name: layer.name, version: layer.version })
+    var content = { classes: [], entries: [], relations: [], rules: [] }
+    var links = new Map()
+    result.accepted.forEach(function(s) {
+      if (s.kind === "up") {
+        if (!links.has(s.from)) links.set(s.from, [])
+        links.get(s.from).push({ id: s.to, layer: source(s.layer) })
+      } else content[s.kind === "relation" ? "relations" : "rules"].push(Object.assign({ layer: source(s.layer) }, s.row))
+    })
+    ;["classes", "entries"].forEach(group => groups[group].forEach(function(item) {
+      var row = { id: item.id, name: item.name, labels: item.labels.filter(l => l !== item.name), definitions: item.definitions, layer: source(item.layer) }
+      row[group === "classes" ? "parents" : "classes"] = links.get(item.id) || []
+      if (item.concept) row.concept = 1
+      if (group === "entries") row.properties = item.properties
+      if (item.values) row.values = item.values
+      content[group].push(row)
+    }))
+    return { layers: layers.map(layer => ({ name: layer.name, version: layer.version, releaseDigest: layer.digest })), content: content,
+      issues: Array.from(clashes.values()).concat(Array.from(result.refused.values())) }
+  }
+
+  return { combine: combine, validate: validate, verify: verify, prepare: prepare, digest: digest, summary: summary, pack: pack, unpack: unpack, install: install, fail: fail }
 })()

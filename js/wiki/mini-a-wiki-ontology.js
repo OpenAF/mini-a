@@ -774,13 +774,17 @@ var MiniAWikiOntology = (function() {
   var modelCache
   var maxImportBytes = 33554432
   // A preview or a strict lookup passes its own vocabulary or imports instead of the saved ones.
-  function consolidated(ctx, data, eligible, facts, vocabulary, imports) {
+  function consolidated(ctx, data, eligible, facts, vocabulary, imports, layers) {
+    // Strict lookups and the refresh history pass null, because neither may depend on another wiki's ontology.
+    if (isUnDef(layers)) layers = inheritedLayers(ctx)
+    layers = layers || {}
     var state = facts || readFacts(ctx, ctx.pin.manifest.catalogue.wikiId)
     if (isUnDef(vocabulary)) vocabulary = activeVocabulary(vocabularyLog(ctx))
     if (isUnDef(imports)) imports = activeImports(importLog(ctx))
     var pages = eligible.filter(page => currentFacts(state.pages[page.path], page))
     var groups = data.groups ? Array.from(data.groups.values()) : []
     var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary, imports.map(i => [i.id, i.digest].concat(i.authority || [])),
+      layers.unavailable === true, (layers.layers || []).map(l => l.releaseDigest),
       pages.map(page => page.path + page.revision)]))
     // Separate page files can change on their own, so a cached model also needs unchanged files.
     var stamps = state.version === 2 ? sha256(pages.map(page => shardStamp(ctx.modelFile, state.pages[page.path])).join("\n")) : ""
@@ -797,8 +801,11 @@ var MiniAWikiOntology = (function() {
           missing.push(page.pageId)
         }
       })
+      // Two kinds of basis cannot both come first.
+      check(!layers.content || !imports.some(i => i.authority === "primary"), "primary_import_exists")
       cached = { key: key, stamps: stamps, missing: missing.length, snapshot: missing.length ? sha256(JSON.stringify([key, missing])) : key,
         model: MiniAOntologyModel.build({ claims: data.claims, evidence: data.evidence, groups: groups, pages: materialized, vocabulary: vocabulary, imports: imports,
+          layers: layers.content ? layers : __, layersUnavailable: layers.unavailable === true,
           wiki: ctx.pin.manifest.catalogue.wikiId }) }
       modelCache = cached
     }
@@ -806,7 +813,7 @@ var MiniAWikiOntology = (function() {
     coverage.unavailable = cached.missing
     coverage.declarationTruncated = data.declarationTruncated
     coverage.unsupportedDeclarations = data.unsupportedDeclarations
-    return { model: cached.model, snapshot: cached.snapshot, coverage: coverage, partial: data.missing > 0 || limited(coverage) }
+    return { model: cached.model, snapshot: cached.snapshot, coverage: coverage, partial: data.missing > 0 || limited(coverage) || layers.unavailable === true }
   }
 
   // Read the cited words again from the verified page. The fact store holds offsets only.
@@ -893,7 +900,7 @@ var MiniAWikiOntology = (function() {
   function recordHistory(ctx, data, eligible) {
     var log = historyLog(ctx)
     // A refresh reads pages and runs. What a file added is already on record with its import.
-    var built = consolidated(ctx, data, eligible, __, __, [])
+    var built = consolidated(ctx, data, eligible, __, __, [], null)
     var items = historyItems(built.model)
     if (log.items) {
       var rows = historyChanges(log.items, items)
@@ -1463,14 +1470,39 @@ var MiniAWikiOntology = (function() {
     return activeImports(importLog(ctx)).find(i => i.authority === "primary")
   }
 
-  // Compare new statements with the primary import. Without one there is nothing to build or check.
+  // Read the shared ontologies that this wiki selected. Every caller gets the same answer: agent, Studio and command line.
+  // The wiki keeps a note of their names, so a lost grant cannot quietly produce a model without them.
+  function inheritedLayers(ctx) {
+    if (isDef(ctx.inherited)) return ctx.inherited
+    var expected = io.fileExists(ctx.settings.root + "/.mini-a-wiki-state/ontology-layers.json")
+    var grants = ctx.wm._familyGrants || MiniAWikiManager._familyGrants || getEnv("MINIA_FAMILY_GRANTS")
+    var found
+    var host
+    try {
+      if (grants && ctx.wm._backendType === "fs" && !ctx.wm._catalog) {
+        loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+        host = MiniAFamilies.host({ root: ctx.settings.root, backend: "fs", access: "ro", fileallow: ctx.cfg.fileallow }, grants)
+        found = host && host.foundation()
+      }
+    } catch (ignore) {
+      expected = true
+    } finally {
+      if (host) host.close()
+    }
+    ctx.inherited = found || (expected ? { unavailable: true } : {})
+    return ctx.inherited
+  }
+
+  // Compare new statements with the primary import or the inherited ontologies. Without one there is nothing to build or check.
   function importedBasis(ctx, data, eligible) {
-    return primaryImport(ctx) && MiniAOntologyImport.basis(consolidated(ctx, data, eligible).model)
+    var layers = inheritedLayers(ctx)
+    check(!layers.unavailable, "layers_unavailable")
+    return (layers.content || primaryImport(ctx)) && MiniAOntologyImport.basis(consolidated(ctx, data, eligible).model)
   }
 
   // List the classes of the primary import that the reviewed vocabulary does not name itself.
   function primaryClasses(ctx) {
-    var source = primaryImport(ctx)
+    var source = inheritedLayers(ctx).content ? inheritedLayers(ctx) : primaryImport(ctx)
     var seen = new Set()
     activeVocabulary(vocabularyLog(ctx)).forEach(c => [c.name].concat(c.labels).forEach(name => seen.add(MiniAOntologyFacts.classKey(name))))
     return !source ? [] : source.content.classes.filter(function(row) {
@@ -1510,6 +1542,7 @@ var MiniAWikiOntology = (function() {
     var fresh = MiniAOntologyImport.difference(parsed.content, own.model)
     // The basis keeps the whole file, because it also decides what pages already state.
     var primary = p.authority === "primary"
+    check(!primary || !inheritedLayers(ctx).content && !inheritedLayers(ctx).unavailable, "ontology_layers_selected")
     var content = primary ? parsed.content : fresh
     var counts = MiniAOntologyImport.count(content)
     var digest = sha256(JSON.stringify(parsed.content))
@@ -3395,7 +3428,7 @@ var MiniAWikiOntology = (function() {
     curate(scoped, data, "query", {})
     // A shared class name must not join two entries here, so identity ignores the reviewed vocabulary.
     // Imported entries have no cited page, so they cannot answer an exact lookup either.
-    var built = consolidated(scoped, data, pages, facts, [], [])
+    var built = consolidated(scoped, data, pages, facts, [], [], null)
     // Pages deliberately skipped by declaration extraction can still have
     // visible facts. Other coverage gaps may hide a competing identity.
     if (Object.keys(built.coverage).some(key => !["unsupportedDeclarations"].concat(informative).includes(key) && built.coverage[key] > 0) ||

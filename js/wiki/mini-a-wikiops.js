@@ -524,6 +524,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       new MiniAFileAccess(this.args.fileallow).assert(p.output)
       cfg.access = "ro"; cfg.wikiretrievalv2 = true
       wm = __miniAWikiCreatePrimary(cfg, function(level, msg) { self.log(msg) })
+      wm._familyGrants = this.familyGrants
       return wm.exportWiki(p.output, { nobundle: p.nobundle === true })
     }
     if (id === "wiki.indexstats") {
@@ -583,6 +584,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
       if (action === "resume" || action === "discard") return ingest.manageRecovery(action, p.id, true)
       cfg.access = "ro"
       wm = __miniAWikiCreatePrimary(cfg, function(level, msg) { self.log(msg) })
+      wm._familyGrants = this.familyGrants
       ingest._args.wikimanager = wm
       return action === "run" ? ingest.run() : ingest.manageRecovery(action === "recovery" ? "list" : action, p.id, true)
     }
@@ -590,6 +592,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
     // Other inspection operations use readers; mounted configs remain read-only.
     if (!MiniAWikiOps.mutates(spec) && id !== "wiki.compact" && id !== "graph.stats") cfg.access = "ro"
     wm = __miniAWikiCreatePrimary(cfg, function(level, msg) { self.log(msg) })
+    wm._familyGrants = this.familyGrants
     if (MiniAWikiOps.mutates(spec) && wm._access !== "rw") throw new Error("Selected backend is read-only")
     if (family && !a.wikitarget) {
       wm._config.family = family

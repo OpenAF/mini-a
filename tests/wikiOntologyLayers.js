@@ -253,13 +253,14 @@ function operations() {
   expect(second.ok, second)
   expect(run("family.proposeOntology", merge(params, { version: 4 })).error.includes("Publish version 3"), "no gaps")
 
-  // Attaching a layer does not change the model in this phase, and the status says so.
+  // Attaching a layer makes it part of the model.
   policy.pins = [published.pin, second.pin]
   io.writeFileJSON(grants, [policy])
   var before = canonicalOf(run("ontology.export", { format: "json" }).data)
   var attached = run("family.attach", { pins: [second.pin], revision: 0 })
-  expect(attached.ok && attached.ontologies[0].name === "core" && attached.ontologies[0].deprecated === 1 && attached.ontologiesInModel === false, attached)
-  expect(canonicalOf(run("ontology.export", { format: "json" }).data) === before, "model unchanged")
+  expect(attached.ok && attached.ontologies[0].name === "core" && attached.ontologies[0].deprecated === 1 && attached.ontologiesInModel === true, attached)
+  var layered = run("ontology.export", { format: "json" })
+  expect(layered.ok && canonicalOf(layered.data) !== before && layered.data.classes.find(c => c.label === "Asset").layer.version === 2, "in the model")
   expect(!run("family.materialize", { revision: 1 }).ok, "an ontology is never lost by a copy")
   expect(run("family.preview", { pins: [second.pin], sources: "x" }).ontologiesOmitted === 1, "a source filter is reported")
   expect(!run("family.preview", { pins: [published.pin, second.pin] }).ontologies, "two versions are refused")
@@ -268,12 +269,154 @@ function operations() {
   expect(!run("family.proposeOntology", params).ok, "customers cannot publish")
 }
 
+// Layers combine in a fixed order. Contradictions follow the rules for ancestors and siblings.
+function combining(state) {
+  var base = open("combine", "combine")
+  var node = (name, parents) => kind(local(name), name, { parents: (parents || []).map(p => ({ id: local(p) })) })
+  var make = (name, classes, rules, parents, relations, entries) => release(base, name, 1, content(classes, entries, relations, rules), parents, { entries: (entries || []).map(e => e.name) })
+  var combine = pins => MiniAOntologyLayers.combine(base.layers(pins))
+  var names = (result, name) => result.content.classes.find(c => c.name === name)
+  var rule = (result, type) => result.content.rules.filter(r => r.kind === type).map(r => r.value).join()
+
+  var core = make("core", [node("Party"), node("Client", ["Party"]), node("Product")], [{ kind: "maxCardinality", subject: "owns", value: "3" },
+    { kind: "disjointWith", subject: "Party", value: "Product" }, { kind: "domainClass", subject: "holds", value: "Party" }])
+  var banking = make("banking", [node("Client"), node("Loan", ["Product"]), node("Product")], [{ kind: "maxCardinality", subject: "owns", value: "2" }], [core.pin])
+  var funds = make("funds", [node("Fund", ["Product"]), node("Product")], [], [core.pin])
+  var both = combine([banking.pin, funds.pin])
+  expect(canonicalOf(both) === canonicalOf(combine([funds.pin, banking.pin])), "pin order never matters")
+  expect(both.layers.map(l => l.name).join() === "core,banking,funds" && !both.issues.length, both.issues)
+  expect(names(both, "Loan").layer.name === "banking" && names(both, "Client").layer.name === "core", "origin of each class")
+  expect(names(both, "Loan").parents[0].layer.name === "banking" && rule(both, "maxCardinality") === "2", "a stricter limit needs no exception")
+
+  // A lower layer cannot loosen a limit, turn the hierarchy around, mix separate classes or move a relation.
+  var loose = make("loose", [node("Product", ["Client"]), node("Client"), node("Party", ["Client"]), node("Thing")],
+    [{ kind: "maxCardinality", subject: "owns", value: "9" }, { kind: "domainClass", subject: "holds", value: "Thing" }], [core.pin])
+  var wrong = combine([loose.pin])
+  expect(wrong.issues.length === 4 && wrong.issues.every(i => i.kind === "needs_exception" && i.layer === "loose 1" && i.detail.includes("core 1")), wrong.issues)
+  expect(rule(wrong, "maxCardinality") === "3" && rule(wrong, "domainClass") === "Party" && !names(wrong, "Product").parents.length, "the ancestor stays")
+
+  // Siblings that exclude each other both lose the statement, in any order. The ancestor's own value remains.
+  var left = make("left", [node("Client")], [{ kind: "maxCardinality", subject: "owns", value: "1" }, { kind: "rangeClass", subject: "holds", value: "Client" }], [core.pin])
+  var right = make("right", [node("Product")], [{ kind: "maxCardinality", subject: "owns", value: "2" }, { kind: "rangeClass", subject: "holds", value: "Product" }], [core.pin])
+  var torn = combine([left.pin, right.pin])
+  expect(torn.issues.length === 2 && torn.issues.every(i => i.kind === "layer_conflict"), torn.issues)
+  expect(rule(torn, "maxCardinality") === "3" && rule(torn, "rangeClass") === "", "neither sibling wins")
+  expect(canonicalOf(torn) === canonicalOf(combine([right.pin, left.pin])), "the same in any order")
+
+  // Relations respect limits and exclusions of an ancestor.
+  var things = ["One", "Two", "Three"].map(name => ({ id: "urn:x:" + name, name: name, classes: [{ id: "urn:x:T" }], labels: [], definitions: [], properties: {} }))
+  var facts = make("facts", [kind("urn:x:T", "Thing")], [{ kind: "maxCardinality", subject: "uses", value: "1" }, { kind: "notMapsTo", subject: "One", value: "Three" }], [],
+    [{ s: "urn:x:One", p: "uses", o: "urn:x:Two" }], things)
+  var more = make("more", [kind("urn:x:T", "Thing")], [], [facts.pin], [{ s: "urn:x:One", p: "uses", o: "urn:x:Three" }, { s: "urn:x:One", p: "mapsTo", o: "urn:x:Three" }, { s: "urn:x:Two", p: "uses", o: "urn:x:Three" }], things)
+  var linked = combine([more.pin])
+  expect(linked.issues.length === 2 && linked.content.relations.length === 2, linked.issues)
+
+  // One name with two meanings waits for phase 5.
+  var a = make("area-a", [node("Position")])
+  var b = make("area-b", [node("Position")])
+  refuses(() => combine([a.pin, b.pin]), "layer_homonym: Position means different things in area-a 1 and area-b 1")
+}
+
+// A customer wiki uses the layers. Its pages add to them, and its edits never replace them silently.
+function model() {
+  var root = folder("customer")
+  var store = folder("customer-catalog")
+  var catalog = new MiniAFamilies(store, "customer", () => true)
+  io.writeFileString(root + "/accounts.md", "# Accounts\n\n| Client | Country |\n| --- | --- |\n| Acme Holdings | Portugal |\n| Borealis Group | Norway |\n")
+  io.writeFileString(root + "/guide.md", "# Guide\n\nLoan is a subtype of Product\n")
+  var make = (access, args) => new MiniAWikiOps(merge({ wikiroot: root, wikiaccess: access, wikiretrievalv2: true, wikiontology: true, wikiunifiedretrieval: true }, args || {}))
+  var runner = make("rw")
+  var run = (id, params) => runner.execute(runner.spec(id, params || {}), { confirm: true })
+  expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, "customer wiki")
+  var exported = () => run("ontology.export", { format: "json" })
+  var before = canonicalOf(exported().data)
+  var question = canonicalOf(run("wiki.answer", { question: "What is a Loan?" }))
+
+  var node = (name, parents, labels) => kind(local(name), name, { labels: labels || [], parents: (parents || []).map(p => ({ id: local(p) })) })
+  var core = release(catalog, "finance-core", 1, content([node("Party"), node("Customer", ["Party"], ["Client"]), node("Product")], [], [], [{ kind: "maxCardinality", subject: "hasOwner", value: "1" }]))
+  var banking = release(catalog, "banking", 1, content([node("Loan", ["Product"]), node("Product")]), [core.pin])
+  var policy = { root: root, directory: store, scope: "customer", contract: "test", pins: [core.pin, banking.pin], select: true }
+  io.writeFileJSON(grants, [policy])
+  expect(canonicalOf(exported().data) === before, "an unselected layer changes nothing")
+  expect(run("family.attach", { pins: [banking.pin], revision: 0 }).ok, "attach")
+
+  // Inherited classes keep their identifiers, and page entries join them by name or label.
+  var full = exported()
+  var find = (data, label) => data.classes.concat(data.concepts).find(c => c.label === label)
+  expect(full.ok && full.data.layers.selected.length === 2, full.error || full.data.layers)
+  expect(find(full.data, "Customer").id === byName(core.entry, "Customer").id && find(full.data, "Customer").layer.name === "finance-core", "inherited identifier")
+  expect(find(full.data, "Loan").layer.name === "banking" && find(full.data, "Loan").authority === "primary", "origin")
+  expect(!find(full.data, "Client") && full.data.instances.find(i => i.label === "Acme Holdings").classes[0].label === "Customer", "pages fit in")
+  expect(find(full.data, "Customer").refs.some(r => r.source === "Ontology: finance-core 1"), "cited")
+  expect(full.data.axioms.some(a => a.kind === "maxCardinality" && a.layer.name === "finance-core"), "rule origin")
+  expect(canonicalOf(run("wiki.answer", { question: "What is a Loan?" })) === question, "never proof")
+  expect(run("ontology.export", { format: "turtle" }).data.includes(byName(core.entry, "Customer").id), "turtle")
+
+  // Merges and proposals are compared with the inherited ontology.
+  var basis = MiniAOntologyImport.basis(full.data)
+  var upside = { subject: "Party", predicate: "subClassOf", object: "Customer", state: "documented" }
+  expect(basis.against([upside])(upside) === "Customer is already a kind of Party in the inherited ontology", basis.against([upside])(upside))
+  expect(basis.states({ subject: "Loan", predicate: "subClassOf", object: "Product" }), "known statement")
+
+  // The agent opens the wiki on its own and sees the same model.
+  var manager = __miniAWikiCreatePrimary({ backend: "fs", root: root, access: "ro", wikiontology: true, wikiretrievalv2: true, wikiunifiedretrieval: true, retrievalV2: true }, () => {})
+  var agent = manager.ontology("export", { format: "json" })
+  expect(agent.ok && canonicalOf(agent.data) === canonicalOf(full.data), agent.error || "agent model differs")
+
+  // A local vocabulary can add to an inherited class. It can neither rename it nor take its name.
+  var vocabulary = "classes:\n- name: Client\n  definition: Someone who pays\n- name: Offer\n  labels: [Product, Deal]\n"
+  var preview = run("ontology.importPreview", { content: vocabulary, format: "yaml" })
+  expect(preview.ok, preview)
+  expect(run("ontology.importApply", { content: vocabulary, format: "yaml", token: preview.token, author: "Ana", note: "Words" }).ok, "vocabulary")
+  var worded = exported().data
+  var open = worded.issues.filter(i => i.kind === "needs_exception").map(i => i.detail)
+  expect(open.length === 2 && open.some(d => d.includes("renames Customer to Client")) && open.some(d => d.includes("puts Product under Offer")), open)
+  expect(find(worded, "Customer").definitions.some(d => d.text === "Someone who pays") && find(worded, "Product") && find(worded, "Offer").alternatives.join() === "Deal", "additions stay")
+
+  // A manual edit against a layer is reported, and the layer stays.
+  var query = run("ontology.query", {})
+  var claim = query.edges.find(e => e.predicate === "subClassOf" && /loan/i.test(e.subject.value))
+  expect(claim, "a claim to reject")
+  expect(run("ontology.curate", { snapshot: query.snapshot, id: claim.claim, decision: "reject", author: "Ana", note: "No" }).ok, "reject")
+  var edited = exported().data
+  expect(edited.issues.some(i => i.kind === "needs_exception" && i.detail.includes("Loan")) && edited.taxonomy.some(t => t.subject.label === "Loan" && t.object.label === "Product" && t.layer), "the layer stays")
+  query = run("ontology.query", {})
+  expect(run("ontology.curate", { snapshot: query.snapshot, decision: "add", subject: "Party", predicate: "subClassOf", object: "Customer", author: "Ana", note: "Upside down" }).ok, "add")
+  edited = exported().data
+  expect(edited.issues.some(i => i.kind === "hierarchy_cycle") && edited.taxonomy.some(t => t.subject.label === "Customer" && t.object.label === "Party") &&
+    !edited.taxonomy.some(t => t.subject.label === "Party" && t.object.label === "Customer"), "an edit cannot turn the hierarchy around")
+
+  // Only one kind of basis is allowed.
+  var file = JSON.stringify({ classes: [{ id: "urn:x:a", label: "Other" }], instances: [], relations: [] })
+  expect(run("ontology.importPreview", { scope: "model", content: file, authority: "primary" }).error === "ontology_layers_selected", "no second basis")
+  expect(run("ontology.importPreview", { scope: "model", content: file }).ok, "a supplement still works")
+
+  // A lost grant or a missing file is never silent.
+  policy.pins = [banking.pin]
+  io.writeFileJSON(grants, [policy])
+  var partial = exported()
+  expect(partial.ok && partial.partial && partial.data.layers.unavailable && partial.data.issues.some(i => i.kind === "layers_unavailable"), "revoked ancestor")
+  io.writeFileJSON(grants, [])
+  expect(exported().partial && exported().data.layers.unavailable, "no grant at all")
+  policy.pins = [core.pin, banking.pin]
+  io.writeFileJSON(grants, [policy])
+  expect(!exported().data.layers.unavailable, "restored")
+
+  // Detaching returns the wiki to its own model.
+  expect(run("family.detach", { revision: 1 }).ok && !exported().data.layers, "detach")
+  preview = run("ontology.importPreview", { scope: "model", content: file, authority: "primary" })
+  expect(run("ontology.importApply", { scope: "model", content: file, authority: "primary", token: preview.token, author: "Ana", note: "File" }).ok, "primary import")
+  expect(run("family.attach", { pins: [banking.pin], revision: 2 }).error.includes("primary_import_exists"), "not beside a primary import")
+}
+
 try {
   var state = diamond()
+  combining(state)
   versions(state)
   privacy(state)
   releases(state)
   operations()
+  model()
   print("wiki ontology layers: " + checks + " checks passed")
 } catch (error) {
   printErr(String(error.message || JSON.stringify(error)) + "\n" + String(error.stack || ""))

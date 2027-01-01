@@ -154,7 +154,8 @@ var MiniAOntologyImport = (function() {
       stated.add(JSON.stringify(rule))
       out.rules.push(rule)
     })
-    check(out.classes.length + out.entries.length > 0, "ontology_import_empty")
+    // A layer may only add rules about what it inherits. A file always needs something of its own.
+    check(raw.partial || out.classes.length + out.entries.length > 0, "ontology_import_empty")
     return { content: out, issues: issues }
   }
 
@@ -426,6 +427,7 @@ var MiniAOntologyImport = (function() {
   function basis(model) {
     var first = row => row.authority === "primary"
     var kinds = model.classes.concat(model.concepts)
+    var noun = model.layers ? "inherited ontology" : "import"
     var rules = model.axioms.filter(first)
     if (!kinds.some(first) && !model.instances.some(first) && !rules.length) return
     var labels = new Map(kinds.map(c => [c.id, c.label]))
@@ -526,26 +528,26 @@ var MiniAOntologyImport = (function() {
         if (c.predicate === "subClassOf") {
           var child = classOf(subject)
           var parent = classOf(object)
-          if (child === parent) return facts.classKey(subject) === facts.classKey(object) ? __ : subject + " and " + object + " are one class in the import"
-          if (above(parent, child)) return name(parent) + " is already a kind of " + name(child) + " in the import"
+          if (child === parent) return facts.classKey(subject) === facts.classKey(object) ? __ : subject + " and " + object + " are one class in the " + noun
+          if (above(parent, child)) return name(parent) + " is already a kind of " + name(child) + " in the " + noun
           apart = separated([child, parent])
         } else if (c.predicate === "type") {
           var entry = entryOf(subject)
           if (entry) apart = separated(entry.classes.filter(k => k.status !== "candidate").map(k => k.id).concat(classOf(object)))
         } else if (c.predicate === "disjointWith") {
           var pair = [classOf(subject), classOf(object)]
-          if (above(pair[0], pair[1]) || above(pair[1], pair[0])) return "One of these classes is a kind of the other in the import"
+          if (above(pair[0], pair[1]) || above(pair[1], pair[0])) return "One of these classes is a kind of the other in the " + noun
         } else if (c.predicate === "aliasOf") {
           var ends = [entryOf(subject), entryOf(object)]
-          if (ends[0] && ends[1] && ends[0] !== ends[1]) return subject + " and " + object + " are two entries in the import"
+          if (ends[0] && ends[1] && ends[0] !== ends[1]) return subject + " and " + object + " are two entries in the " + noun
         } else if (c.predicate === "maxCardinality") {
           var limit = limitOf(subject)
-          if (limit && String(limit.value) !== String(object)) return "The import allows " + limit.value + " for " + subject
+          if (limit && String(limit.value) !== String(object)) return "The " + noun + " allows " + limit.value + " for " + subject
         } else if (c.predicate === "notMapsTo") {
-          if (relations.some(r => r.predicate === "mapsTo" && equal(r.subject.label, subject) && equal(r.object.label, object))) return "The import maps " + subject + " to " + object
+          if (relations.some(r => r.predicate === "mapsTo" && equal(r.subject.label, subject) && equal(r.object.label, object))) return "The " + noun + " maps " + subject + " to " + object
         } else {
           if (c.predicate === "mapsTo" && rules.some(a => a.kind === "notMapsTo" && equal(a.subject, subject) && equal(a.value, object))) {
-            return "The import says that " + subject + " does not map to " + object
+            return "The " + noun + " says that " + subject + " does not map to " + object
           }
           var most = limitOf(c.predicate)
           if (!most) return
@@ -553,10 +555,10 @@ var MiniAOntologyImport = (function() {
           var stated = new Set(relations.filter(r => known && r.subject.id === known.id && r.predicate === c.predicate).map(r => facts.nameKey(r.object.label)))
           if (stated.has(facts.nameKey(object))) return
           var all = new Set(Array.from(stated).concat(Array.from(targets.get(slot(c)) || []), facts.nameKey(object)))
-          if (all.size > Number(most.value)) return "The import allows " + most.value + " " + c.predicate + " for " + subject +
+          if (all.size > Number(most.value)) return "The " + noun + " allows " + most.value + " " + c.predicate + " for " + subject +
             (stated.size ? ", which is " + relations.filter(r => r.subject.id === known.id && r.predicate === c.predicate).map(r => r.object.label).sort().join(" / ") : "")
         }
-        if (apart) return name(classOf(apart.label)) + " and " + name(classOf(apart.value)) + " share nothing in the import"
+        if (apart) return name(classOf(apart.label)) + " and " + name(classOf(apart.value)) + " share nothing in the " + noun
       }
     }
 

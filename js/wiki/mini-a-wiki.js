@@ -4825,6 +4825,8 @@ MiniAWikiManager.familyGrantsPath = function(value) {
   var absolute = String(file.getAbsolutePath())
   loadLib(__miniAPath("js/wiki/mini-a-families.js"))
   MiniAFamilies.readGrants(absolute)
+  // Managers of this process, such as the agent's, read inherited ontologies with the same grants.
+  MiniAWikiManager._familyGrants = absolute
   return absolute
 }
 

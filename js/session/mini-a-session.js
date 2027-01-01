@@ -143,6 +143,8 @@ function MiniAInteractiveSession(args, adapter) {
     if (isDef(agentLoadThread)) { agentLoadThread.join(); agentLoadThread = __ }
     if (isDef(agentLoadError)) { var error = agentLoadError; agentLoadError = __; throw error }
     MiniALauncher.loadAgent(miniABasePath)
+    // The agent reads inherited ontologies with the grants that the operator chose at startup.
+    if (isDef(familyGrants) && isUnDef(MiniAWikiManager._familyGrants)) MiniAWikiManager.familyGrantsPath(familyGrants)
   }
   var fileAccess = new MiniAFileAccess(args.fileallow)
   var explicitCLIArgKeys = {}

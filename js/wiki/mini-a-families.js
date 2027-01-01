@@ -871,7 +871,39 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     var layers = catalog.layers(current.pins)
     if (!layers.length) return
     if (current.sources && current.sources.length) return { ontologies: [], ontologiesOmitted: layers.length }
-    return { ontologies: layers.map(MiniAOntologyLayers.summary), ontologiesInModel: false }
+    // Combining them here refuses layers that cannot work together before they are selected.
+    var combined = MiniAOntologyLayers.combine(layers)
+    return { ontologies: layers.map(MiniAOntologyLayers.summary), ontologyIssues: combined.issues,
+      ontologiesInModel: MiniAWikiManager.integrationSettings(cfg, root).wikiontology === true }
+  }
+
+  // Combine the selected ontologies for the model. Each read checks the current grant and every digest.
+  function foundation() {
+    var current = read().current
+    if (!current.pins.length || current.modules && !current.modules.includes("ontology") || current.sources && current.sources.length) return
+    var layers = catalog.layers(current.pins)
+    if (layers.length) return MiniAOntologyLayers.combine(layers)
+  }
+
+  // Leave the names in the wiki, so a process without the grant knows that something is missing.
+  function noteLayers(summary) {
+    var state = new java.io.File(root, ".mini-a-wiki-state")
+    var note = new java.io.File(state, "ontology-layers.json")
+    if (files.isSymbolicLink(state.toPath()) || files.isSymbolicLink(note.toPath())) throw new Error("Invalid wiki state folder")
+    if (!summary.ontologies || !summary.ontologies.length) {
+      files.deleteIfExists(note.toPath())
+      return
+    }
+    files.createDirectories(state.toPath())
+    __miniAWikiMaintenanceJson(String(note), { version: 1, layers: summary.ontologies.map(layer => ({ name: layer.name, version: layer.version })) })
+  }
+
+  // A reviewed file that is already the basis has to become a layer or be undone first.
+  function primaryImport() {
+    var file = new java.io.File(root, ".mini-a-wiki-state/ontology-imports.json")
+    if (!file.isFile()) return false
+    var log = io.readFileJSON(String(file))
+    return isMap(log) && isArray(log.imports) && log.imports.some(i => !i.undone && i.authority === "primary")
   }
 
   // Prepare the next version of a shared ontology from this wiki's model or from a file.
@@ -967,6 +999,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         }
       }
     },
+    foundation: foundation,
     session: function(operation, pending) {
       var current = read().current
       var capture = !!pending && operations.includes(operation) && allowed("capture")
@@ -1261,7 +1294,11 @@ MiniAFamilies.host = function(cfg, grantsPath) {
       }
       if (["attach", "detach", "rollback", "review", "edit", "materialize", "decompose", "rebase"].includes(action)) {
         if (summary.conflicts.length) throw new Error("Resolve conflicting modules before attaching")
+        if (summary.ontologies && summary.ontologies.length && primaryImport()) {
+          throw new Error("primary_import_exists: Undo the import that is the basis of this ontology, or publish it with family.publishOntology and select that version")
+        }
         save(Number(p.revision), current)
+        noteLayers(summary)
         state = read()
       }
       var selection = Object.assign({}, current)

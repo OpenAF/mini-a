@@ -100,7 +100,7 @@ These revisions assume only the initial attachment. Rollback restores the previo
 
 ### Share a whole ontology
 
-An `ontology` module holds classes, hierarchy, rules and chosen entries. Use `family.proposeOntology` and `family.publishOntology`, then copy approved versions into each customer's own scope with `utils/wikiOntologyRelease.yaml`. Attaching one does not change the consolidated ontology model yet. See [Ontology layers](WIKI-ONTOLOGY-LAYERS.md#publish-and-release-an-ontology).
+An `ontology` module holds classes, hierarchy, rules and chosen entries. Use `family.proposeOntology` and `family.publishOntology`, then copy approved versions into each customer's own scope with `utils/wikiOntologyRelease.yaml`. Once attached, it becomes the basis of the wiki's consolidated ontology model. See [Ontology layers](WIKI-ONTOLOGY-LAYERS.md#publish-and-release-an-ontology).
 
 ### Library contracts
 

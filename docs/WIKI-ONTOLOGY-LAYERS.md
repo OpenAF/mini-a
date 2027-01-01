@@ -1,8 +1,8 @@
 # Ontology layers: implementation plan
 
-**Status:** phase 1 is implemented. Ontologies can be published, versioned and released to customer
-scopes, but an attached layer **does not change a wiki's model yet**. `family.status` shows this as
-`ontologiesInModel: false`. Phases 2 to 6 are a proposal.
+**Status:** phases 1 and 2 are implemented. Ontologies can be published, versioned and released to
+customer scopes, and an attached layer is part of a wiki's model. Phases 3 to 6 are a proposal. Until
+then, there is no upgrade preview for the model, and **exceptions cannot be recorded yet**.
 
 ## Goal
 
@@ -280,6 +280,30 @@ ojob utils/wikiOntologyRelease.yaml action=import directory=/srv/customer-a/cata
 Add all printed pins, including those of ancestors, to the customer's grant. The command supports
 local catalog folders. For a catalog on S3, call `MiniAOntologyLayers.install` from a trusted host.
 
+## Use layers in a wiki
+
+Enable `wikiontology`, then preview and attach the layers. Select only direct parents, because their
+ancestors follow.
+
+```sh
+ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json wikiontology=true operation=family.preview params='{"pins":["BANKING_PIN"]}'
+ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json wikiontology=true wikiaccess=rw confirm=true \
+  operation=family.attach params='{"pins":["BANKING_PIN"],"revision":0}'
+```
+
+- Selections made before phase 2 without the `ontology` module stay as they are. Attach again to add it.
+- Each inherited item shows its `layer`. An item that several layers describe shows the one that defined it.
+- `ontologyIssues` in the preview lists contradictions between the layers. `ontology.model` with
+  `view: issues` also lists the ones with this wiki.
+- A manual edit or vocabulary entry that contradicts a layer has no effect on the inherited statement.
+  It is kept and reported as `needs_exception`. **Check wikis that already have many edits** before you
+  attach a layer.
+- Two parents that use one class name for different things are refused with `layer_homonym`.
+- Start every process that reads the wiki with the same grants, through `wikifamilies` or
+  `MINIA_FAMILY_GRANTS`. Without them, the model is marked `partial` and reports `layers_unavailable`.
+  The wiki keeps the names of its layers in `.mini-a-wiki-state/ontology-layers.json` for this check.
+- While layers are unavailable, Discovery merges, proposals and primary imports are refused.
+
 ## Phases
 
 Each phase can ship alone. A wiki without an ontology layer must behave the same after every phase.
@@ -309,14 +333,14 @@ Tests, run with `python3 -B tests/wikiOntologyLayers.py`:
 - An import stopped halfway completes when it is run again.
 - A grant for one customer cannot read a pin from another customer's scope or from the base scope.
 
-### Phase 2: use layers in the model
+### Phase 2: use layers in the model (done)
 
 Changes in `js/wiki/mini-a-ontology-model.js`, `js/wiki/mini-a-wiki-ontology.js` and `js/wiki/mini-a-families.js`:
 
 - Give the family host access to `catalog.layers()` from phase 1. It returns verified layers in order,
   with their parents, and keeps both sides of a conflict, which `resolve` drops.
-- Generalise the single `primary` in `MiniAOntologyModel.build` to an ordered list. One layer without
-  parents and the current primary import should use the same code.
+- Combine the layers into one basis with `MiniAOntologyLayers.combine`, and give it to the code that
+  already handles a primary import. Every row keeps the layer that stated it.
 - Extend `importedBasis` and `primaryClasses`, so that Discovery merges, the advisor and
   `ontology.induce` also respect layers.
 - Add layer pins to the cache key in `consolidated`. Keep the strict lookup, which passes empty imports,
@@ -398,7 +422,10 @@ Check Back and Cancel in an interactive terminal.
 
 ## Limits
 
-These are starting values. Phase 2 must measure build time and memory before they are final.
+At 4,900 classes, 18,000 entries and 18,000 relations in three layers, reading took about 1 second,
+combining 3 seconds and building the model 9 seconds. The same content as a primary import took 8
+seconds to build. The combined result is kept in memory until the layers change. Typical ontologies
+without thousands of entries take well under a second.
 
 | Limit | Value | Source |
 | --- | --- | --- |
