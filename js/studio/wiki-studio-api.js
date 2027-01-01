@@ -311,6 +311,8 @@ WikiStudioServer.prototype.dispatch = function(req) {
       this.registry.verify(w)
       WikiStudio.fields(body, ["params", "confirm"])
       WikiStudio.assert(MiniAWikiOps.catalog.some(entry => entry.id === "family." + p[5]), 400, "invalid_operation", "Unknown operation")
+      // A browser sends the content of a file. Only the command line may name a file on the server.
+      WikiStudio.assert(!(isMap(body.params) && body.params.contentfile), 400, "invalid_params", "Send content instead of a server file")
       var familyRunner = this.discoveryRunner(w)
       // Reject configuration overrides as invalid input before opening a family catalog.
       var request

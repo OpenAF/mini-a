@@ -139,6 +139,7 @@ var MiniAOntologyImport = (function() {
       out.relations.push(Object.assign({ s: row.s, p: row.p, o: row.o }, row.weak ? { weak: 1 } : {}))
     })
 
+    var stated = new Set()
     raw.rules.forEach(function(row) {
       var value = text(row.value, limits.name)
       var pair = row.kind === "disjointWith"
@@ -149,7 +150,9 @@ var MiniAOntologyImport = (function() {
         (row.kind !== "maxCardinality" || /^(?:0|[1-9][0-9]{0,8})$/.test(value))
       if (!valid) return skip("invalid_rule", [row.kind, row.subject, row.value].join(" "))
       var rule = { kind: row.kind, subject: subject, value: value }
-      if (!out.rules.some(r => JSON.stringify(r) === JSON.stringify(rule))) out.rules.push(rule)
+      if (stated.has(JSON.stringify(rule))) return
+      stated.add(JSON.stringify(rule))
+      out.rules.push(rule)
     })
     check(out.classes.length + out.entries.length > 0, "ontology_import_empty")
     return { content: out, issues: issues }
@@ -574,5 +577,5 @@ var MiniAOntologyImport = (function() {
     return { against: against, states: states }
   }
 
-  return { parse: parse, difference: difference, count: count, basis: basis, limits: limits }
+  return { parse: parse, normalize: normalize, difference: difference, count: count, basis: basis, limits: limits }
 })()

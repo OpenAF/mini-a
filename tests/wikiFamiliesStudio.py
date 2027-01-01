@@ -66,6 +66,15 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
             raise AssertionError("Studio accepted a request-level grants path")
         except urllib.error.HTTPError as error:
             assert error.code == 400
+        # A browser cannot make the server read one of its own files. Valid params fail only because of contentfile.
+        layer = dict(name="assets", version=1, content='{"classes":[{"id":"urn:x:a","label":"Asset"}],"instances":[],"relations":[]}')
+        reply = request(path + "proposeOntology", dict(params=layer))
+        assert "invalid" not in json.dumps(reply), reply
+        try:
+            request(path + "proposeOntology", dict(params=dict(name="assets", version=1, contentfile=str(alternate))))
+            raise AssertionError("Studio accepted a server file")
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
         status = request(path + "status", {})
         assert status["available"] == [pin] and "grants.json" not in json.dumps(status)
 

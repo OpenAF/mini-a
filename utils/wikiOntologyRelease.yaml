@@ -1,0 +1,81 @@
+help:
+  text: |
+    Copy approved shared ontologies from the base catalog into the separate catalog of one customer.
+    Run this as the operator. No agent, MCP client or Studio request can start it.
+    Export:   ojob utils/wikiOntologyRelease.yaml action=export directory=/srv/base/catalog scope=base layers=banking@4 file=/srv/releases/banking-4.json
+    Preview:  ojob utils/wikiOntologyRelease.yaml action=import directory=/srv/customer-a/catalog scope=customer-a file=/srv/releases/banking-4.json
+    Import:   repeat the preview command with digest=<reviewed digest> confirm=true
+    Then add the printed pins, including all ancestors, to the customer's family grant.
+    The file holds ontology content only and never the name of a scope. Its digest proves that it is intact, not who made it.
+    See docs/WIKI-ONTOLOGY-LAYERS.md.
+  expects:
+  - name: action
+    desc: export or import
+    mandatory: true
+  - name: directory
+    desc: Existing catalog directory (absolute path)
+    mandatory: true
+  - name: scope
+    desc: Scope of that catalog, as in its family grants
+    mandatory: true
+  - name: file
+    desc: Release file (absolute path). An existing file is never overwritten.
+    mandatory: true
+  - name: layers
+    desc: Ontologies to export as name@version, comma separated. Ancestors are included.
+  - name: digest
+    desc: Digest that was reviewed in the preview (import only)
+  - name: confirm
+    desc: Set to true to import
+ojob:
+  logToConsole: false
+  catch: |
+    printErr("Unable to process the ontology release: " + String(exception.message || exception))
+    exit(1)
+todo:
+- Process ontology release
+jobs:
+- name: Process ontology release
+  exec: |
+    var miniALibraryRoot = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent())
+    if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
+    if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
+    loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
+    loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+
+    // The operator names the catalog and the file. Neither may be a relative path or a link.
+    var action = String(args.action)
+    if (!["export", "import"].includes(action)) throw new Error("action must be export or import")
+    var directory = new java.io.File(String(args.directory))
+    var file = new java.io.File(String(args.file))
+    if (!directory.isAbsolute() || !directory.isDirectory()) throw new Error("Use an existing absolute catalog directory")
+    if (!file.isAbsolute()) throw new Error("Use an absolute file path")
+    var catalog = new MiniAFamilies(String(directory.getCanonicalPath()), String(args.scope),
+      requested => (action === "export" ? ["read", "export", "publish"] : ["read", "publish"]).includes(requested))
+
+    if (action === "export") {
+      var names = String(isDef(args.layers) ? args.layers : "").split(",").map(v => v.trim()).filter(v => v.length > 0)
+      if (!names.length) throw new Error("Choose layers, for example layers=banking@4")
+      var pins = names.map(function(name) {
+        var parts = /^([a-z][a-z0-9.-]{0,63})@([1-9][0-9]{0,8})$/.exec(name)
+        var pin = parts && catalog.find(parts[1], Number(parts[2]))
+        if (!pin) throw new Error("Unknown ontology version: " + name)
+        return pin
+      })
+      var layers = catalog.layers(pins, "export")
+      if (!pins.every(pin => layers.some(layer => layer.pin === pin))) throw new Error("A selected version holds no ontology")
+      var release = MiniAOntologyLayers.pack(layers, pins)
+      // Create the file without replacing another one.
+      java.nio.file.Files.write(file.toPath(), af.fromString2Bytes(release.text), [java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE])
+      print(JSON.stringify({ ok: true, file: String(file), digest: release.digest,
+        layers: layers.map(layer => ({ name: layer.name, version: layer.version, releaseDigest: layer.digest })) }, null, 2))
+      return
+    }
+
+    if (!file.isFile() || file.length() > 33554432) throw new Error("Use a release file of up to 32 MiB")
+    var confirmed = toBoolean(args.confirm) === true
+    if (confirmed && !isString(args.digest)) throw new Error("Review the preview first, then pass its digest")
+    var result = MiniAOntologyLayers.install(io.readFileString(String(file)), catalog, confirmed ? args.digest : __)
+    print(JSON.stringify(result, null, 2))
+    if (!result.ok) exit(1)

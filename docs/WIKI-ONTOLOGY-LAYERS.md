@@ -1,6 +1,8 @@
 # Ontology layers: implementation plan
 
-**Status:** proposal. Nothing in this document is implemented yet, except where it says "today".
+**Status:** phase 1 is implemented. Ontologies can be published, versioned and released to customer
+scopes, but an attached layer **does not change a wiki's model yet**. `family.status` shows this as
+`ontologiesInModel: false`. Phases 2 to 6 are a proposal.
 
 ## Goal
 
@@ -223,7 +225,7 @@ Existing operations are extended where possible. They stay available in WikiOps,
 
 | Operation | Change |
 | --- | --- |
-| `family.propose`, `family.publish` | New `ontology` parameter: publish this wiki's model, or the content of a file. Adds `entries`, `renames` and `removals` |
+| `family.proposeOntology`, `family.publishOntology` | **Done.** Review and publish this wiki's model, or a file with `contentfile`. Separate from `family.propose`, which has unrelated fields |
 | `family.preview` | Adds `ontology`, the effect on this wiki's model, and a `digest` |
 | `family.attach`, `family.rebase` | Require that `digest` when an ontology layer is selected, so what was reviewed is what is applied |
 | `family.status` | Shows the layer graph, versions, newer approved versions, and exceptions by state |
@@ -235,13 +237,56 @@ Existing operations are extended where possible. They stay available in WikiOps,
 "Newer version" means a pin that the operator has already approved for this customer, with the same name and a
 higher version. An unapproved version is never revealed.
 
+## Publish and release an ontology
+
+Use a dedicated seed wiki with a family grant that has `publish: true`. Without `contentfile`, the
+wiki's own ontology model is used.
+
+```sh
+ojob utils/wikiOps.yaml wikiroot=/srv/wikis/finance wikifamilies=grants.json operation=family.proposeOntology \
+  params='{"name":"finance-core","version":1,"contentfile":"/srv/ontologies/finance.ttl"}'
+# Review the whole proposal, then repeat the same parameters with its digest.
+ojob utils/wikiOps.yaml wikiroot=/srv/wikis/finance wikifamilies=grants.json wikiaccess=rw confirm=true operation=family.publishOntology \
+  params='{"name":"finance-core","version":1,"contentfile":"/srv/ontologies/finance.ttl","digest":"REVIEWED_DIGEST"}'
+```
+
+Add the returned pin to the grant before you publish the next version or a child. Versions must follow
+each other without gaps.
+
+| Parameter | Use |
+| --- | --- |
+| `parents` | Pins of the parents, which must be approved in the grant |
+| `entries` | Entries to include, by name or ID. All others stay private |
+| `renames` | Old name to new name, such as `{"Client":"Customer"}`. The ID stays, and the old name becomes a label |
+| `deprecate` | Item to replacement, such as `{"Account":"Party"}`. Use `""` for no replacement, or `false` to undo |
+| `removals` | Items to remove. `label:Client` removes that label from every item |
+
+`unresolved` lists items of the previous version that are missing. Publication is refused until each is
+renamed, deprecated or removed. Deprecated items and old labels are carried into later versions until
+they are removed. Candidates never become part of a layer. `excluded` counts what was left out, and
+`joined` shows which classes matched a parent by name or label, so check it for wrong matches.
+
+Definitions and labels are published as they are. Review them for private information.
+
+Then copy it to a customer:
+
+```sh
+ojob utils/wikiOntologyRelease.yaml action=export directory=/srv/base/catalog scope=base layers=banking@4 file=/srv/releases/banking-4.json
+ojob utils/wikiOntologyRelease.yaml action=import directory=/srv/customer-a/catalog scope=customer-a file=/srv/releases/banking-4.json
+# Check the digest and the layers, then repeat the import:
+#   digest=REVIEWED_DIGEST confirm=true
+```
+
+Add all printed pins, including those of ancestors, to the customer's grant. The command supports
+local catalog folders. For a catalog on S3, call `MiniAOntologyLayers.install` from a trusted host.
+
 ## Phases
 
 Each phase can ship alone. A wiki without an ontology layer must behave the same after every phase.
 
-### Phase 1: publish and release a layer
+### Phase 1: publish and release a layer (done)
 
-Changes in `js/wiki/mini-a-families.js`, `js/wiki/mini-a-ontology-import.js` and `js/wiki/mini-a-wikiops.js`:
+Changes in the new `js/wiki/mini-a-ontology-layers.js`, `js/wiki/mini-a-families.js` and `js/wiki/mini-a-wikiops.js`:
 
 - Add the `ontology` module to `validate` and to the list of modules.
 - Add the ontology proposal, stable IDs, rename matching and deprecation.
@@ -250,7 +295,7 @@ Changes in `js/wiki/mini-a-families.js`, `js/wiki/mini-a-ontology-import.js` and
 - `resolve` omits records without a source label when a selection filters by source. Report this for an
   ontology layer, which would otherwise disappear without a message.
 
-Tests, in a new `tests/wikiOntologyLayers.js`:
+Tests, run with `python3 -B tests/wikiOntologyLayers.py`:
 
 - A published ontology reads back the same from the filesystem. Extend `tests/wikiFamiliesS3.js` for S3.
 - Entries, paths, quotes and reviewer names from the seed wiki are absent unless selected.
@@ -268,8 +313,8 @@ Tests, in a new `tests/wikiOntologyLayers.js`:
 
 Changes in `js/wiki/mini-a-ontology-model.js`, `js/wiki/mini-a-wiki-ontology.js` and `js/wiki/mini-a-families.js`:
 
-- Add `layers()` to the family host. It returns verified layers in order, with parents and origins. It
-  must use the artifacts themselves, because `resolve` drops both sides of a conflict.
+- Give the family host access to `catalog.layers()` from phase 1. It returns verified layers in order,
+  with their parents, and keeps both sides of a conflict, which `resolve` drops.
 - Generalise the single `primary` in `MiniAOntologyModel.build` to an ordered list. One layer without
   parents and the current primary import should use the same code.
 - Extend `importedBasis` and `primaryClasses`, so that Discovery merges, the advisor and

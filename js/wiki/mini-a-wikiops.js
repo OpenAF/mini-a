@@ -130,6 +130,12 @@ MiniAWikiOps.catalog = (function() {
     ["sources", "Captured source labels (optional)", ""], ["modules", "Captured modules (optional)", ""], ["manual", "Manual modules as JSON/SLON (optional)", ""]]
   add("family.propose", "Ontology Families", "Review wiki vocabulary and directed patterns", false, proposal)
   add("family.publish", "Ontology Families", "Publish reviewed proposal", true, proposal.concat([["digest", "Reviewed proposal digest"]]))
+  var layer = [["name", "Ontology name"], ["version", "Positive version number"], ["parents", "Parent digests (optional)", ""],
+    ["contentfile", "Ontology file (blank for this wiki's model)", ""], ["entries", "Entries to include, by name or ID (optional)", ""],
+    ["renames", "Renamed items, old to new (JSON/SLON)", ""], ["deprecate", "Deprecated items and replacements (JSON/SLON)", ""],
+    ["removals", "Items to remove (optional)", ""]]
+  add("family.proposeOntology", "Ontology Families", "Review a shared ontology version", false, layer)
+  add("family.publishOntology", "Ontology Families", "Publish reviewed ontology version", true, layer.concat([["digest", "Reviewed proposal digest"]]))
   add("family.review", "Ontology Families", "Record a local mapping or exception", true, revision.concat([
     ["key", "Inherited key"], ["decision", "map, reject, dispute, exception or clear"], ["identifier", "Local identifier", ""],
     ["path", "Evidence page", ""], ["line", "Evidence line", ""], ["note", "Review note", ""]]))

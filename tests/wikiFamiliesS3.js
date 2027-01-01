@@ -38,6 +38,15 @@ try {
     denied = true
   }
   requireFamily(denied, "revocation")
+  // A whole ontology reads back the same from S3, and a version can be found by name.
+  permitted = true
+  var kinds = MiniAOntologyImport.normalize({ classes: [{ id: "urn:x:asset", name: "Asset" }], entries: [], relations: [], rules: [] }).content
+  var ontology = MiniAOntologyLayers.prepare({ name: "assets", version: 1, content: kinds, ancestors: [] }).entry
+  var stored = remote.publish("assets", 1, { "ontology:assets": ontology })
+  requireFamily(remote.find("assets", 1) === stored && isUnDef(remote.find("assets", 2)), "find by name and version")
+  requireFamily(MiniAEmbeddings.canonical(remote.layers([stored])[0].entry) === MiniAEmbeddings.canonical(ontology), "ontology on S3")
+  var packed = MiniAOntologyLayers.pack(remote.layers([stored]), [stored])
+  requireFamily(MiniAOntologyLayers.install(packed.text, new MiniAFamilies(backend, "customer", () => true), packed.digest).applied, "release on S3")
   // Exercise the same host service used by CLI, Studio and the console.
   var root = dir + "/wiki"
   var local = dir + "/control"

@@ -1,6 +1,7 @@
 // Trusted hosts supply the catalog and its authorizer. Never construct these from tool arguments.
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 loadLib(__miniAPath("js/memory/mini-a-embeddings.js"))
+loadLib(__miniAPath("js/wiki/mini-a-ontology-layers.js"))
 
 var MiniAFamilies = function(directory, scope, authorize) {
   var files = java.nio.file.Files
@@ -107,8 +108,13 @@ var MiniAFamilies = function(directory, scope, authorize) {
         Object.prototype.hasOwnProperty.call(base.entries, key) && isString(base.sources[key]) && base.sources[key].length <= 512))
     }
     Object.keys(base.entries).forEach(function(key) {
-      check(/^(page|sections|discovery|graph|vector|advisor|definition|pattern|structure|playbook|reference):[a-zA-Z0-9_.:/-]{1,256}$/.test(key))
+      check(/^(page|sections|discovery|graph|vector|advisor|definition|pattern|structure|playbook|reference|ontology):[a-zA-Z0-9_.:/-]{1,256}$/.test(key))
       var item = base.entries[key]
+      // One artifact holds one ontology, so two versions of an ancestor always collide.
+      if (key.startsWith("ontology:")) {
+        check(key === "ontology:" + base.name)
+        MiniAOntologyLayers.validate(base.name, item)
+      }
       if (/^(definition|pattern):/.test(key)) check(isString(item) || isMap(item))
       if (key.startsWith("playbook:")) {
         check(isMap(item) && isString(item.predicate) && isString(item.domain) &&
@@ -135,17 +141,113 @@ var MiniAFamilies = function(directory, scope, authorize) {
     return ref
   }
 
-  // Verify a complete immutable dependency closure before accepting a new publication.
-  this.publish = function(name, version, entries, imports, sources) {
-    allow("publish", null)
+  // Build and check one artifact without writing it.
+  function artifact(name, version, entries, imports, sources) {
     var base = { format: 2, scope: namespace, name: name, version: version, imports: imports || [], entries: entries }
     check(isMap(entries) && isArray(base.imports))
     if (sources) base.sources = sources
     validate(base)
-    this.resolve(base.imports)
+    return base
+  }
+
+  function serialize(base) {
     var raw = canonical(JSON.parse(JSON.stringify(base)))
-    var pin = sha256(raw)
     check(af.fromString2Bytes(raw).length <= ceiling)
+    return raw
+  }
+
+  // The pin that a publication would have in this scope.
+  this.digest = function(name, version, entries, imports) {
+    return sha256(serialize(artifact(name, version, entries, imports)))
+  }
+
+  // Find a published version by name. Only an operator or a publisher may look for one.
+  this.find = function(name, version) {
+    allow("publish", null)
+    var slot = versionSlot({ name: name, version: version })
+    var pin
+    if (remote) {
+      if (!storage().exists(slot + ".json")) return
+      pin = storage().read(slot + ".json")
+    } else {
+      var file = path(slot)
+      if (!file.exists()) return
+      check(file.isFile() && file.length() === 64)
+      pin = io.readFileString(String(file))
+    }
+    check(isString(pin) && /^[a-f0-9]{64}$/.test(pin))
+    return pin
+  }
+
+  // List whole ontologies, ancestors first. Unlike resolve, this keeps what each layer says apart.
+  this.layers = function(pins, action) {
+    var bases = new Map()
+    var closures = new Map()
+    var layers = new Map()
+    var routes = new Map()
+    var active = new Set()
+
+    // A filter selects an ontology with all its ancestors, or not at all.
+    function follow(value, trail) {
+      var ref = reference(value)
+      var found = visit(ref.pin, trail)
+      if (isDef(ref.sources) || isDef(ref.modules) && !ref.modules.includes("ontology")) return { above: [], all: new Set() }
+      if (isUnDef(ref.keys)) return found
+      var wanted = Array.from(found.all).filter(pin => ref.keys.includes("ontology:" + layers.get(pin).name))
+      if (!wanted.length) return { above: [], all: new Set() }
+      if (wanted.length !== found.all.size) MiniAOntologyLayers.fail("layer_import_filtered", trail.join(" > "))
+      return found
+    }
+
+    function visit(pin, trail) {
+      check(!active.has(pin))
+      if (closures.has(pin)) return closures.get(pin)
+      check(active.size < 16 && bases.size < 64)
+      if (action) allow(action, pin)
+      active.add(pin)
+      var base = read(pin)
+      bases.set(pin, base)
+      var label = base.name + "@" + base.version
+      var above = new Set()
+      var all = new Set()
+      base.imports.forEach(function(value) {
+        var found = follow(value, trail.concat(label))
+        found.above.forEach(parent => above.add(parent))
+        found.all.forEach(parent => all.add(parent))
+      })
+      active.delete(pin)
+      var item = base.entries["ontology:" + base.name]
+      // An artifact without an ontology only passes its parents on.
+      var result = { above: Array.from(above), all: all }
+      if (item) {
+        var route = trail.concat(label).join(" > ")
+        if (routes.has(base.name)) MiniAOntologyLayers.fail("layer_version_conflict", routes.get(base.name) + " and " + route)
+        routes.set(base.name, route)
+        layers.set(pin, { pin: pin, name: base.name, version: base.version, entry: item, parents: result.above,
+          digest: MiniAOntologyLayers.digest(base.name, base.version, item, result.above.map(parent => layers.get(parent).digest)) })
+        all.add(pin)
+        result = { above: [pin], all: all }
+      }
+      closures.set(pin, result)
+      return result
+    }
+
+    check(isArray(pins) && pins.length <= 64)
+    var selected = new Set()
+    pins.forEach(value => follow(value, []).all.forEach(pin => selected.add(pin)))
+    // Layers were added after all their parents.
+    return Array.from(layers.values()).filter(layer => selected.has(layer.pin))
+  }
+
+  // Verify a complete immutable dependency closure before accepting a new publication.
+  this.publish = function(name, version, entries, imports, sources) {
+    allow("publish", null)
+    var base = artifact(name, version, entries, imports, sources)
+    this.resolve(base.imports)
+    var item = entries["ontology:" + name]
+    if (item) MiniAOntologyLayers.verify(name, item, this.layers(base.imports))
+    var raw = serialize(base)
+    var pin = sha256(raw)
     put(pin, raw, pin)
     put(pin, pin, versionSlot(base))
     return pin
@@ -613,7 +715,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
   if (!folder.isDirectory()) throw new Error("Create the private catalog directory first")
   var selection = new java.io.File(folder, id + ".selection")
   var files = java.nio.file.Files
-  var modules = ["definition", "pattern", "structure", "reference", "playbook", "page", "sections", "discovery", "graph", "advisor", "vector"]
+  var modules = ["definition", "pattern", "structure", "reference", "playbook", "page", "sections", "discovery", "graph", "advisor", "vector", "ontology"]
 
   // Do not allow arbitrary digests, including parents outside the host grant.
   function allowed(action, pin) {
@@ -757,8 +859,59 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     Object.keys(composed.states).forEach(function(key) {
       if (key in visible || current.overlay && current.overlay[key]) states[key] = composed.states[key]
     })
-    return { states: states, origins: origins, dependencies: view.dependencies, versions: view.versions, counts: counts, inherited: visible, effective: effective,
+    var result = { states: states, origins: origins, dependencies: view.dependencies, versions: view.versions, counts: counts, inherited: visible, effective: effective,
       conflicts: Object.keys(composed.conflicts) }
+    var ontologies = describeLayers(current)
+    return ontologies ? Object.assign(result, ontologies) : result
+  }
+
+  // Count the selected ontologies. A source filter leaves them out, which would otherwise go unnoticed.
+  function describeLayers(current) {
+    if (current.modules && !current.modules.includes("ontology")) return
+    var layers = catalog.layers(current.pins)
+    if (!layers.length) return
+    if (current.sources && current.sources.length) return { ontologies: [], ontologiesOmitted: layers.length }
+    return { ontologies: layers.map(MiniAOntologyLayers.summary), ontologiesInModel: false }
+  }
+
+  // Prepare the next version of a shared ontology from this wiki's model or from a file.
+  function ontologyProposal(runner, p) {
+    var version = Number(p.version)
+    var parents = MiniAWikiOps.items(p.parents || "")
+    var ancestors = catalog.layers(parents)
+    var content = p.content
+    var format = p.format || __
+    if (p.contentfile) {
+      if (content) throw new Error("Choose content or contentfile")
+      content = io.readFileString(new MiniAFileAccess(cfg.fileallow).assert(p.contentfile))
+    }
+    if (!content) {
+      var model = runner.execute(runner.spec("ontology.export", { format: "json" }))
+      if (!model.ok || model.partial) throw new Error("Refresh the wiki ontology first")
+      content = isString(model.data) ? model.data : JSON.stringify(model.data)
+      format = "json"
+    }
+    var parsed
+    try {
+      parsed = MiniAOntologyImport.parse(content, format)
+    } catch (error) {
+      throw new Error(error.ontologyCode || "invalid_ontology_import")
+    }
+
+    // Versions follow each other, so a removed or renamed item cannot slip through a gap.
+    var previous
+    if (version > 1) {
+      var earlier = catalog.find(p.name, version - 1)
+      if (!earlier) throw new Error("Publish version " + (version - 1) + " first")
+      if (!allowed("read", earlier)) throw new Error("Approve version " + (version - 1) + " in the family grant first")
+      previous = catalog.layers([earlier]).find(layer => layer.pin === earlier)
+      if (!previous) throw new Error("Version " + (version - 1) + " holds no ontology")
+    }
+    var prepared = MiniAOntologyLayers.prepare({ name: p.name, version: version, content: parsed.content, ancestors: ancestors, previous: previous && previous.entry,
+      title: p.title, entries: MiniAWikiOps.items(p.entries || ""), renames: MiniAWikiOps.parse(p.renames), deprecate: MiniAWikiOps.parse(p.deprecate),
+      removals: MiniAWikiOps.items(p.removals || "") })
+    var proposal = Object.assign({ parents: parents, issues: parsed.issues, ignored: parsed.ignored, reviewRequired: true }, prepared)
+    return { proposal: proposal, digest: sha256(MiniAEmbeddings.canonical([p.name, version, proposal])) }
   }
 
   // A review is scoped to the publishing revision even when two versions have identical wording.
@@ -878,6 +1031,20 @@ MiniAFamilies.host = function(cfg, grantsPath) {
       return MiniAFamilies.order(tasks, view, inventory, plan)
     },
     execute: function(action, p, runner) {
+      // Publish exactly the ontology that was reviewed. The wiki or the file may have changed since.
+      if (["proposeOntology", "publishOntology"].includes(action)) {
+        if (!allowed("publish")) throw new Error("Family publication denied")
+        var next = ontologyProposal(runner, p)
+        if (action === "proposeOntology") return { ok: true, digest: next.digest, proposal: next.proposal }
+        if (next.digest !== p.digest) throw new Error("Review a fresh ontology proposal")
+        if (next.proposal.unresolved.length) {
+          throw new Error("Rename, deprecate or remove first: " + next.proposal.unresolved.slice(0, 10).map(row => row.name).join(", "))
+        }
+        var layer = {}
+        layer["ontology:" + p.name] = next.proposal.entry
+        var pin = catalog.publish(p.name, Number(p.version), layer, next.proposal.parents)
+        return { ok: true, pin: pin }
+      }
       // Recompute the exact operator-reviewed projection before publishing a version.
       if (["propose", "publish"].includes(action)) {
         if (!allowed("publish")) throw new Error("Family publication denied")
@@ -1028,6 +1195,8 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         if (grant()?.materialize !== true) throw new Error("Independent local copies require a materialization grant")
         var projected = inspect(current)
         if (projected.conflicts.length) throw new Error("Resolve disputes first")
+        // Only descriptions are copied, so an ontology would be lost without a message.
+        if (projected.ontologies) throw new Error("Select modules without ontology before copying descriptions")
         var copy = Object.assign({}, current.overlay)
         Object.keys(projected.effective).forEach(function(key) {
           if (!copy[key]) copy[key] = { value: projected.effective[key], copied: true }
