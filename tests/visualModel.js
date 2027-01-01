@@ -31,7 +31,7 @@ try {
     var client = {setDebugCh:function(name){debugName=name;debugChannels.push(name)},promptImage:function(prompt,path) {
       paths.push(path)
       if (debugName) $ch(debugName).set({id:paths.length},{prompt:prompt,response:'description'})
-      return 'description'
+      return config.type === 'ghcopilot' ? { response: 'description' } : 'description'
     },getGPT:function(){return {model:{supportsImageMimeTypes:imageMimeCapability},cleanPrompt:function(){closed++}}}}
     if (debugConfig) agent._configureDebugChannel(client,debugConfig,defaultName,label)
     return client
@@ -67,6 +67,39 @@ try {
   check(closed === 6, 'temporary image conversations cleaned')
   check(debugChannels.length === 6, 'ingestion debug channel attaches on each fresh client')
   check(io.readFileString(debugFile).indexOf('description') >= 0, 'native file debug channel persists records')
+  var copilot = { type: 'ghcopilot', options: { model: 'fixture', fetchManagedSettings: true,
+    excludeAllExistingTools: false, availableTools: ['shell'], skillDirectories: ['custom'], agentMode: 'shell', mode: 'autopilot',
+    params: { tools: [{}], toolChoice: 'required' } } }
+  var originalCopilot = stringify(copilot)
+  function checkCopilotIsolation(config) {
+    var options = config.options
+    check(options.excludeAllExistingTools === true && options.skillDirectories.length === 0, 'Copilot image restrictions reach provider options')
+    check(isUnDef(options.availableTools) && isUnDef(options.params.tools) && isUnDef(options.params.toolChoice), 'nested Copilot tools are removed')
+    check(isUnDef(options.agentMode) && isUnDef(options.mode), 'vision uses the default agent mode')
+    check(options.fetchManagedSettings === true && options.model === 'fixture', 'Copilot image retains policy and model settings')
+  }
+  agent._oaf_visual_model = copilot
+  check(agent._inspectImageWithModel(req) === 'description', 'inspection returns Copilot response text')
+  checkCopilotIsolation(configs.pop())
+  var originalProvider = ow.ai.__gpttypes.ghcopilot
+  try {
+    ow.ai.__gpttypes.ghcopilot = {}
+    ingest._args.modelvisual = __
+    ingest._args.model = copilot
+    ingest._setLlm({ promptImage: function() { throw new Error('injected Copilot client retains tools') } })
+    check(ingest._describeImage(req) === 'description', 'wiki vision uses a fresh Copilot client')
+    checkCopilotIsolation(configs.pop())
+    check(stringify(copilot) === originalCopilot, 'Copilot configuration remains unchanged')
+    ingest._args.model = {}
+    ingest._setLlm({ getGPT: function() { return { getType: function() { return 'ghcopilot' } } },
+      promptImage: function() { throw new Error('injected Copilot client retains tools') } })
+    var missingModel
+    try { ingest._describeImage(req) } catch(e) { missingModel = String(e) }
+    check(String(missingModel).indexOf('required to isolate injected Copilot') >= 0, 'unconfigured injected Copilot fails closed')
+  } finally {
+    if (isDef(originalProvider)) ow.ai.__gpttypes.ghcopilot = originalProvider
+    else delete ow.ai.__gpttypes.ghcopilot
+  }
   var warnings = []
   __miniAConfigureDebugChannel({}, debugFile, channel, 'Visual', function(level, message){warnings.push(message)})
   check(warnings.length === 1 && warnings[0].indexOf('setDebugCh') >= 0, 'unsupported runtime warns without failing')

@@ -2126,7 +2126,7 @@ async function discoveryEditor(wiki, host, stagedId) {
           function ceiling(key, label, maximum, step) {
             var input = field(line, label, null, draft.exploration[key] ?? "")
             input.type = "number"
-            input.min = key === "tokens" ? "1" : "0"
+            input.min = key === "tokens" ? "1" : key === "inputTokens" ? "2048" : key === "outputTokens" ? "8" : "0"
             input.max = String(maximum)
             input.step = step
             input.oninput = function() {
@@ -2136,6 +2136,12 @@ async function discoveryEditor(wiki, host, stagedId) {
             }
           }
           ceiling("tokens", "Run token limit (optional)", 1048576, "1")
+          if (model.role !== "gateway") {
+            ceiling("inputTokens", "Input tokens per call (optional)", 32768, "1")
+            line.lastElementChild.querySelector("input").placeholder = "Default 8192 · max 32768"
+            ceiling("outputTokens", "Output tokens per call (optional)", 8192, "1")
+            line.lastElementChild.querySelector("input").placeholder = "Default 1024 · max 8192"
+          }
           if (model.role !== "gateway" && (rates || draft.exploration.maxCostUsd !== undefined)) {
             ceiling("maxCostUsd", "Run cost limit in USD (optional)", 1000000, "0.000001")
           }
@@ -4370,29 +4376,106 @@ async function workflowTuning(parent, workflow, labels, wikiId) {
 function check(parent, title) { const label = el("label", title, parent), input = el("input", undefined, label); label.className="check-field"; input.type = "checkbox"; label.prepend(input); return input; }
 const trackedJobs = new Map()
 const liveJobs = new Map()
+const jobPolls = new Map()
 
 // Persisted job parameters also identify previews created by earlier Studio versions.
 function jobTitle(job) {
+  if (job.operation?.startsWith("discovery.")) {
+    var verbs = { start: "Discovery", resume: "Resumed discovery", refresh: "Refreshed discovery" }
+    return verbs[job.operation.slice(10)] + (job.params?.runId ? " " + job.params.runId : "")
+  }
   if (job.operation !== "ingest.run") return human(job.operation)
   var preview = job.params?.dryrun === true
   var verb = job.status === "completed" ? (preview ? "Previewed" : "Imported") : (preview ? "Preview" : "Import")
   return verb + " " + (job.params?.sourceName || job.params?.sourceId || "source")
 }
 
+// Turn job counters into bars. Leave out totals that are unknown or too small to be useful.
+function jobMeters(job) {
+  var p = job.progress
+  var meters = []
+  function add(label, value, max, budget) {
+    if (typeof value === "number" && typeof max === "number" && max > 0) meters.push({ label: label, value: Math.min(value, max), max: max, budget: !!budget })
+  }
+  if (!p) return meters
+  if (p.kind === "discovery") {
+    // The stage in progress comes first because the compact status shows a single bar.
+    if (p.excerpts) add("Excerpts reviewed", p.excerpts.reviewed, p.excerpts.total)
+    if (p.passages) add("Passages examined", p.passages.examined, p.passages.total)
+    if (p.eligible > 1) add("Reads completed", p.explored, p.eligible)
+    add("Call budget used", p.calls, p.limit, true)
+    return meters
+  }
+  var graph = p.graph && typeof p.graph === "object" ? p.graph : p
+  if (typeof graph.candidates === "number" && typeof graph.pending === "number") {
+    add("Pages reconciled", graph.processed, graph.processed + graph.pending)
+  }
+  add("Sections complete", graph.sectionsCompleted, graph.sectionsTotal)
+  add("Pages visited", graph.processed, p.total)
+  add("Call budget used", graph.calls, graph.effective?.maxCalls, true)
+  return meters
+}
+
+// Update bars in place. Rebuilding them would restart the animation and lose focus nearby.
+function renderJobMeters(host, meters) {
+  meters.forEach(function(meter, i) {
+    var line = host.children[i]
+    if (!line) {
+      line = el("div", undefined, host)
+      line.className = "job-meter"
+      el("span", "", line)
+      el("span", "", line).className = "muted"
+      el("progress", undefined, line)
+    }
+    var text = meter.value.toLocaleString() + " of " + meter.max.toLocaleString()
+    if (line.children[0].textContent !== meter.label) line.children[0].textContent = meter.label
+    if (line.children[1].textContent !== text) line.children[1].textContent = text
+    line.children[2].max = meter.max
+    line.children[2].value = meter.value
+    line.children[2].setAttribute("aria-label", meter.label)
+    line.classList.toggle("budget", meter.budget)
+  })
+  while (host.children.length > meters.length) host.lastElementChild.remove()
+}
+
+// Show measured work when a total is known. A budget is a ceiling, so it never stands for completion.
+function setJobProgress(bar, job) {
+  var meter = jobMeters(job).find(item => !item.budget)
+  if (!meter) return bar.removeAttribute("value")
+  bar.max = meter.max
+  bar.value = meter.value
+}
+
+// Views can follow a job and stop when their element leaves the page.
+const jobListeners = new Set()
+function notifyJob(job) {
+  jobListeners.forEach(function(listener) {
+    if (!listener.host.isConnected) jobListeners.delete(listener)
+    else if (listener.id === job.id) listener.update(job)
+  })
+}
+
 // Keep one compact status for concurrent jobs. All outcomes remain in Activity.
 function renderLiveJobs() {
   var host = document.getElementById("background-jobs")
-  host.replaceChildren()
   var jobs = Array.from(liveJobs.values())
   StudioIndicators.jobs(jobs)
-  if (!jobs.length) return
+  if (!jobs.length) return host.replaceChildren()
   var job = jobs[jobs.length - 1]
-  var line = row(host)
-  line.classList.add("background-job")
+  var line = host.firstElementChild
+  if (line?.dataset.job !== job.id) {
+    host.replaceChildren()
+    line = row(host)
+    line.dataset.job = job.id
+    line.classList.add("background-job")
+    el("span", "", line)
+    el("progress", undefined, line).setAttribute("aria-label", "Job progress")
+    button(line, "View activity", () => jobDetail(job.id), "jobs")
+  }
   var description = jobTitle(job) + " · " + human(job.phase || job.status)
   if (jobs.length > 1) description += " · " + (jobs.length - 1) + " more active"
-  el("span", description, line)
-  button(line, "View activity", () => jobDetail(job.id), "jobs")
+  if (line.firstElementChild.textContent !== description) line.firstElementChild.textContent = description
+  setJobProgress(line.querySelector("progress"), job)
 }
 function jobCancelButton(parent, id) {
   const cancel = button(parent, "Request cancellation", async () => {
@@ -4406,7 +4489,12 @@ function jobCancelButton(parent, id) {
   return cancel;
 }
 async function queue(suffix, body) {
-  const wikiId=currentWiki.id, job=await StudioApi.wiki(suffix,"POST",body);
+  const wikiId = currentWiki.id
+  return trackJob(await StudioApi.wiki(suffix, "POST", body), wikiId)
+}
+
+// Follow a submitted job, or one found after reloading the page.
+function trackJob(job, wikiId) {
   liveJobs.set(job.id, job)
   renderLiveJobs()
   // Automatic refreshes have their own progress UI; do not toggle the page banner.
@@ -4418,6 +4506,7 @@ async function queue(suffix, body) {
       const latest = await StudioApi.request("jobs/" + job.id, "GET", undefined, { silent: true })
       networkFailures = 0
       trackedJobs.set(job.id, latest)
+      notifyJob(latest)
       if (terminalStates.includes(latest.status)) {
         liveJobs.delete(job.id)
         renderLiveJobs()
@@ -4441,7 +4530,11 @@ async function queue(suffix, body) {
     }
     return new Promise(resolve=>setTimeout(()=>resolve(poll()),1500));
   }
-  job.finished=poll();job.wikiId=wikiId;return job;
+  job.finished = poll()
+  jobPolls.set(job.id, job.finished)
+  job.finished.finally(() => jobPolls.delete(job.id))
+  job.wikiId = wikiId
+  return job
 }
 window.studioToolsView = async function(name, content) {
   if (name === "Graph") {
@@ -4510,7 +4603,7 @@ async function jobsView(content) {
       status.dataset.state = j.status
       el("td", date(j.createdAt), line).className = "job-time"
       el("td", j.completedAt ? Math.max(0, Math.round((Date.parse(j.completedAt) - Date.parse(j.createdAt)) / 1000)) + " s" : "—", line).className = "job-time"
-      el("td", j.warning || (j.changedPageCount !== undefined ? j.changedPageCount + " pages changed" : "—"), line)
+      el("td", j.warning || (j.progress?.kind === "discovery" ? studioCount(j.progress.observations, "observation") : j.changedPageCount !== undefined ? j.changedPageCount + " pages changed" : "—"), line)
       var actions = el("td", undefined, line)
       button(actions, "Details", () => jobDetail(j.id), "info")
       if (cleanup) disable(button(actions, "Delete history", () => remove([j.id]), "trash"), j.deletion?.allowed ? "" : j.deletion?.reason || "Unavailable")
@@ -4530,6 +4623,9 @@ async function jobDetail(id) {
   const warning=el("p","",summary);warning.className="error";warning.hidden=true;
   const changed=el("p","",summary);changed.hidden=true;
   const progress=el("progress",undefined,summary);progress.setAttribute("aria-label","Job in progress");
+  progress.className = "job-progress"
+  const meters = el("div", undefined, summary)
+  meters.className = "job-meters"
   const phase=el("p","",summary), graphProgress=el("p","",summary), details=el("disclosure",undefined,summary);
   graphProgress.hidden=true;
   el("disclosure-toggle","Technical details",details);
@@ -4546,10 +4642,14 @@ async function jobDetail(id) {
       changed.hidden=job.changedPageCount===undefined;updateText(changed,job.changedPageCount===undefined?"":job.changedPageCount+" pages changed");
       const finished=terminalStates.includes(job.status);cancel.disabled=!!(finished||job.cancelRequested||cancel.pending||cancel.requested);
       cancel.hidden = finished
-      progress.hidden=finished;phase.hidden=finished;
+      const bars = jobMeters(job)
+      renderJobMeters(meters, bars)
+      progress.hidden = finished || bars.some(meter => !meter.budget)
+      phase.hidden = finished
       updateText(phase,human(job.phase)+". Updates automatically.");
       const gp=job.progress;graphProgress.hidden=!gp;
-      if (gp) updateText(graphProgress, graphBuildProgressText(gp))
+      if (gp) updateText(graphProgress, gp.kind === "discovery" ? studioCount(gp.observations, "observation") + " saved" +
+        (gp.failures ? " · " + studioCount(gp.failures, "failed read") : "") : graphBuildProgressText(gp))
       const nextDetails=JSON.stringify(job);
       if(nextDetails!==detailValue){detailValue=nextDetails;detailBody.replaceChildren();jsonView(job,detailBody);}
       let received;
@@ -4563,6 +4663,13 @@ async function jobDetail(id) {
             review: reuse.familyDraft, delta: reuse.familyDelta }, summary)
         }
         if(job.backupId)button(summary,"View recovery snapshots",async()=>{dialog.close();if(currentWiki.id!==job.wikiId)await openWiki(await StudioApi.request("wikis/"+job.wikiId));await navigate("Maintenance", true, undefined, "Backups");},"snapshot");
+        if (job.operation.startsWith("discovery.") && job.params?.runId && job.progress) button(summary, "Open run", async function() {
+          if (!(await mayLeave())) return
+          dirty = false
+          dialog.close()
+          if (currentWiki?.id !== job.wikiId) await openWiki(await StudioApi.request("wikis/" + job.wikiId))
+          await navigate("Discovery", true, undefined, "run/" + job.params.runId)
+        }, "graph")
         // Decisions left by an ontology refresh belong to the wiki-wide Ontology view
         if (job.operation === "dream.ontology" && job.result?.ok) button(summary, "Review in Ontology", async function() {
           if (!(await mayLeave())) return
@@ -6828,7 +6935,6 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
   var submit = button(actions, "", () => dispatch(), "search")
   var status = el("p", "", panel)
   status.setAttribute("role", "status")
-  var live = row(panel)
   var output = el("div", undefined, panel)
   var revision
   var fields = {}
@@ -6844,6 +6950,12 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
   var receipt = el("p", "", toolbar)
   receipt.className = "discovery-run-info"
   receipt.setAttribute("role", "status")
+
+  // Keep running work next to the run selector, above forms and findings.
+  var live = el("div", undefined, panel)
+  toolbar.after(live)
+  var followed = new Map()
+  var awaiting
 
   // The host checks eligibility again at dispatch, including expiry of a budget extension.
   function resumable(item) {
@@ -6885,10 +6997,12 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
   // Discard all run-specific form state when changing the selection.
   function selectRun() {
     receipt.textContent = ""
+    awaiting = undefined
     revision = undefined
     picked = approved && run.value === approved[2] ? [approved[1]] : null
     draft = saved.draft && run.value === saved.draft
     runControls()
+    if (!graphOnly && followed.has(run.value)) return showRunning(run.value)
     if (graphOnly || draft || !run.value) {
       choose(graphOnly ? "query" : "preview")
       runControls()
@@ -6925,7 +7039,6 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       if (!attached()) return
       if (!result.ok) throw new Error("Run changed or is protected. Reopen Discovery and check its status.")
       output.replaceChildren()
-      live.replaceChildren()
       status.textContent = ""
       var next = await loadDiscoveryRuns(run, undefined, true)
       if (!attached()) return
@@ -7663,6 +7776,27 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     loadQuestion()
   }
 
+  // Explain a context stop and list what the operator can change, with the most direct step first.
+  function renderContextLimit(result) {
+    var limit = result.contextLimit
+    var box = el("section", undefined, output)
+    box.className = "discovery-warning"
+    withIcon(el("h4", limit.kind === "partial" ? "Some excerpts exceeded the context limit" : "Run stopped at the context limit", box), "info")
+    el("p", limit.message, box)
+    el("p", studioCount(result.observations, "observation") + " saved before " + (limit.kind === "partial" ? "the run finished." : "the stop."), box)
+    el("strong", "What to do next", box)
+    var steps = el("ol", undefined, box)
+    limit.steps.forEach(step => el("li", step, steps))
+    if (graphOnly || !saved.control || !wiki.discoveryManaged) return
+    button(row(box), "Open Configure", function() {
+      var editor = content.querySelector(".discovery-editor")
+      if (!editor) return navigate("Discovery")
+      if (!editor.open) editor.querySelector(".disclosure-toggle").click()
+      editor.scrollIntoView({ block: "start" })
+      editor.querySelector(".disclosure-toggle").focus()
+    }, "edit")
+  }
+
   // Keep the outcome and the next step visible before operational details.
   function renderRun(result) {
     var counts = result.counts || {}
@@ -7674,7 +7808,9 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     if (!graphOnly && result.status === "completed") {
       button(header, "Review findings", () => reviewFindings(result.generation), "check")
     }
-    if (issue) {
+    if (result.contextLimit) renderContextLimit(result)
+    // Skipped excerpts can accompany a different stop, so report both.
+    if (issue && (!result.contextLimit || result.contextLimit.kind === "partial" && issue !== "partial_extraction")) {
       var tips = {
         unapproved: "The model chose a tool outside the current list. Review the selected tools or try another model.",
         invalid_arguments: "The model supplied arguments the tool cannot accept. Review the tool schema or narrow the goal.",
@@ -7800,6 +7936,7 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       button(next, "View evidence", () => openView("query", "evidence"), "graph").classList.add("primary")
       if (counts.candidate || counts.disputed || counts.stale) button(next, "Review uncertainty", () => openView("query", "uncertainty"), "search")
     }
+    if (result.study) renderStudy(result)
     var usage = disclosure(output, "Run details and usage")
     el("p", human(result.reason || result.status) + " · " + result.failures + " failures · " + result.observations + " observations", usage)
     if (typeof result.verified === "number") el("p", result.verified + " documented at completion · " + result.remaining + " remaining", usage)
@@ -7827,6 +7964,30 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
         el("p", r.source + "/" + (r.file || r.tool) + (r.truncated ? " · partial coverage" : "") + " · " + r.route + " · " + (r.ok ? "+" + r.gained + " −" + r.lost : "failed · " + human(r.error || "unavailable")), rounds)
       })
     }
+  }
+
+  // Show what the paths of a goal found, what the check removed and what is still open.
+  function renderStudy(result) {
+    var study = result.study
+    var box = disclosure(output, "Paths explored and findings checked")
+    el("p", studioCount(study.paths, "path") + " explored · " + studioCount(study.checked, "finding") + " checked · " +
+      studioCount(study.setAside.length, "finding") + " set aside or corrected", box)
+    if (study.callLimit) el("p", "The call limit ended this study early. Raise Calls in the profile, then start a new run.", output)
+    if (study.failed > (study.cut || 0)) el("p", studioCount(study.failed - (study.cut || 0), "path") + " failed. Their excerpts were reviewed once, without this step.", box)
+    if (study.cut) {
+      el("p", studioCount(study.cut, "answer") + " did not fit the output limit. Raise Output tokens per call in the profile. Models that reason need more.",
+        output)
+    }
+    if (study.proposed.length) el("p", "Relations added to the plan · " + study.proposed.join(", "), box)
+    if (result.fit) {
+      el("p", "Fit with what was known · " + studioCount(result.fit.knownNames, "known name") + " · " +
+        studioCount(result.fit.newNames, "new name") + (result.fit.newClasses.length ? " · new classes " + result.fit.newClasses.join(", ") : ""), box)
+    }
+    study.gaps.forEach(g => el("p", "Open · " + g.from + " " + g.name + " " + g.to +
+      (g.missing.length ? " · nothing stated for " + g.missing.join(", ") : " · nothing found"), box))
+    var reasons = { notStated: "not stated", reversed: "stated the other way", turned: "direction corrected",
+      notCurrent: "not current", generic: "not about a specific thing" }
+    study.setAside.forEach(a => el("p", a.subject + " " + a.predicate + " " + a.object + " · " + (reasons[a.reason] || human(a.reason)), box))
   }
 
   // Keep the machine-readable receipt alongside the evidence trail.
@@ -7942,6 +8103,7 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
   // Keep the run ID across views. Never carry advanced parameters between actions.
   function choose(name, claim, layer) {
     if (pending) return
+    awaiting = undefined
     action = name
     configure()
     if (claim) fields.claim.value = claim
@@ -7956,47 +8118,154 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       StudioApi.send(path, "POST", { params: params, confirm: confirm }, signal))
   }
 
-  // A single outstanding poll per view. Stop on navigation or session change.
-  function watch(runId, active) {
-    var message = el("span", "Waiting for checkpoint…", live)
-    var buttons = []
-    var busy = false
-    var generation
-    ;["pause", "cancel"].forEach(function(action) {
-      var control = button(live, human(action) + " run", async function() {
-        if (busy || !active()) return
-        busy = true
-        buttons.forEach(b => b.disabled = true)
-        try {
-          if (!await askConfirmation("Confirm " + action + " for " + runId + "?") || !active()) return
-          var result = await request(action, { runId: runId, generation: generation }, true, true)
-          if (active()) message.textContent = result.status || result.error
-        } finally {
-          busy = false
-        }
-      })
-      control.disabled = true
-      buttons.push(control)
-    })
+  // The form keeps its values, so a rejected start can be corrected and sent again.
+  function showRunning(runId) {
+    awaiting = runId
+    form.hidden = true
+    output.replaceChildren()
+    status.className = "muted"
+    status.textContent = "Running in the background. You can leave this page. Results open here when the run finishes."
+  }
 
-    // Suppress old generations while refresh is inventorying.
-    async function poll() {
-      if (!active()) return
-      try {
-        var state = await request("status", { runId: runId }, false, true)
-        if (!active()) return
-        if (state.ok && !busy) {
-          generation = state.generation
-          message.textContent = state.status + " · " + state.calls + "/" + state.limit + " calls · " + state.remaining + " remaining"
-          buttons.forEach(b => b.disabled = state.status !== "running")
-        }
-      } catch (error) {
-        if (active()) message.textContent = "Status unavailable. Reopen this run to check progress."
-        return
+  // Add new runs to the picker without discarding a draft the operator is preparing.
+  async function syncRuns() {
+    var result = await knowledgeRead("runs", {}, true)
+    if (!attached() || !result.ok) return
+    saved.runs = result.runs
+    result.runs.forEach(function(item) {
+      var option = Array.from(run.options).find(entry => entry.value === item.runId)
+      if (!option) {
+        option = el("option", undefined, run)
+        option.value = item.runId
       }
-      if (active()) setTimeout(poll, 750)
+      option.textContent = item.runId + " · " + (item.incompleteReason ? "Incomplete" : human(item.status)) + " · " + date(item.started)
+    })
+    runControls()
+  }
+
+  // Show one job per run with its bars. Checkpoints and the log open in Activity details.
+  function followJob(job, runId) {
+    followed.set(runId, job.id)
+    var card = el("section", undefined, live)
+    card.className = "discovery-job"
+    var heading = row(card)
+    var title = withIcon(el("strong", "", heading), "jobs")
+    var label = el("span", "", title)
+    var phase = el("span", "", heading)
+    phase.className = "badge"
+    var bar = el("progress", undefined, card)
+    bar.setAttribute("aria-label", "Discovery in progress")
+    var meters = el("div", undefined, card)
+    meters.className = "job-meters"
+    var actions = row(card)
+    button(actions, "View details", () => jobDetail(job.id), "info")
+    var latest = job
+    var listed = false
+    var pause = button(actions, "Pause run", () => interrupt("pause"), "clock")
+    var cancel = button(actions, "Cancel run", () => interrupt("cancel"), "stop")
+    var note = el("span", "", actions)
+    note.className = "muted"
+    note.setAttribute("role", "status")
+
+    // Confirm against the generation on screen. The engine rejects an older one.
+    async function interrupt(name) {
+      if (!await askConfirmation("Confirm " + name + " for " + runId + "?") || !attached() || !card.isConnected) return
+      pause.disabled = cancel.disabled = true
+      try {
+        if (name === "cancel") {
+          latest = await StudioApi.request("jobs/" + job.id + "/cancel", "POST", {})
+        } else {
+          var result = await request("pause", { runId: runId, generation: latest.progress.generation }, true, true)
+          if (!result.ok) throw new Error(human(result.error))
+        }
+        note.textContent = name === "pause" ? "Pausing after the current call…" : "Cancelling…"
+      } catch (error) {
+        note.textContent = error.message
+        update(latest)
+      }
     }
-    setTimeout(poll, 300)
+
+    function update(next) {
+      latest = next
+      label.textContent = jobTitle({ operation: next.operation, params: { runId: runId } })
+      phase.textContent = human(next.phase || next.status)
+      phase.dataset.state = next.status
+      var bars = jobMeters(next)
+      renderJobMeters(meters, bars)
+      bar.hidden = bars.some(meter => !meter.budget)
+      var stopping = next.cancelRequested || next.progress && next.progress.status !== "running"
+      cancel.disabled = !!stopping
+      pause.disabled = !!stopping || !next.progress
+      // The first checkpoint makes the run selectable elsewhere.
+      if (next.progress && !listed) {
+        listed = true
+        syncRuns().catch(() => { listed = false })
+      }
+    }
+    update(job)
+    jobListeners.add({ id: job.id, host: card, update: update })
+    job.finished.then(finished => settle(finished, runId, card)).catch(error => { if (attached()) receipt.textContent = error.message })
+  }
+
+  // Open the outcome only if the operator is still waiting for it on this run.
+  async function settle(job, runId, card) {
+    if (!attached()) return
+    followed.delete(runId)
+    var waiting = awaiting === runId && run.value === runId && !pending
+    var result = job.result || {}
+    if (waiting) card.remove()
+    else {
+      card.querySelectorAll("progress, .job-meters").forEach(node => node.remove())
+      card.querySelector(".badge").textContent = human(job.status)
+      card.querySelector(".badge").dataset.state = job.status
+      var actions = card.lastElementChild
+      actions.replaceChildren()
+      button(actions, "View details", () => jobDetail(job.id), "info")
+      if (job.progress) button(actions, "Open run", function() {
+        if (pending) return
+        card.remove()
+        run.value = runId
+        selectRun()
+      }, "graph").classList.add("primary")
+      button(actions, "Dismiss", () => card.remove(), "cross")
+    }
+    await syncRuns()
+    if (!attached() || !waiting || awaiting !== runId || run.value !== runId || pending) return
+    var known = saved.runs.some(item => item.runId === runId)
+    if (job.status === "failed" || job.status === "unavailable") {
+      // Nothing was reserved, so the same ID and the entered values can be used again.
+      if (!known) {
+        saved.draft = runId
+        draft = true
+        Array.from(run.options).find(item => item.value === runId).textContent = "New · " + runId
+      }
+      form.hidden = false
+      awaiting = undefined
+      runControls()
+      status.className = "error"
+      status.textContent = guidance[result.error] || job.warning || "Could not follow this run. See Activity for its outcome."
+      return
+    }
+    // An unchanged refresh is not a checkpoint. Its receipt is the only record.
+    if (result.reason === "unchanged") {
+      choose("status")
+      return render({ ...result, runId: runId }, { runId: runId })
+    }
+    openView("status")
+  }
+
+  // Reattach to running jobs after navigation or a page reload.
+  async function reattach() {
+    if (graphOnly) return
+    var result = await StudioApi.background("jobs?wikiId=" + encodeURIComponent(wiki.id) + "&limit=20")
+    if (!attached()) return
+    result.items.filter(job => job.operation.startsWith("discovery.") && job.params?.runId && !terminalStates.includes(job.status))
+      .forEach(function(job) {
+        if (followed.has(job.params.runId)) return
+        if (!jobPolls.has(job.id)) trackJob(job, wiki.id)
+        job.finished = jobPolls.get(job.id)
+        followJob(job, job.params.runId)
+      })
   }
 
   // Download only the fresh, permission-filtered export returned to this view.
@@ -8013,6 +8282,21 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     status.textContent = "Download requested for " + link.download
   }
 
+  // Say what to do next for each known refusal, including one reported by a job.
+  var guidance = {
+    terminal_run: "This run cannot resume. Check its status, refresh completed evidence or choose New run.",
+    lease_active: "The run is still processing a call. Check its status before resuming.",
+    reprocess_unavailable: "No settled evidence is available. Check the run status and any pending calls.",
+    revision_conflict: "The saved run changed. Check its status and try again.",
+    goal_required: "Enter a goal before starting. All available tools have automatic write access.",
+    run_missing: "Run unavailable. Select another saved run or choose New run.",
+    run_deleted: "This run was deleted. Choose New run to start again.",
+    already_started: "That ID is already in use or reserved. Choose New run or enter a different ID.",
+    wiki_reindex_required: "Reindex this wiki in Maintenance, then preview again.",
+    wiki_refresh_required: "Wiki evidence changed. Reindex and refresh the run.",
+    scope_changed: "The profile changed. Choose a new run ID or restore the previous profile."
+  }
+
   // Suppress stale completions and duplicate submissions, including during approval.
   async function dispatch(reprocessRevision) {
     if (pending || submit.disabled || !saved) return
@@ -8024,7 +8308,6 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     var write = !["preview", "policy", "status", "history", "query", "export"].includes(task)
     var token = StudioApi.token
     var version = navigationVersion
-    var watching = true
     var active = () => panel.isConnected && wiki === currentWiki && session === StudioApi.mcpSession &&
       version === navigationVersion && token === StudioApi.token
     var elements = panel.querySelectorAll("input:enabled, select:enabled, button:enabled")
@@ -8076,14 +8359,25 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       }
       if (!active()) return
       status.textContent = reprocess ? "Reprocessing saved evidence…" : task === "preview" ? "Checking available reads…" : write ? "Updating run…" : "Loading…"
-      if (["start", "refresh", "resume"].includes(task)) watch(params.runId, () => watching && active())
+      // These can take minutes. Submit a job and release the page.
+      if (["start", "refresh", "resume"].includes(task)) {
+        var job = await queue("discovery/" + task, { params: params, confirm: true, background: true })
+        if (!active()) return
+        if (task === "start") {
+          saved.draft = undefined
+          draft = false
+          run.selectedOptions[0].textContent = params.runId + " · Running"
+        }
+        followJob(job, params.runId)
+        showRunning(params.runId)
+        return
+      }
       var result = ["status", "history", "policy"].includes(task) ? await knowledgeRead(task, params, true) :
         await request(task, params, write, false)
       if (!active()) return
       if (!result.ok) throw new Error(result.error)
       var selected = saved.runs.find(item => item.runId === params.runId)
       if (write || task === "status" && selected && (selected.status !== result.status || selected.started !== result.generation)) {
-        watching = false
         var updated = await loadDiscoveryRuns(run, params.runId, false)
         if (!active()) return
         saved = updated
@@ -8103,24 +8397,9 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
     } catch (error) {
       if (!active()) return
       status.className = "error"
-      var guidance = {
-        terminal_run: "This run cannot resume. Check its status, refresh completed evidence or choose New run.",
-        lease_active: "The run is still processing a call. Check its status before resuming.",
-        reprocess_unavailable: "No settled evidence is available. Check the run status and any pending calls.",
-        revision_conflict: "The saved run changed. Check its status and try again.",
-        goal_required: "Enter a goal before starting. All available tools have automatic write access.",
-        run_missing: "Run unavailable. Select another saved run or choose New run.",
-        run_deleted: "This run was deleted. Choose New run to start again.",
-        already_started: "That ID is already in use or reserved. Choose New run or enter a different ID.",
-        wiki_reindex_required: "Reindex this wiki in Maintenance, then preview again.",
-        wiki_refresh_required: "Wiki evidence changed. Reindex and refresh the run.",
-        scope_changed: "The profile changed. Choose a new run ID or restore the previous profile."
-      }
       status.textContent = write && result?.ok ? "Run updated. Reopen Discovery to reload saved runs." :
         guidance[error.message] || error.message
     } finally {
-      watching = false
-      live.replaceChildren()
       pending = false
       elements.forEach(item => item.disabled = false)
       if (active()) runControls()
@@ -8163,6 +8442,11 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       generated = saved.draft
       operation.disabled = false
       sections.querySelectorAll("button").forEach(control => control.disabled = false)
+      // Running jobs are optional context. Saved runs stay usable without them.
+      try {
+        await reattach()
+      } catch (ignored) {}
+      if (!attached()) return
       if (fromOntology && !graphOnly) {
         runControls()
         openView("history")

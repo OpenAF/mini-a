@@ -104,6 +104,31 @@
     assert(retry.llm_calls, 1, 'image can be processed once vision is available')
 
   }) }
+  exports.testCopilotImageToolIsolation = function() { fixture(function(f) {
+    var config = { type: 'ghcopilot', options: { model: 'fixture', excludeAllExistingTools: false,
+      availableTools: ['shell'], skillDirectories: ['custom'], fetchManagedSettings: true,
+      params: { tools: [{ name: 'write' }], tool_choice: 'required' } } }
+    var before = stringify(config)
+    var runner = f.runner({ model: config })
+    var captured, visionCalls = 0
+    runner._setLlm({ promptImage: function() { throw new Error('injected client must not process Copilot images') } })
+    runner._describeImage = new Function('$llm', '__miniAEnsureModelProvider', 'return (' +
+      String(MiniAIngest.prototype._describeImage) + ')')(function(model) {
+      captured = model
+      return { promptImage: function() { visionCalls++; return { response: 'Isolated Copilot image description' } } }
+    }, function() {})
+    var result = runner.run()
+    assert(result.ok, true, stringify(result))
+    assert(visionCalls, 1, 'fresh image model called once')
+    assert(captured.options.excludeAllExistingTools, true, 'built-in tools disabled')
+    assert(isUnDef(captured.options.availableTools), true, 'caller allowlist discarded')
+    assert(captured.options.skillDirectories, [], 'custom skill directories discarded')
+    assert(captured.options.params, {}, 'provider tool parameters discarded')
+    assert(captured.options.fetchManagedSettings, true, 'managed setting preserved')
+    assert(stringify(config), before, 'original model configuration unchanged')
+    assert(io.readFileString(f.wiki + '/docs/diagram.md').indexOf('Isolated Copilot image description') >= 0,
+      true, 'isolated image description published')
+  }) }
   exports.testIngestClientOwnership = function() { fixture(function(f) {
     var closed = 0, built = 0, runner = f.runner({ingestmode:'distill'})
     runner._setLlm(__)

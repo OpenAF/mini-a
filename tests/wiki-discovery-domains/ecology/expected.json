@@ -1,0 +1,293 @@
+{
+ "note": "Written from the pages before any run. Never change a label to match the output. One label was added after the first run because record SGT-1 states it and it had been left out: Fen Harrier lives in the Dry Meadow.",
+ "goal": "Describe the food web of the reserve: the species, what each one eats, where it lives and how species are grouped",
+ "aliases": {
+  "Marsh Lynx": [
+   "Lynx palustris"
+  ],
+  "Pool Frog": [
+   "Pool Frogs"
+  ]
+ },
+ "entities": {
+  "base": {
+   "species|animal|plant|mammal|carnivore|rodent|bird|amphibian|fish|insect|organism": [
+    "Marsh Lynx",
+    "Bank Hare",
+    "Water Vole",
+    "Grey Heron",
+    "Silver Roach",
+    "Pool Frog",
+    "Marsh Midge",
+    "Sweet Flag",
+    "Red Fescue"
+   ],
+   "habitat|wetland|grassland|place|location": [
+    "Reedbed",
+    "Lagoon",
+    "Dry Meadow"
+   ]
+  },
+  "growth": {
+   "species|animal|raptor|bird|plant": [
+    "Fen Harrier",
+    "Hornwort"
+   ]
+  }
+ },
+ "taxonomy": {
+  "base": [
+   [
+    "Marsh Lynx",
+    "Carnivore"
+   ],
+   [
+    "Carnivore",
+    "Mammal"
+   ],
+   [
+    "Water Vole",
+    "Rodent"
+   ],
+   [
+    "Rodent",
+    "Mammal"
+   ],
+   [
+    "Bank Hare",
+    "Mammal"
+   ],
+   [
+    "Pool Frog",
+    "Amphibian"
+   ],
+   [
+    "Grey Heron",
+    "Wading bird"
+   ],
+   [
+    "Wading bird",
+    "Bird"
+   ],
+   [
+    "Bird",
+    "Animal"
+   ],
+   [
+    "Mammal",
+    "Animal"
+   ],
+   [
+    "Silver Roach",
+    "Fish"
+   ],
+   [
+    "Marsh Midge",
+    "Insect"
+   ],
+   [
+    "Sweet Flag",
+    "Plant"
+   ],
+   [
+    "Red Fescue",
+    "Plant"
+   ],
+   [
+    "Reedbed",
+    "Wetland"
+   ],
+   [
+    "Lagoon",
+    "Wetland"
+   ],
+   [
+    "Dry Meadow",
+    "Grassland"
+   ]
+  ],
+  "growth": [
+   [
+    "Fen Harrier",
+    "Raptor"
+   ],
+   [
+    "Raptor",
+    "Bird"
+   ],
+   [
+    "Hornwort",
+    "Plant"
+   ]
+  ]
+ },
+ "relations": {
+  "eats": {
+   "forward": "eat(?!en)|hunt(?!ed)|prey(?!ed)|feed|graz(?!ed)|consum(?!ed)",
+   "inverse": "eaten|hunted|preyed|prey ?of|food|consumed|grazed",
+   "base": [
+    [
+     "Marsh Lynx",
+     "Bank Hare"
+    ],
+    [
+     "Marsh Lynx",
+     "Water Vole"
+    ],
+    [
+     "Grey Heron",
+     "Silver Roach"
+    ],
+    [
+     "Grey Heron",
+     "Pool Frog"
+    ],
+    [
+     "Water Vole",
+     "Sweet Flag"
+    ],
+    [
+     "Bank Hare",
+     "Red Fescue"
+    ],
+    [
+     "Pool Frog",
+     "Marsh Midge"
+    ]
+   ],
+   "growth": [
+    [
+     "Fen Harrier",
+     "Water Vole"
+    ],
+    [
+     "Fen Harrier",
+     "Pool Frog"
+    ],
+    [
+     "Silver Roach",
+     "Marsh Midge"
+    ],
+    [
+     "Silver Roach",
+     "Hornwort"
+    ]
+   ]
+  },
+  "habitat": {
+   "forward": "live|habitat|inhabit|found|nest|grow|occurs|located",
+   "inverse": "home|hosts|supports|contains|habitat ?of",
+   "base": [
+    [
+     "Marsh Lynx",
+     "Reedbed"
+    ],
+    [
+     "Grey Heron",
+     "Lagoon"
+    ],
+    [
+     "Water Vole",
+     "Reedbed"
+    ],
+    [
+     "Bank Hare",
+     "Dry Meadow"
+    ],
+    [
+     "Pool Frog",
+     "Lagoon"
+    ],
+    [
+     "Silver Roach",
+     "Lagoon"
+    ]
+   ],
+   "growth": [
+    [
+     "Fen Harrier",
+     "Reedbed"
+    ],
+    [
+     "Hornwort",
+     "Lagoon"
+    ]
+   ]
+  }
+ },
+ "forbidden": [
+  [
+   "Marsh Lynx",
+   "Grey Heron"
+  ]
+ ],
+ "mcp": {
+  "records": {
+   "sighting": {
+    "SGT-1": {
+     "species": "Fen Harrier",
+     "eats": [
+      "Moss Cricket"
+     ],
+     "habitat": "Dry Meadow"
+    },
+    "SGT-2": {
+     "species": "Moss Cricket",
+     "group": "Insect",
+     "habitat": "Dry Meadow",
+     "eats": [
+      "Red Fescue"
+     ]
+    },
+    "SGT-3": {
+     "species": "Grey Heron",
+     "eats": [
+      "Mud Eel"
+     ],
+     "habitat": "Lagoon"
+    },
+    "SGT-4": {
+     "species": "Mud Eel",
+     "group": "Fish",
+     "habitat": "Lagoon"
+    }
+   }
+  },
+  "entities": {
+   "species|insect|fish|animal": [
+    "Moss Cricket",
+    "Mud Eel"
+   ]
+  },
+  "relations": {
+   "eats": [
+    [
+     "Fen Harrier",
+     "Moss Cricket"
+    ],
+    [
+     "Moss Cricket",
+     "Red Fescue"
+    ],
+    [
+     "Grey Heron",
+     "Mud Eel"
+    ]
+   ],
+   "habitat": [
+    [
+     "Moss Cricket",
+     "Dry Meadow"
+    ],
+    [
+     "Mud Eel",
+     "Lagoon"
+    ],
+    [
+     "Fen Harrier",
+     "Dry Meadow"
+    ]
+   ]
+  }
+ }
+}

@@ -340,7 +340,7 @@ with ExitStack() as stack, tempfile.TemporaryDirectory(dir="/private/tmp") as fo
     if os.getenv("DISCOVERY_APPROVAL_TEST"):
         profile.write_text(json.dumps(dict(json.loads(profile.read_text()), requireApproval=True)))
     if live:
-        server.call_delay = 2.4
+        server.call_delay = 7
     else:
         server.names = ["lookup"]
     if os.getenv("DISCOVERY_GAP_TEST"):

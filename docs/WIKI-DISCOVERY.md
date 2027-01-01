@@ -146,8 +146,11 @@ With a plan, a run:
   heading with each excerpt. A name found there is cited at that line.
 - Passes the names and links found so far to the next batch, so later findings
   use the same spelling. Only names already visible in that batch are sent.
-- Rejects other relations from ordinary wiki pages as `off_focus`. RFC and
-  OpenAPI pages keep their own readers.
+- Rejects other relations from ordinary wiki pages and MCP records as
+  `off_focus`. Classification (`type`, `subClassOf`) and other names
+  (`aliasOf`) are always accepted. RFC and OpenAPI pages keep their own readers.
+- Reads the remaining records of a listed MCP collection by itself, up to 32
+  and at most half of the calls left.
 - Gives a full name of two or more words one entry per run and type, across
   pages. Two different things with the same name and type are joined, so check
   common names.
@@ -157,6 +160,47 @@ With a plan, a run:
 The status reports links found per relation as `focusCoverage`. These count
 candidates and do not measure what was missed. If planning fails, the run
 continues without a plan and reports `focusError`.
+
+#### Paths, checks and refreshes
+
+After the first review, a run with a plan explores separate paths. Each path is
+one model call with its own short task and excerpts, and no tools:
+
+1. **Classes** reads for kinds, broader kinds and other names.
+2. **Scout** compares the plan with an outline of the wiki and can add up to
+   three relations that the goal needs.
+3. **Explore** follows gaps that Mini-A finds without a model. Examples are a
+   planned relation without links, a name without its relation, and a page that
+   gave no planned link. There are at most two rounds of six paths.
+4. **Check** shows findings next to the text that they cite. A doubted finding
+   gets a second look across all excerpts that hold both names, and needs a
+   literal quote to stay. A link stated the other way is turned around and
+   checked again.
+
+Findings that fail the check are listed under `study.setAside` with a reason.
+Accepted findings are still candidates, never documented facts. Set
+`concurrency` from 2 to 4 to run paths side by side with the same workers that
+read sources. Every path counts as a call.
+
+Plan for 8 to 25 calls for a small wiki, and more with MCP records. If the calls
+end first, the run reports `study.callLimit`. `study.cut` counts answers that did
+not fit `outputTokens`, even after splitting the work. Use 2048 or more for
+thorough runs. Models that reason before answering can need 4096 to 8192.
+
+Names and classes that the wiki, an import or a manual entry already holds are
+offered to the model when an excerpt uses them, so new findings join them.
+`fit` counts the known and new names, and lists the new classes.
+
+A refresh adds to the run. A finding stays while its page or record is unchanged,
+even if the model does not repeat it. Editing a page removes only what cited that
+page. A finished run stays in the ontology when you later change limits or add a
+source. It is hidden if a source it used is removed, narrowed or changed. Resume
+and other operator actions still need the original policy.
+
+To measure this with your model on five small synthetic wikis, run
+`python3 tests/wikiDiscoveryDomains.py`. It sends these pages to the model. Use
+`--role`, `--calls`, `--output` and `--width` to compare settings.
+`tests/wikiDiscoveryPaths.py` checks the behavior without a provider.
 
 ### Assess the need for a starting ontology
 
@@ -227,8 +271,24 @@ the **tool**, independently of model pricing.
 
 The native client uses OpenAF's metered prompts and sends provider-specific
 output limits. Supported paths include OpenAI-compatible endpoints, Ollama,
-Gemini, Anthropic and Claude on Bedrock with a configured region or URL.
-Providers without a supported output limit cannot be selected. A missing,
+Gemini, Anthropic, text models on Bedrock and GitHub Copilot. Other provider types
+are listed as `unsupported_model`. `invalid_model` means that the definition has no
+usable model name or endpoint.
+
+For Bedrock set `options.model`. The region defaults to `us-east-1`, as in the
+AWS oPack. Discovery sends the output limit in the field used by the model
+family. Application inference profile ARNs hide the family and also need
+`options.api` set to `converse`. Without token usage a call stops with
+`model_usage_required`. This affects Llama and Titan in the AWS oPack's default mode,
+so set `options.api` to `converse` for them too.
+
+For `ghcopilot` set `options.model`. Copilot has **no request output limit**.
+Discovery can only refuse an oversized reply after it is generated, so prices
+are ignored and a USD cap cannot be set. Each call runs a separate Copilot
+process in an empty directory without its tools or skills. Copilot adds its own
+instructions, which count as input. If calls stop with `model_usage_exceeded`,
+raise the input token limit per call. Network policies are checked against
+`https://api.githubcopilot.com`, or `options.cliUrl` when set. A missing,
 inconsistent or excessive usage report stops further dispatch. Use host
 network policies to restrict permitted destinations.
 
@@ -405,6 +465,26 @@ with the current revision. Both preserve pending and deferred work.
 Check `partial` for unresolved batches and `lastStop` for the latest reason
 (`no_progress`, `context_limit`, `output_limit` or `page_limit`). These
 signals cannot establish complete coverage of prose or unrecognized records.
+
+#### When a run reaches the context limit
+
+Studio shows a warning with next steps on the run overview, and the job in
+**Activity** carries the same notice. Status results include it as `contextLimit`
+with `kind`, `message` and `steps`, so the console shows the same guide.
+
+| `kind` | What happened | First thing to try |
+|---|---|---|
+| `request` | The next request did not fit the input limit per call. Nothing was sent. | Raise the input limit |
+| `model` | The model refused the request as longer than its own window. | Use a model with a larger window, or lower the input limit |
+| `usage` | The model counted more input than the limit. The reply was discarded. | Raise the input limit above the reported count |
+| `partial` | The run finished, but some dense excerpts are incomplete. | Raise the input limit |
+
+Set **Input tokens per call** next to the exploration model in Studio, or under
+**Execution** in WikiMan. It accepts 2,048 to 32,768 and defaults to 8,192. Each
+call reserves the full amount against the run token and cost limits. Selecting
+fewer pages or tools and shortening the goal also helps. A new limit or model
+changes the profile, so use **New run**. Roll the profile back to read the
+earlier run again. Rate limits and quota errors are not reported as context limits.
 
 Consolidation asks for named claims with `from`, `subject`, `predicate`, `to`,
 `object` and `confidence`. The original six-item arrays still work. Both
@@ -842,7 +922,8 @@ by `role` (`lc`, `main` or `gateway`). Review its label, destination and rates.
 Set `calls` to 12, `publish` to false and `exploration` to
 `{"recipient":"<selected recipient>","tokens":48000}`. For priced models
 add `"maxCostUsd":0.12` to impose a run ceiling. Native per-call limits
-`inputTokens` and `outputTokens` are optional. The profile stores a
+`inputTokens` (up to 32768, default 8192) and `outputTokens` (up to 8192,
+default 1024) are optional. The profile stores a
 fingerprint of the selected configuration and never accepts a model URL.
 Set `wiki.semantic` to true and `wiki.modelAssistance` to `"off"` on each wiki
 source. Append sources of the following form using only approved catalog
@@ -971,8 +1052,10 @@ through their environment. The directory is configured only at startup.
 4. Validate and review the comparison, then confirm **Save and activate**.
    Each operation reads the latest policy. A concurrent edit requires a reload.
    Finish or cancel running investigations before saving. In Studio, use
-   **Advanced options → Rollback** to restore the previous policy. A changed policy cannot read the earlier
-   checkpoint (`scope_changed`). Restore its policy or start with a new run ID.
+   **Advanced options → Rollback** to restore the previous policy. A changed policy cannot open or
+   resume the earlier checkpoint (`scope_changed`). Restore its policy or start with
+   a new run ID. The wiki ontology still shows a finished public run if every
+   source it used is granted as before.
 5. In **Sources** or **Discovery preview**, select source IDs and preview page
    counts, exclusions, extraction methods and workload. If `wiki_reindex_required`
    appears, use Studio Maintenance or Wiki Manager **Indexes & storage → Reindex**.
@@ -988,6 +1071,16 @@ through their environment. The directory is configured only at startup.
    and `wikiCheckpointRounds`. These settings apply to the current request
    and can be changed when resuming an existing run. A changed selection or
    indexed revision requires a fresh investigation.
+   Start, resume and refresh run as background jobs in Studio. The Discovery
+   page shows a card with progress bars and **Pause run**, **Cancel run** and
+   **View details**. The bars cover excerpts reviewed, passages examined, reads
+   completed and the call budget used, when those totals are known. You can
+   leave the page. Results open when the run finishes if you are still waiting
+   on it, and **Activity** keeps the outcome and log. Job records hold the run
+   ID and counts, never the goal or evidence. With `mcpheaders` they omit the
+   run ID too. Restarting Studio stops the job but keeps the last checkpoint.
+   API clients opt in with `background: true` next to `params` and `confirm`.
+   Without it the request still waits for the result.
 7. Open **Findings** or **Discovery query**. Leave the question empty to list
    claims. Inspect disputed alternatives, gaps and evidence. Studio can show
    the cited line or open the page. Wiki Manager lists page, revision, line

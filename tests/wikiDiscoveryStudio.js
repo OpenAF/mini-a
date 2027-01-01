@@ -147,7 +147,14 @@ async function testStudio() {
           b.click()
         })
         await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click()
-        await page.getByText(/running · 1\//).waitFor()
+        // The run is a background job with a budget bar, and its details open in Activity.
+        var card = page.locator(".discovery-job")
+        await card.locator(".job-meter").filter({ hasText: /Call budget used1 of/ }).waitFor()
+        await capture(page, mode + "-job")
+        await card.getByRole("button", { name: "View details" }).click()
+        await page.locator(".job-dialog .job-meter").filter({ hasText: "Call budget used" }).waitFor()
+        await capture(page, mode + "-job-details")
+        await page.getByRole("dialog").getByRole("button", { name: "Close" }).click()
         if (mode === "light") {
           await page.getByRole("button", { name: "Cancel run" }).click()
           started = Date.now()
@@ -158,7 +165,14 @@ async function testStudio() {
         } else {
           await page.getByRole("button", { name: "Pages", exact: true }).click()
           await page.getByRole("button", { name: "Discovery", exact: true }).click()
-          await page.waitForTimeout(2800)
+          await card.waitFor()
+          // A reload loses the page state, so the card must come back from the server's job list.
+          await page.goto("about:blank")
+          await page.goto(process.env.STUDIO_URL + "#token=" + process.env.STUDIO_TOKEN)
+          await page.getByRole("button", { name: /Fixture ·/ }).click()
+          await page.getByRole("button", { name: "Discovery", exact: true }).click()
+          await card.waitFor()
+          await card.waitFor({ state: "detached", timeout: 20000 })
           if (await picker.inputValue() !== mode) throw new Error("Did not reattach to newest run")
           await page.getByRole("button", { name: "Run overview" }).click()
           await page.getByText("Completed", { exact: true }).waitFor()

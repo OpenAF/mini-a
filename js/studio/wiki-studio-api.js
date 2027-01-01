@@ -208,7 +208,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
       WikiStudio.authorize(role, "admin")
       return WikiStudio.wikiLock(c.home, w.id, function() {
         // Keep queued or running jobs attached to their registered wiki and root.
-        if ((repointing || unregistering) && self.assertIdle) self.assertIdle(w.id)
+        if ((repointing || unregistering) && self.assertIdle) self.assertIdle(w.id, false, true)
         if (req.method === "PATCH") return self.registry.update(w.id, body, false)
         if (req.method === "DELETE") return self.registry.update(w.id, {}, true)
         WikiStudio.fail(405, "method_not_allowed", "Method not allowed")
@@ -439,8 +439,11 @@ WikiStudioServer.prototype.dispatch = function(req) {
       WikiStudio.authorize(role, "admin")
       WikiStudio.assert(MiniADiscoveryProfile.configured(), 403, "disabled", "Configure a discovery profile first")
       this.registry.verify(w)
-      WikiStudio.fields(body, ["params", "confirm"])
+      WikiStudio.fields(body, ["params", "confirm", "background"])
       WikiStudio.assert(isMap(body.params), 400, "invalid_parameters", "Provide a parameters object")
+      WikiStudio.assert(isUnDef(body.background) || isBoolean(body.background), 400, "invalid_parameters", "Background must be boolean")
+      WikiStudio.assert(!body.background || ["start", "resume", "refresh"].includes(p[5]), 400, "invalid_parameters",
+        "Only start, resume and refresh can run in the background")
       var runner = this.discoveryRunner(w, req)
       if (p[5] === "import") {
         WikiStudio.authorize(role, "admin", w)
@@ -468,6 +471,7 @@ WikiStudioServer.prototype.dispatch = function(req) {
             invalid_goal: planning ? "Enter a goal of up to 512 characters first." : "The model returned an empty or malformed goal. Retry or choose another model.",
             invalid_focus: "The model returned an unusable plan. Retry, choose another model or enter the relations yourself.",
             invalid_decision: "The model returned an unreadable response. Retry or choose another model.",
+            model_context_limit: "The request is longer than the model's context window. Select fewer sources or another model.",
             model_usage_exceeded: "The model exceeded the token allowance. Select fewer sources or another model.",
             wiki_model_consent_required: "The model changed. Reopen Sources and select it again.",
             model_usage_required: "Select a model that reports token usage.",
@@ -481,6 +485,10 @@ WikiStudioServer.prototype.dispatch = function(req) {
       var spec = runner.spec("discovery." + p[5], body.params)
       if (MiniAWikiOps.mutates(spec)) WikiStudio.authorize(role, "admin", w)
       if (this.assertIdle) this.assertIdle(w.id, !MiniAWikiOps.mutates(spec))
+      if (body.background) {
+        WikiStudio.assert(body.confirm === true, 400, "confirmation_required", "Confirm the Discovery run")
+        return this.startDiscovery(w, runner, spec, req.headers["idempotency-key"], role)
+      }
       var result = runner.execute(spec, { confirm: body.confirm === true })
       if (p[5] === "policy" && result.ok && result.control && result.audience === "public") {
         // An unavailable model policy must leave manual goal entry usable.

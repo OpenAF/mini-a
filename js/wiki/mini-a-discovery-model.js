@@ -7,6 +7,27 @@ var MiniADiscoveryModel = (function() {
     if (!condition) throw { discoveryCode: code }
   }
 
+  // These adapters ignore top-level settings other than the type and timeout.
+  function nested(type) {
+    return type === "bedrock" || type === "ghcopilot"
+  }
+
+  // OpenAF sends base OpenAI Responses models on Bedrock to the Mantle host instead of the runtime.
+  function bedrockOrigin(options) {
+    var responses = options.api === "responses" ||
+      (isUnDef(options.api) || options.api === "auto") && /(^|\.)openai\.gpt-(?!oss)/.test(options.model)
+    if (responses && !/^(global|us|eu|apac)\./i.test(options.model)) return "https://bedrock-mantle." + options.region + ".api.aws"
+    return "https://bedrock-runtime." + options.region + ".amazonaws.com"
+  }
+
+  // The Copilot runtime chooses the service host unless the operator supplies a running server.
+  function copilotOrigin(options) {
+    var url = options.cliUrl
+    if (!isString(url)) return "https://api.githubcopilot.com"
+    if (/^\d+$/.test(url)) url = "localhost:" + url
+    return url.indexOf("://") < 0 ? "http://" + url : url
+  }
+
   // Match Mini-A's inline JSON/SLON and encrypted model aliases.
   function resolve(options, role) {
     var variable = role === "lc" ? "OAF_LC_MODEL" : "OAF_MODEL"
@@ -17,23 +38,28 @@ var MiniADiscoveryModel = (function() {
     check(isMap(config), "invalid_model")
     config = clone(config)
     var type = config.type
-    // Bedrock reads its deployment and generation settings from options.
+    // Bedrock and Copilot read their deployment and generation settings from options.
     var provider = config
-    if (type === "bedrock") {
+    if (nested(type)) {
       if (isUnDef(config.options)) config.options = {}
       provider = config.options
       check(isMap(provider), "invalid_model")
       if (isUnDef(provider.model)) provider.model = config.model
-      if (isUnDef(provider.region)) provider.region = config.region
+    }
+    if (type === "bedrock") {
+      // Pin the adapter's default so consent and network policy name the region actually used.
+      if (isUnDef(provider.region)) provider.region = config.region || "us-east-1"
     }
     var name = provider.model
     check(isString(name) && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,191}$/.test(name), "invalid_model")
     var defaults = { openai: "https://api.openai.com", gemini: "https://generativelanguage.googleapis.com",
       anthropic: "https://api.anthropic.com" }
-    var bedrock = type === "bedrock" && /anthropic\.|claude/.test(name)
-    check(["openai", "ollama", "gemini", "anthropic"].includes(type) || bedrock, "unsupported_model")
+    check(["openai", "ollama", "gemini", "anthropic", "bedrock", "ghcopilot"].includes(type), "unsupported_model")
+    // An opaque application profile hides the model family, so only Converse has a known output limit field.
+    if (type === "bedrock" && /application-inference-profile\//.test(name)) check(provider.api === "converse", "unsupported_model")
     var endpoint = config.url || defaults[type]
-    if (bedrock && !endpoint && provider.region) endpoint = "https://bedrock-runtime." + provider.region + ".amazonaws.com"
+    if (type === "bedrock" && !endpoint) endpoint = bedrockOrigin(provider)
+    if (type === "ghcopilot") endpoint = copilotOrigin(provider)
     var uri = new java.net.URI(String(endpoint))
     check(uri.getHost() !== null && ["https", "http"].includes(String(uri.getScheme())), "invalid_model")
     var origin = String(uri.getScheme()) + "://" + String(uri.getHost()) + (uri.getPort() < 0 ? "" : ":" + uri.getPort())
@@ -49,33 +75,53 @@ var MiniADiscoveryModel = (function() {
       pricing = { input_per_million: price.input_per_million, output_per_million: price.output_per_million }
     }
     delete config.pricing
+    // Copilot has no request output limit, so a dollar reservation could not be honoured.
+    if (type === "ghcopilot") pricing = __
 
     // A changed deployment, authentication context or rate requires new consent even when labels match.
     var recipient = sha256(__miniAMcpStable([variable, config, origin, pricing || null]))
     var label = variable + " · " + type + "/" + name + " · " + origin
+    if (type === "ghcopilot") label += " · output limit checked after each reply"
     var descriptor = { role: role, model: name, label: label, recipient: recipient, pricing: pricing }
     return { descriptor: descriptor, config: config, origin: origin }
   }
 
   // Enforce an output cap on the provider request while retaining stricter configured limits.
   function bounded(config, outputTokens) {
-    var provider = config.type === "bedrock" ? config.options : config
+    var provider = nested(config.type) ? config.options : config
     var p = isDef(provider.params) ? provider.params : {}
     check(isMap(p), "invalid_model")
     provider.params = p
+    // Copilot ignores request parameters. complete() rejects an oversized reply from its reported usage.
+    if (config.type === "ghcopilot") return outputTokens
 
-    // Converse can override max_tokens with either of these aliases.
-    if (config.type === "bedrock") {
-      var inference = p.inferenceConfig
-      var limits = [config.params?.max_tokens, p.max_output_tokens, inference?.maxTokens]
-      limits.forEach(function(limit) {
-        if (Number.isInteger(limit) && limit > 0) outputTokens = Math.min(outputTokens, limit)
-      })
-      delete p.max_output_tokens
-      if (isMap(inference)) delete inference.maxTokens
-    }
     var target = p
     var key = "max_tokens"
+
+    // Keep the lowest limit from any spelling, then send only the field this model family reads.
+    if (config.type === "bedrock") {
+      var fields = [[config.params, "max_tokens"], [p, "max_tokens"], [p, "max_output_tokens"], [p, "max_completion_tokens"],
+        [p, "max_gen_len"], [p.inferenceConfig, "maxTokens"], [p.inferenceConfig, "max_new_tokens"],
+        [p.textGenerationConfig, "maxTokenCount"]]
+      fields.forEach(function(field) {
+        if (!isMap(field[0])) return
+        var limit = field[0][field[1]]
+        if (Number.isInteger(limit) && limit > 0) outputTokens = Math.min(outputTokens, limit)
+        delete field[0][field[1]]
+      })
+      var api = provider.api
+      var name = provider.model
+      if (api !== "converse") {
+        if (/amazon\.nova-/.test(name)) {
+          target = p.inferenceConfig = p.inferenceConfig || {}
+          key = "maxTokens"
+        } else if (/amazon\.titan-/.test(name)) {
+          target = p.textGenerationConfig = p.textGenerationConfig || {}
+          key = "maxTokenCount"
+        } else if (api !== "auto" && /meta\.llama/.test(name)) key = "max_gen_len"
+        else if (api !== "auto" && /openai\./.test(name)) key = "max_completion_tokens"
+      }
+    }
     if (config.type === "ollama") key = "num_predict"
     if (config.type === "gemini") {
       target = p.generationConfig = p.generationConfig || {}
@@ -94,6 +140,28 @@ var MiniADiscoveryModel = (function() {
     return target[key]
   }
 
+  // Copilot is an agent runtime. Remove its tools, skills and repository instructions before sending evidence.
+  function isolateCopilot(config) {
+    var options = config.options
+    ;["availableTools", "excludedTools", "skillDirectories", "mode", "agentMode", "cwd"].forEach(k => delete options[k])
+    options.excludeAllExistingTools = true
+    options.timeout = config.timeout
+    if (isString(options.cliUrl)) return
+    options.cwd = String(java.nio.file.Files.createTempDirectory("mini-a-discovery-").toFile().getCanonicalPath())
+    return options.cwd
+  }
+
+  // Tell a prompt the model cannot hold from an outage. Quota errors also mention tokens and limits.
+  function contextOverflow(error) {
+    var text = String(error)
+    try {
+      text += " " + JSON.stringify(error)
+    } catch (ignored) {}
+    if (/\b429\b|too many requests|rate[-_ ]?limit|quota|per (?:minute|hour|day)/i.test(text)) return false
+    return new RegExp(["context[-_ ]?(?:length|window|size)", "max(?:imum)? context", "(?:prompt|input) (?:is )?too long",
+      "exceeds the maximum number of (?:input )?tokens"].join("|"), "i").test(text)
+  }
+
   // Use one isolated inference turn. Discovery alone may dispatch a tool after validating the result.
   function complete(cfg, model, body, deadline, meter) {
     var resolved = resolve(cfg.discoveryOptions && cfg.discoveryOptions() || {}, model.role)
@@ -101,7 +169,7 @@ var MiniADiscoveryModel = (function() {
     var config = resolved.config
     var cap = bounded(config, model.outputTokens)
     var settings = [config, config.params]
-    if (config.type === "bedrock") settings.push(config.options, config.options.params)
+    if (nested(config.type)) settings.push(config.options, config.options.params)
     settings.filter(isMap).forEach(function(params) {
       ;["tools", "tool_choice", "functions", "function_call", "messages", "input", "instructions", "system",
         "previous_response_id", "conversation", "stream", "debug", "debugCh", "mcp", "n", "best_of"].forEach(k => delete params[k])
@@ -117,14 +185,28 @@ var MiniADiscoveryModel = (function() {
     config.timeout = Math.min(remaining, config.timeout > 0 ? config.timeout : remaining)
     meter.requests++
     meter.sent = af.fromString2Bytes(JSON.stringify(body.messages)).length
-    var done = $tb(function() {
-      __miniAEnsureModelProvider(config)
-      var client = $llm(config)
-      client.sysPrompt(body.messages[0].content)
-      if (now() >= deadline) return
-      var prompt = body.messages[1].content
-      result = plain ? client.promptWithStats(prompt) : client.promptJSONWithStats(prompt)
-    }).timeout(remaining).exec()
+    var client
+    var workspace = config.type === "ghcopilot" ? isolateCopilot(config) : __
+    var done
+    try {
+      done = $tb(function() {
+        __miniAEnsureModelProvider(config)
+        client = $llm(config)
+        client.sysPrompt(body.messages[0].content)
+        if (now() >= deadline) return
+        var prompt = body.messages[1].content
+        result = plain ? client.promptWithStats(prompt) : client.promptJSONWithStats(prompt)
+      }).timeout(remaining).exec()
+    } catch (e) {
+      check(!contextOverflow(e), "model_context_limit")
+      throw e
+    } finally {
+      // Each call starts its own Copilot process. Never leave it running after a reply or timeout.
+      if (config.type === "ghcopilot") {
+        try { if (isDef(client)) client.getGPT().model.close() } catch(ignored) {}
+        if (isDef(workspace)) io.rm(workspace)
+      }
+    }
     check(done === true && now() <= deadline, "deadline")
     // Ollama can return an error envelope without counters or HTTP status.
     // Reducing the batch will not cure a quota failure. Stop without
@@ -132,6 +214,9 @@ var MiniADiscoveryModel = (function() {
     if (config.type === "ollama" && !isDef(result?.stats?.tokens) && isString(result?.response?.error) &&
         /\b(?:429|too many requests|rate[-_ ]?limit(?:ed|ing)?|usage limit|quota (?:has been )?exceeded)\b/i.test(result.response.error)) {
       check(false, "provider_limited")
+    }
+    if (!isDef(result?.stats?.tokens) && isDef(result?.response?.error)) {
+      check(!contextOverflow(result.response.error), "model_context_limit")
     }
     check(result && isMap(result.stats), "model_usage_required")
     var usage = __miniAReportedUsage(result.stats, true)

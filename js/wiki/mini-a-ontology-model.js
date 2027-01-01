@@ -364,6 +364,18 @@ var MiniAOntologyModel = (function() {
     }
 
     var evidence = new Map(input.evidence.map(o => [o.id, o]))
+    // The clock says nothing about a wiki page, because its exact revision is checked on every read.
+    // Findings of external records stay as suggestions too, and the model says that they need another read.
+    var aged = new Map()
+    input = Object.assign({}, input, { claims: input.claims.map(function(c) {
+      if (c.state !== "stale" || c.reason !== "recheck_required" || !c.runId || !c.kind) return c
+      var current = c.evidence.length && c.evidence.every(id => evidence.has(id) && evidence.get(id).passage)
+      if (!current && !c.endpointTypes) return c
+      if (!current) aged.set(c.runId, (aged.get(c.runId) || 0) + 1)
+      return Object.assign({}, c, { state: "candidate", aged: !current || __ })
+    }) })
+    aged.forEach((count, run) => issues.push({ kind: "recheck_needed", items: [],
+      detail: count + (count === 1 ? " finding" : " findings") + " of run " + run + " came from records that were not read again in time. Refresh the run.", refs: [] }))
 
     // A rejection or replacement retires the original on its own page, including structural copies.
     input.claims.forEach(function(c) {
@@ -396,7 +408,7 @@ var MiniAOntologyModel = (function() {
     // Keep Discovery origins distinct while exposing the page behind a wiki statement.
     function claimRef(c) {
       var o = evidence.get(c.evidence && c.evidence[0]) || {}
-      var ref = { claim: c.id, state: c.state }
+      var ref = { claim: c.id, state: c.aged ? "stale" : c.state }
       if (c.state === "manual") {
         ref.source = "manual"
         ref.origin = "manual"
@@ -891,9 +903,16 @@ var MiniAOntologyModel = (function() {
 
     // Bind one end of a finding whose run named its type. A known entry with that name comes first.
     function expected(c, label, side, entry) {
+      label = renamed.get(facts.nameKey(label)) || label
       var type = c.endpointTypes[side]
       // "Platform team" and "Platform" are one name when the type is team.
       var words = label.split(" ")
+      // The run can also leave the type word out of a name that the pages write with it.
+      var whole = facts.nameKey(label + " " + type)
+      if (!buckets.has(facts.nameKey(label)) && (buckets.get(whole) || []).some(i => !i.owner && !i.member)) {
+        label = buckets.get(whole)[0].name
+        words = label.split(" ")
+      }
       var bare = words.length > 1 && classKey(words[words.length - 1]) === classKey(type) ? words.slice(0, -1).join(" ") : label
       if (!facts.validName(bare)) return
       var cls = classKey(type)
@@ -901,10 +920,33 @@ var MiniAOntologyModel = (function() {
       var fits = bucket.filter(i => Array.from(i.classes.keys()).some(k => k === facts.weakClass || alike(k, cls)))
       // One proper name is one thing here, even when a page calls it by its role.
       if (!fits.length && bucket.length === 1 && facts.properName(bare)) fits = bucket
-      if (!fits.length) return introduced(bare, type, entry)
+      // "Retention Policy" is a full name. "Platform team" only adds what Platform is.
+      if (!fits.length) return introduced(facts.properName(label) ? label : bare, type, entry)
       var found = nearest(fits, entry)
       if (found && found.classes.has(facts.weakClass)) typeOf(found, cls, "candidate", entry.ref)
       return found
+    }
+
+    // Place a name that a run classified. What is already known about the name decides whether it is a thing or a kind.
+    function classified(c, entry) {
+      var kind = label => facts.className(label, false) || label.trim().toLowerCase()
+      var label = renamed.get(facts.nameKey(c.subjectLabel || c.subject)) || c.subjectLabel || c.subject
+      var things = (buckets.get(facts.nameKey(label)) || []).filter(i => !i.owner && !i.member)
+      var own = classes.get(classKey(label)) || classes.get(classKey(kind(label)))
+      var parent = classFor(kind(c.objectLabel || c.object), "candidate", entry.ref)
+      // "Hypertension is a disease" is about the entry Hypertension, even when the run calls it a subclass.
+      var general = c.predicate === "subClassOf" ? !things.length || own && !!own.members.size : !things.length && !!own
+      if (general) {
+        var child = own || classFor(kind(label), "candidate", entry.ref)
+        if (!subclass(child, parent, "candidate", entry.ref, "prose")) omitCandidate("excludedHierarchy")
+        return
+      }
+      if (!facts.validName(label)) return omitCandidate("unresolvedEndpoint")
+      var thing = things.length === 1 ? things[0] : things.length ? nearest(things, entry) : introduced(label, parent.key, entry)
+      if (!thing) return omitCandidate("unresolvedEndpoint")
+      if (retired(entry.ref, thing.key, "type", parent.key)) return omitCandidate("retired")
+      if (thing.classes.has(parent.key)) return omitCandidate("alreadyRepresented")
+      typeOf(thing, parent.key, "candidate", entry.ref)
     }
 
     // A tentative claim can reuse its own endpoint even if other sources use the same label.
@@ -914,13 +956,42 @@ var MiniAOntologyModel = (function() {
     }
 
     // Tentative statements enter only when both ends are already known. Fragments stay out.
-    input.claims.forEach(function(c) {
+    // A run can read that two names mean one thing. The other name then leads to the same entry.
+    // Two entries that already exist are never joined by a suggestion, and neither is a name with two meanings.
+    var renamed = new Map()
+    var contested = new Set()
+    input.claims.filter(c => c.state === "candidate" && c.predicate === "aliasOf" && c.endpointTypes && c.kind !== "hypothesis").forEach(function(c) {
+      var names = [c.subjectLabel, c.objectLabel]
+      var rows = names.map(name => (buckets.get(facts.nameKey(name)) || []).filter(i => !i.owner && !i.member))
+      if (!names.every(name => facts.validName(name) && !classes.has(classKey(name)))) return
+      if (rows[0].length && rows[1].length) {
+        if (rows[0][0] !== rows[1][0]) issues.push({ kind: "possible_same_entry", items: [rows[0][0].id, rows[1][0].id],
+          detail: names[0] + " could be " + names[1] + ". Add an aliasOf statement to confirm.", refs: [claimRef(c)] })
+        return
+      }
+      if (rows[0].length) names.reverse()
+      var key = facts.nameKey(names[0])
+      if (renamed.has(key) && facts.nameKey(renamed.get(key)) !== facts.nameKey(names[1])) contested.add(key)
+      renamed.set(key, names[1])
+    })
+    contested.forEach(key => renamed.delete(key))
+    // A chain or a circle of names has no clear full name.
+    Array.from(renamed.keys()).filter(key => renamed.has(facts.nameKey(renamed.get(key)))).forEach(key => renamed.delete(key))
+
+    // Kinds come after the relations, broader kinds first, so a name is a thing or a kind before it is classified.
+    var order = c => !c.endpointTypes || c.endpointTypes[1] !== "class" ? 0 : c.predicate === "subClassOf" ? 1 : 2
+    input.claims.slice().sort((a, b) => order(a) - order(b)).forEach(function(c) {
       if (c.state === "disputed") {
         issues.push({ kind: "disputed", detail: c.subject + " " + c.predicate + " " + c.object, reason: c.reason, refs: [claimRef(c)] })
       }
       if (c.state !== "candidate") return
+      if (c.predicate === "aliasOf" && c.endpointTypes) return
       var ref = claimRef(c)
       var doc = documents.get(ref.page)
+      if (order(c)) {
+        if (c.kind !== "hypothesis") classified(c, { ref: ref, doc: doc, project: "" })
+        return
+      }
       var subject = tentative(c, c.subjectLabel || c.subject, 0, doc)
       var object = c.predicate === "type" ? classes.get(classKey(c.objectLabel || c.object)) : tentative(c, c.objectLabel || c.object, 1, doc)
       // The goal of the run named the type of each end, so a new name can enter as a suggestion.
@@ -945,6 +1016,14 @@ var MiniAOntologyModel = (function() {
       } else if (subject === object) omitCandidate("sameEndpoint")
       else if (retired(ref, subject.key, c.predicate, object.key)) omitCandidate("retired")
       else relate(subject, c.predicate, object, "candidate", ref)
+    })
+
+    input.claims.filter(c => c.state === "candidate" && c.predicate === "aliasOf" && c.endpointTypes).forEach(function(c) {
+      var pair = [c.subjectLabel, c.objectLabel].find(name => renamed.has(facts.nameKey(name)))
+      var full = pair && (buckets.get(facts.nameKey(renamed.get(facts.nameKey(pair)))) || []).filter(i => !i.owner && !i.member)
+      if (!full || full.length !== 1) return omitCandidate("unresolvedEndpoint")
+      full[0].labels.add(pair)
+      cite(full[0], claimRef(c))
     })
 
     // Keep diagnostic totals separate from the graph and its evidence.

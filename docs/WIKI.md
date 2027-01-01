@@ -1162,6 +1162,12 @@ distillation share one operation budget and actual-call count. A zero budget def
 uncached images; dry-run never calls a provider or writes extraction caches. Deferral
 preserves the last destination page.
 
+Copilot image inspection and wiki ingestion use a fresh session with built-in tools
+disabled and no registered custom tools. Mini-A strips tool request parameters and
+configured skill directories from nested Copilot `options`. Image requests use the
+default agent mode and preserve the original model configuration and Copilot
+managed-settings preference.
+
 Successful image descriptions are cached privately under
 `.mini-a-wiki-ingest/extractions/<scope>/<sourceKey>.json`, using the raw image digest,
 effective non-secret visual-model settings and extraction version. Credential changes

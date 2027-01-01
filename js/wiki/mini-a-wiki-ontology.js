@@ -2008,7 +2008,9 @@ var MiniAWikiOntology = (function() {
         return
       }
       if (ctx.ontologySources) ctx.ontologySources.runs.push(runId)
-      if (ctx.sourceReport) ctx.sourceReport.push({ runId: runId, available: true, claims: result.claims.length,
+      // Findings on edited pages wait for a refresh of the run. The others stay.
+      if (result.outdated) data.missing++
+      if (ctx.sourceReport) ctx.sourceReport.push({ runId: runId, available: true, outdated: result.outdated || __, claims: result.claims.length,
         documented: result.claims.filter(c => c.state === "documented").length,
         stale: result.claims.filter(c => c.state === "stale").length })
       // Curation and conflict reconciliation must not mutate the cached source used for preview.
@@ -4674,7 +4676,7 @@ var MiniAWikiOntology = (function() {
     data.missing += stalePages
     // Apply the eight-run budget only after discarding unfinished checkpoints.
     if ((modelling || ctx.report) && !io.fileExists(ctx.sourcesFile) && !settings.runs.length) {
-      var available = MiniADiscovery.execute(ctx.cfg, "runs", {})
+      var available = MiniADiscovery.execute(Object.assign({}, ctx.cfg, { wikiProjection: true }), "runs", {})
       if (available.ok && isArray(available.runs)) {
         settings.runs = available.runs.filter(r => r.status === "completed").slice(0, 8).map(r => r.runId)
       }

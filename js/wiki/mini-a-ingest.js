@@ -2178,18 +2178,22 @@ MiniAIngest.prototype._imageModelConfig = function() {
   var visual = this._args.modelvisual
   if (isString(visual)) visual = visual.trim()
   if (!visual) visual = this._getEnv("OAF_VISUAL_MODEL").trim()
-  var raw = visual || this._args.model || this._getEnv("OAF_MODEL"), config = isMap(raw) ? clone(raw) : {}
+  var raw = visual || this._args.model || this._getEnv("OAF_MODEL"), config = isMap(raw) ? raw : {}
   if (isString(raw) && raw.trim()) {
     try { config = af.fromJSSLON(raw.trim()) } catch(ignoreParse) { config = raw.trim() }
     if (isString(config)) config = $sec("mini-a", "models", __, this._args.secpass).get(config, "models")
     if (!isMap(config)) throw new Error("Invalid image model configuration")
   }
-  ;[config, config.params].forEach(function(options) {
-    if (!isMap(options)) return
-    ;["tools", "tool_choice", "toolChoice", "toolConfig", "functions", "function_call", "parallel_tool_calls"].forEach(function(key) { delete options[key] })
-  })
-  if (config.type === "ghcopilot") { config.excludeAllExistingTools = true; config.skillDirectories = [] }
-  return { config: config, injected: !visual && isObject(this._llm) }
+  // A reused Copilot client can retain tools registered in its current session.
+  var injected = !visual && isObject(this._llm) && String(config.type || "").toLowerCase() !== "ghcopilot"
+  if (injected && isFunction(this._llm.getGPT)) {
+    var api = this._llm.getGPT()
+    if (isObject(api) && isFunction(api.getType) && api.getType() === "ghcopilot") {
+      if (!isString(config.type) || !config.type.trim()) throw new Error("A configured model is required to isolate injected Copilot image requests")
+      injected = false
+    }
+  }
+  return { config: __miniAImageModelOptions(config), injected: injected }
 }
 
 MiniAIngest.prototype._publicImageSettings = function(value) {
@@ -2320,7 +2324,8 @@ MiniAIngest.prototype._describeImage = function(request, resolved) {
     }
     var prepared = this._prepareImageRequest(request, llm, config)
     if (isFunction(request.reserve) && !request.reserve(prepared)) return ""
-    return llm.promptImage(prepared.prompt, prepared.image, prepared.detail)
+    var answer = llm.promptImage(prepared.prompt, prepared.image, prepared.detail)
+    return isMap(answer) && isString(answer.response) ? answer.response : answer
   } finally {
     if (locked) {
       try { if (isArray(conversation)) api.setConversation(conversation) } catch(ignoreRestore) {}

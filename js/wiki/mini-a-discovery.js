@@ -941,7 +941,7 @@ var MiniADiscovery = (function() {
   }
 
   // Validate ownership and current scope before exposing even a count.
-  function read(path, policy, purge, leaseCopy) {
+  function read(path, policy, purge, leaseCopy, knowledge) {
     requireSafe(String(new java.io.File(path).getCanonicalPath()) === path && io.fileExists(path), "run_missing")
     if (policy.audience !== "public") ownerOnly(path, false)
     // Inside one model reservation the two authorization reads and
@@ -954,7 +954,7 @@ var MiniADiscovery = (function() {
       leaseCopy.parsed = state
     }
     requireSafe(state.version === 1, "unsupported_version")
-    requireSafe((state.scope === policy.fingerprint || staged.retained(policy, state)) && state.root === policy.root &&
+    requireSafe((state.scope === policy.fingerprint || staged.retained(policy, state) || knowledge && stillGranted(policy, state)) && state.root === policy.root &&
       state.authorizationScope === policy.authorizationScope, "scope_changed")
     requireSafe(!state.deleted, "run_deleted")
     if (policy.authorizationScope && !state.purged) {
@@ -987,6 +987,29 @@ var MiniADiscovery = (function() {
   function runPath(policy, id) {
     var key = policy.authorizationScope ? JSON.stringify([policy.root, policy.authorizationScope, id]) : policy.root + "/" + id
     return policy.store + "/" + sha256(key) + ".json"
+  }
+
+  // Remember what each source was allowed to provide. Limits and the model only matter while a run works.
+  function sourceGrants(policy) {
+    var grants = {}
+    policy.sources.forEach(source => grants[source.id] = sha256(__miniAMcpStable(source)))
+    return grants
+  }
+
+  // The ontology may keep reading a finished public run after other settings change, such as an added source.
+  // Every source that the run ever used must still be granted in exactly the same way. Nothing else can use this.
+  function stillGranted(policy, state) {
+    if (!isMap(state.grants) || state.status !== "completed" || state.reservation || state.uncertain || state.purged ||
+        state.publishPending || policy.audience !== "public" || policy.retentionSeconds || policy.agent) return false
+    var used = new Set()
+    ;[state].concat(state.previous || []).forEach(function(version) {
+      ;(version.observations || []).concat(version.exploration ? version.exploration.samples : []).forEach(function(o) {
+        used.add(o.source)
+        if (o.targetSource) used.add(o.targetSource)
+      })
+    })
+    var grants = sourceGrants(policy)
+    return Array.from(used).every(id => grants[id] && grants[id] === state.grants[id])
   }
 
   // Include older exhausted checkpoints whose last investigative step failed.
@@ -1043,7 +1066,7 @@ var MiniADiscovery = (function() {
       var path = policy.store + "/" + entry.filename
       if (!new java.io.File(path).isFile()) return
       try {
-        var state = read(path, policy)
+        var state = read(path, policy, __, __, cfg.wikiProjection === true)
         if (policy.enrichment && policy.enrichment.runId !== state.runId) return
         items.push(runInfo(policy, state, path, linked))
       } catch (e) {
@@ -1571,7 +1594,9 @@ var MiniADiscovery = (function() {
     var cutoff = isDef(p.asOf) ? p.asOf : now()
     var snapshot = { observations: selected.observations.filter(o => availableAt(o) <= cutoff), corrections: state.corrections,
       authorizationScope: state.authorizationScope }
-    checkWikiEvidence(cfg, policy, snapshot, deadline)
+    var outdated = 0
+    if (cfg.wikiProjection === true && action === "query") outdated = currentEvidence(cfg, policy, snapshot, deadline)
+    else checkWikiEvidence(cfg, policy, snapshot, deadline)
     var claims = assess(selected, snapshot, p.asOf, state.freshSeconds)
     // Internal bounded projection of a single, already authorized generation. No pagination race.
     if (cfg.wikiProjection === true && action === "query") {
@@ -1579,8 +1604,8 @@ var MiniADiscovery = (function() {
       // Only a decision code can cross into the ontology. Keep names and notes in run history.
       var reviews = versions.some(v => v.feedback?.length) ?
         reassess(versions, claims, cutoff).answers.map(f => [f.claim, f.decision]) : []
-      if (cfg.answerProjection === true) return { ok: true, claims: claims, evidence: snapshot.observations, reviews: reviews, links: [] }
-      return { ok: true, claims: claims, evidence: snapshot.observations, reviews: reviews,
+      if (cfg.answerProjection === true) return { ok: true, claims: claims, evidence: snapshot.observations, reviews: reviews, links: [], outdated: outdated }
+      return { ok: true, claims: claims, evidence: snapshot.observations, reviews: reviews, outdated: outdated,
         generation: selected.started, completed: selected.completed, complete: selected.status === "completed" || selected !== state,
         snapshot: browseOntology(state, versions, selected, claims, { browse: "index", limit: 1, asOf: p.asOf }, cfg, policy, deadline).snapshot,
         links: graphLinks(state, selected, snapshot.observations, claims, cfg, policy) }
@@ -1964,6 +1989,9 @@ var MiniADiscovery = (function() {
     } : __
     var scan = state.passageScan
     var review = state.exploration
+    var canReprocess = !!review && state.status === "completed" && review.samples.length > 0 &&
+      (!state.uncertain || state.interruptedInference === true) && !state.reservation && !state.publishPending && !state.publication?.pending &&
+      (state.previous || []).length < 8
     var reviewed = scan && review ? new Set(review.seen.filter(i => review.samples[i]?.rfcScan)
       .map(i => JSON.stringify([review.samples[i].source, review.samples[i].passage.passageId]))).size : 0
     var scanned = scan && scan.total > 0 && scan.examined === scan.total && !scan.excluded && !state.skipped.some(s => s.source !== "@model")
@@ -1979,6 +2007,7 @@ var MiniADiscovery = (function() {
         modelComplete: !!(scanned && reviewed === scan.total && !review.truncated && !review.consolidation?.partial) },
       coverage: coverage,
       incompleteReason: incompleteReason(state) || __,
+      contextLimit: exploration.contextAdvice(state, canReprocess),
       retainUntil: state.retainUntil, sources: state.sources, revision: reviewRevision(state), freshnessSeconds: state.freshSeconds,
       counts: counts, callsPerFact: counts.documented ? (state.calls - (state.familyHits || 0) - (state.visibleOnly || 0)) / counts.documented : null,
       ok: true, generation: state.started, runId: state.runId, status: state.status,
@@ -1993,18 +2022,17 @@ var MiniADiscovery = (function() {
         unexplored: state.queue.length - state.cursor, unavailable: state.failures
       } : __,
       planning: state.planning, calls: state.calls - (state.familyHits || 0) - (state.visibleOnly || 0), eligible: state.queue.length + (state.reused || 0),
-      explored: state.cursor, reused: state.reused || 0, failures: state.failures, skipped: state.skipped,
+      explored: state.cursor, reused: state.reused || 0, carried: state.carried, failures: state.failures, skipped: state.skipped,
       uncertain: !!(state.reservation || state.uncertain), observations: state.observations.length,
       execution: state.execution, budget: state.budget, traffic: state.traffic,
       trigger: state.trigger, strategies: state.strategies,
       focus: state.focus, focusCoverage: state.focus && MiniADiscoveryFocus.coverage(state.focus, state.observations),
+      study: MiniADiscoveryPaths.report(state), fit: state.focus && MiniADiscoveryFocus.fit(state.exploration?.knowledge, state.observations),
       readiness: state.exploration?.knowledge && MiniADiscoveryFocus.assess(state.focus, state.exploration.knowledge),
       exploration: state.exploration ? { focusError: state.exploration.focusError, gap: state.exploration.gap, calls: state.exploration.history,
         claims: state.exploration.claims, consolidation: state.exploration.consolidation,
         sampleCoverage: sampleCoverage(state),
-        canReprocess: state.status === "completed" && state.exploration.samples.length > 0 &&
-          (!state.uncertain || state.interruptedInference === true) && !state.reservation && !state.publishPending && !state.publication?.pending &&
-          (state.previous || []).length < 8,
+        canReprocess: canReprocess,
         fileReads: state.exploration.fileReads, samples: state.exploration.samples.length, inspected: state.exploration.seen.length,
         truncated: !!state.exploration.truncated, similarities: state.exploration.similarities.length } : __,
       verified: state.verified, remaining: state.queue.length - state.cursor, gap: state.gap,
@@ -2148,6 +2176,11 @@ var MiniADiscovery = (function() {
       var name = state.queue[state.cursor]
       var task = name === "@explore" ? exploration.step(policy, state, plan) : byName[name]
       if (state.budgetStop) break
+      // The last path ended without more work, so this queue entry has nothing to call.
+      if (task && task.idle) {
+        state.cursor++
+        continue
+      }
       if (!task) {
         state.cursor++
         state.incomplete.push(name.split("/")[0])
@@ -2185,14 +2218,18 @@ var MiniADiscovery = (function() {
       }
       if (task.adaptive && !task.action) {
         state.budget.childTokens += task.tokens
+        // Paths that run together are separate model calls. Charge every one before it starts.
+        var extra = (task.width || 1) - 1
         var model = policy.explorer
         if (model.role) {
           state.budget.role = model.role
           if (isDef(model.reserveMicros)) {
-            state.budget.childCost = Math.round((state.budget.childCost || 0) * 1000000 + model.reserveMicros) / 1000000
+            state.budget.childCost = Math.round((state.budget.childCost || 0) * 1000000 + model.reserveMicros * (extra + 1)) / 1000000
           } else state.budget.childCost = null
         }
-        state.wikiModelCalls = (state.wikiModelCalls || 0) + 1
+        state.wikiModelCalls = (state.wikiModelCalls || 0) + 1 + extra
+        state.calls += extra
+        for (var n = 0; n < extra; n++) ledger.sources[sha256(source.id)].times.push(now())
       }
       state.calls++
       state.budget.workload += rows
@@ -2204,7 +2241,7 @@ var MiniADiscovery = (function() {
     }
     if (batch.length) {
       var stats = state.execution
-      stats.peak = Math.max(stats.peak, batch[0].task.page ? 1 : batch.length)
+      stats.peak = Math.max(stats.peak, batch[0].task.page ? 1 : batch[0].task.width || batch.length)
       stats.mode = stats.remote ? (stats.local ? "mixed" : "remote") : stats.peak > 1 ? "local_parallel" : "sequential"
       state.reservation = { token: token, until: state.deadline, task: batch[0].name,
         tasks: batch.map(child => child.name), leases: batch.map(child => child.lease) }
@@ -2339,6 +2376,37 @@ var MiniADiscovery = (function() {
       requireSafe(!acquisition.visibility(index.engine._body(index.pin, page, deadline)).hidden, "wiki_refresh_required")
       checked[key] = true
     })
+  }
+
+  // One edited page must not hide what a run found on all the others. Drop only what cites a changed page,
+  // and say how much. The caller still reads nothing that fails the full check.
+  function currentEvidence(cfg, policy, snapshot, deadline) {
+    var pages = Object.create(null)
+    function page(o) {
+      return JSON.stringify([o.page, o.revision, o.passage.pageId, o.passage.wikiId])
+    }
+    function valid(o) {
+      if (!o || !o.passage) return true
+      var key = page(o)
+      if (isUnDef(pages[key])) {
+        try {
+          checkWikiEvidence(cfg, policy, { observations: [Object.assign({}, o, { witness: __ })] }, deadline)
+          pages[key] = true
+        } catch (e) {
+          // Only a changed or removed page is skipped. An index, permission or time problem still stops the read.
+          if (e.discoveryCode !== "wiki_refresh_required") throw e
+          pages[key] = false
+        }
+      }
+      return pages[key]
+    }
+    var kept = snapshot.observations.filter(o => valid(o) && valid(o.witness))
+    var dropped = snapshot.observations.length - kept.length
+    requireSafe(!dropped || kept.length, "wiki_refresh_required")
+    snapshot.observations = kept
+    // Evidence without a page, such as staged files, keeps its own check.
+    checkWikiEvidence(cfg, policy, { observations: kept.filter(o => !o.passage) }, deadline)
+    return dropped
   }
 
   // This entry point belongs to the local job and the narrowly scoped
@@ -2508,7 +2576,38 @@ var MiniADiscovery = (function() {
   }
 
   // Checkpoint before dispatch and reconcile only a matching reservation.
+  // Describe a checkpoint with counts only. Never include names, goals or evidence.
+  function progress(state) {
+    var x = state.exploration
+    var phase = x && x.consolidation
+    var scan = state.passageScan
+    var stage = "reading"
+    if (state.approval) stage = "approval"
+    else if (state.completed) stage = "finishing"
+    else if (state.reservation && state.reservation.task === "planner") stage = "planning"
+    else if (phase && phase.cursor < phase.total) stage = "reviewing"
+    else if (x && state.queue[state.cursor] === "@explore") stage = "exploring"
+    return {
+      kind: "discovery", stage: stage, generation: state.started, status: state.status, reason: state.reason,
+      explored: state.cursor, eligible: state.queue.length, calls: state.calls, limit: state.limit,
+      failures: state.failures, observations: state.observations.length,
+      passages: scan && { examined: scan.examined, total: scan.total },
+      excerpts: phase && { reviewed: phase.cursor, total: phase.total }
+    }
+  }
+
   function run(cfg, policy, action, p, deadline, trigger, target) {
+    // Let the host follow saved checkpoints. A failing observer cannot affect the run.
+    var keep = function(file, state) {
+      save(file, state)
+      if (isFunction(cfg.discoveryProgress)) {
+        try {
+          cfg.discoveryProgress(progress(state))
+        } catch (ignored) {}
+      }
+      return state
+    }
+
     requireSafe(isMap(p) && Object.keys(p).every(k => ["runId", "createOnly", "reprocess", "subject", "predicate", "object", "domain", "source", "id", "evidence", "limit", "offset", "question", "workflow", "asOf", "goal", "focus", "topics", "claim", "reviewer", "decision", "note", "value", "calls", "format", "incremental", "continueCoverage", "coverageWindows", "approval", "introduction", "defer", "view", "instanceOf", "sources", "revision", "layer", "generation", "browse", "node", "document", "wikiBatchRounds", "wikiCheckpointRounds"].indexOf(k) >= 0), "invalid_parameters")
     // Local scheduling options apply only to this request, including resumes of older runs.
     if (isDef(p.wikiBatchRounds) || isDef(p.wikiCheckpointRounds)) {
@@ -2577,7 +2676,7 @@ var MiniADiscovery = (function() {
     var retainUntil = policy.retentionSeconds ? now() + policy.retentionSeconds * 1000 : __
     var current = function(leaseCopy) {
       requireSafe(profile(cfg).fingerprint === policy.fingerprint, "scope_changed")
-      var saved = read(path, policy, action === "cancel" ? p : __, leaseCopy)
+      var saved = read(path, policy, action === "cancel" ? p : __, leaseCopy, cfg.wikiProjection === true && action === "query")
       if (saved.purged) return saved
       if (policy.retentionSeconds) {
         retainUntil = saved.retainUntil
@@ -2626,7 +2725,7 @@ var MiniADiscovery = (function() {
           }
           if (p.defer) {
             requireSafe(state.gap, "question_missing")
-            return summary(save(path, state))
+            return summary(keep(path, state))
           }
           requireSafe(isString(p.goal) && p.goal.trim().length, "goal_required")
           // Redirect only the remaining, already authorised queue.
@@ -2660,7 +2759,7 @@ var MiniADiscovery = (function() {
           if (action === "feedback") checkWikiEvidence(cfg, policy, state, deadline)
           return correct(path, state, action, p)
         }
-        return summary(save(path, state))
+        return summary(keep(path, state))
       })
     }
 
@@ -2702,7 +2801,7 @@ var MiniADiscovery = (function() {
           latest.publication.pending = false
           latest.conflict = true
         }
-        return summary(save(path, latest))
+        return summary(keep(path, latest))
       })
     }
 
@@ -2802,6 +2901,15 @@ var MiniADiscovery = (function() {
       requireSafe(base.scope === policy.fingerprint, "scope_changed")
       reuse.count = base.exploration.samples.length
       reuse.observations = base.observations
+    }
+    // A refresh adds to what the run already knows. Keep a finding while its page is unchanged, whatever the model answers
+    // this time. A record of a tool keeps its original time, and a changed reply removes it later.
+    else if (base && extraction && policy.exploration && JSON.stringify(base.focus) === JSON.stringify(extraction)) {
+      var revisions = new Map(wikiTasks.map(t => [t.source.id + "/" + t.page.path, t.revision]))
+      var granted = new Set(policy.sources.filter(s => s.mcp && (!sources || sources.includes(s.id))).map(s => s.id))
+      var unchanged = o => o.passage ? revisions.get(o.source + "/" + o.page) === o.revision : !!o.request && granted.has(o.source)
+      var held = new Set(reuse.observations.map(o => o.id))
+      var carried = base.observations.filter(o => o.method === "exploration" && o.endpointTypes && !held.has(o.id) && unchanged(o) && (!o.witness || unchanged(o.witness)))
     }
     // A reused observation still has the coverage limits of its original read.
     var reusedPartial
@@ -2921,7 +3029,7 @@ var MiniADiscovery = (function() {
             }
           }
         }
-        return save(path, {
+        return keep(path, {
           approval: waiting ? planToken : __, reason: waiting ? "approval_required" : __,
           planning: planning, reservation: reservation, gap: base && base.gap, defer: p.defer,
           trigger: trigger, strategies: base && base.strategies,
@@ -2929,12 +3037,12 @@ var MiniADiscovery = (function() {
           traffic: plan.traffic, execution: { mode: "sequential", peak: 0, local: 0, remote: 0 },
           budget: { workload: 0, responseBytes: 0, rows: 0, received: 0, childTokens: 0, childCost: 0 },
           corrections: corrections, freshSeconds: policy.freshSeconds, root: policy.root,
-          wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, focus: extraction, scope: policy.fingerprint,
+          wikiRevision: wikiRevision, runId: id, sources: sources, goal: goal, focus: extraction, scope: policy.fingerprint, grants: sourceGrants(policy),
           stagedDigests: staged.digests(policy), reusedPartial: reusedPartial, reusedFiles: reuse.files?.length ? reuse.files : __,
           authorizationScope: policy.authorizationScope, queue: queue, targetEnd: target ? requested.size : __,
           exploration: investigation, passageScan: scan,
           cursor: 0, status: waiting ? "paused" : "running", calls: 0, limit: cap, failures: 0, rounds: [],
-          reused: reuse.count, observations: reuse.observations, questions: [], deadline: deadline, skipped: plan.skipped, incomplete: plan.skipped.map(item => item.source)
+          reused: reuse.count, carried: carried && carried.length || __, observations: reuse.observations.concat(carried || []), questions: [], deadline: deadline, skipped: plan.skipped, incomplete: plan.skipped.map(item => item.source)
         })
       }
       var s = current()
@@ -2985,7 +3093,7 @@ var MiniADiscovery = (function() {
         delete s.reservation
       }
       s.status = "running"
-      return save(path, s)
+      return keep(path, s)
     })
 
     // External calls never run under the wiki writer lock. Recheck authority
@@ -3028,7 +3136,7 @@ var MiniADiscovery = (function() {
           }
         }
         delete s.reservation
-        return save(path, s)
+        return keep(path, s)
       })
     }
 
@@ -3043,7 +3151,7 @@ var MiniADiscovery = (function() {
         if (local && (now() >= s.deadline || s.rounds.length - (s.resumedAt || 0) >= localRounds)) {
           s.status = "paused"
           s.reason = "wiki_batch"
-          return save(path, s)
+          return keep(path, s)
         }
         if (targetDone || s.cursor >= s.queue.length || !local && s.calls >= s.limit || s.budgetStop || now() >= s.deadline) {
           s.status = "completed"
@@ -3064,14 +3172,14 @@ var MiniADiscovery = (function() {
           gaps(s)
           if (s.publication) s.conflict = true
           else if (!s.trigger && policy.publish === true && s.verified) s.publishPending = true
-          return save(path, s)
+          return keep(path, s)
         }
         // Preserve breadth even when early families yield no documented facts.
         if (!policy.exploration && !local && acquisition.stalled(s, policy.stallRounds || 3) &&
             !tasks.some(t => t.position === 0 && s.queue.indexOf(key(t)) >= s.cursor)) {
           s.status = "paused"
           s.reason = "declining_gains"
-          return save(path, s)
+          return keep(path, s)
         }
         // Idle work must yield if the host becomes active during inventory.
         if (s.trigger === "idle" && !maintenance.idle(policy.maintenance.online, policy.store)) {
@@ -3081,10 +3189,10 @@ var MiniADiscovery = (function() {
           s.unchecked = tasks.map(t => ({ source: t.source.id, predicate: t.rule.predicate }))
           checkpoint(s)
           gaps(s)
-          return save(path, s)
+          return keep(path, s)
         }
         batch = allocate(policy, s, byName, token, plan, localRounds, checkpointRounds)
-        return save(path, s)
+        return keep(path, s)
       })
       if (!batch.length) {
         if (state.status !== "running" || state.reservation) return finish(state)
@@ -3180,6 +3288,7 @@ var MiniADiscovery = (function() {
             if (s.authorizationScope) (reply.samples || reply.passages || task.samples || []).forEach(sample => { sample.authorizationScope = s.authorizationScope })
             if (reply.similarities) s.exploration.similarities = reply.similarities
             exploration.accept(s, task, accepted ? reply : { error: reply.error, uncertain: uncertain, receivedBytes: reply.meter.received })
+            exploration.noteContext(s, task, accepted ? reply : { error: reply.error }, policy.explorer, reply.meter)
           }
           // Preserve conservative reservations and the queue cursor even for replayed work.
           if (reply.meter.visibleOnly) s.visibleOnly = (s.visibleOnly || 0) + 1
@@ -3251,7 +3360,7 @@ var MiniADiscovery = (function() {
         }
         save(win.path, win.ledger)
         delete s.reservation
-        save(path, s)
+        keep(path, s)
       })
       if (recoveryDelay > 0) sleep(recoveryDelay)
     }

@@ -2,6 +2,7 @@
 loadLib(__miniAPath("js/core/mini-a-mcp-helpers.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-model.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-focus.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-paths.js"))
 
 var MiniADiscoveryExploration = (function() {
   var identifier = MiniADiscoveryPolicy.identifier
@@ -362,7 +363,7 @@ var MiniADiscoveryExploration = (function() {
       policy.explorer = gateway().config
     } else {
       model.inputTokens = isDef(options.inputTokens) ? limit(options.inputTokens, 32768) : 8192
-      model.outputTokens = isDef(options.outputTokens) ? limit(options.outputTokens, 2048) : 1024
+      model.outputTokens = isDef(options.outputTokens) ? limit(options.outputTokens, 8192) : 1024
       check(model.inputTokens >= 2048 && model.outputTokens >= 8, "invalid_limit")
       model.reserveMicros = MiniADiscoveryModel.cost(model.pricing, model.inputTokens, model.outputTokens)
       policy.explorer = model
@@ -424,6 +425,24 @@ var MiniADiscoveryExploration = (function() {
   // Identify a full name by its source and type, so statements of different pages meet.
   function named(label, type, source) {
     return "term-" + sha256(JSON.stringify([source, type, MiniAOntologyFacts.nameKey(label)])).slice(0, 24)
+  }
+
+  // Turn a finding around that the page states in the other direction. Both ends keep their own citation.
+  function turned(o) {
+    var row = o
+    if (o.witness) {
+      // The citation of the old object becomes the main one.
+      var other = {}
+      Object.keys(o.witness).forEach(k => other[k] = o[k])
+      row = Object.assign({}, o, o.witness, { witness: other })
+    }
+    var label = (name, type, source, old) => MiniAOntologyFacts.properName(name) ? named(name, type, source) : old
+    row = Object.assign({}, row, { subjectLabel: o.objectLabel, objectLabel: o.subjectLabel, turned: true,
+      subject: label(o.objectLabel, o.endpointTypes[0], row.source, o.object),
+      object: label(o.subjectLabel, o.endpointTypes[1], (row.witness || row).source, o.subject),
+      id: sha256(JSON.stringify([o.id, "turned"])) })
+    delete row.checked
+    return row
   }
 
   // A page is evidence for its topics. A heading or folder alone never asserts inheritance.
@@ -790,6 +809,14 @@ var MiniADiscoveryExploration = (function() {
 
   // Resolve only visible evidence indices and literal endpoints. A model cannot assert a fact.
   function infer(tuple, visible, samples, reject, review, wrapped, prose, headers) {
+    // Small models sometimes write {"subClassOf":"vessels","object":"vessels"}. The repeated value names the predicate.
+    if (headers && isMap(tuple) && isUnDef(tuple.predicate)) {
+      var extra = Object.keys(tuple).filter(k => !["from", "subject", "to", "object", "confidence"].includes(k))
+      if (extra.length === 1 && isString(tuple.object) && tuple[extra[0]] === tuple.object) {
+        tuple = Object.assign({}, tuple, { predicate: extra[0] })
+        delete tuple[extra[0]]
+      }
+    }
     // Named fields keep evidence references distinct from entity IDs. Preserve the tuple protocol.
     if (isMap(tuple) && Object.keys(tuple).length === 6 &&
         ["from", "subject", "predicate", "to", "object", "confidence"].every(k => Object.prototype.hasOwnProperty.call(tuple, k))) {
@@ -863,8 +890,38 @@ var MiniADiscoveryExploration = (function() {
       return Object.assign({}, sample, { excerpt: line.text, line: line.line, passage: Object.assign({}, sample.passage,
         { passageId: line.passageId, charStart: line.charStart, charEnd: line.charEnd, textHash: line.textHash }) })
     }
+    // Models name a kind in the singular while pages say "Ferries are ships". Use the form that the text has.
+    function literal(index, value) {
+      var plural = /[^aeiou]y$/.test(value) ? value.slice(0, -1) + "ies" : value + (/(?:s|x|z|ch|sh)$/.test(value) ? "es" : "s")
+      var forms = []
+      ;[value, plural].forEach(function(form) {
+        forms.push(form, form.charAt(0).toUpperCase() + form.slice(1), form.charAt(0).toLowerCase() + form.slice(1), form.toLowerCase())
+      })
+      return forms.find(form => supports(index, form) || above(samples[index], form) !== samples[index]) || value
+    }
+    // Small models can append the type of the plan, as in "Blue Finch species". Drop it if only the bare name is there.
+    function bare(index, value) {
+      if (!headers || supports(index, value) || above(samples[index], value) !== samples[index]) return value
+      var type = headers.find(name => value.toLowerCase().endsWith(" " + name.toLowerCase()))
+      var name = type ? value.slice(0, -type.length - 1) : value
+      return supports(index, name) || above(samples[index], name) !== samples[index] ? name : value
+    }
+    subject = bare(a, subject)
+    object = bare(b, object)
+    if (headers && ["type", "subClassOf"].includes(predicate)) {
+      if (predicate === "subClassOf") subject = literal(a, subject)
+      object = literal(b, object)
+    }
     left = above(left, subject)
     right = above(right, object)
+    // Small models mix up excerpt numbers. When one other visible excerpt holds both names, it is the citation.
+    if (headers && (left === samples[a] && !supports(a, subject) || right === samples[b] && !supports(b, object))) {
+      var holders = visible.filter(i => supports(i, subject) && supports(i, object))
+      if (holders.length === 1) {
+        a = b = holders[0]
+        left = right = samples[a]
+      }
+    }
     if (left === samples[a] && !supports(a, subject) || right === samples[b] && !supports(b, object)) return reject("label_not_found")
     // A possessive noun phrase identifies an association, not who performed an action.
     if (a === b && /^(?:created|founded|built|developed|produced|designed|invented)$/i.test(predicate)) {
@@ -983,10 +1040,11 @@ var MiniADiscoveryExploration = (function() {
   }
 
   // Record only counters and fixed reason codes, never a rejected tuple or a raw model reply.
-  function screenClaims(decision, result, state, catalog, review, anchors) {
+  function screenClaims(decision, result, state, catalog, review, anchors, pairs) {
     var claims = isArray(decision.claims) ? decision.claims : []
     var stats = result.claims = { proposed: claims.length, accepted: 0, rejected: 0, reasons: {} }
-    var known = new Set(state.observations.map(row => row.id))
+    // A finding that the judge set aside must not return from a later batch.
+    var known = new Set(state.observations.concat(state.exploration.study ? state.exploration.study.aside : []).map(row => row.id))
 
     // Separate independent confirmations, repeated evidence and new page-local relationships.
     function signature(row) {
@@ -1062,19 +1120,26 @@ var MiniADiscoveryExploration = (function() {
           if (isString(tuple[i])) tuple[i] = tuple[i].replace(/^(?:[Aa]n?|[Tt]he) /, "")
         })
       }
-      var row = infer(tuple, result.visible, state.exploration.samples, reject, review, blind, __, !!state.focus)
+      var row = infer(tuple, result.visible, state.exploration.samples, reject, review, blind, __, state.focus && state.focus.entities)
       if (!row) return
-      // Keep the types of a relation the goal asks for. Other relations from wiki text are off the goal.
-      var wanted = MiniADiscoveryFocus.relation(state.focus, row.predicate)
+      // Keep the types of a relation the goal asks for. Classification belongs to every ontology.
+      // Other relations from wiki text or records are off the goal.
+      var wanted = (pairs || []).find(r => r.name === row.predicate) || MiniADiscoveryFocus.relation(state.focus, row.predicate, row.subjectLabel, row.objectLabel, state.observations.concat(result.rows))
+      if (!wanted && state.focus && !row.rfcScan && !anchors && MiniADiscoveryPaths.classification.includes(row.predicate)) {
+        wanted = { from: row.predicate === "subClassOf" ? "class" : "thing", to: row.predicate === "aliasOf" ? "thing" : "class" }
+      }
       if (wanted) {
         row.endpointTypes = [wanted.from, wanted.to]
         // A full name of a stated type is one thing in the whole source. Other labels stay apart by page.
-        if (row.passage && !row.rfcScan && MiniAOntologyFacts.properName(row.subjectLabel)) row.subject = named(row.subjectLabel, wanted.from, row.source)
+        if (!row.rfcScan && MiniAOntologyFacts.properName(row.subjectLabel)) row.subject = named(row.subjectLabel, wanted.from, row.source)
         var target = row.witness || row
-        if (target.passage && !target.rfcScan && MiniAOntologyFacts.properName(row.objectLabel)) row.object = named(row.objectLabel, wanted.to, target.source)
+        if (!target.rfcScan && MiniAOntologyFacts.properName(row.objectLabel)) row.object = named(row.objectLabel, wanted.to, target.source)
         if (row.subject === row.object) return reject("self_link")
+        // "biguanides" and "Biguanide" are one kind, so neither is a kind of the other.
+        var single = label => MiniAOntologyFacts.nameKey(MiniAOntologyFacts.singular(label))
+        if (row.predicate === "subClassOf" && single(row.subjectLabel) === single(row.objectLabel)) return reject("self_link")
       }
-      else if (state.focus && row.passage && !row.rfcScan && !anchors) return reject("off_focus")
+      else if (state.focus && !row.rfcScan && !anchors) return reject("off_focus")
       if ((managed(row) || (row.witness && managed(row.witness))) && !anchors?.get(row.passage)?.context) {
         return reject("statement_mismatch")
       }
@@ -1164,7 +1229,8 @@ var MiniADiscoveryExploration = (function() {
     var first = focus.relations[0]
     return extractionPrompt(limit, [0, "Name A", first.name, 0, "Name B", 0.9], MiniADiscoveryFocus.guidance(focus) +
       " Read sentences, tables and nested lists. An indented entry belongs to the entry above it, and a table cell to its row and column header." +
-      " title and heading describe the excerpt with the same id, so labels may come from them. Copy full names without titles, roles or the type word." +
+      " title and heading describe the excerpt with the same id, so labels may come from them. In a table of fields and values the title is the subject." +
+      " Copy the full name exactly as the text has it, such as Atlas Policy. Never add a type word that the text does not have. Leave out personal titles and roles." +
       " known lists names and links found earlier. Reuse that spelling and prefer missing links, but cite only evidence." +
       " Two names in one text are not a relation. Skip past, planned, denied and uncertain statements.")
   }
@@ -1700,7 +1766,7 @@ var MiniADiscoveryExploration = (function() {
     if (x.samples[cursor]?.rfcScan && !x.continuation) {
       return scanBatch(cfg, model, state, deadline, post, meter, cursor, limit)
     }
-    var related = relatedExcerpt(state, cursor)
+    var related = state.focus ? __ : relatedExcerpt(state, cursor)
     if (isDef(related)) {
       var prior = x.samples[related]
       var hint = " Compare the prior excerpt with the current source first. Prefer explicit links and identifiers. A shared term alone is never evidence of identity."
@@ -1746,7 +1812,7 @@ var MiniADiscoveryExploration = (function() {
     var standards = wikiBatch && !apiBatch && !operations.size && visible.every(i => standardPage(x.samples[i]))
     var statements = new Map()
     // An operator's focus decides what to extract from ordinary pages. Standards and API pages keep their readers.
-    var focused = state.focus && !blind && !standards && !apiBatch && !operations?.size && visible.every(i => x.samples[i].passage)
+    var focused = state.focus && !blind && !standards && !apiBatch && !operations?.size && visible.every(i => !x.samples[i].rfcScan)
     if (focused) prompt = focusPrompt(state.focus, limit)
     if (!focused && wikiBatch && !apiBatch && !operations.size && (standards || x.samples.length > wikiSampleLimit)) {
       context.evidence.forEach(function(e) {
@@ -1822,12 +1888,12 @@ var MiniADiscoveryExploration = (function() {
     }
     var priorRows = priorClaims(state, visible)
     var singleReview = x.continuation?.singleReview === true
-    var catalog = catalogReview(context, x.samples, visible)
+    var catalog = focused ? __ : catalogReview(context, x.samples, visible)
     var targets = catalog ? catalog.targets(priorRows, limit) : []
     var request = targets.length ? focusBody(body, targets, model.inputTokens) : __
     if (!request && (priorRows.length || x.continuation)) {
       var review = x.continuation?.prose ? proseGaps(x.samples, visible, priorRows) : []
-      request = continuationBody(body, priorRows, model.inputTokens, missingSiblings(x.samples, visible, priorRows), review, singleReview ? 1 : limit)
+      request = continuationBody(body, priorRows, model.inputTokens, focused ? [] : missingSiblings(x.samples, visible, priorRows), review, singleReview ? 1 : limit)
     }
     if (!priorRows.length && !x.continuation && !request) request = body
     check(request, "context_limit")
@@ -1841,7 +1907,7 @@ var MiniADiscoveryExploration = (function() {
     var full = result.claims.proposed >= claimLimit || result.claims.accepted >= limit
     var more = decision.more === true || result.claims.proposed > claimLimit || (full && decision.more !== false)
     var accepted = priorRows.concat(result.rows).slice(-claimLimit * maxClaimPages)
-    var missing = missingSiblings(x.samples, visible, accepted)
+    var missing = focused ? [] : missingSiblings(x.samples, visible, accepted)
     var uncovered = catalog ? catalog.targets(accepted, limit) : []
     var prose = !focused && !catalog && !more && !missing.length && !x.continuation?.checked ?
       proseGaps(x.samples, visible, accepted) : []
@@ -1870,6 +1936,120 @@ var MiniADiscoveryExploration = (function() {
     return result
   }
 
+  // An answer cut at the output limit can arrive as an empty object. That means no answer, not that nothing was found.
+  function whole(cfg, model, body, deadline, post, meter) {
+    var decision = complete(cfg, model, body, deadline, post, meter)
+    check(!(meter.outputCeiling && isMap(decision) && !Object.keys(decision).length), "output_limit")
+    return decision
+  }
+
+  // Run one path of a study. It sees only its own brief and excerpts, and returns screened findings.
+  function follow(cfg, model, state, job, deadline, post, meter) {
+    var x = state.exploration
+    var limit = Math.max(1, Math.min(claimLimit, Math.floor(model.outputTokens / 128)))
+    var body = { model: model.model, temperature: 0, stream: false, max_tokens: model.outputTokens, messages: [] }
+    var fits = () => af.fromString2Bytes(JSON.stringify(body)).length + 128 <= model.inputTokens
+    if (job.kind === "scout") {
+      body.messages = MiniADiscoveryPaths.scoutMessages(state)
+      check(fits(), "context_limit")
+      var reply = whole(cfg, model, body, deadline, post, meter)
+      var draft = { focus: JSON.parse(JSON.stringify(state.focus)) }
+      var added = MiniADiscoveryPaths.extend(draft, reply)
+      return { rows: [], added: added, focus: draft.focus, gap: isString(reply.gap) ? __miniAMcpLabel(reply.gap).trim().slice(0, 200) : __ }
+    }
+    if (job.kind === "judge") {
+      var ids = new Set(job.claims)
+      var rows = state.observations.filter(o => ids.has(o.id))
+      body.messages = MiniADiscoveryPaths.judgeMessages(state, rows)
+      // Findings that do not fit stay unchecked. They are candidates either way.
+      while (rows.length > 1 && !fits()) {
+        rows = rows.slice(0, Math.floor(rows.length / 2))
+        body.messages = MiniADiscoveryPaths.judgeMessages(state, rows)
+      }
+      check(rows.length && fits(), "context_limit")
+      return { rows: [], wrong: MiniADiscoveryPaths.verdicts(rows, whole(cfg, model, body, deadline, post, meter)) }
+    }
+
+    if (job.kind === "appeal") {
+      var doubted = new Set(job.claims)
+      var open = state.observations.filter(o => doubted.has(o.id))
+      var request = MiniADiscoveryPaths.appealMessages(state, open)
+      body.messages = request.messages
+      check(open.length && fits(), "context_limit")
+      return { rows: [], proven: MiniADiscoveryPaths.proven(open, request, whole(cfg, model, body, deadline, post, meter)) }
+    }
+
+    var first = job.relations ? job.relations[0] : "type"
+    var context = { goal: state.goal, evidence: [] }
+    if (job.names) context.lookFor = job.names
+    body.messages = [
+      { role: "system", content: extractionPrompt(limit, [0, "Name A", first, 0, job.relations ? "Name B" : "kind", 0.9], MiniADiscoveryPaths.brief(state, job)) },
+      { role: "user", content: "" }
+    ]
+    var visible = []
+    job.ids.slice(0, wikiBatchSize).every(function(id) {
+      var sample = x.samples[id]
+      var shown = { id: id, source: sample.source, page: sample.page || sample.staged?.path, excerpt: sample.excerpt }
+      if (sample.headers) {
+        shown.title = sample.headers[0].text.replace(/^#+\s+/, "")
+        if (sample.headers[1]) shown.heading = sample.headers[1].text.replace(/^#+\s+/, "")
+      }
+      context.evidence.push(shown)
+      body.messages[1].content = JSON.stringify(context)
+      if (!fits()) {
+        context.evidence.pop()
+        return false
+      }
+      visible.push(id)
+      return true
+    })
+    check(visible.length, "context_limit")
+    // Names and links found so far are hints. Leave them out when the excerpts need the room.
+    var wanted = job.relations || MiniADiscoveryPaths.classification
+    context.known = MiniADiscoveryFocus.hints(state.focus, x.knowledge, state.observations.filter(o => wanted.includes(o.predicate)), context.evidence, 64)
+    body.messages[1].content = JSON.stringify(context)
+    if (!fits()) {
+      delete context.known
+      body.messages[1].content = JSON.stringify(context)
+    }
+    var decision = whole(cfg, model, body, deadline, post, meter)
+    check(isMap(decision), "invalid_decision")
+    var result = { rows: [], visible: visible }
+    screenClaims(decision, result, state, __, __, __, job.rows && job.rows.length === 1 ? job.rows : __)
+    result.full = decision.more === true || result.claims.proposed >= limit || !!meter.outputCeiling
+    return result
+  }
+
+  // Run the independent paths of one step together. One failed path never discards what the others found.
+  function explorePaths(cfg, model, state, jobs, deadline, post, meter) {
+    function work(job) {
+      var own = { requests: 0, sent: 0, received: 0 }
+      try {
+        return { result: follow(cfg, model, state, job, deadline, post, own), meter: own }
+      } catch (e) {
+        return { result: { error: e.discoveryCode || "unavailable" }, meter: own }
+      }
+    }
+    var replies = jobs.length === 1 ? [work(jobs[0])] : MiniADiscoveryCoordinator.manager(jobs.length).runDiscoveryBatch(jobs, work)
+    var out = { rows: [], visible: [], paths: replies.map(r => r.result), claims: { proposed: 0, accepted: 0, rejected: 0, reasons: {} } }
+    var seen = new Set()
+    replies.forEach(function(reply) {
+      ;["requests", "sent", "received", "inputTokens", "outputTokens"].forEach(key => meter[key] = (meter[key] || 0) + (reply.meter[key] || 0))
+      ;(reply.result.rows || []).forEach(function(row) {
+        if (!seen.has(row.id)) out.rows.push(row)
+        seen.add(row.id)
+      })
+      var stats = reply.result.claims
+      if (!stats) return
+      ;["proposed", "accepted", "rejected"].forEach(key => out.claims[key] += stats[key])
+      Object.keys(stats.reasons).forEach(key => out.claims.reasons[key] = (out.claims.reasons[key] || 0) + stats.reasons[key])
+    })
+    // Without any usable reply this is an outage, and the run reports it as one.
+    var failed = out.paths.filter(r => r.error)
+    if (failed.length === jobs.length && !meter.inputTokens) check(false, failed[0].error)
+    return out
+  }
+
   // Pack a bounded rotating evidence window, favoring new results and semantic peers.
   function decide(cfg, policy, task, state, deadline, post, meter, inventory) {
     var model = policy.explorer
@@ -1879,6 +2059,7 @@ var MiniADiscoveryExploration = (function() {
         messages: MiniADiscoveryFocus.request(state.goal) }, deadline, post, meter)
       return { rows: [], visible: [], focus: MiniADiscoveryFocus.normalize(reply, "model") }
     }
+    if (task.paths) return explorePaths(cfg, model, state, task.paths, deadline, post, meter)
     if (x.consolidation) return extract(cfg, model, state, deadline, post, meter)
     var samples = x.samples
     // Give the model prior outcomes and changed capabilities, without exposing old argument values.
@@ -1926,7 +2107,9 @@ var MiniADiscoveryExploration = (function() {
       }
     }
 
-    if (state.focus) body.messages[0].content += " Prefer these relations: " + MiniADiscoveryFocus.guidance(state.focus).replace(/^[^:]*: /, "")
+    // With a plan, a separate review reads every collected excerpt. This step only decides what to collect.
+    if (state.focus) body.messages[0].content += " The run looks for: " + MiniADiscoveryFocus.guidance(state.focus).replace(/^[^:]*: /, "") +
+      " Collect evidence for it with reads. Never return claims, a later step extracts them. Finish when no unread record can add to it."
 
     // An upper bound in UTF-8 bytes complements gateway tokenizer enforcement.
     function fits() {
@@ -2196,7 +2379,7 @@ var MiniADiscoveryExploration = (function() {
       "invalid_decision")
     var result = { rows: [], visible: visible, finish: decision.finish === true,
       toolOffset: context.tools.length === tools.length ? 0 : start + context.tools.length, gap: isString(decision.gap) ? __miniAMcpLabel(decision.gap).slice(0, 200) : __ }
-    screenClaims(decision, result, state)
+    if (!state.focus) screenClaims(decision, result, state)
     if (isMap(decision.readresult)) {
       var read = decision.readresult
       if (read.op === "grep") {
@@ -2268,9 +2451,54 @@ var MiniADiscoveryExploration = (function() {
     return cap
   }
 
+  // A list read usually names more records than the model asks for. Once one of its values has been read with success,
+  // the values of the same form in the same reply are the remaining records. No value is made up.
+  function unreadRecord(state, tools) {
+    var x = state.exploration
+    var last = x.history[x.history.length - 1]
+    if (!last || !last.ok || (x.swept || 0) >= 32) return
+    var shape = value => value.replace(/[0-9]+/g, "0").replace(/[A-Za-z]+/g, "a")
+    var found
+    tools.filter(t => !t.write && !t.repeatableRead).some(function(t) {
+      var required = t.schema.required || []
+      if (required.length !== 1 || (t.schema.properties || {})[required[0]]?.type !== "string") return false
+      var signature = value => sha256(__miniAMcpStable([t.source, t.name, { [required[0]]: value }]))
+      var tried = new Map(x.history.filter(h => h.source === t.source && h.name === t.name).map(h => [h.signature, h.ok]))
+      if (!Array.from(tried.values()).some(Boolean)) return false
+      var requests = Array.from(new Set(x.samples.filter(s => s.source === t.source && s.request).map(s => s.request)))
+      return requests.some(function(request) {
+        var values = selectors(x.samples.filter(s => s.request === request), t.source)
+        var forms = new Set(values.filter(v => tried.get(signature(v))).map(shape))
+        var value = values.find(v => forms.has(shape(v)) && !tried.has(signature(v)))
+        if (isUnDef(value)) return false
+        var args = { [required[0]]: value }
+        try {
+          found = { source: t.source, name: t.name, write: t.write, digest: t.digest, version: t.revision, args: args,
+            canonical: argumentsFor(t, args, x.samples), signature: signature(value) }
+        } catch (ignore) {}
+        return !!found
+      })
+    })
+    return found
+  }
+
   // Use one queue slot per step. Reserve model and tool costs before any I/O.
   function step(policy, state, plan) {
     var x = state.exploration
+    // Read the rest of a list before the review. Leave at least half of the remaining calls for the review itself.
+    if (x.sweep && !x.next) {
+      if (isUnDef(x.sweepLimit)) x.sweepLimit = state.calls + Math.floor((Math.min(policy.calls, state.limit) - state.calls) / 2)
+      if (state.calls < x.sweepLimit) x.next = unreadRecord(state, plan.tools.filter(t => available(t, state)))
+      if (x.next) x.swept = (x.swept || 0) + 1
+      else {
+        delete x.sweep
+        // Parts of one reply must stay together, because a name can continue in the next part.
+        x.samples = MiniADiscoveryFocus.rank(state.focus, x.samples.filter(s => s.passage), x.knowledge ? x.knowledge.names.concat(x.knowledge.local) : [])
+                                       .concat(x.samples.filter(s => !s.passage))
+        x.seen = []
+        consolidate(x, false)
+      }
+    }
     var next = x.next
     var source = next ? policy.sources.find(s => s.id === next.source) : { id: "@model" }
     if (next) {
@@ -2289,6 +2517,30 @@ var MiniADiscoveryExploration = (function() {
       if (remaining < tokens) {
         state.budgetStop = true
         return
+      }
+
+      // After the first review, or while enough calls remain, send explorers along the paths it left open.
+      // Independent paths run together when the profile allows more than one call at a time.
+      var phase = x.consolidation
+      if (state.focus && phase && !x.samples.some(s => s.rfcScan)) {
+        var left = Math.min(Math.min(policy.calls, state.limit) - state.calls, Math.floor(remaining / tokens))
+        var reviewed = phase.cursor >= phase.total && !x.continuation
+        if (!x.study && left >= 2 && (reviewed || phase.batches > 0 && left <= MiniADiscoveryPaths.reserve(state.limit))) {
+          x.study = MiniADiscoveryPaths.begin(state)
+        }
+        if (x.study && x.study.stage !== "done") {
+          // The judge needs the last call, so exploring stops one call earlier.
+          if (left === 1 && x.study.stage !== "last") {
+            // The last call checks what was found. Report paths that it leaves unread.
+            var waiting = MiniADiscoveryPaths.next(state, 1, left)
+            if (waiting && !["judge", "appeal"].includes(waiting[0].kind)) x.study.short = true
+            x.study.jobs = []
+            x.study.stage = "judge"
+          }
+          var jobs = MiniADiscoveryPaths.next(state, Math.min(policy.concurrency || 1, left), left)
+          if (jobs) return { adaptive: true, paths: jobs, width: jobs.length, tokens: tokens * jobs.length, source: source, tools: plan.tools, rule: { name: "paths" } }
+        }
+        if (reviewed) return { adaptive: true, idle: true }
       }
 
       // Decide what to look for once, before any excerpt is shown. Keep two calls for the evidence itself.
@@ -3510,6 +3762,19 @@ var MiniADiscoveryExploration = (function() {
   }
 
   // Persist strategy outcomes without enqueuing any unvalidated future request.
+  // Add the counters of one reply to those of the run.
+  function addClaims(x, claims) {
+    var stats = x.claims || { proposed: 0, accepted: 0, rejected: 0, reasons: {} }
+    if (isDef(claims.novel)) {
+      ;["novel", "confirmations", "additionalEvidence"].forEach(key => stats[key] = (stats[key] || 0) + claims[key])
+    }
+    stats.proposed += claims.proposed
+    stats.accepted += claims.accepted
+    stats.rejected += claims.rejected
+    Object.keys(claims.reasons).forEach(reason => stats.reasons[reason] = (stats.reasons[reason] || 0) + claims.reasons[reason])
+    x.claims = stats
+  }
+
   function accept(state, task, result) {
     var x = state.exploration
     if (task.page) {
@@ -3532,6 +3797,21 @@ var MiniADiscoveryExploration = (function() {
       if (!result.uncertain) state.queue.push("@explore")
       return
     }
+    if (task.paths) {
+      // A failed path is counted and left behind. Its excerpts were already reviewed once.
+      MiniADiscoveryPaths.accept(state, task.paths, result.paths || task.paths.map(() => ({ error: result.error || "unavailable" })), turned)
+      if (result.claims) addClaims(x, result.claims)
+      // End here when the review is complete and no path or call is left.
+      var idle = x.consolidation.cursor >= x.consolidation.total && !x.continuation &&
+        (state.calls >= state.limit || x.study.stage === "last" && !x.study.jobs.length)
+      if (idle) {
+        // Say so when the approved calls ended the study before its work did.
+        if (x.study.stage !== "last" || x.study.jobs.length) x.study.short = true
+        x.study.stage = "done"
+      }
+      else if (!result.uncertain) state.queue.push("@explore")
+      return
+    }
     delete x.next
     // A finish with no evidence cannot resolve a preceding failed attempt.
     if (!result.finish || x.samples.length || state.observations?.length) delete x.lastError
@@ -3546,6 +3826,11 @@ var MiniADiscoveryExploration = (function() {
         outcome.maxResponseBytes = task.source.maxResponseBytes || 65536
       }
       x.history.push(outcome)
+      // A record that reads differently now no longer supports what an earlier generation found in it.
+      if (outcome.ok && state.carried) {
+        var replaced = o => o && o.request === call.signature && o.revision !== result.revision
+        state.observations = state.observations.filter(o => !replaced(o) && !replaced(o.witness))
+      }
       // Only a successful read advances the plan. step rechecks the grant and arguments at dispatch.
       if (outcome.ok && !call.write && call.following && !call.following.write) x.next = call.following
       if (result.samples) {
@@ -3561,19 +3846,7 @@ var MiniADiscoveryExploration = (function() {
       }
     } else if (result.rows) {
       if (result.claims) {
-        var stats = x.claims || { proposed: 0, accepted: 0, rejected: 0, reasons: {} }
-        if (isDef(result.claims.novel)) {
-          ;["novel", "confirmations", "additionalEvidence"].forEach(function(key) {
-            stats[key] = (stats[key] || 0) + result.claims[key]
-          })
-        }
-        stats.proposed += result.claims.proposed
-        stats.accepted += result.claims.accepted
-        stats.rejected += result.claims.rejected
-        Object.keys(result.claims.reasons).forEach(function(reason) {
-          stats.reasons[reason] = (stats.reasons[reason] || 0) + result.claims.reasons[reason]
-        })
-        x.claims = stats
+        addClaims(x, result.claims)
       }
       // Keep every validated row and the diagnostics, but retry an overflowing full-sized
       // batch once at a smaller size before advancing its coverage cursor.
@@ -3645,10 +3918,20 @@ var MiniADiscoveryExploration = (function() {
           phase.deferredPostings = phase.total - inspected.size
         }
         result.finish = phase.cursor >= phase.total && !x.continuation
+        // The paths follow while a call is left. step decides what remains to be done.
+        if (result.finish && state.focus && (!x.study || x.study.stage !== "done") && state.limit - state.calls >= 2 &&
+            !x.samples.some(s => s.rfcScan)) {
+          state.queue.push("@explore")
+          return
+        }
         if (result.finish && !state.observations.length) {
           x.gap = phase.explanation
           if (!x.gap) x.lastError = x.claims.rejected ? "claims_rejected" : "missing_explanation"
         }
+      } else if (result.finish && state.focus && x.samples.length) {
+        // The plan reads all collected evidence in one way, after the remaining records of known lists.
+        x.sweep = true
+        result.finish = false
       } else if (result.finish) {
         if (x.samples.length && (next >= 0 || !state.observations.some(o => o.method === "exploration"))) {
           consolidate(x, false)
@@ -3658,13 +3941,19 @@ var MiniADiscoveryExploration = (function() {
         }
       }
     }
+    // With a plan, the remaining records of known lists are read without asking, and then everything is reviewed.
+    function collected() {
+      x.sweep = true
+      delete x.lastError
+    }
+
     // Only queue another model decision. Never replay a failed tool invocation.
     if (!result.rows) {
       x.lastError = result.error || "unavailable"
       var recoverable = task.action ? ["mcp_read_only", "mcp_tool_error", "response_limit"] :
         ["unapproved", "invalid_arguments", "duplicate_call", "invalid_decision"]
       // Retry the same cursor only. Each retry goes through a fresh reservation and authorization.
-      if (x.allPassages && !task.action && !result.uncertain && ["unavailable", "invalid_decision", "output_limit", "model_usage_required"].includes(x.lastError)) {
+      if (x.allPassages && !task.action && !result.uncertain && ["unavailable", "invalid_decision", "output_limit", "model_usage_required", "model_context_limit"].includes(x.lastError)) {
         if (x.lastError === "output_limit") x.compactScan = true
         if ((x.batchRetries || 0) >= 2) {
           // A single oversized answer must not starve later evidence. Only a
@@ -3683,10 +3972,13 @@ var MiniADiscoveryExploration = (function() {
         return
       }
       if (result.uncertain || !recoverable.includes(x.lastError)) return
+      // Asking for the same record again means the model has nothing new to ask for.
+      if (state.focus && x.lastError === "duplicate_call" && !x.consolidation && x.samples.length) x.retries = 2
       if ((x.retries || 0) >= 2) {
         // A stalled acquisition must not discard the opportunity to review earlier evidence.
         if (x.consolidation || !x.samples.length || !["invalid_decision", "duplicate_call"].includes(x.lastError)) return
-        consolidate(x, false)
+        if (state.focus) collected()
+        else consolidate(x, false)
       } else {
         x.retries = (x.retries || 0) + 1
       }
@@ -3694,6 +3986,58 @@ var MiniADiscoveryExploration = (function() {
     if (!result.finish) state.queue.push("@explore")
   }
 
-  return { authorizationScope: authorizationScope, consolidate: consolidate, permitted: permitted, goalModels: goalModels, suggestGoal: suggestGoal, deriveFocus: deriveFocus, directed: directed, catalog: catalog, capacity: capacity, validate: validate, inventory: inventory, wiki: wiki, similarities: similarities,
+  // Remember why a request could not hold its evidence. Sizes only, never the prompt or the provider error.
+  function noteContext(state, task, result, model, meter) {
+    if (!task.adaptive || task.action || task.focusing || task.paths || !model) return
+    var x = state.exploration
+    var kind
+    if (result.error === "context_limit") kind = "request"
+    else if (result.error === "model_context_limit") kind = "model"
+    else if (result.error === "model_usage_exceeded" && meter.inputTokens > model.inputTokens) kind = "usage"
+    // An overflowing batch is first retried at a smaller size.
+    else if (result.partial === "context_limit" && !x.batchRetries) kind = "partial"
+    if (kind) {
+      x.contextLimit = { kind: kind, inputTokens: model.inputTokens, reported: kind === "usage" ? meter.inputTokens : __,
+        gateway: !model.role, reviewing: !!x.consolidation }
+    } else if (x.contextLimit && x.contextLimit.kind !== "partial") delete x.contextLimit
+  }
+
+  // Explain a context stop in terms of settings the operator can change. Studio and the console show the same text.
+  function contextAdvice(state, canReprocess) {
+    var x = state.exploration
+    var limit = x && x.contextLimit
+    if (!limit || !["completed", "paused"].includes(state.status)) return
+    var size = n => String(n).replace(/\B(?=(\d{3})+$)/g, ",")
+    var most = 32768
+    var messages = {
+      request: "The next request did not fit the input limit of " + size(limit.inputTokens) + " tokens per call, so Discovery stopped before sending it.",
+      model: "The model rejected a request because it was longer than the model's own context window.",
+      usage: "The model counted " + size(limit.reported) + " input tokens for one request. The limit is " + size(limit.inputTokens) +
+        " per call, so the reply was discarded.",
+      partial: "Some excerpts held more relationships than Discovery could continue within " + size(limit.inputTokens) +
+        " input tokens per call. The rest of the evidence was reviewed, but those excerpts are incomplete."
+    }
+    var steps = []
+    if (canReprocess && !limit.reviewing && x.samples.length) {
+      steps.push("Choose Reprocess saved evidence to review the excerpts already collected. No source is contacted again.")
+    }
+    if (limit.kind === "model") {
+      steps.push("Choose a model with a larger context window. If you host the model, raise its context size.")
+      steps.push("Or lower the input token limit per call, now " + size(limit.inputTokens) + ", below the model's context window. Leave room for the reply.")
+    } else if (limit.inputTokens < most && !(limit.reported > most)) {
+      steps.push("Raise the input token limit per call, now " + size(limit.inputTokens) + ", " +
+        (limit.reported ? "above " + size(limit.reported) : "up to " + size(most)) +
+        (limit.gateway ? ". Set inputTokens in MINIA_DISCOVERY_WIKI_MODEL." : ". Keep it within the model's context window.") +
+        " Each call then reserves more tokens, so check the run token and cost limits.")
+    } else {
+      steps.push("The input limit cannot go above " + size(most) + " tokens per call, so this run has to send less.")
+    }
+    if (limit.kind === "usage") steps.push("Some providers add their own instructions to every request. Another model may count fewer tokens.")
+    steps.push("Send less per run. Select fewer pages, tools or sources, and keep the goal and search plan short.")
+    steps.push("Use New run after changing the limit or model. This run stays readable only with the settings it started with.")
+    return { kind: limit.kind, inputTokens: limit.inputTokens, reported: limit.reported, message: messages[limit.kind], steps: steps }
+  }
+
+  return { noteContext: noteContext, contextAdvice: contextAdvice, authorizationScope: authorizationScope, consolidate: consolidate, permitted: permitted, goalModels: goalModels, suggestGoal: suggestGoal, deriveFocus: deriveFocus, directed: directed, catalog: catalog, capacity: capacity, validate: validate, inventory: inventory, wiki: wiki, similarities: similarities,
     step: step, begin: begin, unchanged: unchanged, accept: accept, readTool: readTool, decide: decide }
 })()

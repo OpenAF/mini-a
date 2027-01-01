@@ -8,7 +8,7 @@ if (typeof MiniADiscoveryAcquisition === "undefined") {
 }
 
 var MiniAOntologyFacts = (function() {
-  var version = 15
+  var version = 16
   // Lost items or relations make a page incomplete. Lost mentions or links only trim navigation.
   var limits = { chars: 1048576, json: 524288, items: 2000, mentions: 1000, links: 500, values: 40, sentences: 200, names: 200 }
 
@@ -538,7 +538,7 @@ var MiniAOntologyFacts = (function() {
     var named = a === b || a.length >= 3 && (" " + b + " ").includes(" " + a + " ")
     if (!named || !validName(subject) || /^(?:it|this|that|there|here|each)\b/i.test(subject)) return
     var kindOf = /^(?:type|kind|form|subtype|variant)\s+of\s+(?:an?\s+)?(.+)$/i.exec(m[4])
-    var phrase = (kindOf ? kindOf[1] : m[4]).split(/\s+(?:that|which|who|for|with|using|to|built|used|designed|backed|based|in|on|of|from|where|by|and|or|as|into|at|when|between|containing|providing|allowing|implemented|written|running|via|inside|over)\s|[,(]/)[0]
+    var phrase = (kindOf ? kindOf[1] : m[4]).split(/\s+(?:that|which|who|for|with|using|to|built|used|designed|backed|based|in|on|of|from|where|by|and|or|as|into|at|when|between|made|found|sold|known|called|located|containing|providing|allowing|implemented|written|running|via|inside|over)\s|[,(]/)[0]
     var words = phrase.trim().split(/\s+/).slice(-3)
     var cls = className(words.join(" "))
     var sentence = /^[\s\S]{1,300}?[.!?](?=\s|$)/.exec(clean(text))

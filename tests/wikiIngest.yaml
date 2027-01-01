@@ -42,6 +42,10 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wikiIngestImages.js").testImagePruneAndByteValidation
 
+- name: MiniA Wiki Ingest Tests::CopilotImageToolIsolation
+  to: oJob Test
+  exec: args.func = require("tests/wikiIngestImages.js").testCopilotImageToolIsolation
+
 - name: MiniA Wiki Ingest Tests::IngestClientOwnership
   to: oJob Test
   exec: args.func = require("tests/wikiIngestImages.js").testIngestClientOwnership
@@ -465,6 +469,7 @@ todo:
 - MiniA Wiki Ingest Tests::ImageBudgetDryRunAndCache
 - MiniA Wiki Ingest Tests::ImageBudgetSharedWithDistillation
 - MiniA Wiki Ingest Tests::ImagePruneAndByteValidation
+- MiniA Wiki Ingest Tests::CopilotImageToolIsolation
 - MiniA Wiki Ingest Tests::IngestClientOwnership
 - MiniA Wiki Ingest Tests::DreamRepairOwnership
 - MiniA Wiki Ingest Tests::OwnershipSerializationOrder

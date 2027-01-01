@@ -938,6 +938,26 @@ function __miniAEnsureModelProvider(config) {
   if (isUnDef(ow.ai.__gpttypes[type])) throw new Error("Library '" + entry.lib + "' did not register model provider '" + type + "'. Use libs=@oPack/library.js for a custom entry point.")
 }
 
+// Copy model settings before removing provider-level tools from an image request.
+function __miniAImageModelOptions(model) {
+  var config = clone(model)
+  var options = isMap(config.options) ? config.options : {}
+  var toolKeys = ["tools", "tool_choice", "toolChoice", "toolConfig", "functions", "function_call", "parallel_tool_calls"]
+  var settings = [config, config.params, options, options.params]
+  settings.filter(isMap).forEach(function(params) {
+    toolKeys.forEach(function(key) { delete params[key] })
+  })
+  if (String(config.type || "").toLowerCase() === "ghcopilot") {
+    config.options = options
+    options.excludeAllExistingTools = true
+    delete options.availableTools
+    delete options.agentMode
+    delete options.mode
+    options.skillDirectories = []
+  }
+  return config
+}
+
 function __miniACleanCodeBlocks(text) {
   if (!isString(text)) return text
   var trimmed = String(text).trim()

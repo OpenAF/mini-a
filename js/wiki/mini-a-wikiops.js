@@ -334,6 +334,7 @@ MiniAWikiOps.prototype.targetConfig = function() {
     cfg.discoveryOptions = this.discoveryOptions || (() => options)
     cfg.discoveryAuthorization = this.discoveryAuthorization
     cfg.discoveryReview = this.discoveryReview
+    cfg.discoveryProgress = this.discoveryProgress
     cfg.saveDiscoveryDefaults = this.saveDiscoveryDefaults
     cfg.discoveryMcp = this.discoveryMcp || function() {
       var explicit = MiniAIngestAdapter.mcpLaunchEntries(options).length
@@ -487,7 +488,8 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
             if (!entries.ok || !relations.ok) return
             var things = entries.items.filter(i => !i.owner)
             var ids = new Set(things.map(i => i.id))
-            return { names: things.map(i => i.label), links: relations.items.filter(r => ids.has(r.subject.id) && ids.has(r.object.id) &&
+            var classes = read("classes")
+            return { names: things.map(i => i.label), classes: (classes.items || []).filter(c => !c.document).map(c => c.label), links: relations.items.filter(r => ids.has(r.subject.id) && ids.has(r.object.id) &&
               !["mentions", "references"].includes(r.predicate)).map(r => [r.subject.label, r.predicate, r.object.label]) }
           } catch (ignore) {}
         }

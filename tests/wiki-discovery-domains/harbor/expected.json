@@ -1,0 +1,235 @@
+{
+ "note": "Written from the pages before any run. Never change a label to match the output.",
+ "goal": "Explain which vessels sail each line, which company operates each vessel and which ports each line calls at",
+ "aliases": {},
+ "entities": {
+  "base": {
+   "vessel|ship|ferr|tanker": [
+    "Aurora Star",
+    "Petrel",
+    "Basalt Trader",
+    "Ember Tide"
+   ],
+   "line|route|service": [
+    "North Line",
+    "Island Line",
+    "Amber Line"
+   ],
+   "compan|operator": [
+    "Norvik Lines",
+    "Selkie Shipping",
+    "Coldwater Freight"
+   ],
+   "port|harbo|place|location": [
+    "Varholm",
+    "Eskport",
+    "Little Skerry",
+    "Gannet Bay",
+    "Kolmar"
+   ]
+  },
+  "growth": {
+   "vessel|ship": [
+    "Silver Fjord"
+   ],
+   "line|route|service": [
+    "Fjord Line"
+   ],
+   "port|harbo|place|location": [
+    "Halden"
+   ]
+  }
+ },
+ "taxonomy": {
+  "base": [
+   [
+    "Passenger ship",
+    "Vessel"
+   ],
+   [
+    "Cargo ship",
+    "Vessel"
+   ],
+   [
+    "Ferry",
+    "Passenger ship"
+   ],
+   [
+    "Cruise ship",
+    "Passenger ship"
+   ],
+   [
+    "Tanker",
+    "Cargo ship"
+   ],
+   [
+    "Container ship",
+    "Cargo ship"
+   ],
+   [
+    "Aurora Star",
+    "Ferry"
+   ],
+   [
+    "Petrel",
+    "Ferry"
+   ],
+   [
+    "Basalt Trader",
+    "Container ship"
+   ],
+   [
+    "Ember Tide",
+    "Tanker"
+   ],
+   [
+    "Norvik Lines",
+    "Ferry company"
+   ],
+   [
+    "Selkie Shipping",
+    "Ferry company"
+   ],
+   [
+    "Coldwater Freight",
+    "Freight company"
+   ],
+   [
+    "Ferry company",
+    "Shipping company"
+   ],
+   [
+    "Freight company",
+    "Shipping company"
+   ]
+  ],
+  "growth": [
+   [
+    "Silver Fjord",
+    "Cruise ship"
+   ]
+  ]
+ },
+ "relations": {
+  "sails": {
+   "forward": "sail|serve(?!d)|cover(?!ed)|work|run|travel|operates ?on|use",
+   "inverse": "served|sailed|covered|used",
+   "base": [
+    [
+     "Aurora Star",
+     "North Line"
+    ],
+    [
+     "Petrel",
+     "Island Line"
+    ],
+    [
+     "Ember Tide",
+     "Amber Line"
+    ],
+    [
+     "Basalt Trader",
+     "Amber Line"
+    ]
+   ],
+   "growth": [
+    [
+     "Silver Fjord",
+     "Fjord Line"
+    ]
+   ]
+  },
+  "operates": {
+   "forward": "operate(?!d)|run(?!s? ?by)|own(?!ed|er)|manage(?!d)",
+   "inverse": "operated|operator|run ?by|owned|managed",
+   "base": [
+    [
+     "Norvik Lines",
+     "Aurora Star"
+    ],
+    [
+     "Coldwater Freight",
+     "Basalt Trader"
+    ],
+    [
+     "Coldwater Freight",
+     "Ember Tide"
+    ]
+   ],
+   "growth": [
+    [
+     "Norvik Lines",
+     "Petrel"
+    ],
+    [
+     "Norvik Lines",
+     "Silver Fjord"
+    ]
+   ]
+  },
+  "calls": {
+   "forward": "call|stop|connect|visit|serve|port",
+   "inverse": "called|visited|served",
+   "base": [
+    [
+     "North Line",
+     "Varholm"
+    ],
+    [
+     "North Line",
+     "Eskport"
+    ],
+    [
+     "Island Line",
+     "Varholm"
+    ],
+    [
+     "Island Line",
+     "Little Skerry"
+    ],
+    [
+     "Island Line",
+     "Gannet Bay"
+    ],
+    [
+     "Amber Line",
+     "Eskport"
+    ],
+    [
+     "Amber Line",
+     "Kolmar"
+    ]
+   ],
+   "growth": [
+    [
+     "Fjord Line",
+     "Varholm"
+    ],
+    [
+     "Fjord Line",
+     "Halden"
+    ]
+   ]
+  }
+ },
+ "forbidden": [
+  [
+   "Norvik Lines",
+   "Ember Tide"
+  ],
+  [
+   "Petrel",
+   "North Line"
+  ],
+  [
+   "Ember Tide",
+   "Island Line"
+  ]
+ ],
+ "outdated": [
+  [
+   "Selkie Shipping",
+   "Petrel"
+  ]
+ ]
+}

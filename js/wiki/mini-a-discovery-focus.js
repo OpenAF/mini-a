@@ -62,6 +62,8 @@ var MiniADiscoveryFocus = (function() {
         "entities: 1 to 6 singular lower-case types of real things the goal asks about. Never use page, document, report or section unless the goal is about documents.",
         "relations: 1 to 8 directed camelCase verbs between those types. from and to must be listed entities.",
         "Include the relations between things of the same type when the goal implies a hierarchy, sequence or dependency.",
+        "Repeat a relation name with other types when it also holds between them, such as a product and a part that both contain parts.",
+        "Leave out classification and other names. What kind a thing is, groups of kinds and synonyms are always extracted as well.",
         "cues: up to 16 short words or phrases that a text or table stating these relations would contain. No other keys."
       ].join(" ") },
       { role: "user", content: JSON.stringify({ goal: goal }) }
@@ -75,8 +77,20 @@ var MiniADiscoveryFocus = (function() {
   }
 
   // Name the relation behind a proposal, or nothing when the goal does not ask for it.
-  function relation(focus, predicate) {
-    return focus && focus.relations.find(r => r.name === predicate)
+  // A plan can use one name between several types. Prefer the types that earlier findings gave to these two names.
+  function relation(focus, predicate, subject, object, observations) {
+    var rows = focus ? focus.relations.filter(r => r.name === predicate) : []
+    if (rows.length < 2) return rows[0]
+    var types = [new Set(), new Set()]
+    observations.forEach(function(o) {
+      if (!o.endpointTypes) return
+      ;[subject, object].forEach(function(name, i) {
+        if (o.subjectLabel === name) types[i].add(o.endpointTypes[0])
+        if (o.objectLabel === name) types[i].add(o.endpointTypes[1])
+      })
+    })
+    var fit = r => (types[0].has(r.from) ? 1 : 0) + (types[1].has(r.to) ? 1 : 0)
+    return rows.slice().sort((a, b) => fit(b) - fit(a))[0]
   }
 
   // Count cues at word starts. Titles and headings weigh more because they describe everything below them.
@@ -145,7 +159,8 @@ var MiniADiscoveryFocus = (function() {
     var names = Array.from(new Set(things.map(i => i.label).filter(name => name.length > 3 && name.length <= 96).concat(recurring)))
     return { pages: pages.length, entries: entries.size, connected: Array.from(entries.keys()).filter(key => linked.has(key)).length,
       recurring: recurring.length, explained: recurring.length - unexplained.length, unexplained: unexplained.slice(0, 10),
-      relations: counts, names: names.slice(0, limits.names), local: known ? known.names.slice(0, limits.names) : [] }
+      relations: counts, names: names.slice(0, limits.names), local: known ? known.names.slice(0, limits.names) : [],
+      classes: known && known.classes ? known.classes.slice(0, limits.names) : [] }
   }
 
   // Split a camelCase name into the words a text would use.
@@ -177,9 +192,31 @@ var MiniADiscoveryFocus = (function() {
     return { score: score, level: score >= 60 ? "recommended" : score >= 30 ? "helpful" : "not_needed", focused: !!focus, pages: knowledge.pages, parts: parts }
   }
 
+  // Compare the findings of a run with the ontology that existed before it. Equal names are counted locally.
+  function fit(knowledge, observations) {
+    if (!knowledge || !(knowledge.local.length || knowledge.classes && knowledge.classes.length)) return
+    var facts = MiniAOntologyFacts
+    var names = new Set(knowledge.local.map(facts.nameKey))
+    var classes = new Set((knowledge.classes || []).map(facts.classKey))
+    var out = { knownNames: 0, newNames: 0, knownClasses: 0, newClasses: [] }
+    var seen = new Set()
+    observations.filter(o => o.endpointTypes).forEach(function(o) {
+      ;[[o.subjectLabel, o.endpointTypes[0]], [o.objectLabel, o.endpointTypes[1]]].forEach(function(row) {
+        var kind = row[1] === "class" ? row[0] : __
+        var key = kind ? "class " + facts.classKey(kind) : facts.nameKey(row[0])
+        if (seen.has(key)) return
+        seen.add(key)
+        if (!kind) out[names.has(key) ? "knownNames" : "newNames"]++
+        else if (classes.has(facts.classKey(kind))) out.knownClasses++
+        else if (out.newClasses.length < 50) out.newClasses.push(kind)
+      })
+    })
+    return out
+  }
+
   // Offer names that this batch already shows, so findings of different pages use one spelling.
   // Links come only from this run. Nothing here is evidence, and nothing here is new to the model.
-  function hints(focus, knowledge, observations, evidence) {
+  function hints(focus, knowledge, observations, evidence, most) {
     var text = evidence.map(e => [e.title, e.heading, e.excerpt].filter(isDef).join("\n")).join("\n")
     var links = []
     var names = new Set()
@@ -187,11 +224,17 @@ var MiniADiscoveryFocus = (function() {
       if (!o.endpointTypes || !text.includes(o.subjectLabel) || !text.includes(o.objectLabel)) return
       names.add(o.subjectLabel).add(o.objectLabel)
       var row = [o.subjectLabel, o.predicate, o.objectLabel]
-      if (links.length < 12 && !links.some(l => JSON.stringify(l) === JSON.stringify(row))) links.push(row)
+      if (links.length < (most || 12) && !links.some(l => JSON.stringify(l) === JSON.stringify(row))) links.push(row)
     })
     ;(knowledge ? knowledge.names : []).forEach(name => text.includes(name) && names.add(name))
-    return names.size ? { names: Array.from(names).slice(0, 24), links: links } : __
+    // Classes of the existing ontology, such as imported or manual ones, are offered only where the text uses them.
+    var body = text.toLowerCase()
+    var kinds = (knowledge && knowledge.classes || []).filter(name => name.length > 2 && body.includes(name.toLowerCase())).slice(0, 24)
+    if (!names.size && !kinds.length) return
+    var out = { names: Array.from(names).slice(0, 24), links: links }
+    if (kinds.length) out.kinds = kinds
+    return out
   }
 
-  return { parse: parse, learn: learn, assess: assess, hints: hints, normalize: normalize, request: request, guidance: guidance, relation: relation, rank: rank, coverage: coverage }
+  return { parse: parse, learn: learn, assess: assess, hints: hints, normalize: normalize, request: request, guidance: guidance, relation: relation, rank: rank, coverage: coverage, fit: fit, weigh: score, words: words }
 })()

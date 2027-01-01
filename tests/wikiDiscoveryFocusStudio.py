@@ -85,7 +85,15 @@ async function steps(page, scheme, width) {
     await page.getByText("Search plan and starting point").waitFor({ timeout: 40000 })
     await page.getByText("Search plan and starting point").click()
     await page.getByText(/person reportsTo person · \d+ links/).waitFor()
+    await page.getByText("Paths explored and findings checked").click()
+    await page.getByText(/^\d+ paths? explored · \d+ findings? checked · \d+ findings? set aside or corrected$/).waitFor()
     await capture(page, scheme + "-" + width + "-run")
+    for (var look of [["dark", 390], ["light", 1280]]) {
+      await page.emulateMedia({ colorScheme: look[0] })
+      await page.setViewportSize({ width: look[1], height: 900 })
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error(look[0] + " overflow")
+      await capture(page, look.join("-") + "-paths")
+    }
     await button("Ontology").click()
     if (await button("Show page topics").count() === 0) await button("Show page topics").waitFor({ timeout: 15000 })
     await capture(page, scheme + "-" + width + "-ontology")

@@ -403,6 +403,15 @@ MiniAWikiMan.prototype.manageDiscovery = function(cfg, initial) {
           var tokens = self.input("Run token limit (- for call-based limit)", isDef(options.tokens) ? options.tokens : "-")
           if (tokens === "-") delete options.tokens
           else options.tokens = Number(tokens)
+          // The gateway definition owns its limits, so the profile cannot override them.
+          if (!service.manage(cfg, { action: "catalog" }).models.some(m => m.role === "gateway" && m.recipient === options.recipient)) {
+            var input = self.input("Input token limit per call (2048-32768, - for 8192)", isDef(options.inputTokens) ? options.inputTokens : "-")
+            if (input === "-") delete options.inputTokens
+            else options.inputTokens = Number(input)
+            var written = self.input("Output token limit per call (8-8192, - for 1024)", isDef(options.outputTokens) ? options.outputTokens : "-")
+            if (written === "-") delete options.outputTokens
+            else options.outputTokens = Number(written)
+          }
           var cost = self.input("Run cost limit in USD (requires pricing, - clears)", isDef(options.maxCostUsd) ? options.maxCostUsd : "-")
           if (cost === "-") delete options.maxCostUsd
           else options.maxCostUsd = Number(cost)

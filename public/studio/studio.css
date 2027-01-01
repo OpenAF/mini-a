@@ -521,6 +521,20 @@ a.studio-crumb:focus-visible { outline: 2px solid var(--green); outline-offset: 
 .discovery-result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 
 /* Keep the active run visible across Discovery views. */
+.background-job > progress { width: 140px; height: 8px; align-self: center; }
+.job-progress, .discovery-job > progress { width: 100%; height: 8px; }
+.job-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px 24px; margin: 12px 0; }
+.job-meters:empty { display: none; }
+.job-meter { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; }
+.job-meter progress { grid-column: 1 / -1; width: 100%; height: 8px; }
+.job-meter.budget progress { accent-color: var(--muted); }
+.discovery-warning { margin: 12px 0; padding: 12px 16px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--error); border-radius: 8px; }
+.discovery-warning h4 { margin: 0; color: var(--error); }
+.discovery-warning ol { margin: 8px 0; padding-left: 20px; line-height: 1.55; }
+.discovery-job { margin: 12px 0; padding: 12px 16px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: 8px; }
+.discovery-job strong { display: inline-flex; align-items: center; gap: 8px; }
+.discovery-job .row:first-child { justify-content: space-between; }
+
 /* Keep the question and its source together on phone and desktop layouts. */
 .guided-review > .row:first-child { justify-content: space-between; }
 .guided-review h3 { margin: 0; }
