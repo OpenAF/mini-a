@@ -1024,7 +1024,7 @@ var MiniADiscovery = (function() {
     var last = state.rounds && state.rounds[state.rounds.length - 1]
     return state.exploration && state.status === "completed" &&
       (state.exploration.lastError || last && !last.ok && last.error ||
-        (state.exploration.consolidation?.partial ? "partial_extraction" : __))
+        (state.exploration.consolidation?.partial ? "partial_extraction" : MiniADiscoveryListing.pending(state.exploration) ? "unread_items" : __))
   }
 
   // A completed run can continue only by raising a still-live, reduced call limit.
@@ -1404,7 +1404,7 @@ var MiniADiscovery = (function() {
   function gaps(state) {
     var reasons = []
     if (incompleteFields(state.passageScan) || state.unchecked.length || state.reusedPartial?.length || state.rounds?.some(r => r.truncated) || state.exploration && (state.exploration.truncated ||
-        state.exploration.continuation || state.exploration.consolidation?.partial ||
+        state.exploration.continuation || state.exploration.consolidation?.partial || MiniADiscoveryListing.pending(state.exploration) ||
         state.exploration.seen.length < state.exploration.samples.length)) reasons.push("unexplored")
     if (!state.observations.length) reasons.push("no_evidence")
     if (state.failures || state.skipped.length) reasons.push("unavailable")
@@ -2032,6 +2032,7 @@ var MiniADiscovery = (function() {
       exploration: state.exploration ? { focusError: state.exploration.focusError, gap: state.exploration.gap, calls: state.exploration.history,
         claims: state.exploration.claims, consolidation: state.exploration.consolidation,
         sampleCoverage: sampleCoverage(state),
+        listCoverage: MiniADiscoveryListing.report(state.exploration),
         canReprocess: canReprocess,
         fileReads: state.exploration.fileReads, samples: state.exploration.samples.length, inspected: state.exploration.seen.length,
         truncated: !!state.exploration.truncated, similarities: state.exploration.similarities.length } : __,
@@ -3012,6 +3013,7 @@ var MiniADiscovery = (function() {
           if (p.reprocess) {
             investigation.samples = base.exploration.samples
             investigation.coverage = base.exploration.coverage
+            investigation.lists = base.exploration.lists
             investigation.truncated = base.exploration.truncated
             exploration.consolidate(investigation, true)
             // A large inventory may take several separately confirmed budgets.
@@ -3157,7 +3159,8 @@ var MiniADiscovery = (function() {
           s.status = "completed"
           s.completed = now()
           s.reason = s.cursor >= s.queue.length ? "exhausted" : "budget"
-          if (s.reason === "exhausted" && (incompleteFields(s.passageScan) || s.exploration?.lastError || s.exploration?.consolidation?.partial)) s.reason = "incomplete"
+          if (s.reason === "exhausted" && (incompleteFields(s.passageScan) || s.exploration?.lastError || s.exploration?.consolidation?.partial ||
+              s.exploration && MiniADiscoveryListing.pending(s.exploration))) s.reason = "incomplete"
           if (!s.queue.length) s.reason = s.reused ? "unchanged" : "no_safe_tools"
           // A budget stop may leave a rival mapping unread. Restrict its
           // predicate without suppressing unrelated completed investigations.

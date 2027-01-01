@@ -3,6 +3,7 @@ loadLib(__miniAPath("js/core/mini-a-mcp-helpers.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-model.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-focus.js"))
 loadLib(__miniAPath("js/wiki/mini-a-discovery-paths.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-listing.js"))
 
 var MiniADiscoveryExploration = (function() {
   var identifier = MiniADiscoveryPolicy.identifier
@@ -754,7 +755,7 @@ var MiniADiscoveryExploration = (function() {
     var tool = (task.tools || []).find(t => t.name === action.name && t.source === task.source.id &&
       t.digest === action.digest && !t.write)
     var rows = tool && !action.write ? pairRows(tool.pairPredicate, samples, task.source.maxRows || 100) : []
-    return { rows: rows, samples: samples, revision: revision, truncated: truncated }
+    return { rows: rows, samples: samples, revision: revision, truncated: truncated, listed: MiniADiscoveryListing.parse(blocks) }
   }
 
   // Never combine two records, invent a predicate from a name, or promote an external assertion.
@@ -2170,7 +2171,9 @@ var MiniADiscoveryExploration = (function() {
       body.messages[0].content += " Exception: generate short plain English search terms for fields listed in generatedQueries. Each is a single string, never an array. Use only letters, digits and spaces. If the goal is blank, choose a concrete example from the source domain. Do not search for your role or instructions. Never invent IDs."
     }
     if (availableTools.some(t => t.repeatableRead)) {
-      body.messages[0].content += " For generatedRead tools you may generate schema-valid arguments for distinct read-only requests. Discover the available collections before sampling relevant items. Never request changes."
+      body.messages[0].content += " For generatedRead tools you may generate schema-valid arguments for distinct read-only requests. Discover the available collections before sampling relevant items. Never request changes." +
+        " Look in every container of collections, not only a default one." +
+        ' If a reply will list items that each need a later read, name its identifying field beside args: {"call":{"toolId":0,"args":{},"list":"field"}}.'
     }
     var hasWrites = availableTools.some(t => t.write && !t.repeatableRead)
     if (hasWrites) {
@@ -2201,7 +2204,14 @@ var MiniADiscoveryExploration = (function() {
     // Keep an immediately usable unexplored capability in view before repeating a successful read.
     if (!state.goal && pending.some(t => !(t.schema.required || []).length)) tools = pending
     context.toolCount = tools.length
-    if (hasWrites) {
+    // Keep reading while listed items are unread. A few names are enough to show their form.
+    var unread = unreadItems(policy, state, availableTools)
+    if (unread) {
+      context.unreadItems = Object.assign({}, unread, { next: unread.next.slice(0, 80) })
+      while (context.unreadItems.next.length > 1 && JSON.stringify(context.unreadItems).length > model.inputTokens * 0.15) context.unreadItems.next.pop()
+      body.messages[0].content += " unreadItems holds listed items that no read has covered yet. Do not finish. Return a call that reads the next ones." +
+        " Cover many items in one read, with arguments below 2048 characters and a reply below maxResponseBytes."
+    } else if (hasWrites) {
       body.messages[0].content += " Return finish when the requested work is complete."
     } else if (pending.length && context.callsLeft > 1) {
       body.messages[0].content += " Select the next relevant untried tool now. Return a call object, unless none can be used."
@@ -2415,6 +2425,12 @@ var MiniADiscoveryExploration = (function() {
     if (result.finish && !result.gap && isArray(decision.claims) && decision.claims.length > 0 && !result.rows.length) {
       result.gap = "No proposed relationships had two valid evidence references."
     }
+    // Do not accept an early end while there is room to read more. Ask at most twice without progress.
+    if (result.finish && unread && (x.refusals || 0) < 2) {
+      result.finish = false
+      result.refused = true
+      result.gap = "Listed items remain unread: " + (unread.total - unread.read) + " of " + unread.total + "."
+    }
     if (decision.call) {
       var call = decision.call
       // Resolve an ephemeral choice only inside this specific model turn.
@@ -2436,6 +2452,7 @@ var MiniADiscoveryExploration = (function() {
         return result
       }
       result.next = { source: tool.source, name: tool.name, write: tool.write, digest: tool.digest, version: tool.revision, args: call.args, canonical: canonical, signature: signature }
+      if (tool.repeatableRead && isString(call.list) && call.list.length <= 128) result.next.list = call.list
     }
     return result
   }
@@ -2449,6 +2466,16 @@ var MiniADiscoveryExploration = (function() {
       cap = Math.min(cap, Math.floor(policy.exploration.maxCostUsd * 1000000 / model.reserveMicros))
     }
     return cap
+  }
+
+  // Listed items that a generated read can still cover. Half of the calls and tokens stay free for the review.
+  function unreadItems(policy, state, tools) {
+    var sources = tools.filter(t => t.repeatableRead).map(t => t.source)
+    if (!sources.length || state.exploration.consolidation) return
+    var total = capacity(policy, state.limit)
+    var used = state.budget.childTokens / (policy.explorer.inputTokens + policy.explorer.outputTokens)
+    if (state.calls * 2 >= state.limit || used * 2 >= total) return
+    return MiniADiscoveryListing.pending(state.exploration, sources)
   }
 
   // A list read usually names more records than the model asks for. Once one of its values has been read with success,
@@ -2568,7 +2595,8 @@ var MiniADiscoveryExploration = (function() {
       // Keep the option to reach an unsampled source or an explicitly granted write.
       var sampled = new Set(x.samples.filter(s => s.request).map(s => s.source))
       var lastPair = policy.calls - state.calls === 2 && plan.tools.every(t => sampled.has(t.source))
-      var finalRead = (remaining === tokens || lastPair) && sampled.size > 0 && !plan.tools.some(t => t.write)
+      var finalRead = (remaining === tokens || lastPair) && sampled.size > 0 &&
+        !plan.tools.some(t => t.write && !t.repeatableRead && available(t, state))
       if (!x.consolidation && x.samples.length && (policy.calls - state.calls === 1 || finalRead) &&
           !state.observations.some(o => o.method === "exploration")) consolidate(x, false)
     }
@@ -3826,6 +3854,10 @@ var MiniADiscoveryExploration = (function() {
         outcome.maxResponseBytes = task.source.maxResponseBytes || 65536
       }
       x.history.push(outcome)
+      if (outcome.ok) {
+        delete x.refusals
+        MiniADiscoveryListing.note(state, call, result.listed)
+      }
       // A record that reads differently now no longer supports what an earlier generation found in it.
       if (outcome.ok && state.carried) {
         var replaced = o => o && o.request === call.signature && o.revision !== result.revision
@@ -3860,6 +3892,7 @@ var MiniADiscoveryExploration = (function() {
       x.listing = result.listing
       if (result.passages) x.samples = x.samples.concat(result.passages)
       x.gap = result.gap
+      if (result.refused) x.refusals = (x.refusals || 0) + 1
       x.next = result.next
       x.toolOffset = result.toolOffset
       result.visible.forEach(i => {

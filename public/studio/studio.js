@@ -2057,6 +2057,7 @@ async function discoveryEditor(wiki, host, stagedId) {
   }
 
   var selectedMcp
+  var updateCapacity
 
   // Keep the connection picker separate from the editable profile and the legacy gateway catalog.
   async function explore(parent, type) {
@@ -2119,6 +2120,7 @@ async function discoveryEditor(wiki, host, stagedId) {
             "USD per million tokens · " + rates.input_per_million + " input · " + rates.output_per_million + " output." :
             "Cost unknown. Only call, time and token limits apply. Configure pricing to enforce a USD limit.")
           budget.replaceChildren()
+          updateCapacity = undefined
           if (!consent.checked) return
           var line = row(budget)
 
@@ -2132,8 +2134,18 @@ async function discoveryEditor(wiki, host, stagedId) {
             input.oninput = function() {
               if (input.value === "") delete draft.exploration[key]
               else draft.exploration[key] = Number(input.value)
+              updateCapacity?.()
               sync()
             }
+          }
+
+          // Each model call reserves its full allowance, so a run token limit can allow far fewer calls than the profile.
+          function showCapacity() {
+            var perCall = (draft.exploration.inputTokens || 8192) + (draft.exploration.outputTokens || 1024)
+            var allowed = draft.exploration.tokens === undefined ? draft.calls : Math.min(draft.calls, Math.floor(draft.exploration.tokens / perCall))
+            capacity.textContent = "Up to " + allowed + " model calls per run · " + perCall + " tokens reserved per call." +
+              (allowed < draft.calls ? " The run token limit allows fewer than the " + draft.calls + " calls in this profile. Clear it to use them all." : "")
+            capacity.className = allowed < draft.calls ? "discovery-warning" : "muted"
           }
           ceiling("tokens", "Run token limit (optional)", 1048576, "1")
           if (model.role !== "gateway") {
@@ -2145,6 +2157,11 @@ async function discoveryEditor(wiki, host, stagedId) {
           if (model.role !== "gateway" && (rates || draft.exploration.maxCostUsd !== undefined)) {
             ceiling("maxCostUsd", "Run cost limit in USD (optional)", 1000000, "0.000001")
           }
+          // The gateway's own limits are set on the host and are not known here.
+          var capacity = el("p", undefined, budget)
+          capacity.setAttribute("role", "status")
+          updateCapacity = model.role === "gateway" ? undefined : showCapacity
+          updateCapacity?.()
         }
         selector.onchange = function() {
           consent.checked = false
@@ -2671,7 +2688,7 @@ async function discoveryEditor(wiki, host, stagedId) {
     explore(sources, type)
     withIcon(el("h4", "Execution", limits), "settings")
     var execution = row(limits)
-    bind(execution, "Maximum calls", draft, "calls", null, 4)
+    bind(execution, "Maximum calls", draft, "calls", null, 4).addEventListener("input", () => updateCapacity?.())
     bind(execution, "Time limit (seconds)", draft, "seconds", null, 30)
     bind(execution, "Freshness (seconds)", draft, "freshSeconds", null, 86400)
     bind(execution, "Concurrency", draft, "concurrency", null, 1)
@@ -7820,7 +7837,8 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
         claims_rejected: "No proposed relationships passed validation. Review the rejection reasons before reprocessing.",
         missing_explanation: "The model returned no findings and gave no explanation. Try reprocessing the saved evidence.",
         mcp_read_only: "The server rejected a write. Use a read-only goal and review the selected tools.",
-        mcp_tool_error: "The tool reported an error. Check its inputs and server permissions."
+        mcp_tool_error: "The tool reported an error. Check its inputs and server permissions.",
+        unread_items: "Some listed items were not read. Narrow the goal to part of the list, or check the run token limit in Configure, then use New run."
       }
       // A deadline keeps its saved evidence, so report progress and the way to continue.
       if (issue === "deadline") {
@@ -7892,6 +7910,10 @@ function discoveryView(content, graphOnly, pane, refreshQueue) {
       })
       el("p", details.inspected + " of " + details.samples + " excerpts examined · " + result.modelCalls +
         " model calls" + (details.truncated ? " · Source sampling was truncated" : ""), output)
+      ;(details.listCoverage || []).forEach(function(list) {
+        el("p", list.source + " · " + list.read + " of " + list.total + (list.limited ? "+" : "") + " listed items read · " + list.field +
+          (list.unread.length ? " · Not read: " + list.unread.join(", ") + (list.total - list.read > list.unread.length ? "…" : "") : ""), output)
+      })
       var coverage = details.sampleCoverage
       if (coverage && details.samples) {
         var progress = coverage.complete ? "All saved excerpts examined" : coverage.remaining + " saved excerpts left"

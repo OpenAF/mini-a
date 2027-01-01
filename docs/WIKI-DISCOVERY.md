@@ -98,6 +98,27 @@ The same connection, tool grant, schema and budget checks apply to every call.
 Including “read-only” in the goal excludes other write tools. Server hints
 cannot enforce read-only access. Use restricted credentials on the server.
 
+##### Cover every listed item
+
+One query tool can answer many different questions, so a single successful read
+does not mean that a source was explored. When such a tool returns a list that
+the goal asks for, Discovery records each name as unread. An item counts as read
+when a later call names it in its arguments or returns content about it. The
+model is asked to read the unread items in batches, and a request to finish
+early is refused up to twice in a row. Half of the calls and tokens stay free to
+review the evidence.
+
+A list is recognized from a field that names each record once and shares a word
+with the goal or its search plan, such as `table_name` for “list all tables”.
+The model can also name the field. Name the schema, folder or other container in
+the goal when you know it. Up to 2,048 items per list are tracked.
+
+The run shows, for example, “40 of 293 listed items read”, with some of the
+unread names. If items remain, the run is marked incomplete with
+`unread_items`. A run has at most 64 calls and 300 seconds, so split a large
+list over several runs with narrower goals. Coverage shows what was read. It
+does not show that every relationship was found.
+
 A new run or refresh can repeat a change. Check the external system after
 an uncertain result before starting again. To revoke access, uncheck the tool
 and save defaults, or use **Reset defaults**, then update the profile.
@@ -297,6 +318,8 @@ in Studio or **Execution** in WikiMan. Each model call reserves its full input
 and output allowance before sending data, even if a response later fails.
 Native defaults are 8,192 input and 1,024 output tokens per call. The run is
 bounded by the profile's call count, time and optional lower token ceiling.
+For example, a limit of 32,768 tokens allows only three calls of 9,216 tokens,
+whatever the call count. Studio shows the resulting number of model calls.
 A stricter provider output limit still applies. Estimates use reported usage.
 
 To enforce a dollar limit, supply the operator's rates in USD per million

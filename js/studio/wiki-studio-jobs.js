@@ -175,6 +175,7 @@ WikiStudioServer.prototype.startDiscovery = function(w, runner, spec, key, role)
       if (receipt.ok) status = result.status === "cancelled" ? "cancelled" : "completed"
       else warning = "Discovery stopped: " + WikiStudio.redact(result.error || "discovery_failed")
       if (result.contextLimit) warning = "Context limit reached. Open the run for the next steps."
+      else if (result.incompleteReason === "unread_items") warning = "Some listed items were not read. Open the run for its coverage."
       if (result.status === "paused") warning = "Run paused: " + String(result.reason || "operator").replace(/_/g, " ")
     } catch (e) {
       receipt = { ok: false, error: "discovery_failed" }

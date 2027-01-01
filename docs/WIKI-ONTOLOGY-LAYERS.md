@@ -1,0 +1,401 @@
+# Ontology layers: implementation plan
+
+**Status:** proposal. Nothing in this document is implemented yet, except where it says "today".
+
+## Goal
+
+Specialised wikis should be able to build on shared ontologies that change over time. A customer
+portfolio wiki can inherit from several finance areas, which inherit generic finance concepts.
+
+```text
+                 finance-core
+               /      |       \
+        banking   investments   insurance
+           \        /               |
+        Customer A wiki       Customer B wiki
+```
+
+An ontology can have several parents, so this is a directed graph without cycles, not a strict tree.
+
+Agreed rules:
+
+- Inherited ontologies are on top. A wiki adds to them and does not silently redefine them.
+- A wiki, or an ontology in the middle, can override an ancestor through a **recorded exception**.
+- An ontology can have multiple parents, and a parent can have parents.
+- A new version is offered and previewed. It is never applied silently.
+- Customer content never moves up by itself.
+- Each customer has a separate catalog scope. Approved layers are copied into it.
+
+## Recommendation: extend Ontology Families
+
+[Ontology Families](WIKI-FAMILIES.md) already has the catalog and the version graph. It is not connected
+to the consolidated ontology model. Conversely, a [primary import](WIKI.md#use-an-import-as-the-basis)
+affects that model but has no parents or versions. This plan connects the two. It does not add a
+second catalog, selection store or approval flow.
+
+| Need | Today | Gap |
+| --- | --- | --- |
+| Immutable, named versions | `publish` in `js/wiki/mini-a-families.js`. A SHA-256 pin identifies the content | Cannot hold a whole ontology |
+| Parents of parents | `resolve` loads each pin once, rejects cycles, allows depth 16 and 64 objects | It flattens the result. A child that differs from its parent is a conflict, so **both values are dropped** |
+| Access | Operator grant file, checked again on every read | None |
+| Copy to another scope | `mirror` copies between catalogs of the **same** scope and keeps the pins | Cannot change the scope, which is part of each artifact |
+| Select, upgrade, roll back | `family.attach`, `preview`, `rebase` and `rollback`, with 32 revisions | The preview does not show the effect on the consolidated model |
+| Local differences | `family.edit` and `family.review` | Text for definitions and patterns only, and 32 reviews. They do not reach the model |
+| Finding dependents | `family.impact` | None |
+| Inherited basis in the model | One `authority=primary` import, copied into the wiki | One only, and manual edits silently outrank it |
+| Stable identity | Class IDs are hashed from the wiki and the class name | A rename creates a new class |
+| Same name, two meanings | `classFor` in `js/wiki/mini-a-ontology-model.js` keeps one class per name | Two areas that define "Position" would be merged |
+
+## Terms
+
+- **Layer:** one published version of one ontology, such as `banking` version 4.
+- **Parent:** a layer that another layer, or a wiki, selects directly.
+- **Ancestor:** a parent, or any parent above it.
+- **Base scope:** the catalog scope where shared ontologies are maintained.
+- **Customer scope:** the separate catalog scope of one customer.
+- **Release:** an approved layer with all its ancestors, packed for copying into a customer scope.
+- **Exception:** a recorded decision to differ from one statement of an ancestor.
+
+## Format
+
+A layer is a normal family artifact with one new module, `ontology`. Its key uses the artifact's name.
+
+```json
+{
+  "format": 2,
+  "name": "banking",
+  "version": 4,
+  "imports": ["<pin of finance-core version 3>"],
+  "entries": {
+    "ontology:banking": {
+      "schema": 1,
+      "title": "Banking",
+      "content": { "classes": [], "entries": [], "relations": [], "rules": [] },
+      "deprecated": [
+        { "id": "urn:mini-a:ontology:banking:class:client-1f0c2a9b3d", "replacedBy": "urn:mini-a:ontology:finance-core:class:customer-7be01d44c2", "since": 4 }
+      ],
+      "exceptions": []
+    }
+  }
+}
+```
+
+- `content` has the shape that `MiniAOntologyImport.normalize` returns. JSON, Turtle, OWL and SKOS
+  files therefore need no new parser.
+- `content` holds only what this layer adds. Anything an ancestor already states is removed with
+  `MiniAOntologyImport.difference` before publication.
+- References can point to IDs in any ancestor. Publication refuses an ID that nothing defines.
+- An `ontology:` key must match the artifact's name. Two versions of one ancestor therefore collide on
+  the same key, which is how a version conflict is found.
+- Older Mini-A versions refuse an artifact with this module, because `validate` rejects unknown
+  modules. They fail closed and do not misread it.
+
+### Versions
+
+Versions stay positive integers, and a parent is always an **exact pin**. There are no ranges such as
+`2.x`. A range would make the same customer wiki produce different results over time.
+
+The cost is that a new `finance-core` reaches a customer only after `banking` is republished with the
+new parent. Phase 3 adds a command for that. If a wiki's parents need two versions of one ancestor,
+attaching is refused with `layer_version_conflict`, which names both routes.
+
+### Identity
+
+- The first publication gives each item an ID: `urn:mini-a:ontology:<name>:<kind>:<slug>-<hash>`.
+- An IRI from an external ontology is kept as it is.
+- The next version reuses IDs by matching the previous version, first by ID and then by name and kind.
+  The publisher must confirm a rename, since a rename looks the same as one removal and one addition.
+- An ID is never reused for another meaning.
+- To remove an item, deprecate it first. Publication refuses to remove an item that the previous
+  version did not mark as deprecated, unless the reviewer confirms it.
+
+### What may be published
+
+Classes, concepts, hierarchy, rules and relations between published items are included. Entries such as
+currencies or regulations are **excluded by default**, and each must be selected by ID. Page paths,
+quotes, source references and reviewer names are never included.
+
+## Customer scopes
+
+The guide for families says not to mix tenants in one scope, and this plan keeps that rule.
+
+```text
+Base scope                     Customer A scope            Customer A wiki
+finance-core 3 ─┐   release    finance-core 3 ─┐  grant
+banking 4 ──────┴──► file ───► banking 4 ──────┴────────►  attach, upgrade
+```
+
+A release is a **file**, so no process needs access to both scopes. It also works when a customer runs
+its own installation without a connection to the base catalog.
+
+- **Export:** an operator selects approved layers in the base scope. The file contains those layers and
+  all their ancestors, with the `ontology` module only. Any other module is left out. The base scope's
+  name is not included.
+- **Import:** an operator at the destination reviews the file and publishes its layers into the
+  customer scope, ancestors first. Parent pins are rewritten for that scope.
+- **Repeat:** importing the same file again changes nothing and repairs an interrupted import. A
+  different layer with the same name and version is refused, as `publish` does today.
+- **Approve:** the import reports the new pins. The operator adds them to the customer's grant file.
+  Until then, the wiki cannot see or attach them.
+
+The same layer has a different pin in each scope, because the scope is part of the hashed content. Each
+layer therefore also has a **release digest**: a hash of its name, version, `ontology` entry and the
+release digests of its parents. It is computed from the artifact, never trusted from the file, and is
+the same in every scope. Use it to check that two customers have the same version.
+
+The digest shows that a file is intact, not who made it. Compare it with the one that the base
+maintainer published through another channel. Signed releases are outside this plan.
+
+Export and import are operator commands in a new `utils/wikiOntologyRelease.yaml`. They are not WikiOps
+operations, because a wiki has one grant and one scope. Agents, MCP clients and Studio requests cannot
+run them. Customer wiki grants keep `publish` and `capture` false.
+
+## Merge rules
+
+Layers apply from the most generic ancestor down to the wiki. An ancestor reached by two routes applies
+once. Sibling order never decides anything.
+
+| Situation | Result |
+| --- | --- |
+| A lower layer adds a class, label, relation or entry | Added |
+| A lower layer makes a rule stricter, such as a lower `maxCardinality` | Added, no exception needed |
+| A lower layer contradicts an ancestor | The ancestor stays. Reported as `needs_exception` |
+| The same, with a valid exception | The exception applies, and both values stay visible |
+| Two siblings state incompatible things | Reported as `layer_conflict`. Neither wins until the wiki decides |
+| Two siblings use one name for different IDs | Two classes. Reported as `layer_homonym` |
+| A page differs from a layer | The layer stays first. Reported as `differs_from_import`, as today |
+
+A **contradiction** is what `MiniAOntologyImport.basis` already checks: hierarchy loops, disjoint
+classes, `maxCardinality`, `notMapsTo` and aliases of two different entries. For layers, it also covers
+changing the domain or range of a relation to an unrelated class, and renaming or removing an
+inherited class. An additional definition is not a contradiction.
+
+The order for a wiki that uses layers is:
+
+1. Exceptions recorded in this wiki
+2. Layers, with the exceptions they contain
+3. Manual edits and the reviewed class vocabulary
+4. Pages and Discovery runs
+5. Supplementary imports
+
+Items 2 and 3 are the opposite of today's order for a primary import. This applies **only** to wikis
+that attach an ontology layer. Every other wiki keeps its current behaviour.
+
+A wiki cannot have both an ontology layer and a primary import. Attaching is refused with
+`primary_import_exists`. The preview offers to publish that import as a layer instead.
+
+### Unchanged guarantees
+
+- A layer is never proof for `wiki.answer`. Exact-name lookups ignore it as well.
+- `status` says how a statement is supported. `authority` and the new `layer` field say where it came
+  from and why it has precedence.
+- A model can suggest exceptions or promotions. Only a person can record them.
+
+## Exceptions
+
+```json
+{
+  "id": "<uuid>",
+  "target": { "layer": "finance-core", "version": 3, "kind": "rule", "digest": "<sha256 of the statement>" },
+  "action": "replace",
+  "value": { "kind": "maxCardinality", "subject": "hasCustodian", "value": "2" },
+  "reason": "This customer uses a second custodian",
+  "author": "Ana",
+  "recorded": "2027-01-15T10:00:00Z",
+  "reviewBy": "2027-07-01"
+}
+```
+
+- `action` is `replace` or `suppress`. Suppressing a statement does not assert the opposite.
+- An exception applies where it is recorded and below. It never changes a parent or sibling.
+- If one parent has an exception that a sibling does not, the wiki gets a `layer_conflict` and decides.
+- If an upgrade changes the target's digest, the exception becomes `stale`. The upgrade preview lists
+  it and needs a decision: keep, drop or edit.
+- After `reviewBy`, the exception still applies but is reported as `exception_review_due`.
+- A wiki's exceptions are stored in its family selection, so an upgrade and its exceptions change and
+  roll back together. A published layer's exceptions are part of its artifact.
+- A wiki can have up to 500 exceptions. `save` refuses a selection file over 8 MB, including its
+  history, so phase 4 must test that limit.
+
+## Operations
+
+Existing operations are extended where possible. They stay available in WikiOps, WikiMan and Studio.
+
+| Operation | Change |
+| --- | --- |
+| `family.propose`, `family.publish` | New `ontology` parameter: publish this wiki's model, or the content of a file. Adds `entries`, `renames` and `removals` |
+| `family.preview` | Adds `ontology`, the effect on this wiki's model, and a `digest` |
+| `family.attach`, `family.rebase` | Require that `digest` when an ontology layer is selected, so what was reviewed is what is applied |
+| `family.status` | Shows the layer graph, versions, newer approved versions, and exceptions by state |
+| `family.rollback`, `family.detach` | Same use. Exceptions follow the selection |
+| `family.republish` | New. Publishes a child with new parent pins, after a normal proposal and review |
+| `family.except` | New. Records, edits or removes one exception, using the current revision |
+| `ontology.model`, `ontology.export` | Items carry `layer: { name, version }`. Exceptions show both values |
+
+"Newer version" means a pin that the operator has already approved for this customer, with the same name and a
+higher version. An unapproved version is never revealed.
+
+## Phases
+
+Each phase can ship alone. A wiki without an ontology layer must behave the same after every phase.
+
+### Phase 1: publish and release a layer
+
+Changes in `js/wiki/mini-a-families.js`, `js/wiki/mini-a-ontology-import.js` and `js/wiki/mini-a-wikiops.js`:
+
+- Add the `ontology` module to `validate` and to the list of modules.
+- Add the ontology proposal, stable IDs, rename matching and deprecation.
+- Add the release digest, and the export and import commands in `utils/wikiOntologyRelease.yaml`.
+- Show counts in `inspect`. The content is too large for a status result.
+- `resolve` omits records without a source label when a selection filters by source. Report this for an
+  ontology layer, which would otherwise disappear without a message.
+
+Tests, in a new `tests/wikiOntologyLayers.js`:
+
+- A published ontology reads back the same from the filesystem. Extend `tests/wikiFamiliesS3.js` for S3.
+- Entries, paths, quotes and reviewer names from the seed wiki are absent unless selected.
+- A confirmed rename keeps its ID. An unconfirmed rename and an undeprecated removal are refused.
+- A reference to an undefined ID is refused.
+- Existing format 1 and 2 artifacts keep their pins.
+- A release imported into two scopes has different pins and the same release digests.
+- A release contains no other module and no base scope name.
+- A changed file, a missing ancestor and a reused name and version are refused. Nothing is then
+  attachable in the customer scope.
+- An import stopped halfway completes when it is run again.
+- A grant for one customer cannot read a pin from another customer's scope or from the base scope.
+
+### Phase 2: use layers in the model
+
+Changes in `js/wiki/mini-a-ontology-model.js`, `js/wiki/mini-a-wiki-ontology.js` and `js/wiki/mini-a-families.js`:
+
+- Add `layers()` to the family host. It returns verified layers in order, with parents and origins. It
+  must use the artifacts themselves, because `resolve` drops both sides of a conflict.
+- Generalise the single `primary` in `MiniAOntologyModel.build` to an ordered list. One layer without
+  parents and the current primary import should use the same code.
+- Extend `importedBasis` and `primaryClasses`, so that Discovery merges, the advisor and
+  `ontology.induce` also respect layers.
+- Add layer pins to the cache key in `consolidated`. Keep the strict lookup, which passes empty imports,
+  free of layers.
+- Supply layers to every caller. The family host is created in WikiOps, but `js/wiki/mini-a-wiki.js`
+  calls `MiniAWikiOntology.execute` directly. An agent and Studio must see the same model.
+- If a grant is revoked or an artifact is missing, return `layers_unavailable` and mark the model as
+  partial. Never build it silently without the layer.
+- Until phase 5, refuse siblings that share a class name, with `layer_homonym`.
+
+Tests:
+
+- The diamond above contains `finance-core` once. Changing the order of parents changes nothing.
+- Each item names the layer that it came from.
+- A cycle, a missing ancestor, a revoked pin and two versions of one ancestor are refused.
+- `wiki.answer` and exact-name lookups return the same with and without layers.
+- The agent, WikiOps and Studio return the same model snapshot.
+- A wiki without layers produces an identical export. Run `tests/wikiOntologyPrimary.js`,
+  `tests/wikiOntologyModel.js` and `tests/wikiOntologyImport.js` unchanged.
+
+### Phase 3: upgrade
+
+- Build the model before and after in `family.preview`, as `ontologyImport` does for an import.
+- Group changes as added, renamed, deprecated, removed and contradicted. Count the affected entries and
+  pages in this wiki.
+- Bind attach and rebase to the preview digest, the selection revision and the model snapshot.
+- Show in `family.status` the release digest and version of each layer, so an operator can find wikis
+  that are behind without reading their content.
+- Add `family.republish`. Use `family.impact` to list the children that still use the old parent.
+
+Tests:
+
+- From version 1 to 2, a renamed class keeps its pages, entries and relations.
+- A changed page or selection between preview and apply gives `revision_conflict`.
+- Rollback restores an identical export.
+- An upgrade that needs two versions of `finance-core` is refused, and the message names both routes.
+
+### Phase 4: exceptions
+
+- Add the exception store, `family.except`, scope rules and stale detection.
+- Report a manual edit or vocabulary class that contradicts a layer as `needs_exception`. Offer to
+  record one. Do not discard the edit.
+- Before a first attach, the preview lists existing edits that would lose precedence.
+
+Tests:
+
+- An exception changes the wiki that records it, and not its parent or another wiki.
+- An exception in `banking` reaches Customer A. A disagreement with `investments` is reported.
+- An upgrade that changes the target makes the exception stale. One that does not leaves it valid.
+- Rollback restores the earlier exceptions with the earlier layers.
+- Stricter rules need no exception. Looser rules do.
+
+### Phase 5: one name, several meanings
+
+This phase has the highest risk, because class names are keys throughout the model, rules, checks and
+advisor.
+
+- Separate class identity from the name index in `mini-a-ontology-model.js`. Use the name as the key
+  only while it has one meaning.
+- Show `banking:Position` and `investments:Position` when a name is shared.
+- When a page says only "Position", use the wiki's recorded decision for that page or folder. Without
+  one, keep the page's class separate and report `ambiguous_layer_match`. Do not guess.
+- Let a wiki record that two sibling classes mean the same thing.
+
+Tests:
+
+- Two "Position" classes stay separate through reconcile, export, import and Turtle.
+- Adding a second parent does not change the ID of any existing class.
+- Merge checks and the advisor use the right "Position".
+
+### Phase 6: WikiMan and Studio
+
+- Show the layer graph with versions, available upgrades, conflicts and exceptions.
+- Use one flow for choosing, previewing and applying. Show the origin beside each inherited item.
+- Keep WikiMan and Studio equivalent, as `AGENTS.md` requires.
+
+Tests: extend `tests/wikiFamiliesStudio.py`, and check light, dark and narrow layouts in a browser.
+Check Back and Cancel in an interactive terminal.
+
+## Limits
+
+These are starting values. Phase 2 must measure build time and memory before they are final.
+
+| Limit | Value | Source |
+| --- | --- | --- |
+| Depth and number of layers | 16 and 64 | Existing family limits |
+| One artifact and all selected artifacts | 16 MiB and 32 MiB | Existing family limits |
+| Classes and entries in one layer | 2,000 and 20,000 | Existing import limits |
+| Classes and entries in all layers | 5,000 and 20,000 | Proposed |
+| Exceptions in one wiki | 500 | Proposed |
+
+Three levels, generic, area and customer, should cover most cases. Deeper graphs work, but make it
+harder to explain where a rule came from.
+
+## Risks
+
+- **Precedence changes on attach.** Existing manual edits can lose to a layer. The preview must list
+  them first, which is why attach should not be recommended for edited wikis before phase 4.
+- **Republishing.** Exact pins mean that a `finance-core` change passes through each area. This is
+  deliberate, but it is real work for the maintainers.
+- **Every release has a step per customer.** Each customer needs an import, a grant change and an
+  upgrade. The commands can run from a script, but approval stays with a person. Customers will be on
+  different versions, so keep deprecated items for several versions.
+- **Revocation does not reach copies.** Removing a layer from the base scope leaves customer copies
+  working. To withdraw one, its pin must be removed from each customer's grant.
+- **Leaks.** Publishing from a customer wiki could expose names. Use a dedicated wiki to maintain each
+  shared ontology, and keep `publish` and `capture` false in customer grants.
+- **Silent test success.** `oaf -f` can exit with 0 after an error. The new test must print a final
+  count, and its runner must check for it.
+
+## Out of scope
+
+- Version ranges and automatic upgrades
+- Trust tiers between ordinary sources
+- Live inheritance from a mounted wiki
+- Automatic promotion from customer wikis. The base maintainer cannot see customer exceptions. A
+  customer who wants a change to the base must send a proposal without customer details, which goes
+  through the normal review
+- Signed releases and a central list of which customer has which version
+
+## Decisions
+
+| Date | Decision | Reason |
+| --- | --- | --- |
+| 2027-01-01 | Exceptions can override a base, but must be recorded | Customers differ, and the difference must stay visible |
+| 2027-01-01 | An ontology can have several parents, and parents can have parents | Finance areas share generic concepts |
+| 2027-01-01 | One scope per customer, with approved layers copied in | Stronger isolation. The extra step in each release is accepted |
