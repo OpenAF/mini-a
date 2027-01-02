@@ -13,10 +13,10 @@ try {
   wait('btn("Preview") && !navigating')
   assert(evaluate('document.body.innerText.includes("assets 2 is available")'), "Missing upgrade notice")
 
-  // Select only the new version, then review what it changes.
-  evaluate('document.querySelectorAll(".family-choices")[0] && [...document.querySelectorAll(".family-choices input")].filter(i => /^[0-9a-f]{64}$/.test(i.value) && i.checked !== (i.value === "' + pin + '") && i.closest("fieldset").querySelector("legend").textContent === "Approved base digests").forEach(i => i.click())')
-  click("Preview")
+  // One button selects the new version in place of the old one and reviews what it changes.
+  click("Review upgrade to assets 2")
   wait('document.body.innerText.includes("Exceptions to decide")')
+  assert(evaluate('[...document.querySelectorAll(".family-choices input:checked")].filter(i => i.value === "' + pin + '").length === 1'), "The new version is not selected")
   assert(evaluate('!btn("Apply reviewed rebase") && btn("Preview with these decisions").disabled'), "A stale exception needs a decision")
   if (shots) {
     evaluate('[...document.querySelectorAll("h4")].find(h => h.textContent.includes("Exceptions to decide")).scrollIntoView()')

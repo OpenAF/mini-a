@@ -817,6 +817,86 @@ function shared() {
   expect(run("family.rollback", { revision: 8, target: 6 }).ok && canonicalOf(model()) === canonicalOf(joined), "rollback")
 }
 
+// The console offers the same tasks as Studio. Every menu can go back, and nothing is saved before a confirmation.
+function managing() {
+  global.__mini_a_wikiman_lib_mode = true
+  load("mini-a-wikiman.js")
+  var root = folder("managing")
+  var store = folder("managing-catalog")
+  var catalog = new MiniAFamilies(store, "managing", () => true)
+  var node = (name, parents) => kind(local(name), name, { parents: (parents || []).map(p => ({ id: local(p) })) })
+  var limit = value => [{ kind: "maxCardinality", subject: "hasOwner", value: value }]
+  var banking = release(catalog, "banking", 1, content([node("Position", ["Job"]), node("Job")], [], [], limit("1")))
+  var investments = release(catalog, "investments", 1, content([node("Position", ["Asset"]), node("Asset")]))
+  var newer = release(catalog, "banking", 2, content([node("Position", ["Job"]), node("Job"), node("Branch")], [], [], limit("2")))
+  io.writeFileString(root + "/book.md", "# Book\n\n| Position | Country |\n| --- | --- |\n| Galp Energia | Portugal |\n| Nos | Portugal |\n")
+  var args = { wikiroot: root, wikiaccess: "rw", wikiretrievalv2: true, wikiontology: true, wikiunifiedretrieval: true }
+  var runner = new MiniAWikiOps(args)
+  var run = (id, params) => runner.execute(runner.spec(id, params || {}), { confirm: true })
+  expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, "managing wiki")
+  var allow = pins => io.writeFileJSON(grants, [{ root: root, directory: store, scope: "managing", contract: "test", pins: pins, select: true }])
+  allow([banking.pin, investments.pin])
+  var revision = () => run("family.status").revision
+
+  // Answer menus by label and text prompts in order. A missing label fails instead of choosing something else.
+  function walk(steps, access) {
+    var shown = []
+    var next = steps.slice()
+    var man = new MiniAWikiMan(Object.assign({}, args, { wikiaccess: access || "rw" }), {
+      print: value => shown.push(isString(value) ? value : JSON.stringify(value)),
+      ask: () => next.shift(),
+      choose: function(prompt, labels) {
+        var step = next.shift()
+        var at = labels.findIndex(label => label.includes(step))
+        if (at < 0) throw new Error("No " + step + " in " + prompt + ": " + labels.join(" | "))
+        return at
+      }
+    })
+    man.manageLayers()
+    expect(!next.length, next)
+    return shown.join("\n")
+  }
+
+  // Choose both bases by name. Back and No leave the selection alone.
+  var both = ["Choose bases", "banking v1", "investments v1", "Continue", "Continue", ""]
+  expect(walk(["Choose bases", "Back", "Back"]).includes("No bases attached") && revision() === 0, "back from the bases")
+  expect(walk(both.concat("No", "Back")).includes("Names to decide · 1") && revision() === 0, "no")
+  expect(walk(both.concat("Yes", "Back")).includes("• investments v1 · 2 classes") && revision() === 1, "attach")
+
+  // Decide a name, with Back at each step.
+  expect(walk(["Shared class names (1)", "Back", "Shared class names", "Decide what Position", "Back", "Shared class names", "Decide what Position", "investments:Position", "Back", "Back"]) && revision() === 1, "back from names")
+  expect(walk(["Shared class names", "Decide what Position", "investments:Position", "On one page", "/back", "Back"]) && revision() === 1, "cancelled input")
+  expect(walk(["Shared class names", "Decide what Position", "investments:Position", "On one page", "book.md", "Ana", "", "Yes", "Back"]).includes("position → investments:Position · 2 entries, 1 page"), "moved entries")
+  expect(run("family.status").meanings[0].path === "book.md" && revision() === 2, "name decided")
+  expect(walk(["Shared class names", "Two classes are the same", "Job", "Nothing", "Ana", "", "Back"]).includes("Operation failed") && revision() === 2, "a failed decision keeps the menu open")
+
+  // Record an exception. It stays in place when the upgrade changes its statement, until someone decides.
+  expect(walk(["Change an inherited statement", "no such words", "Back"]).includes("No inherited statement"), "nothing found")
+  walk(["Change an inherited statement", "maxCardinality", "hasOwner", "Use something else", "5", "Shared accounts", "Ana", "", "Yes", "Back"])
+  expect(run("family.status").exceptions[0].state === "applied" && revision() === 3, "exception")
+  allow([banking.pin, investments.pin, newer.pin])
+  expect(walk(["Review upgrade: banking 1 → 2", "Back", "Back"]).includes("banking 2 is available") && revision() === 3, "back from the upgrade")
+  expect(walk(["Review upgrade", "Keep for the new version", "Yes", "Back"]).includes("Added · 1") && revision() === 4, "upgrade")
+  var status = run("family.status")
+  expect(!status.upgrades.length && status.selected.pins.includes(newer.pin) && status.selected.pins.includes(investments.pin) && status.exceptions[0].state === "applied" && status.meanings.length === 1, status)
+  walk(["Exceptions (1)", "this wiki", "Remove this exception", "Yes", "Back"])
+  walk(["Shared class names", "Remove: Position means", "Yes", "Back"])
+  expect(!run("family.status").exceptions.length && !run("family.status").meanings.length && revision() === 6, "removed")
+
+  // Read-only access shows the effect and saves nothing.
+  expect(walk(["Shared class names", "Decide what Position", "investments:Position", "In the whole wiki", "Ana", "", "Back"], "ro").includes("Preview only") && revision() === 6, "read only")
+
+  // The origin stands beside each inherited class.
+  var lines = []
+  var steps = ["Classes", "", "Back", "Back"]
+  new MiniAWikiMan(args, { print: () => {}, ask: () => steps.shift(), choose: function(prompt, labels) {
+    lines = lines.concat(labels)
+    var step = steps.shift()
+    return labels.findIndex(label => label.includes(step))
+  } }).browseModel(runner)
+  expect(lines.some(line => line.includes("Branch · from banking 2")), lines)
+}
+
 function refusedBy(wiki, params, reason) {
   var out = wiki.run("family.except", params)
   expect(!out.ok && out.error.includes(reason), reason + " got " + (out.error || "ok"))
@@ -832,6 +912,7 @@ try {
   model()
   upgrading()
   exceptions()
+  managing()
   shared()
   print("wiki ontology layers: " + checks + " checks passed")
 } catch (error) {

@@ -817,6 +817,7 @@ dialog.studio-danger { max-width: min(94vw, 32rem); border-top: 4px solid var(--
   margin-left: 4px;
   border-left: 1px solid var(--line);
 }
+.family-tree small { display: block; }
 .family-tree button { display: flex; margin-top: 6px; }
 @media (max-width: 900px) {
   .family-panels { grid-template-columns: minmax(0, 1fr); }

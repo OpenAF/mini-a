@@ -26,7 +26,7 @@ MiniAWikiMan.menuLabel = function(label) {
     "I agree": "✅", "I disagree": "❌", "More evidence needed": "🔍", "I don’t know": "❓",
     "All pending": "📋", "Propose corrected identifier": "✏️", "Approve investigation": "✅",
     "Review findings": "🔎", "Inspect full evidence": "📖", "Skip": "⏭️",
-    "Ontology Families": "🌳",
+    "Ontology Families": "🌳", "Manage inherited ontologies": "🌳", "Choose bases": "☑️", "Change an inherited statement": "✏️",
     "Ontology": "🔗",
     "Skills": "🧩", "Create skill": "✨", "Browse and search": "🔎", "Validate library": "🩺",
     "Import skills": "📥", "Export skills": "📤", "Move skills": "📂", "Try a task": "🧪", "Convert page to skill": "📝",
@@ -500,7 +500,16 @@ MiniAWikiMan.prototype.category = function(group) {
         managed = true
       }
     }
+    if (group === "Ontology Families") labels.unshift("Manage inherited ontologies")
     var selected = this.choose(group, labels.concat(extras))
+    if (group === "Ontology Families") {
+      if (selected === 0) {
+        this.manageLayers()
+        continue
+      }
+      // A cancelled menu stays cancelled. Anything else moves back by the added entry.
+      if (selected > 0) selected--
+    }
     if (managed && selected === 0) {
       this.manageDiscovery(cfg, info)
       continue
@@ -1039,16 +1048,18 @@ MiniAWikiMan.prototype.reviewAdvisor = function(runner, operation) {
 // Choose from live grants. Keep the primary parent first and let the user
 // narrow each selection without writing an operation profile.
 MiniAWikiMan.prototype.familySelection = function(runner) {
+  var names = {}
   var status = runner.execute(runner.spec("family.status", {}))
   if (!status.ok) throw new Error(status.error)
   if (!status.available.length) throw new Error("No approved bases for this wiki")
-  this.show({ root: runner.args.wikiroot, revision: status.revision, active: status.selected.pins })
+  status.bases.forEach(base => names[base.pin] = base.name + " v" + base.version + (base.ontology ? " · ontology" : "") + " · " + base.pin.slice(0, 12))
+  this.show({ root: runner.args.wikiroot, revision: status.revision, active: status.selected.pins.map(pin => names[pin] || pin) })
 
   var self = this
   function select(label, options, initial) {
     var selected = initial.slice()
     while (true) {
-      var rows = options.map(value => (selected.includes(value) ? "☑ " : "☐ ") + value)
+      var rows = options.map(value => (selected.includes(value) ? "☑ " : "☐ ") + (names[value] || value))
       var choice = self.ui.choose(label, rows.concat(["Continue", "🔙 Back"]))
       if (choice < 0 || choice > options.length) throw new Error("cancelled")
       if (choice === options.length) {
@@ -1066,6 +1077,248 @@ MiniAWikiMan.prototype.familySelection = function(runner) {
     modules: select("Inherited modules", status.modules, status.selected.modules || status.modules),
     sources: this.input("Source labels, comma separated (blank for all)", (status.selected.sources || []).join(",")),
     revision: status.revision }
+}
+
+// Review a selection against the current one. Return the parameters to apply, or nothing if it cannot be applied.
+MiniAWikiMan.prototype.reviewFamilies = function(runner, params, rebase, show) {
+  var self = this
+  show = show || (preview => self.show(preview))
+  var preview = runner.execute(runner.spec("family.preview", params))
+  if (!preview.ok) {
+    this.show(preview)
+    return
+  }
+  show(preview)
+  // An exception whose statement changed needs a decision. Show the effect again afterwards.
+  if (preview.staleExceptions) {
+    params.exceptions = {}
+    preview.staleExceptions.forEach(function(item) {
+      var choice = self.choose("Exception: " + item.was + " (" + item.reason + ")", ["Keep for the new version", "Drop", "Back"])
+      if (choice !== 0 && choice !== 1) throw new Error("cancelled")
+      params.exceptions[item.id] = choice === 0 ? "keep" : "drop"
+    })
+    preview = runner.execute(runner.spec("family.preview", params))
+    if (!preview.ok) {
+      this.show(preview)
+      return
+    }
+    show(preview)
+  }
+  // The reviewed effect on the ontology is what gets applied.
+  if (preview.digest) params.digest = preview.digest
+  if (preview.conflicts.length && !rebase) {
+    this.show("Use Rebase to review local corrections.")
+    return
+  }
+  if (preview.conflicts.length) {
+    params.resolutions = {}
+    preview.conflicts.forEach(function(key) {
+      var choice = self.choose(key, ["Keep local", "Use incoming", "Back"])
+      if (choice !== 0 && choice !== 1) throw new Error("cancelled")
+      params.resolutions[key] = choice === 0 ? "local" : "incoming"
+    })
+  }
+  return params
+}
+
+// Say what a change does to this wiki's ontology, with the same groups as Studio.
+MiniAWikiMan.prototype.showOntologyEffect = function(result) {
+  var self = this
+  var effect = result.ontologyEffect
+  this.separator()
+  this.ui.print(ansiColor("BOLD", "🔗 Changes to this wiki's ontology"))
+  if (!effect) this.show("This changes nothing in the combined ontology.")
+  else if (!effect.available) this.show("No comparison available · " + effect.reason)
+  else {
+    var usage = item => isNumber(item.pages) ? " · " + item.entries + (item.entries === 1 ? " entry, " : " entries, ") + item.pages + (item.pages === 1 ? " page" : " pages") : ""
+    var groups = {
+      removed: ["Removed", item => item.name + usage(item)],
+      contradicted: ["New contradictions", item => item.detail],
+      ambiguous: ["Names to decide", item => item.detail],
+      moved: ["Entries that change class", item => item.from + " → " + item.to + usage(item)],
+      renamed: ["Renamed", item => item.from + " → " + item.to + usage(item)],
+      deprecated: ["Deprecated", item => item.name + (item.replacement ? " → " + item.replacement : "") + usage(item)],
+      added: ["Added", item => item.name + " · " + item.layer],
+      folded: ["Labels that join an inherited class", item => item.label + " → " + item.class],
+      settled: ["No longer contradicted", item => item.detail]
+    }
+    var shown = Object.keys(groups).filter(key => effect.totals[key])
+    if (effect.partial) this.show("Some pages or ontologies are not included in this comparison.")
+    if (!shown.length) this.show("Nothing changes in the classes and entries.")
+    shown.forEach(function(key) {
+      self.show(groups[key][0] + " · " + effect.totals[key])
+      effect[key].slice(0, 10).forEach(item => self.show("  " + groups[key][1](item)))
+      if (effect.totals[key] > 10) self.show("  … and " + (effect.totals[key] - 10) + " more")
+    })
+  }
+  this.separator()
+}
+
+// Print the inherited versions once each, then what needs attention.
+MiniAWikiMan.prototype.showLayers = function(status) {
+  var self = this
+  var seen = new Set()
+  var count = (value, one, many) => value + " " + (value === 1 ? one : many)
+  this.separator()
+  this.ui.print(ansiColor("BOLD", "🌳 Inherited ontologies") + ansiColor("FG(249)", " · selection revision " + status.revision))
+
+  function branch(pin, depth) {
+    var base = status.versions[pin]
+    var layer = (status.ontologies || []).find(item => item.pin === pin)
+    self.show(repeat(depth, "   ") + "• " + base.name + " v" + base.version + (seen.has(pin) ? " (see above)" : layer ?
+      " · " + [count(layer.classes, "class", "classes"), count(layer.entries, "entry", "entries"), count(layer.relations, "relation", "relations"), count(layer.rules, "rule", "rules")].join(", ") : ""))
+    if (seen.has(pin)) return
+    seen.add(pin)
+    status.dependencies[pin].forEach(parent => branch(parent, depth + 1))
+  }
+  status.selected.pins.forEach(pin => branch(pin, 0))
+  if (!status.selected.pins.length) this.show(status.unavailable ? "Selection unavailable. Detach it or restore access." : "No bases attached.")
+  ;(status.upgrades || []).forEach(u => this.show("⬆️ " + u.name + " " + u.to + " is available" + (u.direct ? "" : " through a new version of a selected ontology")))
+  if (status.ontologiesOmitted) this.show("Ontologies are not used while a source filter is set.")
+  if (status.ontologies && status.ontologies.length && !status.ontologiesInModel) this.show("The ontology of this wiki is off, so pages do not use these ontologies yet.")
+  if (status.exceptionsWaiting) this.show(status.exceptionsWaiting + " exceptions wait until an ontology is selected.")
+  var issues = status.ontologyIssues || []
+  issues.slice(0, 10).forEach(i => this.show("⚠️ " + i.detail))
+  if (issues.length > 10) this.show("… and " + (issues.length - 10) + " more open questions")
+  this.separator()
+}
+
+// Show what a decision changes, then save it. Without write access this stays a preview.
+MiniAWikiMan.prototype.saveReviewed = function(runner, id, params, question) {
+  var preview = runner.execute(runner.spec(id + "Preview", params))
+  if (!preview.ok) throw new Error(preview.error)
+  this.showOntologyEffect(preview)
+  if (runner.args.wikiaccess !== "rw" || !preview.canSelect) {
+    this.show("Preview only. This wiki or its grant does not allow changes.")
+    return
+  }
+  if (!this.yes(question)) return
+  var saved = runner.execute(runner.spec(id, Object.assign({ revision: preview.revision }, params)), { confirm: true })
+  if (!saved.ok) throw new Error(saved.error)
+  this.show("Saved as selection revision " + saved.revision + ". Rollback restores the earlier one.")
+}
+
+// Find an inherited statement and record what this wiki uses instead. A target skips the search.
+MiniAWikiMan.prototype.exceptStatement = function(runner, status, target, decision) {
+  if (!target) {
+    var found = runner.execute(runner.spec("family.statements", { query: this.input("Words in the statement (blank lists all)", "") }))
+    if (!found.ok) throw new Error(found.error)
+    if (!found.total) {
+      this.show("No inherited statement has these words.")
+      return
+    }
+    if (found.total > found.statements.length) this.show("First " + found.statements.length + " of " + found.total + " listed. Use more words to narrow them.")
+    target = found.statements[this.choose("Statement", found.statements.map(s => s.text + " · " + s.layer).concat("Back"))]
+    if (!target) throw new Error("cancelled")
+  }
+  if (!decision) {
+    var labels = { suppress: "Leave it out", replace: "Use something else", restore: "Use the original statement" }
+    var inherited = (status.exceptions || []).some(e => e.id === target.id && e.by !== "this wiki")
+    var actions = target.actions.concat(inherited ? "restore" : [])
+    decision = actions[this.choose(target.text, actions.map(key => labels[key]).concat("Back"))]
+    if (!decision) throw new Error("cancelled")
+  }
+  var params = { target: target.id, decision: decision }
+  if (decision === "replace") params.value = this.input("Replacement")
+  params.reason = this.input("Reason")
+  params.author = this.input("Your name")
+  params.reviewBy = this.input("Check again on, YYYY-MM-DD (optional)", "")
+  this.saveReviewed(runner, "family.except", params, "Save this exception for this wiki?")
+}
+
+// Decide what a shared class name means, or that two classes are one.
+MiniAWikiMan.prototype.meanName = function(runner, status) {
+  var names = status.sharedNames || []
+  var decided = status.meanings || []
+  if (names.length) this.show(names.map(n => n.name + " could mean " + n.choices.map(c => c.name).join(" or ")).join("\n"))
+  var rows = names.map(n => "Decide what " + n.name + " means").concat("Two classes are the same", decided.map(m => "Remove: " + m.text + " · " + m.state), "Back")
+  var choice = this.choose("Shared class names", rows)
+  if (choice < 0 || choice >= rows.length - 1) throw new Error("cancelled")
+  if (choice > names.length) return this.saveReviewed(runner, "family.mean", { decision: "remove", name: decided[choice - names.length - 1].id }, "Remove this decision?")
+
+  var params = { decision: "same" }
+  if (choice === names.length) {
+    params.name = this.input("Class to keep")
+    params.means = this.input("Class that is the same")
+  } else {
+    var name = names[choice]
+    var means = name.choices[this.choose(name.name + " means", name.choices.map(c => c.name + (c.definition ? " · " + c.definition : "")).concat("Back"))]
+    if (!means) throw new Error("cancelled")
+    var where = this.choose("Where", ["In the whole wiki", "In a folder", "On one page", "Back"])
+    if (!(where >= 0 && where < 3)) throw new Error("cancelled")
+    params = { decision: "use", name: name.name, means: means.id, path: where ? this.input(where === 1 ? "Folder" : "Page").trim() : "" }
+    if (where === 1 && !params.path.endsWith("/")) params.path += "/"
+  }
+  params.author = this.input("Your name")
+  params.reason = this.input("Reason (optional)", "")
+  this.saveReviewed(runner, "family.mean", params, "Save this decision for this wiki?")
+}
+
+// List exceptions. This wiki's own can be removed, and a parent's can be undone for this wiki.
+MiniAWikiMan.prototype.exceptionList = function(runner, status) {
+  var list = status.exceptions
+  var item = list[this.choose("Exceptions", list.map(e => e.by + " · " + e.was + (e.now ? " → " + e.now : " · " + e.action) + " · " + e.state + (e.due ? " · review due" : "")).concat("Back"))]
+  if (!item) throw new Error("cancelled")
+  this.show({ statement: item.was, now: item.now, by: item.by, action: item.action, state: item.state, reason: item.reason, author: item.author, reviewBy: item.reviewBy })
+  var own = item.by === "this wiki"
+  if (!own && item.state === "stale") return
+  if (this.choose("Exception", [own ? "Remove this exception" : "Use the original here", "Back"]) !== 0) return
+  if (own) this.saveReviewed(runner, "family.except", { target: item.id, decision: "remove" }, "Remove this exception?")
+  else this.exceptStatement(runner, status, { id: item.id, text: item.was, actions: [] }, "restore")
+}
+
+// One screen for the layer graph, upgrades, open questions and decisions, like the Studio view.
+MiniAWikiMan.prototype.manageLayers = function() {
+  var self = this
+  while (true) {
+    var runner = this.runner()
+    var status = runner.execute(runner.spec("family.status", {}))
+    if (!status.ok) throw new Error(status.error)
+    this.showLayers(status)
+    var writable = runner.args.wikiaccess === "rw" && status.canSelect
+    var choices = []
+
+    // Preview first. Applying needs write access and a confirmation.
+    function change(params) {
+      var reviewed = self.reviewFamilies(runner, params, true, preview => self.showOntologyEffect(preview))
+      if (!reviewed) return
+      if (!writable) {
+        self.show("Preview only. This wiki or its grant does not allow changes.")
+        return
+      }
+      if (!self.yes("Use these bases in place of the current selection?")) return
+      var saved = runner.execute(runner.spec("family.rebase", reviewed), { confirm: true })
+      if (!saved.ok) throw new Error(saved.error)
+      self.show("Saved as selection revision " + saved.revision + ". Rollback restores the earlier one.")
+    }
+
+    ;(status.upgrades || []).filter(u => u.direct).forEach(u => choices.push(["Review upgrade: " + u.name + " " + u.from + " → " + u.to, function() {
+      var old = status.ontologies.find(layer => layer.name === u.name && layer.version === u.from)
+      change({ pins: status.selected.pins.map(pin => pin === old.pin ? u.pin : pin), modules: status.selected.modules || status.modules,
+        sources: (status.selected.sources || []).join(","), revision: status.revision })
+    }]))
+    if (status.available.length) choices.push(["Choose bases", () => change(self.familySelection(runner))])
+    if (status.ontologies && status.ontologies.length) {
+      var targets = [].concat.apply([], (status.ontologyIssues || []).map(i => i.targets || []))
+      if (targets.length) choices.push(["Settle an open question (" + targets.length + ")", function() {
+        var target = targets[self.choose("Statement to change", targets.map(t => t.text + " · " + t.layer).concat("Back"))]
+        if (!target) throw new Error("cancelled")
+        var found = runner.execute(runner.spec("family.statements", { query: target.text }))
+        if (!found.ok) throw new Error(found.error)
+        self.exceptStatement(runner, status, found.statements.find(s => s.id === target.id))
+      }])
+      choices.push(["Change an inherited statement", () => self.exceptStatement(runner, status)])
+      if (status.exceptions.length) choices.push(["Exceptions (" + status.exceptions.length + ")", () => self.exceptionList(runner, status)])
+      choices.push(["Shared class names (" + status.sharedNames.length + ")", () => self.meanName(runner, status)])
+    }
+    var pick = this.choose("Inherited ontologies", choices.map(c => c[0]).concat("Back"))
+    if (!(pick >= 0 && pick < choices.length)) return
+    try {
+      choices[pick][1]()
+    } catch (e) {
+      if (String(e.message || e) !== "cancelled") this.ui.print(ansiColor("FG(196)", "❌ Operation failed: " + MiniAWikiOps.sanitize(String(e.message || e), this.args)))
+    }
+  }
 }
 
 // Page through the consolidated ontology and show the evidence of one entry.
@@ -1097,7 +1350,7 @@ MiniAWikiMan.prototype.browseModel = function(runner) {
         if (item.change) return item.change + " · " + item.label + " · " + item.kind + (item.from ? " · " + item.from + " → " + item.to : "") + (item.page ? " · " + item.page : "")
         var kinds = (item.classes || []).map(c => c.label).join(", ")
         if (item.subject && item.object) return item.subject.label + " " + item.predicate + " " + item.object.label + " · " + item.status
-        return (item.label || item.kind) + (kinds ? " · " + kinds : "") + (item.detail ? " · " + item.detail : "") +
+        return (item.label || item.kind) + (item.layer ? " · from " + item.layer.name + " " + item.layer.version : "") + (kinds ? " · " + kinds : "") + (item.detail ? " · " + item.detail : "") +
           (isDef(item.value) ? " · " + item.kind + " " + [].concat(item.value).join(", ") : "")
       })
       var navigation = []
@@ -1652,39 +1905,19 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
   if (!advanced && id === "ontology.explore") return this.exploreModel(this.runner())
   if (!advanced && id === "ontology.model") return this.browseModel(this.runner())
   if (!advanced && id === "ontology.export") return this.exportModel(this.runner())
+  if (!advanced && ["family.except", "family.exceptPreview", "family.mean", "family.meanPreview"].includes(id)) {
+    var reader = this.runner()
+    var status = reader.execute(reader.spec("family.status", {}))
+    if (!status.ok) throw new Error(status.error)
+    if (!status.ontologies || !status.ontologies.length) throw new Error("Select an ontology first")
+    return id.startsWith("family.except") ? this.exceptStatement(reader, status) : this.meanName(reader, status)
+  }
   var op = MiniAWikiOps.operation(id), runner = this.runner(), params = merge({}, op.defaults), self = this
   if (!advanced && ["family.attach", "family.preview", "family.rebase", "family.decomposePreview"].includes(id)) {
     params = this.familySelection(runner)
     if (id === "family.attach" || id === "family.rebase") {
-      var preview = runner.execute(runner.spec("family.preview", params))
-      this.show(preview)
-      if (!preview.ok) return
-      // An exception whose statement changed needs a decision. Show the effect again afterwards.
-      if (preview.staleExceptions) {
-        params.exceptions = {}
-        preview.staleExceptions.forEach(function(item) {
-          var choice = self.choose("Exception: " + item.was + " (" + item.reason + ")", ["Keep for the new version", "Drop", "Back"])
-          if (choice !== 0 && choice !== 1) throw new Error("cancelled")
-          params.exceptions[item.id] = choice === 0 ? "keep" : "drop"
-        })
-        preview = runner.execute(runner.spec("family.preview", params))
-        this.show(preview)
-        if (!preview.ok) return
-      }
-      // The reviewed effect on the ontology is what gets applied.
-      if (preview.digest) params.digest = preview.digest
-      if (preview.conflicts.length && id === "family.attach") {
-        this.show("Use Rebase to review local corrections.")
-        return
-      }
-      if (preview.conflicts.length) {
-        params.resolutions = {}
-        preview.conflicts.forEach(function(key) {
-          var choice = self.choose(key, ["Keep local", "Use incoming", "Back"])
-          if (choice !== 0 && choice !== 1) throw new Error("cancelled")
-          params.resolutions[key] = choice === 0 ? "local" : "incoming"
-        })
-      }
+      params = this.reviewFamilies(runner, params, id === "family.rebase")
+      if (!params) return
     }
   } else {
     if (id === "ingest.run") {

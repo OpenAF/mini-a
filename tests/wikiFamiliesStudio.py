@@ -116,10 +116,10 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
 
         # Publish two versions of an ontology, attach the first and upgrade in the browser.
 
-        def publish_layer(version, names, **extra):
-            content = dict(classes=[dict(id="urn:x:" + n.lower(), label=n) for n in names], instances=[], relations=[],
+        def publish_layer(version, names, name="assets", **extra):
+            content = dict(classes=[dict(id="urn:" + name + ":" + n.lower(), label=n) for n in names], instances=[], relations=[],
                            axioms=[dict(kind="maxCardinality", property="hasOwner", value=str(version + 1), status="documented")])
-            params = dict(name="assets", version=version, content=json.dumps(content), **extra)
+            params = dict(name=name, version=version, content=json.dumps(content), **extra)
             draft = request(path + "proposeOntology", dict(params=params))
             assert draft["ok"] and not draft["proposal"]["unresolved"], draft
             done = request(path + "publishOntology", dict(params=dict(params, digest=draft["digest"]), confirm=True))
@@ -153,6 +153,20 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
             left = request(path + "status", {})
             reply = request(path + "except", dict(params=dict(target=held[0]["id"], decision="remove", revision=left["revision"]), confirm=True))
             assert reply["ok"] and not reply["exceptions"], reply
+
+        # Two ontologies use one class name. Decide it and record an exception with the forms.
+        pair = [publish_layer(1, ["Client"], name="crm"), publish_layer(1, ["Client"], name="sales")]
+        revision = request(path + "status", {})["revision"]
+        plan = request(path + "preview", dict(params=dict(pins=pair)))
+        reply = request(path + "attach", dict(params=dict(pins=pair, revision=revision, digest=plan["digest"]), confirm=True))
+        assert reply["ok"] and len(reply["sharedNames"]) == 1, reply
+        for theme, width in [("light", 1280), ("dark", 390), ("light", 390)]:
+            subprocess.run(["oaf", "-f", "tests/run.js", "--", "wikiOntologyManageBrowser", origin,
+                            token, theme, str(width), str(home)], cwd=base, check=True, timeout=90)
+            left = request(path + "status", {})
+            assert [m["state"] for m in left["meanings"]] == ["applied"] and not left["exceptions"], left
+            reply = request(path + "mean", dict(params=dict(decision="remove", name=left["meanings"][0]["id"], revision=left["revision"]), confirm=True))
+            assert reply["ok"] and not reply["meanings"], reply
         grant.write_text("[]")
         assert pin not in str(request(path + "status", {}))
     finally:

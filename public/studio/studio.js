@@ -1481,6 +1481,8 @@ async function familyView(content) {
   var modules
   var sources
   var reviewing = false
+  var pickStatement
+  var pickName
 
   // Keep reads and confirmations tied to this view and session.
   function active() {
@@ -1489,15 +1491,16 @@ async function familyView(content) {
   }
 
   // Checkboxes allow multiple choices on touch screens and wrap long digests.
-  function choices(parent, title, values, selected) {
+  function choices(parent, title, values, selected, names) {
     var group = el("fieldset", undefined, parent)
     group.className = "family-choices"
     group.hidden = !values.length
     el("legend", title, group)
     var list = el("div", undefined, group)
     return values.map(function(value) {
-      var option = check(list, value)
+      var option = check(list, names && names[value] || value)
       option.value = value
+      option.parentElement.title = value
       option.checked = selected.includes(value)
       return option
     })
@@ -1542,6 +1545,7 @@ async function familyView(content) {
       removed: ["Removed", item => item.name + usage(item)],
       contradicted: ["New contradictions", item => item.detail],
       ambiguous: ["Names to decide", item => item.detail],
+      moved: ["Entries that change class", item => item.from + " → " + item.to + usage(item)],
       renamed: ["Renamed", item => item.from + " → " + item.to + usage(item)],
       deprecated: ["Deprecated", item => item.name + (item.replacement ? " → " + item.replacement : "") + usage(item)],
       added: ["Added", item => item.name + " · " + item.layer],
@@ -1572,10 +1576,76 @@ async function familyView(content) {
     })
   }
 
+  // An ontology can change what pages mean, so it is applied from its preview only.
+  function needsReview() {
+    return !!(state.ontologies && state.ontologies.length) || state.bases.some(base => base.ontology && checked(pins).includes(base.pin))
+  }
+
+  // Offer a change only where this session could save it.
+  function canChange() {
+    return state.canSelect && wiki.access === "rw"
+  }
+
+  // Name what is open between the inherited ontologies, and lead to the form that settles it.
+  function openQuestions(result, preview) {
+    if (result.ontologiesOmitted) el("p", "Ontologies are not used while a source filter is set.", report).className = "muted"
+    if (result.ontologies && result.ontologies.length && !result.ontologiesInModel) el("p", "The ontology of this wiki is off, so pages do not use these ontologies yet.", report).className = "muted"
+    var issues = result.ontologyIssues || []
+    if (issues.length) {
+      var list = disclosure(report, "Open questions · " + issues.length)
+      list.open = true
+      issues.slice(0, 50).forEach(function(issue) {
+        el("p", human(issue.kind) + " · " + issue.detail, list)
+        if (preview || !canChange() || !issue.targets || !issue.targets.length) return
+        var actions = row(list)
+        issue.targets.forEach(target => button(actions, "Change “" + target.text + "” from " + target.layer, () => pickStatement(target.text, target.id), "edit"))
+      })
+      if (issues.length > 50) el("p", "First 50 listed.", list).className = "muted"
+      if (preview) el("p", "You can settle these after you apply the selection.", list).className = "muted"
+    }
+    var names = result.sharedNames || []
+    var decided = result.meanings || []
+    if (names.length || decided.length) {
+      var shared = disclosure(report, "Shared class names · " + names.length)
+      names.forEach(function(name) {
+        el("p", name.name + " could mean " + name.choices.map(c => c.name + (c.definition ? " (" + c.definition + ")" : "")).join(" or "), shared)
+        if (!preview && canChange()) button(row(shared), "Decide what “" + name.name + "” means", () => pickName(name.key), "edit")
+      })
+      decided.forEach(function(item) {
+        el("p", item.text + " · " + human(item.state), shared)
+        if (!preview && canChange()) button(row(shared), "Remove this decision", () => run("mean", { decision: "remove", name: item.id }), "minus").classList.add("danger")
+      })
+    }
+  }
+
+  // List recorded exceptions. Only this wiki's own can be removed here. A parent's can be undone for this wiki.
+  function exceptionList(result, preview) {
+    if (result.exceptionsWaiting) el("p", studioCount(result.exceptionsWaiting, "exception") + " wait until an ontology is selected.", report).className = "muted"
+    if (!result.exceptions || !result.exceptions.length) return
+    var list = disclosure(report, "Exceptions to inherited ontologies · " + result.exceptions.length)
+    result.exceptions.forEach(function(e) {
+      el("p", e.by + " · " + e.was + (e.now ? " → " + e.now : " · " + human(e.action)) + " · " + human(e.state) +
+        (e.due ? " · review due" : "") + " · " + e.reason + (e.author ? " · " + e.author : ""), list)
+      if (preview || !canChange()) return
+      if (e.by === "this wiki") button(row(list), "Remove this exception", () => run("except", { target: e.id, decision: "remove" }), "minus").classList.add("danger")
+      else if (e.state !== "stale") button(row(list), "Use the original here", () => pickStatement(e.was, e.id, "restore"), "reset")
+    })
+  }
+
+  // Select the version that replaces an attached ontology, keep the other bases, and preview it.
+  function reviewUpgrade(upgrade) {
+    var old = state.ontologies.find(layer => layer.name === upgrade.name && layer.version === upgrade.from)
+    pins.forEach(function(pin) {
+      pin.checked = pin.value === upgrade.pin || state.selected.pins.includes(pin.value) && pin.value !== old.pin
+    })
+    return run("preview")
+  }
+
   // Render each shared parent once, preserving all incoming dependency links.
-  function render(result, preview) {
+  function render(result, preview, previewed) {
     report.replaceChildren()
-    withIcon(el("h4", preview ? "Selection preview" : "Current selection", report), "tree")
+    var titles = { exceptPreview: "Exception preview", meanPreview: "Decision preview" }
+    withIcon(el("h4", titles[previewed] || (preview ? "Selection preview" : "Current selection"), report), "tree")
     var keys = Object.keys(result.dependencies)
     if (!keys.length) {
       el("p", result.unavailable ? "Selection unavailable. Detach it or restore access." : "Standalone wiki. No bases attached.", report).className = "muted"
@@ -1598,6 +1668,11 @@ async function familyView(content) {
       title.id = "base-" + pin
       title.tabIndex = -1
       title.title = pin
+      var layer = (result.ontologies || []).find(item => item.pin === pin)
+      if (layer) {
+        el("small", "Ontology · " + [studioCount(layer.classes, "class", "classes"), studioCount(layer.entries, "entry", "entries"),
+          studioCount(layer.relations, "relation"), studioCount(layer.rules, "rule")].join(", "), node).className = "muted"
+      }
       result.dependencies[pin].forEach(p => branch(node, p))
     }
     result.selected.pins.forEach(pin => branch(graph, pin))
@@ -1608,8 +1683,19 @@ async function familyView(content) {
       })
     }
     if (result.conflicts.length) el("p", "Conflicts · " + result.conflicts.join(", "), report).className = "error"
-    ;(result.upgrades || []).forEach(u => el("p", u.name + " " + u.to + " is available" + (u.direct ? "" : " through a new version of a selected ontology"), report))
+    ;(result.upgrades || []).forEach(function(u) {
+      var line = row(report)
+      el("span", u.name + " " + u.to + " is available" + (u.direct ? "" : " through a new version of a selected ontology"), line)
+      if (u.direct) button(line, "Review upgrade to " + u.name + " " + u.to, () => reviewUpgrade(u), "play")
+    })
     if (result.ontologyEffect) ontologyEffect(result.ontologyEffect)
+    openQuestions(result, preview)
+    if (titles[previewed]) {
+      if (!result.ontologyEffect) el("p", "This changes nothing in the combined ontology.", report).className = "muted"
+      var target = previewed === "exceptPreview" ? "except" : "mean"
+      if (canChange()) button(row(report), target === "except" ? "Save exception" : "Save decision", () => run(target, preview), "check").classList.add("primary")
+      return
+    }
     if (preview) {
       var changed = Array.from(new Set(Object.keys(state.effective).concat(Object.keys(result.effective))))
         .filter(k => JSON.stringify(state.effective[k]) !== JSON.stringify(result.effective[k]))
@@ -1641,12 +1727,114 @@ async function familyView(content) {
     detail("Knowledge status", result.states)
     detail("Publishing revisions", result.origins)
     detail("Mappings, rejections and exceptions", result.reviews)
-    if (result.exceptions && result.exceptions.length) {
-      var list = disclosure(report, "Exceptions to inherited ontologies · " + result.exceptions.length)
-      result.exceptions.forEach(e => el("p", e.by + " · " + e.was + (e.now ? " → " + e.now : " · " + human(e.action)) + " · " + human(e.state) +
-        (e.due ? " · review due" : "") + " · " + e.reason, list))
-    }
+    exceptionList(result, preview)
     detail("Full digests", result.dependencies)
+  }
+
+  // Find one inherited statement, then say what this wiki uses instead.
+  function exceptionForm() {
+    var box = disclosure(form, "Change an inherited statement")
+    var search = row(box)
+    var words = field(search, "Words in the statement")
+    var find = button(search, "Find statements", () => load(), "search")
+    var rest = el("div", undefined, box)
+    rest.hidden = true
+    var statement = field(rest, "Statement", [])
+    var action = field(rest, "In this wiki", [])
+    var value = field(rest, "Replacement")
+    var reason = field(rest, "Reason")
+    var author = field(rest, "Your name")
+    var due = field(rest, "Check again on (optional)")
+    due.type = "date"
+    var labels = { suppress: "Leave it out", replace: "Use something else", restore: "Use the original statement" }
+    var found = []
+    var wanted
+    words.onkeydown = function(event) {
+      if (event.key === "Enter" && !event.isComposing) find.click()
+    }
+
+    function options(input, rows) {
+      input.replaceChildren()
+      rows.forEach(function(item) {
+        var option = el("option", item[1], input)
+        option.value = item[0]
+      })
+    }
+
+    // An exception of a parent ontology can only be undone for statements that have one.
+    function choose() {
+      var item = found.find(s => s.id === statement.value)
+      var inherited = (state.exceptions || []).some(e => e.id === item.id && e.by !== "this wiki")
+      options(action, item.actions.concat(inherited ? "restore" : []).map(key => [key, labels[key]]))
+      if (wanted && [...action.options].some(o => o.value === wanted)) action.value = wanted
+      wanted = undefined
+      action.onchange()
+    }
+    statement.onchange = choose
+    action.onchange = () => value.parentElement.hidden = action.value !== "replace"
+
+    async function load(id) {
+      var result = await run("statements", { query: words.value })
+      if (!result) return
+      found = result.statements
+      rest.hidden = !found.length
+      if (!found.length) return
+      options(statement, found.map(s => [s.id, s.text + " · " + s.layer]))
+      if (found.some(s => s.id === id)) statement.value = id
+      choose()
+    }
+
+    button(row(rest), "Preview exception", function() {
+      if (!reason.value.trim() || !author.value.trim()) return showError("Enter a reason and your name.")
+      return run("exceptPreview", { target: statement.value, decision: action.value, value: action.value === "replace" ? value.value : "",
+        reason: reason.value, author: author.value, reviewBy: due.value })
+    }, "play")
+    pickStatement = async function(text, id, decision) {
+      box.open = true
+      words.value = text
+      wanted = decision
+      await load(id)
+      statement.focus()
+    }
+  }
+
+  // Say what a class name means here if several ontologies use it, or that two classes are one.
+  function nameForm(names) {
+    var box = disclosure(form, "Decide shared class names")
+    var tasks = names.length ? ["A name means one of the classes", "Two classes are the same"] : ["Two classes are the same"]
+    var task = field(box, "Decision", tasks)
+    var name = field(box, "Class name", names.map(n => n.name))
+    var means = field(box, "It means", [])
+    var path = field(box, "Page, or folder ending in / (blank for the whole wiki)")
+    var keep = field(box, "Class to keep")
+    var other = field(box, "Class that is the same")
+    var author = field(box, "Your name")
+    var reason = field(box, "Reason (optional)")
+    var same = () => task.value === tasks[tasks.length - 1]
+
+    // Show only the fields that the chosen decision needs.
+    function update() {
+      ;[name, means, path].forEach(input => input.parentElement.hidden = same())
+      ;[keep, other].forEach(input => input.parentElement.hidden = !same())
+      means.replaceChildren()
+      if (names.length) names[name.selectedIndex].choices.forEach(c => el("option", c.name, means).value = c.id)
+    }
+    task.onchange = update
+    name.onchange = update
+    update()
+    button(row(box), "Preview decision", function() {
+      if (!author.value.trim()) return showError("Enter your name.")
+      if (same() && (!keep.value.trim() || !other.value.trim())) return showError("Enter both classes.")
+      return run("meanPreview", { decision: same() ? "same" : "use", name: same() ? keep.value : name.value, means: same() ? other.value : means.value,
+        path: same() ? "" : path.value, author: author.value, reason: reason.value })
+    }, "play")
+    pickName = function(key) {
+      box.open = true
+      task.selectedIndex = 0
+      name.selectedIndex = names.findIndex(n => n.key === key)
+      update()
+      means.focus()
+    }
   }
 
   // Show the common search and base selection tasks before the optional tools.
@@ -1674,7 +1862,9 @@ async function familyView(content) {
     } else {
       el("p", "No approved bases. Ask the host to authorize a catalog version.", form).className = "muted"
     }
-    pins = choices(form, "Approved base digests", result.available, result.selected.pins)
+    var names = {}
+    result.bases.forEach(base => names[base.pin] = base.name + " v" + base.version + (base.ontology ? " · ontology" : "") + " · " + base.pin.slice(0, 12))
+    pins = choices(form, "Bases to use", result.available, result.selected.pins, names)
     var filters = disclosure(form, "Modules and source labels")
     filters.hidden = !pins.length && !result.canPublish
     modules = choices(filters, "Modules", result.modules, result.selected.modules || result.modules)
@@ -1682,7 +1872,12 @@ async function familyView(content) {
     if (pins.length) {
       var actions = row(form)
       button(actions, "Preview", () => run("preview"), "play").classList.add("primary")
-      if (writable) button(actions, "Attach selection", () => run("attach"), "add")
+      if (writable) button(actions, "Attach selection", () => run(needsReview() ? "preview" : "attach"), "add")
+    }
+
+    if (writable && result.ontologies && result.ontologies.length) {
+      exceptionForm()
+      nameForm(result.sharedNames || [])
     }
 
     // Separate changes to existing inheritance from selecting a new base.
@@ -1749,7 +1944,7 @@ async function familyView(content) {
       var promote = field(draft, "Peer review", ["Find common entries", "Promote independently supported entries"])
       promote.parentElement.hidden = !peers.length
       var runId = field(draft, "Discovery run ID (optional)")
-      var parents = choices(draft, "Parent and imports (optional)", result.available, [])
+      var parents = choices(draft, "Parent and imports (optional)", result.available, [], names)
       var captured = field(draft, "Captured computation (optional)", [""].concat(result.drafts))
       captured.parentElement.hidden = !result.drafts.length
       var manual = field(advancedOptions(draft), "Manual modules (JSON)")
@@ -1769,6 +1964,8 @@ async function familyView(content) {
     materialize: "Copy the effective entries into local changes and detach all bases?",
     rollback: "Restore the earlier selection in place of the current selection?",
     edit: "Save this change to the local overlay?",
+    except: "Save this change to the exceptions of this wiki? The inherited ontology stays as it is.",
+    mean: "Save this change to the class name decisions of this wiki?",
     review: "Save this review for the selected inherited entry?",
     rebase: "Replace the current selection with the reviewed bases and resolutions?",
     decompose: "Remove the identical local entries and use the reviewed inherited versions?",
@@ -1795,7 +1992,14 @@ async function familyView(content) {
       var result = await StudioApi.wiki("families/" + action, "POST", { params: params, confirm: write })
       if (!active()) return
       if (!result.ok) throw new Error(result.error || "Unable to load families")
-      reviewing = ["preview", "decomposePreview", "propose"].includes(action)
+      // Statements fill a form, so the report beside it stays.
+      if (action === "statements") {
+        status.textContent = result.total ? studioCount(result.total, "statement") + " found" +
+          (result.total > result.statements.length ? " · first " + result.statements.length + " listed" : "") : "No inherited statement has these words."
+        return result
+      }
+      var previews = ["preview", "exceptPreview", "meanPreview"].includes(action)
+      reviewing = previews || ["decomposePreview", "propose"].includes(action)
       if (["search", "answer", "graph", "plan", "suggest", "impact", "federate", "decomposePreview", "propose", "publish"].includes(action)) {
         report.replaceChildren()
         var titles = { search: "Search results", answer: "Answer", graph: "Relationships", plan: "Delta and mappings",
@@ -1826,15 +2030,15 @@ async function familyView(content) {
           button(report, "Publish reviewed proposal", () => run("publish", Object.assign({}, values, { digest: result.digest })), "upload")
         }
       } else {
-        if (action !== "preview") {
+        if (!previews) {
           state = result
           controls(result)
           panels.hidden = false
         }
-        status.textContent = action === "preview" ? "Preview only" : "Selection revision " + state.revision
+        status.textContent = previews ? "Preview only" : "Selection revision " + state.revision
         if (result.unavailable) status.textContent += " · Unavailable selection. Detach or restore access."
         // Apply exactly the ontology change that this preview shows.
-        render(result, action === "preview" ? Object.assign({}, params, result.digest ? { digest: result.digest } : {}) : null)
+        render(result, action === "preview" ? Object.assign({}, params, result.digest ? { digest: result.digest } : {}) : previews ? params : null, action)
       }
       if (action !== "status" && matchMedia("(max-width: 900px)").matches) {
         report.scrollIntoView({ block: "start" })

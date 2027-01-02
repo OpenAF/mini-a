@@ -991,19 +991,24 @@ MiniAFamilies.host = function(cfg, grantsPath) {
   }
 
   // Tell which selected ontologies have a newer approved version. An ancestor changes only through a new version of its child.
-  function upgrades(current, summary) {
+  function upgrades(current, summary, bases) {
     if (!summary.ontologies || !summary.ontologies.length) return []
-    var approved = policy.pins.slice(0, 64).map(function(pin) {
+    var approved = bases.filter(item => item.ontology)
+    return summary.ontologies.map(function(layer) {
+      var newest = approved.filter(item => item.name === layer.name && item.version > layer.version).sort((a, b) => b.version - a.version)[0]
+      return newest && { name: layer.name, from: layer.version, to: newest.version, pin: newest.pin, direct: current.pins.includes(layer.pin) }
+    }).filter(isDef)
+  }
+
+  // Name the approved versions, so a person does not have to recognize a digest.
+  function approvedBases() {
+    return policy.pins.slice(0, 64).map(function(pin) {
       try {
         return allowed("read", pin) && catalog.describe(pin)
       } catch (ignore) {
         // A missing version is not offered.
       }
-    }).filter(item => item && item.ontology)
-    return summary.ontologies.map(function(layer) {
-      var newest = approved.filter(item => item.name === layer.name && item.version > layer.version).sort((a, b) => b.version - a.version)[0]
-      return newest && { name: layer.name, from: layer.version, to: newest.version, pin: newest.pin, direct: current.pins.includes(layer.pin) }
-    }).filter(isDef)
+    }).filter(item => item).map(item => ({ pin: item.pin, name: item.name, version: item.version, ontology: !!item.ontology }))
   }
 
   // Compare the wiki's model before and after a selection. The digest covers the selection, its revision and the model's sources.
@@ -1499,7 +1504,8 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         var preview = !summary.conflicts.length && ontologyReview(state, current, summary, runner)
         if (preview) Object.assign(summary, { digest: preview.digest, ontologyEffect: preview.effect })
       }
-      if (action === "status") summary.upgrades = upgrades(current, summary)
+      var bases = approvedBases()
+      if (!["preview", "exceptPreview", "meanPreview"].includes(action)) summary.upgrades = upgrades(current, summary, bases)
       return Object.assign({ ok: true, revision: state.revision, selected: selection, reviews: reviews(runner, current, summary),
         history: (state.history || []).map(item => item.revision), canMaterialize: policy.materialize === true,
         peers: Object.keys(policy.peers || {}).filter(function(alias) {
@@ -1512,7 +1518,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         }),
         drafts: allowed("capture") ? operations.filter(op => io.fileExists(draftFile(op))) : [],
         canSelect: allowed("select"), canPublish: allowed("publish"),
-        available: policy.pins.filter(pin => allowed("read", pin)), modules: modules }, summary)
+        available: policy.pins.filter(pin => allowed("read", pin)), bases: bases, modules: modules }, summary)
     }
   }
 }

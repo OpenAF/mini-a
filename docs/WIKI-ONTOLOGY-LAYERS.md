@@ -1,8 +1,9 @@
 # Ontology layers: implementation plan
 
-**Status:** phases 1 to 5 are implemented. Ontologies can be published, versioned and released to
+**Status:** all phases are implemented. Ontologies can be published, versioned and released to
 customer scopes. An attached layer is part of a wiki's model, upgrades are previewed and can be rolled
-back, a wiki can record exceptions, and parents can share a class name. Phase 6 is a proposal.
+back, a wiki can record exceptions, and parents can share a class name. WikiMan and
+Studio cover the same tasks.
 
 ## Goal
 
@@ -269,6 +270,24 @@ $ops wikiaccess=rw confirm=true operation=family.mean \
 - If a parent adds a name that a child already has, `family.republish` asks. Use `replace` with
   `{"Position":"Position"}` to hand the class to the parent, or `{"Position":false}` to keep both.
 
+## WikiMan and Studio
+
+In Studio, open the wiki and choose **Ontology Families**. In WikiMan, choose **Ontology Families**, then
+**Manage inherited ontologies**. Both show the ontologies with their parents and sizes, and offer:
+
+| Task | Studio | WikiMan |
+| --- | --- | --- |
+| Use a new version | **Review upgrade to …** | **Review upgrade** |
+| Choose ontologies | **Bases to use**, then **Preview** | **Choose bases** |
+| Settle a conflict | **Open questions** | **Settle an open question** |
+| Record an exception | **Change an inherited statement** | The same |
+| Remove an exception, or undo a parent's | **Exceptions to inherited ontologies** | **Exceptions** |
+| Say what a name means, or join two classes | **Decide shared class names** | **Shared class names** |
+
+Each change is previewed and needs a confirmation. The wiki must be open for writing, and its grant must
+allow `select`. Otherwise only the preview is available in WikiMan, and Studio hides the forms. The
+**Ontology** view and WikiMan's class list show where each inherited item comes from.
+
 ## Operations
 
 Existing operations are extended where possible. They stay available in WikiOps, WikiMan and Studio.
@@ -381,6 +400,7 @@ the child's own, the republish preview lists it in `unresolved`. Use `replace`, 
 | `added`, `removed`, `renamed`, `deprecated` | Inherited items that change. `entries` and `pages` count their use in this wiki today |
 | `contradicted`, `settled` | Contradictions that appear or disappear |
 | `ambiguous` | Pages that use a class name with several meanings, without a decision |
+| `moved` | Entries that end up in another class |
 | `folded`, `joined` | Page labels and entries that fit into an inherited item after the change |
 | `totals` | Full counts. Each list holds up to 200 items, the most used first |
 | `available: false` | No comparison, for example because `wikiontology` is off. `reason` says why |
@@ -495,7 +515,7 @@ Tests:
 - Adding a second parent does not change the ID of any existing class.
 - Merge checks and the advisor use the right "Position".
 
-### Phase 6: WikiMan and Studio
+### Phase 6: WikiMan and Studio (done)
 
 - Show the layer graph with versions, available upgrades, conflicts and exceptions.
 - Use one flow for choosing, previewing and applying. Show the origin beside each inherited item.

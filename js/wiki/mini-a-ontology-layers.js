@@ -1452,6 +1452,28 @@ var MiniAOntologyLayers = (function() {
 
   // Say what another selection of layers changes in one wiki. Items are compared by identifier and counted where pages use them.
   function effect(before, after, old, next) {
+    // Count the entries of pages that end up in another class. An entry can get a new ID with its class, so its name and pages count too.
+    function moves(before, after, local) {
+      var named = row => canonical([facts.nameKey(row.label), row.sources.slice().sort()])
+      var byId = new Map(before.instances.map(row => [row.id, row]))
+      var byName = new Map()
+      before.instances.forEach(row => byName.set(named(row), byName.has(named(row)) ? null : row))
+      var groups = new Map()
+      after.instances.filter(local).forEach(function(row) {
+        var old = byId.get(row.id) || byName.get(named(row))
+        if (!old) return
+        var missing = (from, to) => from.classes.filter(link => !to.classes.some(other => other.id === link.id)).map(link => link.label).sort().join(", ")
+        var from = missing(old, row)
+        var to = missing(row, old)
+        if (!from && !to) return
+        var key = canonical([from, to])
+        if (!groups.has(key)) groups.set(key, { from: from || "no class", to: to || "no class", entries: 0, pages: new Set() })
+        groups.get(key).entries++
+        row.sources.forEach(path => groups.get(key).pages.add(path))
+      })
+      return Array.from(groups.values()).map(item => Object.assign(item, { pages: item.pages.size }))
+    }
+
     var limit = 200
     var pages = new Set(before.documents.map(doc => doc.path))
     var used = new Map()
@@ -1499,6 +1521,7 @@ var MiniAOntologyLayers = (function() {
     out.settled = compare(after, before)
     var asked = new Set(unclear(before).map(i => i.detail))
     out.ambiguous = unclear(after).filter(i => !asked.has(i.detail)).map(i => ({ detail: i.detail }))
+    out.moved = moves(before, after, local)
     // Labels and entries of pages that now fit into an inherited item.
     var fits = after.layers && after.layers.folded ? after.layers : { folded: [], joined: [] }
     out.folded = fits.folded
