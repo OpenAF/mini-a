@@ -1,0 +1,754 @@
+# Author: OpenAI Assistant
+help:
+  text   : A standalone STDIO/HTTP MCP server to read and edit a Mini-A wiki. Every change to a page needs its current revision.
+  expects:
+  - name     : onport
+    desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
+    example  : "8888"
+    mandatory: false
+  - name     : wikibackend
+    desc     : Wiki backend type (fs, s3, s3fs or es)
+    example  : "fs"
+    mandatory: false
+  - name     : wikiroot
+    desc     : "Base directory for fs backend (default: current directory)"
+    example  : "./wiki"
+    mandatory: false
+  - name     : wikibucket
+    desc     : S3 bucket for s3 backend
+    example  : "my-wiki-bucket"
+    mandatory: false
+  - name     : wikiprefix
+    desc     : S3 key prefix for s3/s3fs backend, or Elasticsearch index for es backend
+    example  : "wiki/"
+    mandatory: false
+  - name     : wikiurl
+    desc     : S3 endpoint/base URL for s3/s3fs, or Elasticsearch/OpenSearch base URL for es (internal esurl)
+    example  : "https://s3.amazonaws.com"
+    mandatory: false
+  - name     : wikiaccesskey
+    desc     : S3 access key, or Elasticsearch username for es backend
+    mandatory: false
+  - name     : wikisecret
+    desc     : S3 secret key, or Elasticsearch password for es backend
+    mandatory: false
+  - name     : wikiregion
+    desc     : S3 region
+    mandatory: false
+  - name     : wikiuseversion1
+    desc     : Force S3 signature version 1
+    example  : "false"
+    mandatory: false
+  - name     : wikiignorecertcheck
+    desc     : Ignore TLS cert validation on S3 endpoint
+    example  : "false"
+    mandatory: false
+  - name     : usewikigraph
+    desc     : Enable the wiki graph layer explicitly. Also enabled automatically when FalkorDB host is provided.
+    example  : "false"
+    mandatory: false
+  - name     : toolPrefix
+    desc     : Optional prefix prepended to all tool names (e.g. "docs-" -> docs-list, docs-read, ...)
+    example  : "wiki-"
+    mandatory: false
+  - name     : label
+    desc     : Human-readable wiki label injected into templated tool descriptions
+    example  : "Team wiki"
+    mandatory: true
+  - name     : wikiretrievalv2
+    desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
+    example  : "true"
+    mandatory: false
+  - name     : wikiretrievalconfig
+    desc     : Validated SLON/JSON advanced passage, cache and artifact budgets
+    mandatory: false
+  - name     : wikitelemetry
+    desc     : Record local aggregate retrieval telemetry (off by default); writable managers persist it, read-only managers keep it in memory
+    mandatory: false
+  - name     : wikilexical
+    desc     : "SLON/JSON Lucene lexical configuration. Defaults to {language: 'english'}; supports inline synonyms and an optional synonymsFile."
+    example  : "{ language: 'english', synonymsFile: 'synonyms.txt' }"
+    mandatory: false
+  - name     : wikisourceurl
+    desc     : "Optional Handlebars template rendering a page's canonical citation URL. Added to search, read and grep results."
+    example  : "https://docs.example.com/{{$encodePath pathNoExt}}"
+    mandatory: false
+  - name     : wikisourcefield
+    desc     : Result field name the rendered citation URL is written to
+    example  : "sourceUrl"
+    mandatory: false
+  - name     : wikisourceinline
+    desc     : Also append the rendered URL into search-shaped results' description/summary text
+    example  : "false"
+    mandatory: false
+  - name     : wikimounts
+    desc     : "SLON/JSON array of read-only wiki mounts: [{name, backend, root|bucket|prefix|url|...}]"
+    example  : "[{name: 'team', backend: 'fs', root: './team-wiki'}]"
+    mandatory: false
+  - name     : wikimountshint
+    desc     : "Opt-in: list mounted wikis (name, label, description; falls back to each mount's index.md description) in the context tool description so the model knows which topics the wikis cover. Snapshot at tools/list time; costs prompt tokens."
+    example  : "true"
+    mandatory: false
+  - name     : wikimountshintmax
+    desc     : Maximum mounts listed by wikimountshint (default 12); the rest are summarized as "+N more"
+    example  : "12"
+    mandatory: false
+  - name     : audit
+    desc     : "If true (or env OJOB_MCP_AUDIT), logs every MCP tool call (tool name and arguments, handled generically by oJobMCP.yaml) plus every page actually fetched from a remote wikibackend (s3, es) -- backend, resolved location (s3://bucket/key or es:index/path), and byte count -- via OpenAF's log() function. The latter also covers pages fetched internally while serving lint/reindex/graph_build, not just the top-level edit/maintain tool calls."
+    example  : "false"
+    mandatory: false
+  - name     : wikiontology
+    desc     : Also offer ontology tools, including edits, on the local primary wiki (default false)
+    mandatory: false
+
+todo:
+- Init
+- (if    ): "isDef(args.onport)"
+  ((then)):
+  - (httpdStart      ): "${onport:-8080}"
+  - (httpdHealthz    ): "${onport:-8080}"
+  - (httpdMetrics    ): "${onport:-8080}"
+  - (wikiHttpMCP     ): "${onport:-8080}"
+    ((toolPrefix )): "${toolPrefix:-}"
+    ((tplDesc    )): true
+    ((description)): &MCPSERVER
+      serverInfo:
+        name   : mcp-wiki-edit
+        title  : "{{label}} knowledge base editor"
+        version: 1.0.0
+    ((fnsMeta)): &MCPFNSMETA
+      context:
+        name       : context
+        description: "Get a compact overview of {{label}}, including the available wiki names. Read AGENTS.md before the first edit: it holds the rules of this wiki.{{{$wikiMountsHint}}}"
+        inputSchema:
+          type      : object
+          properties:
+            wiki: { type: string, description: "Optional: primary or a mount name." }
+            path: { type: string, description: "Alternatively select a mount with @name/." }
+        annotations:
+          title          : context
+          readOnlyHint   : true
+          idempotentHint : true
+
+      search:
+        name       : search
+        description: "Search {{label}} by keywords. Search before creating a page, and prefer updating an existing one."
+        inputSchema:
+          type      : object
+          properties:
+            query: { type: string, description: "Exact terms, names or short phrases." }
+            limit: { type: integer, default: 10 }
+            contextLines: { type: integer, default: 0 }
+            path: { type: string, description: "Optional page to search in." }
+            wiki: { type: string, description: "Optional: primary, a mount name, or * for all (default)." }
+          required  : [ query ]
+        annotations:
+          title          : search
+          readOnlyHint   : true
+          idempotentHint : true
+
+      read:
+        name       : read
+        description: "Read a page of {{label}}. Returns its Markdown with front matter, and the revision that every change needs. Long pages continue with next."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page path. Use @name/path.md for mounted wikis." }
+            wiki: { type: string, description: "Optional: primary or a mount name." }
+            section: { type: string, description: "Read only the text under this heading." }
+            startLine: { type: integer }
+            endLine: { type: integer }
+            charOffset: { type: integer, description: "Copy from next." }
+            revision: { type: string, description: "Copy from next." }
+            maxChars: { type: integer, description: "Most characters to return (default 8000)." }
+          required  : [ path ]
+        annotations:
+          title          : read
+          readOnlyHint   : true
+          idempotentHint : true
+
+      grep:
+        name       : grep
+        description: "Find exact text inside one page or folder."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page or folder." }
+            pattern: { type: string }
+            limit: { type: integer, default: 20 }
+            contextLines: { type: integer, default: 1 }
+            regex: { type: boolean, default: false }
+            caseSensitive: { type: boolean, default: false }
+          required  : [ path, pattern ]
+        annotations:
+          title          : grep
+          readOnlyHint   : true
+          idempotentHint : true
+
+      browse:
+        name       : browse
+        description: "Show the pages and sections of a folder."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Optional folder or @name/." }
+            wiki: { type: string, description: "Optional: primary or a mount name." }
+        annotations:
+          title          : browse
+          readOnlyHint   : true
+          idempotentHint : true
+
+      list:
+        name       : list
+        description: "List pages. Use withMeta for titles and descriptions."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Optional path prefix." }
+            withMeta: { type: boolean, default: false }
+            limit: { type: integer, default: 200 }
+            wiki: { type: string, description: "Optional: primary or a mount name." }
+        annotations:
+          title          : list
+          readOnlyHint   : true
+          idempotentHint : true
+
+      backlinks:
+        name       : backlinks
+        description: "List the pages that link to a page. Check this before moving or deleting it."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page path." }
+            wiki: { type: string, description: "Optional: primary or a mount name." }
+          required  : [ path ]
+        annotations:
+          title          : backlinks
+          readOnlyHint   : true
+          idempotentHint : true
+
+      lint:
+        name       : lint
+        description: "Check {{label}} for broken links, missing indexes and similar problems. Run it after larger changes."
+        inputSchema:
+          type      : object
+          properties:
+            page: { type: string, description: "Optional page." }
+            severity: { type: string, enum: [error, warning, info] }
+            type: { type: string }
+            wiki: { type: string, description: "Optional: primary, a mount name, or * for all (default)." }
+        annotations:
+          title          : lint
+          readOnlyHint   : true
+          idempotentHint : true
+
+      create:
+        name       : create
+        description: "Create a new page in {{label}}. Refused if the page exists."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "New Markdown page path, such as guides/setup.md." }
+            content: { type: string, description: "Whole page: front matter with title, description, type and tags, then Markdown." }
+          required  : [ path, content ]
+        annotations:
+          title          : create
+          readOnlyHint   : false
+          destructiveHint: false
+          idempotentHint : false
+
+      edit:
+        name       : edit
+        description: "Change part of a page in {{label}}. Use one way: oldText with newText, section with content, or append. Returns the new revision for the next edit."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page path." }
+            revision: { type: string, description: "Revision that read or the last edit returned. A changed page is refused." }
+            oldText: { type: string, description: "Exact text to replace. It must occur once." }
+            newText: { type: string, description: "Replacement. Empty removes oldText." }
+            replaceAll: { type: boolean, default: false, description: "Replace every occurrence of oldText." }
+            section: { type: string, description: "Exact heading. Replaces everything below it, including its subsections, and keeps the heading." }
+            content: { type: string, description: "New text for section." }
+            append: { type: string, description: "Text to add at the end of the page." }
+          required  : [ path, revision ]
+        annotations:
+          title          : edit
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
+
+      replace:
+        name       : replace
+        description: "Replace a whole page in {{label}}. Use edit for smaller changes."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page path." }
+            revision: { type: string, description: "Revision that read or the last edit returned. A changed page is refused." }
+            content: { type: string, description: "Whole page with front matter." }
+          required  : [ path, revision, content ]
+        annotations:
+          title          : replace
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
+
+      move:
+        name       : move
+        description: "Move or rename a page in {{label}} and repair links to it. Refused if the target exists."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page path." }
+            to: { type: string, description: "New page path." }
+            revision: { type: string, description: "Revision that read or the last edit returned. A changed page is refused." }
+            leaveRedirect: { type: boolean, default: false, description: "Keep a short page that points to the new path." }
+          required  : [ path, to, revision ]
+        annotations:
+          title          : move
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
+
+      delete:
+        name       : delete
+        description: "Delete a page from {{label}}. This cannot be undone here. Returns the pages whose links break."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Page path." }
+            revision: { type: string, description: "Revision that read or the last edit returned. A changed page is refused." }
+          required  : [ path, revision ]
+        annotations:
+          title          : delete
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
+
+      create_section:
+        name       : create_section
+        description: "Create a folder with an index page in {{label}}."
+        inputSchema:
+          type      : object
+          properties:
+            path: { type: string, description: "Folder path, such as guides/." }
+          required  : [ path ]
+        annotations:
+          title          : create_section
+          readOnlyHint   : false
+          destructiveHint: false
+          idempotentHint : false
+
+      reindex:
+        name       : reindex
+        description: "Rebuild the search index of {{label}}. Edits update it already, so use it only once for a new wiki or after pages changed outside this server."
+        inputSchema:
+          type      : object
+          properties: {}
+        annotations:
+          title          : reindex
+          readOnlyHint   : false
+          destructiveHint: false
+          idempotentHint : true
+
+    ((fns)): &MCPFNS
+      context       : Wiki context overview
+      search        : Wiki search pages
+      read          : Wiki read page
+      grep          : Wiki grep known content
+      browse        : Wiki browse section
+      list          : Wiki list pages
+      backlinks     : Wiki backlinks
+      lint          : Wiki lint
+      create        : Wiki create page
+      edit          : Wiki edit page
+      replace       : Wiki replace page
+      move          : Wiki move page
+      delete        : Wiki delete page
+      create_section: Wiki create section
+      reindex       : Wiki reindex
+  ((else)):
+  - (wikiStdioMCP): *MCPSERVER
+    ((toolPrefix)): "${toolPrefix:-}"
+    ((tplDesc   )): true
+    ((fnsMeta   )): *MCPFNSMETA
+    ((fns       )): *MCPFNS
+
+ojob:
+  opacks      :
+  - openaf     : 20250915
+  - oJob-common: 20250914
+  - mini-a     : 20260807
+  catch       : printErrnl("[" + job.name + "] "); $err(exception, __, __, job.exec)
+  logToConsole: false
+  argsFromEnvs: true
+  daemon      : true
+  unique      :
+    pidFile     : .mcp-wiki-edit.pid
+    killPrevious: true
+
+include:
+- oJobMCP.yaml
+
+jobs:
+- name: Start Wiki HTTP MCP
+  typeArgs:
+    shortcut:
+      name  : wikiHttpMCP
+      keyArg: port
+      args  :
+        description: description
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Wiki Edit Tools
+  to  : HTTP MCP Server
+
+- name: Start Wiki STDIO MCP
+  typeArgs:
+    shortcut:
+      name  : wikiStdioMCP
+      keyArg: description
+      args  :
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Wiki Edit Tools
+  to  : STDIO MCP Server
+
+- name: Set Wiki Edit Tools
+  exec: | #js
+    var wm = global.__wikiManager
+
+    // An archive, a static site or a mounts-only catalog cannot be changed. Offer only what works.
+    var writable = wm._access === "rw" && !wm._catalog
+    if (!writable) {
+      printErrnl("[mcp-wiki-edit] This wiki is read-only, so the editing tools are not offered.")
+      ;["create", "edit", "replace", "move", "delete", "create_section", "reindex"].forEach(function(name) {
+        delete args.fns[name]
+        delete args.fnsMeta[name]
+      })
+    }
+
+    // Keep one exit, because an early return would drop the tool list.
+    var facts = wm.supportsOntology("explore")
+    if (facts) {
+      args.fns.ontology = "Wiki ontology explore"
+      args.fnsMeta.ontology = {
+        name: "ontology", description: "Look up a named thing in the wiki, such as a service or person. describe gives its definition, classes, properties and source lines. neighbors lists its typed links. path connects name to another entry in to. If several entries match, choose one by id or page. Results are leads, and candidate means unverified.",
+        inputSchema: { type: "object", required: ["operation"], additionalProperties: false, properties: {
+          operation: { type: "string", enum: ["describe", "neighbors", "path"] },
+          name: { type: "string", maxLength: 200 }, id: { type: "string", maxLength: 200 }, page: { type: "string", maxLength: 512 },
+          to: { type: "string", maxLength: 200 }, toId: { type: "string", maxLength: 200 }, toPage: { type: "string", maxLength: 512 },
+          depth: { type: "integer", minimum: 1, maximum: 6 }, predicate: { type: "string", maxLength: 100 },
+          limit: { type: "integer", minimum: 1, maximum: 100 }, offset: { type: "integer", minimum: 0 },
+          wiki: { type: "string", description: "Optional: primary or a mount name." } } },
+        annotations: { title: "ontology", readOnlyHint: true, idempotentHint: true }
+      }
+      args.fns.ontology_query = "Wiki ontology query"
+      args.fnsMeta.ontology_query = {
+        name: "ontology_query", description: "List stored ontology statements with their ids and the snapshot that ontology_curate needs. Filter params by exact subject, predicate or object, with limit and offset. Use {browse:'index'} for the known predicates, {browse:'detail', id:claim} for one statement, {browse:'suggestions'} for proposals and {browse:'identities'} for entries with the same name.",
+        inputSchema: { type: "object", properties: { params: { type: "object" } }, additionalProperties: false },
+        annotations: { title: "ontology_query", readOnlyHint: true, idempotentHint: true }
+      }
+    }
+    if (facts && writable) {
+      args.fns.ontology_curate = "Wiki ontology curate"
+      args.fnsMeta.ontology_curate = {
+        name: "ontology_curate", description: "Save one decision about an ontology statement, only after the user approved that exact change. Pages are not changed. add needs subject, predicate and object, plus subjectPage and objectPage for entries that a page describes. correct needs those names and id. reject and restore need id. approve, dismiss and reopen need a suggestion id. merge and separate need an identity id. Declare a new predicate first with predicate declaredAs and object predicate.",
+        inputSchema: { type: "object", required: ["params", "confirm"], additionalProperties: false, properties: {
+          confirm: { type: "boolean", description: "True only after the user approved this change." },
+          params: { type: "object", required: ["decision", "snapshot", "author", "note"], additionalProperties: false, properties: {
+            decision: { type: "string", enum: ["add", "correct", "reject", "restore", "approve", "dismiss", "reopen", "merge", "separate"] },
+            snapshot: { type: "string" }, author: { type: "string", maxLength: 80 }, note: { type: "string", maxLength: 500 },
+            id: { type: "string" }, anchor: { type: "string" }, subject: { type: "string" }, predicate: { type: "string" }, object: { type: "string" },
+            subjectPage: { type: "string" }, objectPage: { type: "string" } } } } },
+        annotations: { title: "ontology_curate", readOnlyHint: false, destructiveHint: true, idempotentHint: false }
+      }
+      args.fns.ontology_refresh = "Wiki ontology refresh"
+      args.fnsMeta.ontology_refresh = {
+        name: "ontology_refresh", description: "Read changed pages into the ontology again, for up to a minute. Use it after editing pages.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        annotations: { title: "ontology_refresh", readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      }
+    }
+
+- name : Init
+  check:
+    in:
+      wikibackend         : isString.default("fs")
+      wikiroot            : isString.default(__)
+      wikibucket          : isString.default(__)
+      wikiprefix          : isString.default("wiki/")
+      wikiurl             : isString.default("https://s3.amazonaws.com")
+      wikiaccesskey       : isString.default(__)
+      wikisecret          : isString.default(__)
+      wikiregion          : isString.default(__)
+      wikiuseversion1     : toBoolean.isBoolean.default(false)
+      wikiignorecertcheck : toBoolean.isBoolean.default(false)
+      usewikigraph        : toBoolean.isBoolean.default(false)
+      label               : isString.default("wiki")
+      wikiretrievalv2     : toBoolean.isBoolean.default(__)
+      wikiretrievalconfig : isString.default(__)
+      wikitelemetry       : toBoolean.isBoolean.default(__)
+      wikilexical         : isString.default(__)
+      wikisourceurl       : isString.default(__)
+      wikisourcefield     : isString.default("sourceUrl")
+      wikisourceinline    : toBoolean.isBoolean.default(false)
+      wikimounts          : isString.default(__)
+      wikimountshint      : toBoolean.isBoolean.default(false)
+      wikimountshintmax   : toNumber.isNumber.default(12)
+      audit               : default(__)
+  exec : | #js
+    var miniALibraryRoot = String(new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent())
+    if (!io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) miniALibraryRoot = getOPackPath("mini-a")
+    if (!isString(miniALibraryRoot) || !io.fileExists(miniALibraryRoot + "/js/mini-a-paths.js")) throw new Error("Cannot locate the Mini-A package for " + ow.oJob.__file)
+    loadLib(miniALibraryRoot + "/js/mini-a-paths.js")
+    __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
+    loadLib(__miniAPath("js/wiki/mini-a-mcp-wiki.js"))
+    var info = __miniAMcpWikiInit(args, {
+      access          : "rw",
+      readonly        : false,
+      agenticRetrieval: true,
+      logPrefix       : "mcp-wiki-edit"
+    })
+    info.guides = {}
+
+- name : Wiki search pages
+  check:
+    in:
+      query       : isString
+      limit       : toNumber.isNumber.default(10)
+      contextLines: toNumber.isNumber.default(0)
+      path        : isString.default("")
+      wiki        : default(__)
+  exec : | #js
+    return global.__wikiTool.wiki({
+      operation   : "search",
+      query       : args.query,
+      limit       : args.limit,
+      contextLines: args.contextLines,
+      path        : args.path,
+      compact     : args.contextLines === 0,
+      wiki        : args.wiki
+    })
+
+- name : Wiki create page
+  check:
+    in:
+      path   : isString
+      content: isString
+  exec : | #js
+    return __miniAMcpWikiEdit("create", args)
+
+- name : Wiki edit page
+  check:
+    in:
+      path      : isString
+      revision  : isString
+      oldText   : isString.default(__)
+      newText   : isString.default(__)
+      replaceAll: toBoolean.isBoolean.default(false)
+      section   : isString.default(__)
+      content   : isString.default(__)
+      append    : isString.default(__)
+  exec : | #js
+    return __miniAMcpWikiEdit("edit", args)
+
+- name : Wiki replace page
+  check:
+    in:
+      path    : isString
+      revision: isString
+      content : isString
+  exec : | #js
+    return __miniAMcpWikiEdit("replace", args)
+
+- name : Wiki move page
+  check:
+    in:
+      path         : isString
+      to           : isString
+      revision     : isString
+      leaveRedirect: toBoolean.isBoolean.default(false)
+  exec : | #js
+    return __miniAMcpWikiEdit("move", args)
+
+- name : Wiki delete page
+  check:
+    in:
+      path    : isString
+      revision: isString
+  exec : | #js
+    return __miniAMcpWikiEdit("delete", args)
+
+- name : Wiki create section
+  check:
+    in:
+      path: isString
+  exec : | #js
+    return __miniAMcpWikiEdit("create_section", args)
+
+- name : Wiki reindex
+  exec : | #js
+    return global.__wikiManager.reindex()
+
+- name : Wiki ontology refresh
+  exec : | #js
+    return global.__wikiManager.refreshOntology({ maxSeconds: 60 })
+
+- name : Wiki context overview
+  check:
+    in: {}
+  exec : | #js
+    return __miniAMcpWikiContext(args)
+
+- name : Wiki list pages
+  check:
+    in:
+      path    : isString.default("")
+      withMeta: toBoolean.isBoolean.default(false)
+      limit   : toNumber.isNumber.default(200)
+      compact : toBoolean.isBoolean.default(false)
+      wiki    : default(__)
+  exec : | #js
+    return global.__wikiTool.wiki({
+      operation: "list",
+      path     : args.path,
+      withMeta : args.withMeta,
+      limit    : args.limit,
+      compact  : args.compact,
+      wiki     : args.wiki
+    })
+
+- name : Wiki browse section
+  check:
+    in:
+      path   : isString.default("")
+      compact: toBoolean.isBoolean.default(true)
+      wiki   : default(__)
+  exec : | #js
+    return global.__wikiTool.wiki({
+      operation: "browse",
+      path     : args.path,
+      compact  : args.compact,
+      wiki     : args.wiki
+    })
+
+- name : Wiki read page
+  check:
+    in:
+      path      : isString
+      startLine : toNumber.isNumber.default(__)
+      endLine   : toNumber.isNumber.default(__)
+      section   : isString.default(__)
+      countLines: toBoolean.isBoolean.default(false)
+      compact   : toBoolean.isBoolean.default(false)
+      wiki      : default(__)
+      charStart : toNumber.isNumber.default(__)
+      charEnd   : toNumber.isNumber.default(__)
+      charOffset: toNumber.isNumber.default(__)
+      revision  : isString.default(__)
+      maxChars  : toNumber.isNumber.default(__)
+  exec : | #js
+    return global.__wikiTool.wiki({
+      operation : "read",
+      charStart : args.charStart,
+      charEnd   : args.charEnd,
+      charOffset: args.charOffset,
+      revision  : args.revision,
+      maxChars  : args.maxChars,
+      path      : args.path,
+      lineStart : args.startLine,
+      lineEnd   : args.endLine,
+      section   : args.section,
+      countLines: args.countLines,
+      compact   : args.compact,
+      wiki      : args.wiki
+    })
+
+- name : Wiki grep known content
+  check:
+    in:
+      path: isString
+      pattern: isString
+      limit: toNumber.isNumber.default(20)
+      contextLines: toNumber.isNumber.default(1)
+      maxChars: toNumber.isNumber.default(8000)
+      regex: toBoolean.isBoolean.default(false)
+      caseSensitive: toBoolean.isBoolean.default(false)
+      cursor: default(__)
+  exec : | #js
+    return global.__wikiTool.wiki(merge(args, {operation:"grep"}))
+
+- name : Wiki backlinks
+  check:
+    in:
+      path   : isString
+      compact: toBoolean.isBoolean.default(true)
+      wiki   : default(__)
+  exec : | #js
+    return global.__wikiTool.wiki({
+      operation: "backlinks",
+      path     : args.path,
+      compact  : args.compact,
+      wiki     : args.wiki
+    })
+
+- name: Wiki ontology explore
+  check:
+    in:
+      operation: isString
+  exec: | #js
+    var params = {}
+    ;["operation", "name", "id", "page", "to", "toId", "toPage", "predicate", "depth", "limit", "offset", "wiki"].forEach(function(key) {
+      if (isDef(args[key])) params[key] = args[key]
+    })
+    return global.__wikiManager.ontology("explore", params)
+
+- name : Wiki lint
+  check:
+    in:
+      staleDays: toNumber.isNumber.default(90)
+      compact  : toBoolean.isBoolean.default(true)
+      severity : isString.default("")
+      type     : isString.default("")
+      page     : isString.default("")
+      wiki     : default(__)
+  exec : | #js
+    var selected = isDef(args.wiki) ? global.__wikiManager.resolveWikiSelection(args.wiki) : global.__wikiManager.resolveWikiSelection("*")
+    if (!selected.ok) return selected
+    var reports = selected.targets.map(function(target) {
+      var report = target.manager.lint(__, { staleDays: args.staleDays })
+      if (isObject(report) && isArray(report.issues)) report.issues.forEach(function(issue) { issue.wiki = target.name })
+      return report
+    })
+    var report = reports.length === 1 ? reports[0] : { summary: {}, issues: [].concat.apply([], reports.map(function(r) { return isArray(r.issues) ? r.issues : [] })) }
+    if (isString(report)) return report
+    if (args.compact !== true) return report
+    var issues = isArray(report.issues) ? report.issues : []
+    if (args.severity.length > 0) issues = issues.filter(r => String(r.severity || "").toLowerCase() === args.severity.toLowerCase())
+    if (args.type.length > 0) issues = issues.filter(r => String(r.type || "").toLowerCase() === args.type.toLowerCase())
+    if (args.page.length > 0) issues = issues.filter(r => String(r.page || "").toLowerCase() === args.page.toLowerCase())
+    return {
+      summary: {
+        pages   : isObject(report.summary) ? report.summary.pages : 0,
+        errors  : issues.filter(r => r.severity === "error").length,
+        warnings: issues.filter(r => r.severity === "warning").length,
+        info    : issues.filter(r => r.severity === "info").length
+      },
+      count : issues.length,
+      issues: issues
+    }
+
+- name: Wiki ontology query
+  exec: | #js
+    return global.__wikiManager.ontology("query", args.params || {})
+
+- name: Wiki ontology curate
+  exec: | #js
+    if (args.confirm !== true) return { ok: false, error: "confirmation_required" }
+    return global.__wikiManager.ontology("curate", args.params)

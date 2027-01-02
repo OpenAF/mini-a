@@ -2498,7 +2498,7 @@ These grouped tables complete the parameter entries above. `unset` means no expl
 | `discoverygoal` | string | unset | Optional Wiki Discovery focus. |
 | `wikimountshint` | boolean | false | Opt-in: list mounted wikis (name, label, description) in the system prompt so the model knows which topics they cover. |
 | `wikimountshintmax` | number | 12 | Maximum mounts listed by wikimountshint; the rest are summarized as +N more. |
-| `wikiontology` | boolean | unset | Enable local typed Wiki evidence (off by default) |
+| `wikiontology` | boolean | unset | Enable local typed Wiki evidence and the `wiki_ontology` action (off by default) |
 | `wikiontologyadvisor` | boolean | unset | Enable explicit ontology model proposals in WikiMan |
 | `wikiontologyadvisordream` | boolean | unset | Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled |
 | `wikiontologyadvisorbudget` | number | unset | Dream advisor total token budget per run (default 32768) |

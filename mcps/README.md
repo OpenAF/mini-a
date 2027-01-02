@@ -21,6 +21,7 @@
 | mcp-mini-a | Mini-A agent runner MCP         | STDIO/HTTP       | (included) | [mcp-mini-a.yaml](mcp-mini-a.yaml) |
 | mcp-wiki   | Mini-A wiki knowledge base MCP with hierarchy navigation (discovery/read) | STDIO/HTTP | (included) | [mcp-wiki.yaml](mcp-wiki.yaml) |
 | mcp-wiki-safe | Mini-A wiki MCP restricted to opaque-reference search and bounded read excerpts (safe for untrusted clients) | STDIO/HTTP | (included) | [mcp-wiki-safe.yaml](mcp-wiki-safe.yaml) |
+| mcp-wiki-edit | Read and edit one Mini-A wiki, with a revision check on every page change | STDIO/HTTP | (included) | [mcp-wiki-edit.yaml](mcp-wiki-edit.yaml) |
 | mcp-wiki-ops | Mini-A wiki maintenance MCP (lint and readwrite operations) | STDIO/HTTP | (included) | [mcp-wiki-ops.yaml](mcp-wiki-ops.yaml) |
 | mcp-skills | [Virtual skill library](../docs/VIRTUAL-SKILLS.md) with context/search/recommend/open/read/related/compose and optional [revision-bound native retrieval](../docs/NATIVE-SKILLS.md#direct-lookup-on-openaf-t8) (`skillsmcpdirect=true`) | STDIO/HTTP | (included) | [mcp-skills.yaml](mcp-skills.yaml) |
 | mcp-skills-safe | Virtual skill-library MCP restricted to opaque-reference search/open/read/related (safe for untrusted clients) | STDIO/HTTP | (included) | [mcp-skills-safe.yaml](mcp-skills-safe.yaml) |
@@ -154,6 +155,29 @@ The equivalent JSON argument is
 
 Use a channel type with real per-key operations across concurrent writers for multi-replica deployments — `redis` or `mongo` are appropriate; `simple` (the default, in-memory) and `file` are single-writer stores, fine for one instance but unsafe shared by concurrent replicas (whole-ledger overwrite races). Entries (references and page cooldowns) are discarded once their TTL/cooldown elapses, via lazy expiry on read plus a background sweep rate-limited to roughly once per `wikirestrictrefttl` seconds. Sweeping only removes expired entries in the current `wikiid` namespace. `wikirestrictstate` (usage/budget counters) is independent of `wikirestrictrefch` and remains a local, per-process ledger. Pre-namespace shared-channel entries from older versions are not consumed and are allowed to expire naturally.
 
+#### mcp-wiki-edit
+
+`mcp-wiki-edit` lets a client read and edit a wiki through one server. Use `mcp-wiki` for clients that should only read, and `mcp-wiki-ops` for graph builds and repairs.
+
+```sh
+ojob mcps/mcp-wiki-edit.yaml wikiroot=./wiki label="Team wiki"
+ojob mcps/mcp-wiki-edit.yaml wikiroot=./wiki label="Team wiki" wikiontology=true onport=8888 authtoken=s3cr3t
+```
+
+| Tools | Use |
+|---|---|
+| `context`, `search`, `read`, `grep`, `browse`, `list`, `backlinks`, `lint` | Find and check pages |
+| `create`, `edit`, `replace`, `move`, `delete`, `create_section`, `reindex` | Change the wiki |
+| `ontology`, `ontology_query`, `ontology_curate`, `ontology_refresh` | Browse and edit the ontology, with `wikiontology=true` |
+
+- `edit`, `replace`, `move` and `delete` need the `revision` that `read` returned. If the page changed in the meantime, the change is refused. Each `edit` returns the next revision.
+- `edit` replaces exact text, replaces the text below one exact heading, or appends. Unclear matches are refused.
+- `create` and `move` never overwrite a page. `delete` lists the pages whose links break.
+- Mounted wikis, archives and static sites stay read-only. If the main wiki is read-only, the editing tools are not offered.
+- The ontology tools need an indexed wiki. Run `reindex` once for a new one.
+
+**The server does not ask a person before it changes something.** The tools are marked as changing data, so that clients can ask. Keep the wiki in version control, and set `authtoken` when you use `onport`.
+
 #### mcp-wiki-ops
 
 `mcp-wiki-ops` is a standalone companion server for wiki operations that are intentionally not part of the read-first `mcp-wiki` surface.
@@ -162,11 +186,13 @@ It exposes operations tools:
 
 - `context`: compact overview of wiki pages, sections, mounts, and operational stats.
 - `lint`: run wiki health checks (`broken_link`, `orphan`, `missing_index`, `index_missing_links`, `stale_index`, and related checks).
-- `edit`: full page write plus partial edit modes (`append`, `lineInsert`, `lineStart/lineEnd`, `section`).
-- `maintain`: structural operations `init`, `move`, and `delete`; `move` repairs internal links and supports redirect stubs.
+- `edit` (deprecated, use [`mcp-wiki-edit`](#mcp-wiki-edit)): full page write plus partial edit modes (`append`, `lineInsert`, `lineStart/lineEnd`, `section`). `section` needs the exact heading.
+- `maintain`: `repair_heading`, plus `init`, `move` and `delete` (these three are deprecated, use `mcp-wiki-edit`). `move` repairs internal links and supports redirect stubs.
 - `reindex`: rebuild the wiki Lucene search index.
 - `graph_build`: build or refresh the wiki knowledge graph (`graph.json`).
 - `graph_falkor`: sync or query wiki graph state with FalkorDB.
+
+`edit`, `move` and `delete` accept an optional `revision` and refuse a page that changed since it was read. Without one they overwrite it. The deprecated operations still work and will be removed in a later release.
 
 `mcp-wiki-ops` defaults to writable mode. To force lint-only mode, set `wikiopsreadonly=true` (or `wikiaccess=ro` together with `wikiopsreadonly=true`).
 

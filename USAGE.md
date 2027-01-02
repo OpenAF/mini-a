@@ -5742,7 +5742,7 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `discoveryintro` | string | unset | Local ranking context for Wiki Discovery. |
 | `discoveryinteractive` | boolean | unset | Prompt for queued discovery approvals and questions. |
 | `discoverygoal` | string | unset | Optional Wiki Discovery focus. |
-| `wikiontology` | boolean | unset | Enable local typed Wiki evidence (off by default) |
+| `wikiontology` | boolean | unset | Enable local typed Wiki evidence and the `wiki_ontology` action (off by default) |
 | `wikiontologyadvisor` | boolean | unset | Enable explicit ontology model proposals in WikiMan |
 | `wikiontologyadvisordream` | boolean | unset | Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled |
 | `wikiontologyadvisorbudget` | number | unset | Dream advisor total token budget per run (default 32768) |

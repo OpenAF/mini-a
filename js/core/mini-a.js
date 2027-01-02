@@ -402,7 +402,8 @@ Choose one action: {{{actionFieldValues}}}. Include only fields needed for that 
 • "memory_search" - Search working memory by keyword (params: {"query":"...","section":"facts|decisions|evidence|openQuestions|hypotheses|artifacts|risks|summaries","limit":N}; section and limit are optional); the state shows only entry counts — use this to retrieve content{{/if}}{{#if useMemoryWrite}}
 • "memory_write" - Record durable knowledge that should survive across runs (params: {"kind":"preference|environment|procedure|pitfall|reference","value":"...","key":"optional stable key","tags":["optional"],"ttlDays":N}); use "preference" for what the user/team wants, "environment" for how this machine/repo/service is set up, "procedure" for a validated how-to, "pitfall" for something that failed and why, "reference" for a pointer to a doc/URL. Only write things worth remembering next time, not step-by-step narration.{{/if}}{{#if useWiki}}
 • "wiki" - Interact with the wiki knowledge base (params: {"op":"retrieve|search|open|navigate|read|grep|related|context|list|tree|browse|backlinks|lint|mounts|attach|detach{{#if wikiRw}}|write|move|delete|init|reindex{{/if}}","path":"page.md or wiki:ref","query":"...","pattern":"...","section":"Heading Name","startLine":N,"endLine":N,"maxChars":N,"limit":N,"contextLines":N}); Search without a wiki selector searches all mounted wikis automatically. Use path="@name/" for navigation or wiki="name" only to narrow scope. Partial coverage cannot establish absence; retain specific query terms when retrying. Read bounded evidence before making detailed factual claims. For comparisons, verify each requested fact in its own source and cite that path. Flag missing evidence instead of substituting examples from another source. RETRIEVE needs query text. OPEN and READ take one path string each. For multiple pages use an action array, e.g. {"action":[{"action":"wiki","params":{"op":"read","path":"a.md","endLine":20}},{"action":"wiki","params":{"op":"read","path":"@name/b.md","endLine":20}}]}. SEARCH compact candidates, OPEN promising pages, NAVIGATE headings, then READ one section/range. Use GREP for exact identifiers/errors in a known page. Do not read every search result or whole long pages; use RELATED only when lexical evidence is insufficient.{{#if wikiRw}} Before write/move/delete read AGENTS.md for rules.{{/if}}{{#if wikiSourceUrl}} Results also carry a {{wikiSourceField}} URL, that page's canonical citation source; cite it when you use the page's content.{{/if}}{{#if wikiMountsHint}} {{{wikiMountsHint}}}{{/if}}{{/if}}{{#if useWikiGraph}}
-• "graph" - Query the wiki knowledge graph (params: {"op":"stats|query|neighbors|path|communities|surprise|retrieve|answer|export|build|cross|tags", ...}); use for relationship/graph-shaped questions, not as a substitute for wiki search. "answer" is a compatibility alias for retrieval and performs no LLM synthesis. "cross" (params: {"path":"page.md"} or {"query":"..."}) joins into mounted wikis' graphs via explicit @-links and shared tags/aliases/concepts.{{/if}}{{#if actionsList}}
+• "graph" - Query the wiki knowledge graph (params: {"op":"stats|query|neighbors|path|communities|surprise|retrieve|answer|export|build|cross|tags", ...}); use for relationship/graph-shaped questions, not as a substitute for wiki search. "answer" is a compatibility alias for retrieval and performs no LLM synthesis. "cross" (params: {"path":"page.md"} or {"query":"..."}) joins into mounted wikis' graphs via explicit @-links and shared tags/aliases/concepts.{{/if}}{{#if useWikiOntology}}
+• "wiki_ontology" - {{{wikiOntologyUsage}}}{{/if}}{{#if actionsList}}
 • Use available actions only when essential for achieving your goal{{/if}}
 {{#if shellViaActionPreferred}}• When shell and MCP tools are both enabled, ALWAYS execute shell via "action":"shell" with a top-level "command" (do not call shell via MCP function/tools).{{/if}}
 • "final" - Provide your complete "answer" when goal is achieved
@@ -757,6 +758,7 @@ loadLib(__miniABundleRoot + "/js/core/mini-a-decision.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-fork-policy.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-policy.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-hitl.js", true)
+loadLib(__miniABundleRoot + "/js/core/mini-a-ontology-action.js", true)
 loadLib(__miniABundleRoot + "/js/core/mini-a-mcp-features.js", true)
 
 MiniA.prototype._stopAgentResources = function() {
@@ -9734,6 +9736,7 @@ MiniA.prototype._normalizeActionParams = function(actionName, message, params) {
   var keysByAction = {
     wiki: ["startLine", "endLine", "cursor", "wiki", "applicability", "expandGraph", "maxGraphExpansion", "maxGraphEdges", "maxQueries", "maxCandidates", "maxInspected", "maxMillis", "maxBytes", "compact", "forceScan", "charOffset", "charStart", "charEnd", "revision", "op", "path", "query", "pattern", "section", "lineStart", "lineEnd", "maxLines", "maxChars", "countLines", "limit", "offset", "regex", "caseSensitive", "contextLines", "searchIn", "depth", "withMeta", "content", "append", "lineInsert", "to", "leaveRedirect", "redirect", "overwrite", "name", "backend", "root", "bucket", "prefix", "url", "accessKey", "secret", "region", "severity", "types", "page"],
     graph: ["reconcileRetryFailed", "runId", "detailed", "preview", "confirmExpensive", "graphOnly", "reconcile", "reconcileLlm", "reconcileMaxCandidates", "reconcileMaxEdges", "reconcileMaxCalls", "reconcileMaxTokens", "reconcileMaxMinutes", "reconcileMaxPages", "reconcileMaxDf", "embeddingMaxCalls", "embeddingMaxComparisons", "op", "path", "query", "limit", "semantic", "community", "format", "extraction", "modelHelp", "strategy", "force", "retryFailed", "maxCalls", "maxTokens", "maxMinutes", "preset", "direction", "provenance", "evidenceLayer", "minConfidence"],
+    wiki_ontology: ["op", "operation", "name", "id", "page", "to", "toId", "toPage", "depth", "predicate", "limit", "offset", "wiki", "subject", "object", "view", "decision", "snapshot", "anchor", "subjectPage", "objectPage", "note"],
     memory_search: ["query", "section", "limit", "id", "full"]
   }
   var keys = keysByAction[action]
@@ -14129,6 +14132,7 @@ MiniA.prototype._createUtilsMcpConfig = function(args, skillsOnly) {
     fileTool._inspectImageFn = function(request) { return parent._inspectImageWithModel(request) }
     fileTool._decideFn = this._createDecisionToolRunner(args)
     if (isObject(this._wikiManager)) fileTool._wikiManager = this._wikiManager
+    fileTool._ontologyFn = function(params) { return parent._ontologyAction(params, args) }
     if (isObject(this._skillWikiManager)) {
       fileTool._skillWikiManager = this._skillWikiManager
       this._skillWikiManager._skillEmbeddingOptions = { skillsembeddings: args.skillsembeddings, embeddingmaxcalls: args.embeddingmaxcalls }
@@ -14185,6 +14189,8 @@ MiniA.prototype._createUtilsMcpConfig = function(args, skillsOnly) {
     if (toBoolean(args.usewiki) !== true || !isObject(this._wikiManager)) {
       methodNames = methodNames.filter(function(name) { return name !== "wiki" })
     }
+    var ontologyEnabled = this._ontologyEnabled(args)
+    if (!ontologyEnabled) methodNames = methodNames.filter(function(name) { return name !== "wiki_ontology" })
     if (toBoolean(args.useskillswiki) !== true || !isObject(this._skillWikiManager)) {
       methodNames = methodNames.filter(function(name) { return name !== "skillwiki" })
     }
@@ -14214,7 +14220,7 @@ MiniA.prototype._createUtilsMcpConfig = function(args, skillsOnly) {
 
     var _STD_ALIAS_NAMES = ["read", "glob", "grep", "webfetch", "question", "skill", "todowrite", "apply_patch"]
     if (useStdUtils) {
-      var stdVisible = ["readDocument", "inspectImage", "init", "filesystemModify", "mathematics", "timeUtilities", "pathUtilities", "filesystemBatch", "validationUtilities", "systemInfo", "memoryStore", "showMessage", "markdownFiles", "wiki", "skillwiki", "decide", "printChart"].concat(_STD_ALIAS_NAMES)
+      var stdVisible = ["readDocument", "inspectImage", "init", "filesystemModify", "mathematics", "timeUtilities", "pathUtilities", "filesystemBatch", "validationUtilities", "systemInfo", "memoryStore", "showMessage", "markdownFiles", "wiki", "wiki_ontology", "skillwiki", "decide", "printChart"].concat(_STD_ALIAS_NAMES)
       var stdMap = {}
       stdVisible.forEach(function(n) { stdMap[n] = true })
       methodNames = methodNames.filter(function(name) { return stdMap[name] === true })
@@ -14521,6 +14527,11 @@ MiniA.prototype._createUtilsMcpConfig = function(args, skillsOnly) {
         description: "Execute MiniUtilsTool." + name,
         inputSchema: { type: "object" }
       }
+      // Describe only the operations that this session allows, and keep the two lookups apart.
+      if (name === "wiki_ontology") meta = Object.assign({}, meta, { description: parent._ontologyUsage(args) })
+      if (name === "graph" && ontologyEnabled) {
+        meta = Object.assign({}, meta, { description: meta.description + " Works on pages and topics. For a named thing and its typed relations use wiki_ontology." })
+      }
       fnsMeta[name] = parent._slimToolMetaForProfile(meta, promptProfile)
       fns[name] = function(params) {
         var payload = params
@@ -14539,7 +14550,7 @@ MiniA.prototype._createUtilsMcpConfig = function(args, skillsOnly) {
           // A direct utility invocation can also originate outside MCP dispatch.
           if (parent._hitl && __miniAMcpCallingAgent.get() === null) {
             var operation = parent._policyToolOperation(name, payload)
-            var safe = operation.access !== "write" && (MiniA._executionReadOnlyTool.test(name) ||
+            var safe = name === "wiki_ontology" || operation.access !== "write" && (MiniA._executionReadOnlyTool.test(name) ||
               MiniA._utilityEvidenceRead(name, payload) || /^(userInput|question|mathematics)$/.test(name))
             if (!parent._review(operation, payload, safe)) return { error: parent._reviewMessage(), blocked: true }
           }
@@ -16928,6 +16939,7 @@ MiniA._wikiReadOperation = function(operation) {
 MiniA._utilityEvidenceRead = function(name, params) {
   var operation = String(params.operation || params.op || "").toLowerCase().trim()
   if (name === "wiki") return MiniA._wikiReadOperation(operation)
+  if (name === "wiki_ontology") return MiniA._ontologyReadOperation(operation)
   if (name === "markdownFiles") return /^(read|search|list|find|grep)$/.test(operation)
   if (name === "graph") return /^(stats|query|neighbors|path|communities|surprise|retrieve|answer|export|cross|tags)$/.test(operation)
   return false
@@ -16967,7 +16979,7 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
   var hints = this._toolExecutionHints(toolInfo)
   var caller = __miniAMcpCallingAgent.get() || this
   var builtIn = connectionId === md5("mini-a-utils") || connectionId === "proxy:mini-a-utils"
-  var wikiRead = builtIn && toolName === "wiki" && MiniA._utilityEvidenceRead(toolName, params)
+  var wikiRead = builtIn && ["wiki", "wiki_ontology"].indexOf(toolName) >= 0 && MiniA._utilityEvidenceRead(toolName, params)
   var remember = function(result) {
     if (!opts.proxyEnvelope && (hints.readOnly || wikiRead || (builtIn && (MiniA._executionReadOnlyTool.test(toolName) || MiniA._utilityEvidenceRead(toolName, params))))) {
       try { caller._rememberExecutionRead(connectionId, toolName, params, result) } catch(ignoreEvidenceError) {}
@@ -17034,7 +17046,9 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
     // The local shell guard performs its own review after sandbox and hook resolution.
     var localShell = operation.shell && (connectionId === md5("mini-a-shell") || connectionId === "proxy:mini-a-shell")
     var localDelegation = connectionId === md5("mini-a-delegation") || connectionId === "proxy:mini-a-delegation"
-    if (localShell || localDelegation) safe = true
+    // An ontology edit asks for its own approval and shows the statement it changes.
+    var localOntology = builtIn && toolName === "wiki_ontology"
+    if (localShell || localDelegation || localOntology) safe = true
     var shellReview = localShell && gate.decision === "approval" && caller._policyDecision({ type: "shell", name: "shell" }).decision === "approval"
     var grant = {}
     if (!shellReview && !caller._review(operation, params || {}, safe, __, __, grant)) {
@@ -17042,7 +17056,7 @@ MiniA.prototype._invokeMcpTool = function(connectionId, client, toolInfo, params
     }
     // Tell HTTP MCP servers which human approval authorized this single dispatch.
     callMeta = caller._mcpApprovalMeta(grant, toolName, params, callMeta)
-    if (!safe || localShell || localDelegation || gate.decision === "approval") opts.singleAttempt = true
+    if (!safe || localShell || localDelegation || localOntology && !wikiRead || gate.decision === "approval") opts.singleAttempt = true
   }
   if (mutating) this._beginToolMutation()
   try {
@@ -21191,6 +21205,11 @@ MiniA.prototype._buildRunPrompt = function(args) {
           "The wiki graph is enabled — see the \"graph\" action for available ops. Mutating/token-spending ops (build {semantic:true}, falkor) should be used sparingly. Wiki search already injects 'Related pages (graph)' hints automatically — read those pages directly rather than calling graph retrieve for every search."
         )
       }
+      if (this._ontologyEnabled(args)) {
+        baseRules.push(this._ontologyRouting(args.usewikigraph === true || isString(args.wikigraphfalkorhost) && args.wikigraphfalkorhost.trim().length > 0))
+        // The chatbot prompt has no action usage section.
+        if (args.chatbotmode) baseRules.push("\"wiki_ontology\": " + this._ontologyUsage(args))
+      }
     }
     if (args.useshell === true && toBoolean(args.readwrite) === true) {
       baseRules.push("Think before coding: state your assumptions explicitly before taking any action; never guess.")
@@ -21282,6 +21301,7 @@ MiniA.prototype._buildRunPrompt = function(args) {
       if (args.usememory && args.usememorywrite) chatActionSet["memory_write"] = true
       if (args.usewiki && isObject(this._wikiManager)) chatActionSet["wiki"] = true
       if ((args.usewikigraph === true || (isString(args.wikigraphfalkorhost) && args.wikigraphfalkorhost.trim().length > 0)) && isObject(this._wikiManager)) chatActionSet["graph"] = true
+      if (this._ontologyEnabled(args)) chatActionSet["wiki_ontology"] = true
       this._actionsList = Object.keys(chatActionSet).join(" | ")
       var chatbotPayload = {
         chatPersonaLine: chatPersonaLine,
@@ -21316,13 +21336,14 @@ MiniA.prototype._buildRunPrompt = function(args) {
       })
 
       var promptUseWikiGraph = (args.usewikigraph === true || (isString(args.wikigraphfalkorhost) && args.wikigraphfalkorhost.trim().length > 0)) && isObject(this._wikiManager)
-      this._actionsList = $t("think{{#if useshell}} | shell{{/if}}{{#if useMemorySearch}} | memory_search{{/if}}{{#if useMemoryWrite}} | memory_write{{/if}}{{#if useWiki}} | wiki{{/if}}{{#if useWikiGraph}} | graph{{/if}}{{#if actionsList}} | {{{actionsList}}}{{/if}} | final (string or array for chaining)", {
+      this._actionsList = $t("think{{#if useshell}} | shell{{/if}}{{#if useMemorySearch}} | memory_search{{/if}}{{#if useMemoryWrite}} | memory_write{{/if}}{{#if useWiki}} | wiki{{/if}}{{#if useWikiGraph}} | graph{{/if}}{{#if useWikiOntology}} | wiki_ontology{{/if}}{{#if actionsList}} | {{{actionsList}}}{{/if}} | final (string or array for chaining)", {
         actionsList     : promptActionsList,
         useshell        : args.useshell,
         useMemorySearch : args.usememory,
         useMemoryWrite  : args.usememory && args.usememorywrite,
         useWiki         : args.usewiki && isObject(this._wikiManager),
-        useWikiGraph    : promptUseWikiGraph
+        useWikiGraph    : promptUseWikiGraph,
+        useWikiOntology : this._ontologyEnabled(args)
       })
 
       var numberedRules = baseRules.map((rule, idx) => idx + (args.format == "md" ? 8 : 7) + ". " + rule)
@@ -21397,6 +21418,8 @@ MiniA.prototype._buildRunPrompt = function(args) {
         useMemoryWrite     : args.usememory && args.usememorywrite,
         useWiki            : args.usewiki && isObject(this._wikiManager),
         useWikiGraph       : promptUseWikiGraph,
+        useWikiOntology    : this._ontologyEnabled(args),
+        wikiOntologyUsage  : this._ontologyEnabled(args) ? this._ontologyUsage(args) : "",
         wikiRw             : args.usewiki && args.wikiaccess === "rw" && isObject(this._wikiManager),
         wikiSourceUrl      : args.usewiki && isObject(this._wikiManager) && isDef(this._wikiManager._sourceUrlTpl),
         wikiSourceField    : isObject(this._wikiManager) ? this._wikiManager._sourceField : "sourceUrl",
@@ -25781,6 +25804,23 @@ MiniA.prototype._startInternal = function(args, sessionStartTime) {
           continue
         }
 
+        if (action == "wiki_ontology" && this._ontologyEnabled(args)) {
+          var onParams = isMap(currentMsg.params) ? currentMsg.params : {}
+          var onOp = MiniA._ontologyOperation(isDef(onParams.op) ? onParams.op : onParams.operation)
+          try {
+            runtime.context.push(`[OBS ${stepLabel}] (wiki_ontology/${onOp}) ${af.toTOON(this._ontologyAction(onParams, args))}`)
+          } catch(onErr) {
+            runtime.context.push(`[OBS ${stepLabel}] (wiki_ontology/${onOp}) [ERROR] ${__miniAErrMsg(onErr)}`)
+          }
+          runtime.consecutiveThoughts = 0
+          runtime.stepsWithoutAction = 0
+          global.__mini_a_metrics.consecutive_thoughts.set(0)
+          runtime.successfulActionDetected = true
+          if (runtime.hasEscalated) runtime.successfulStepsSinceEscalation++
+          flushAll()
+          continue
+        }
+
         //runtime.context.push(`[THOUGHT ${stepLabel}] ((unknown action -> think) ${thoughtStr || "no thought"})`)
         runtime.context.push(`[ERROR ${stepLabel}] (unknown action '${origActionRaw}'; use ${this._actionsList}) ${thoughtStr || "(no thought)"}`)
 
@@ -26545,6 +26585,18 @@ MiniA.prototype._runChatbotMode = function(options) {
               pendingPrompt = `graph/${cbGOp} result:\\n${af.toTOON(this._wikiManager.graph(cbGOp, cbGParams))}`
             } catch(cbGErr) {
               pendingPrompt = `[ERROR] graph/${cbGOp}: ${__miniAErrMsg(cbGErr)}`
+            }
+            handled = true
+            break
+          }
+
+          if (lowerAction === "wiki_ontology" && this._ontologyEnabled(args)) {
+            var cbOnParams = isMap(currentMsg.params) ? currentMsg.params : {}
+            var cbOnOp = MiniA._ontologyOperation(isDef(cbOnParams.op) ? cbOnParams.op : cbOnParams.operation)
+            try {
+              pendingPrompt = `wiki_ontology/${cbOnOp} result:\n${af.toTOON(this._ontologyAction(cbOnParams, args))}\nUse this information to continue.`
+            } catch(cbOnErr) {
+              pendingPrompt = `[ERROR] wiki_ontology/${cbOnOp}: ${__miniAErrMsg(cbOnErr)}`
             }
             handled = true
             break

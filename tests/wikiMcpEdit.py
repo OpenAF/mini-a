@@ -1,0 +1,146 @@
+"""Exercise the editing wiki MCP through its real server: revisions, exact edits and read-only wikis."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import zipfile
+from wikiMcpSkills import server
+
+WRITE = {"create", "edit", "replace", "move", "delete", "create_section", "reindex"}
+
+
+def client(rpc):
+    rpc("initialize", dict(protocolVersion="2025-03-26", capabilities={}, clientInfo=dict(name="fixture", version="1")), modern=False)
+    tools = {t["name"].removeprefix("kb-"): t for t in rpc("tools/list", modern=False)["tools"]}
+
+    def call(tool, **args):
+        result = rpc("tools/call", dict(name="kb-" + tool, arguments=args), modern=False)
+        text = result["content"][0]["text"]
+        try:
+            return json.loads(text)
+        except ValueError:
+            return text
+    return tools, call
+
+
+def editing(work, transport, v2):
+    root = work / (transport + str(v2))
+    root.mkdir()
+    (root / "Setup.md").write_text("---\ntitle: Setup\n---\n# Setup\n\n## Settings\n\nKeep me.\n\n## Set\n\n```\n## Set\n```\nOld text.\n\n### Detail\n\nGone.\n\n## End\n\nLast last\n")
+    (root / "Links.md").write_text("# Links\n\nSee [setup](Setup.md).\n")
+    with server(work, "mcp-wiki-edit", transport, ["wikiretrievalv2=" + v2], root=root) as rpc:
+        tools, call = client(rpc)
+        assert WRITE <= set(tools) and not any(t.startswith("ontology") for t in tools), sorted(tools)
+        assert tools["delete"]["annotations"]["destructiveHint"] and tools["read"]["annotations"]["readOnlyHint"]
+        assert "Team Handbook" in tools["edit"]["description"] and "{{" not in json.dumps(tools), tools["edit"]
+
+        # A section needs its exact heading. "Set" is not "Settings", and a code block has no headings.
+        page = call("read", path="Setup.md")
+        first = page["revision"]
+        done = call("edit", path="Setup.md", revision=first, section="Set", content="New text.")
+        text = (root / "Setup.md").read_text()
+        assert done["ok"] and "Keep me." in text and "New text." in text and "Gone." not in text and "## End" in text, text
+        # The returned revision continues, and the old one is refused.
+        assert call("read", path="Setup.md")["revision"] == done["revision"]
+        stale = call("edit", path="Setup.md", revision=first, append="Lost")
+        assert "stale-revision" in str(stale), stale
+        unclear = call("edit", path="Setup.md", revision=done["revision"], oldText="ast", newText="x")
+        assert "text-not-unique" in str(unclear), unclear
+        both = call("edit", path="Setup.md", revision=done["revision"], oldText="New", newText="x", append="y")
+        assert "invalid-edit" in str(both) and "text-not-found" in str(call("edit", path="Setup.md", revision=done["revision"], oldText="absent", newText="x"))
+        done = call("edit", path="Setup.md", revision=done["revision"], oldText="New text.", newText="Costs $1 & $& more.")
+        done = call("edit", path="Setup.md", revision=done["revision"], append="Tail line")
+        text = (root / "Setup.md").read_text()
+        assert "Costs $1 & $& more." in text and text.rstrip().endswith("Tail line") and "Lost" not in text, text
+
+        # Someone edits the file directly between the read and the edit.
+        (root / "Setup.md").write_text(text + "\nHuman note\n")
+        assert "stale-revision" in str(call("replace", path="Setup.md", revision=done["revision"], content="# Empty"))
+        assert "Human note" in (root / "Setup.md").read_text()
+
+        # A new page is found at once, and is never overwritten by create.
+        assert call("create", path="guides/Zebra.md", content="---\ntitle: Zebra\ndescription: Striped animal\n---\n# Zebra\n\nQuagga relative.\n")["ok"]
+        assert "guides/Zebra.md" in json.dumps(call("search", query="Quagga"))
+        assert "page-exists" in str(call("create", path="guides/Zebra.md", content="# Other"))
+        for bad in ("../out.md", "@team/a.md", ".mini-a-wiki-state/x.md", ".git/x.md"):
+            assert '"ok": true' not in json.dumps(call("create", path=bad, content="# X")), bad
+        assert not (work / "out.md").exists()
+
+        # Moving repairs links. Deleting names the links that break.
+        setup = call("read", path="Setup.md")
+        assert call("move", path="Setup.md", to="guides/Setup.md", revision=setup["revision"])["ok"]
+        assert "guides/Setup.md" in (root / "Links.md").read_text()
+        assert "revision" in str(call("delete", path="guides/Setup.md", revision="")) and (root / "guides/Setup.md").exists()
+        gone = call("delete", path="guides/Setup.md", revision=call("read", path="guides/Setup.md")["revision"])
+        assert gone["ok"] and "Links.md" in gone["brokenLinks"] and not (root / "guides/Setup.md").exists(), gone
+        assert call("create_section", path="notes/")["ok"] and (root / "notes/index.md").exists()
+        assert any(i["type"] == "broken_link" for i in call("lint")["issues"])
+    print("Edit tools passed over", transport, "with V2", v2, flush=True)
+
+
+def readonly(work):
+    archive = work / "wiki.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("Home.md", "# Home\n\nHello\n")
+    with server(work, "mcp-wiki-edit", root=archive) as rpc:
+        tools, call = client(rpc)
+        assert not WRITE & set(tools) and "Hello" in str(call("read", path="Home.md")), sorted(tools)
+    print("Archive offers only reading", flush=True)
+
+
+def ontology(work):
+    root = work / "facts"
+    root.mkdir()
+    (root / "Systems.md").write_text("# Systems\n\n| Service | Description |\n|---|---|\n| Billing | Sends invoices. |\n")
+    with server(work, "mcp-wiki-edit", extra=["wikiretrievalv2=true", "wikiontology=true"], root=root) as rpc:
+        tools, call = client(rpc)
+        assert {"ontology", "ontology_query", "ontology_curate", "ontology_refresh"} <= set(tools), sorted(tools)
+        assert call("reindex").get("ok") is not False
+        assert call("create", path="More.md", content="# More\n\n| Service | Description |\n|---|---|\n| Mailer | Sends mail. |\n")["ok"]
+        refreshed = call("ontology_refresh")
+        assert refreshed["ok"], refreshed
+        assert call("ontology", operation="describe", name="Mailer")["entry"]["page"] == "More.md"
+        edit = dict(decision="add", snapshot=call("ontology_query", params=dict(limit=1))["snapshot"], subject="Mailer", predicate="requires",
+                    object="Billing", subjectPage="More.md", objectPage="Systems.md", author="Tester", note="Reviewed")
+        assert "confirmation_required" in str(call("ontology_curate", params=edit, confirm=False))
+        assert call("ontology_curate", params=edit, confirm=True)["ok"]
+        links = call("ontology", operation="neighbors", name="Mailer")
+        assert any(l["node"]["label"] == "Billing" for l in links["links"]), links
+    print("Ontology tools passed", flush=True)
+
+
+def maintenance(work):
+    root = work / "ops"
+    root.mkdir()
+    (root / "Setup.md").write_text("# Setup\n\n## Settings\n\nKeep me.\n\n## Set\n\nOld text.\n")
+    (root / "Other.md").write_text("# Other\n")
+    with server(work, "mcp-wiki-ops", root=root) as rpc:
+        tools, call = client(rpc)
+        assert all(tools[t]["annotations"]["destructiveHint"] and "mcp-wiki-edit" in tools[t]["description"] for t in ("edit", "maintain")), tools
+        import hashlib
+        revision = lambda name: hashlib.sha1((root / name).read_bytes()).hexdigest()
+
+        # A partial heading is refused, and the exact one changes only its own section.
+        assert "section-not-found" in str(call("edit", path="Setup.md", section="Sett", content="x"))
+        first = revision("Setup.md")
+        assert call("edit", path="Setup.md", section="Set", content="New text.")["ok"]
+        text = (root / "Setup.md").read_text()
+        assert "Keep me." in text and "New text." in text and "Old text." not in text, text
+
+        # A revision is optional, but a wrong one stops every kind of change.
+        for tool, args in (("edit", dict(append=True, content="Lost")), ("edit", dict(content="# Lost", raw=True)),
+                           ("maintain", dict(op="delete")), ("maintain", dict(op="move", to="Moved.md"))):
+            assert "stale-revision" in str(call(tool, path="Setup.md", revision=first, **args)), (tool, args)
+        assert (root / "Setup.md").read_text() == text and not (root / "Moved.md").exists()
+        assert call("edit", path="Setup.md", revision=revision("Setup.md"), append=True, content="Tail")["ok"]
+        assert call("edit", path="Setup.md", lineInsert=1, content="")["ok"]
+        assert call("maintain", op="move", path="Setup.md", to="Moved.md", revision=revision("Setup.md"))["ok"]
+        assert call("maintain", op="delete", path="Moved.md", revision=revision("Moved.md"))["ok"]
+        assert call("maintain", op="delete", path="Other.md")["ok"]
+    print("Maintenance server checks revisions and headings", flush=True)
+
+
+CASES = dict(maintenance=maintenance, stdio=lambda w: editing(w, "stdio", "false"), http=lambda w: editing(w, "http", "true"), readonly=readonly, ontology=ontology)
+with tempfile.TemporaryDirectory() as folder:
+    for case in sys.argv[1:] or CASES:
+        CASES[case](Path(folder).resolve())

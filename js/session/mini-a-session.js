@@ -951,7 +951,7 @@ function MiniAInteractiveSession(args, adapter) {
     wikitelemetry: { type: "boolean", description: "Record local aggregate wiki retrieval telemetry (off by default); writable managers persist it, read-only managers keep it in memory." },
     wikilexical    : { type: "string", dataEditor: "map", description: "SLON/JSON Lucene lexical configuration; defaults to {language:'english'} and supports optional synonymsFile." },
     usewikigraph   : { type: "boolean", default: false, description: "Enable the wiki knowledge graph for structural and semantic page relationships." },
-    wikiontology: { type: "boolean", description: "Enable local typed Wiki evidence (off by default)" },
+    wikiontology: { type: "boolean", description: "Enable local typed Wiki evidence and the `wiki_ontology` action (off by default)" },
     wikiontologyadvisor: { type: "boolean", description: "Enable explicit ontology model proposals in WikiMan" },
     wikiontologyadvisordream: { type: "boolean", description: "Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled" },
     wikiontologyadvisorbudget: { type: "number", description: "Dream advisor total token budget per run (default 32768)" },

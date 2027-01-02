@@ -192,7 +192,7 @@ todo:
 
       edit:
         name       : edit
-        description: "Write or partially edit a page in {{label}}. Provide full frontmatter+body for new pages; use section= to replace only one heading's content on existing pages. Rejects writes to @mount/ paths (read-only mounts)."
+        description: "[DEPRECATED: use the edit, create and replace tools of mcp-wiki-edit] Write or partially edit a page in {{label}}. Provide full frontmatter+body for new pages; use section= to replace only one heading's content on existing pages. Rejects writes to @mount/ paths (read-only mounts)."
         inputSchema:
           type      : object
           properties:
@@ -218,20 +218,22 @@ todo:
               description: Replace range end line (1-based).
             section:
               type       : string
-              description: Replace section body under matching heading (efficient for targeted updates).
+              description: "Exact heading. Replaces everything below it, including its subsections, and keeps the heading."
+            revision: { type: string, description: "Optional page revision from mcp-wiki read. A changed page is refused." }
             raw:
               type       : boolean
               description: Content already contains frontmatter/body raw text.
               default    : false
           required  : [ path ]
         annotations:
-          title         : edit
-          readOnlyHint  : false
-          idempotentHint: true
+          title          : edit
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
 
       maintain:
         name       : maintain
-        description: "Run primary-wiki maintenance: init, move, delete, or v2 repair_heading (revision-bound missing-heading proposal; dry-run by default, explicit approval to apply, no model)."
+        description: "Run primary-wiki maintenance. init, move and delete are deprecated here: use mcp-wiki-edit. repair_heading stays (v2, revision-bound missing-heading proposal; dry-run by default, explicit approval to apply, no model)."
         inputSchema:
           type      : object
           properties:
@@ -253,14 +255,15 @@ todo:
               description: Allow move target overwrite.
               default    : false
             wiki: { type: string, description: "Optional explicit target; only primary can be modified." }
-            revision: { type: string, description: "Exact current revision required for repair_heading." }
+            revision: { type: string, description: "Exact current revision. Required for repair_heading, optional for move and delete. A changed page is refused." }
             dryRun: { type: boolean, default: true, description: "repair_heading proposes without writes by default." }
             approved: { type: boolean, default: false, description: "Explicit approval of the revision-bound heading repair." }
           required  : [ op ]
         annotations:
-          title         : maintain
-          readOnlyHint  : false
-          idempotentHint: true
+          title          : maintain
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
 
       reindex:
         name       : reindex
@@ -508,6 +511,7 @@ jobs:
       lineStart : toNumber.isNumber.default(__)
       lineEnd   : toNumber.isNumber.default(__)
       section   : isString.default("")
+      revision  : isString.default("")
       raw       : toBoolean.isBoolean.default(false)
       wiki      : default(__)
   exec : | #js
@@ -524,14 +528,11 @@ jobs:
     }
     var hasPartial = opts.append === true || isNumber(opts.lineInsert) || isNumber(opts.lineStart) || isNumber(opts.lineEnd) || isString(opts.section)
     if (args.content.length === 0 && !hasPartial) return { ok: false, error: "content is required" }
-    if (args.raw === true && !hasPartial) {
-      return global.__wikiTool.wiki({
-        operation: "write",
-        path     : args.path,
-        content  : args.content
-      })
-    }
-    var res = global.__wikiManager.write(args.path, args.content, __, opts)
+    var res = __miniAMcpWikiGuarded(args.path, args.revision, function() {
+      if (args.raw === true && !hasPartial) return global.__wikiTool.wiki({ operation: "write", path: args.path, content: args.content })
+      if (isString(opts.section) && !opts.append) return __miniAMcpWikiWriteSection(args.path, opts.section, args.content)
+      return global.__wikiManager.write(args.path, args.content, __, opts)
+    })
     if (!isObject(res)) return { ok: false, error: "edit failed" }
     return res
 
@@ -561,15 +562,19 @@ jobs:
       return global.__wikiTool.wiki({ operation: "init", path: args.path })
     }
     if (op === "delete") {
-      return global.__wikiTool.wiki({ operation: "delete", path: args.path })
+      return __miniAMcpWikiGuarded(args.path, args.revision, function() {
+        return global.__wikiTool.wiki({ operation: "delete", path: args.path })
+      })
     }
     if (op === "move") {
-      return global.__wikiTool.wiki({
-        operation    : "move",
-        path         : args.path,
-        to           : args.to,
-        leaveRedirect: args.leaveRedirect,
-        overwrite    : args.overwrite
+      return __miniAMcpWikiGuarded(args.path, args.revision, function() {
+        return global.__wikiTool.wiki({
+          operation    : "move",
+          path         : args.path,
+          to           : args.to,
+          leaveRedirect: args.leaveRedirect,
+          overwrite    : args.overwrite
+        })
       })
     }
     return { ok: false, error: "unknown op: " + op + ". use init|move|delete|repair_heading" }

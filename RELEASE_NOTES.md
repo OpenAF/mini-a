@@ -23,6 +23,13 @@
   relationship that already uses one is read as a rule.
 - With `wikiontology=true`, `mcps/mcp-wiki.yaml` also offers a read-only `ontology` tool. Agents can
   describe an entry, list its links or connect two entries.
+- With `usewiki=true wikiontology=true`, Mini-A sessions have a `wiki_ontology` action to look up named things and
+  their typed facts. With `wikiaccess=rw` it can also edit them, and asks you to approve each edit.
+- `mcps/mcp-wiki-edit.yaml` is a new MCP server to read and edit one wiki. Every change to a page needs its current
+  revision. `mcp-wiki.yaml` stays read-only.
+- In `mcps/mcp-wiki-ops.yaml`, editing, creating, moving and deleting pages is deprecated in favor of
+  `mcp-wiki-edit.yaml`. Until then, its section edit needs the exact heading (a partial one is now refused), an
+  optional `revision` protects changed pages, and `edit` and `maintain` are marked as destructive.
 - The consolidated model shows what each refresh added, removed or retyped.
 - Sentences such as "Basket owns Checkout" suggest an `ownedBy` relation between known entries, as a
   candidate to review. Sentences such as "The refresh-rates job fills rates-db" suggest what a job reads,

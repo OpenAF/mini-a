@@ -2103,6 +2103,22 @@ MiniUtilsTool.prototype.graph = function(params) {
 
 /**
  * <odoc>
+ * <key>MiniUtilsTool.wiki_ontology(params) : Object|String</key>
+ * Look up named things in the wiki ontology, or propose an edit that the user must approve.
+ * Requires usewiki=true and wikiontology=true. The agent supplies the access and approval rules.
+ * </odoc>
+ */
+MiniUtilsTool.prototype.wiki_ontology = function(params) {
+  try {
+    if (!isFunction(this._ontologyFn)) return "[ERROR] The wiki ontology is not configured. Enable usewiki=true and wikiontology=true."
+    return this._ontologyFn(params || {})
+  } catch (e) {
+    return "[ERROR] " + __miniAErrMsg(e)
+  }
+}
+
+/**
+ * <odoc>
  * <key>MiniUtilsTool.getFileInfo(params) : Object</key>
  * Retrieves information about a file or directory specified by the `path` parameter.
  * The `params` object can have the following properties:
@@ -5238,6 +5254,37 @@ MiniUtilsTool._metadataByFn = (function() {
             then: { required: ["task"] }
           }
         ]
+      }
+    },
+    wiki_ontology: {
+      name       : "wiki_ontology",
+      description: "Look up named things in the wiki ontology and their typed facts. For pages and topics use graph.",
+      inputSchema: {
+        type      : "object",
+        properties: {
+          operation  : { type: "string", enum: ["describe", "links", "connect", "facts", "edit", "refresh"], default: "describe" },
+          name       : { type: "string", maxLength: 200, description: "Exact name of an entry, not a page path." },
+          id         : { type: "string", maxLength: 200, description: "Entry id for describe, links and connect. Fact, suggestion or identity id for facts and edit." },
+          page       : { type: "string", maxLength: 512, description: "Page that describes the entry, when names repeat." },
+          to         : { type: "string", maxLength: 200, description: "For connect: exact name of the other entry." },
+          toId       : { type: "string", maxLength: 200 },
+          toPage     : { type: "string", maxLength: 512 },
+          depth      : { type: "integer", minimum: 1, maximum: 6, description: "For connect: most links to follow." },
+          subject    : { type: "string", maxLength: 100 },
+          predicate  : { type: "string", maxLength: 100 },
+          object     : { type: "string", maxLength: 100 },
+          view       : { type: "string", enum: ["suggestions", "dismissed", "identities"], description: "For facts: list items to review." },
+          decision   : { type: "string", enum: ["add", "correct", "reject", "restore", "approve", "dismiss", "reopen", "merge", "separate"] },
+          snapshot   : { type: "string", description: "For edit: the snapshot that facts returned." },
+          anchor     : { type: "string" },
+          subjectPage: { type: "string", maxLength: 512 },
+          objectPage : { type: "string", maxLength: 512 },
+          note       : { type: "string", maxLength: 500, description: "For edit: the reason." },
+          limit      : { type: "integer", minimum: 1, maximum: 100 },
+          offset     : { type: "integer", minimum: 0 },
+          wiki       : { type: "string", description: "Optional: primary or a mount name." }
+        },
+        required: ["operation"]
       }
     },
     graph: {

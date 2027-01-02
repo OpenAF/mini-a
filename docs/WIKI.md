@@ -20,7 +20,8 @@ reviewed investigations, see [Wiki integration](WIKI-INTEGRATION.md).
 | Entry point | Use it for | Access |
 | --- | --- | --- |
 | Mini-A console (`mini-a usewiki=true wikiroot=/path/to/wiki`) | Interactive reading, inspection, editing and maintenance | Read-only by default; add `wikiaccess=rw` for editing |
-| Trusted MCP (`mcp-wiki.yaml`) | Agent retrieval, structure and mounted-wiki discovery | Read-only; use `mcp-wiki-ops.yaml` for authorized writes |
+| Trusted MCP (`mcp-wiki.yaml`) | Agent retrieval, structure and mounted-wiki discovery | Read-only; use `mcp-wiki-edit.yaml` to edit pages or `mcp-wiki-ops.yaml` for maintenance |
+| Editing MCP (`mcp-wiki-edit.yaml`) | Trusted clients that read and edit one wiki | Writes pages, with a revision check on every change. The client has to ask for approval |
 | Restricted MCP (`mcp-wiki-safe.yaml`) | Clients that should receive only small evidence excerpts | Read-only, budgeted search/read with opaque references |
 
 All MCP descriptors live under `mcps/`. The trusted and restricted servers serve
@@ -223,7 +224,7 @@ Set **`wikiroot=.` explicitly** to retain a current-directory primary alongside 
 
 Call `context()` once to discover the compact `wikis` catalog. In `mcp-wiki.yaml`, `wiki` is optional: omitted or `"*"` searches primary plus every mount; `"primary"` selects the main wiki; a mount name selects that source; and `["linux", "kubernetes"]` selects a subset. For example, `{query: "OIDC", wiki: "kubernetes"}` routes only to that mounted manager. A selected mount accepts mount-local paths (`{wiki: "reference", path: "guides/setup.md"}`), while legacy `@reference/guides/setup.md` remains supported. Unknown, duplicate, ambiguous, and conflicting selectors are rejected. `mcp-wiki-safe.yaml` intentionally exposes none of this topology. To serve several wikis from one container, see [WIKI-CONTAINERS.md](WIKI-CONTAINERS.md).
 
-All three MCP servers (`mcp-wiki.yaml`, `mcp-wiki-safe.yaml`, `mcp-wiki-ops.yaml`) accept `audit=true` (or `OJOB_MCP_AUDIT`) to log every tool call. For `s3`, `http`, and `es` backends this also logs each page actually fetched — backend, resolved location (`s3://bucket/key`, the joined URL, or `es:index/path`), and byte count — including internal fetches made while serving `search`, `lint`, `list`, or `reindex`, not just the top-level tool call. Local `fs` reads are not covered. `mcp-wiki-safe.yaml` only ever logs the resolved location, never the opaque reference exposed to restricted-mode callers.
+All four MCP servers (`mcp-wiki.yaml`, `mcp-wiki-safe.yaml`, `mcp-wiki-edit.yaml`, `mcp-wiki-ops.yaml`) accept `audit=true` (or `OJOB_MCP_AUDIT`) to log every tool call. For `s3`, `http`, and `es` backends this also logs each page actually fetched — backend, resolved location (`s3://bucket/key`, the joined URL, or `es:index/path`), and byte count — including internal fetches made while serving `search`, `lint`, `list`, or `reindex`, not just the top-level tool call. Local `fs` reads are not covered. `mcp-wiki-safe.yaml` only ever logs the resolved location, never the opaque reference exposed to restricted-mode callers.
 
 ## Agentic retrieval
 
@@ -490,6 +491,28 @@ its status and page. `weak: true` marks a route that needs candidate links or pa
 `sameDirection: false` marks a route whose links do not all point the same way. The two entries may
 then only share something, such as a database. Sharing
 a class is not a connection. These results are leads. Use `wiki.answer` for cited proof.
+
+#### In a Mini-A session: `wiki_ontology` or `graph`
+
+With `usewiki=true wikiontology=true`, the agent has its own `wiki_ontology` action (also a tool with
+`useutils=true`). It needs no MCP server. It differs from `graph` in what it works on:
+
+| | `graph` | `wiki_ontology` |
+| --- | --- | --- |
+| Works on | Pages and topics | Named things and their typed facts |
+| You give it | A page path or a query | A name, or an entry id |
+| Good for | What to read next, how two pages connect | What Billing depends on, who owns it |
+| Operations | `neighbors`, `path`, `query` and others | `describe`, `links`, `connect`, `facts` |
+
+When both are enabled, the prompt tells the agent which one to use. `neighbors` and `path` are still
+accepted by `wiki_ontology`, as `links` and `connect`.
+
+With `wikiaccess=rw` there are two more operations, for the primary wiki only:
+
+- `edit` saves one decision: `add`, `correct`, `reject`, `restore`, `approve`, `dismiss`, `reopen`, `merge` or
+  `separate`. It shows you the change and asks first, every time. With nobody to ask, the edit is refused.
+  Pages are not changed. Use WikiMan or Studio for rollback, imports and the class vocabulary.
+- `refresh` reads changed pages again, for up to a minute.
 
 When no ontology sources are saved or configured, up to eight completed runs are
 included in the model and export. A saved selection always wins. `wiki.answer`

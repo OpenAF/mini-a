@@ -1271,7 +1271,7 @@
         try {
           global.__miniAMcpWiki = { guides: {} }
           global.__wikiTool = contextTool
-          ;["mcps/mcp-wiki.yaml", "mcps/mcp-wiki-ops.yaml"].forEach(function(file) {
+          ;["mcps/mcp-wiki.yaml", "mcps/mcp-wiki-edit.yaml", "mcps/mcp-wiki-ops.yaml"].forEach(function(file) {
             var job = io.readFileYAML(file).jobs.filter(function(j) { return j.name === "Wiki context overview" })[0]
             ow.test.assert(new Function("args", job.exec)({path:"wiki:@docs/"}).retrieval.wiki, "docs", "MCP context job forwards mounted path")
           })
@@ -2570,7 +2570,7 @@
     // duplicating managed templates and migration constants in YAML.
     var shared = io.readFileString("js/wiki/mini-a-mcp-wiki.js")
     ow.test.assert(shared.indexOf('loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))') >= 0,true,"shared MCP module loads the authoritative wiki implementation")
-    var launchers = ["mcps/mcp-wiki.yaml","mcps/mcp-wiki-ops.yaml"]
+    var launchers = ["mcps/mcp-wiki.yaml","mcps/mcp-wiki-edit.yaml","mcps/mcp-wiki-ops.yaml"]
     launchers.forEach(function(path){
       var init = io.readFileYAML(path).jobs.filter(function(job){return job.name === "Init"})[0]
       ow.test.assert(init.exec.indexOf('loadLib(__miniAPath("js/wiki/mini-a-mcp-wiki.js"))') >= 0,true,"launcher loads shared MCP module")
