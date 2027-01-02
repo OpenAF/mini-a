@@ -260,15 +260,53 @@ MiniAWikiManager.prototype._transferPlan = function(entries, opts) {
     ? {ok:true, operation:deleting ? "delete" : "move", source:entries[0].from, destination:entries[0].to, pages:pages.length, files:files, folders:folders, incomingLinks:incoming, revision:__miniAWikiFolder.revision(revisionInventory)}
     : {ok:true, operation:deleting ? "selection-delete" : "selection-move", entries:entries.map(function(e) { return {from:e.from, to:e.to, kind:inventory[e.from] && inventory[e.from].directory ? "folder" : "file"} }), pages:pages.length, files:files, folders:folders, incomingLinks:incoming, revision:__miniAWikiFolder.revision(revisionInventory), confirmation:deleting ? "delete " + entries.length + (entries.length === 1 ? " item" : " items") : ""}
   if (affected.length) preview.affectedSkills = affected
+  // Only actual skill-bearing directory roots can redirect nested Git destinations.
+  // Direct skill moves expand into file entries and use their chosen destination instead.
+  var parents = []
+  if (!deleting && affected.length) {
+    var roots = new Set(affected.map(item => owner(item.path)))
+    parents = entries.filter(entry => roots.has(entry.from) && inventory[entry.from]?.directory)
+  }
+  if (parents.length) {
+    preview.skillParents = parents
+    preview.skills = affected.length
+    preview.resources = affected.reduce((sum, item) => sum + item.resources, 0)
+    if (prefix === "folder") preview.entries = [{ from: preview.source, to: preview.destination, kind: "folder" }]
+  }
   if (prefix === "skill") {
     if (entries.some(entry => mapping[entry.from] !== entry.to)) throw fail("invalid-source")
     preview.operation = "skill-move"
+  }
+  if (prefix === "skill" || parents.length || opts.resolveDestinations) {
     preview.updatedPages = Object.keys(updates).sort().map(path => updates[path].path)
-    preview.removedFolders = opts.emptyFolders(inventory, mapping)
-    preview.gitDestinations = opts.gitDestinations
+    preview.removedFolders = prefix === "skill" ? opts.emptyFolders(inventory, mapping) : []
+    preview.gitDestinations = opts.resolveDestinations ? opts.resolveDestinations(parents, opts.skillDestination) : []
     preview.revision = sha256(JSON.stringify([preview.revision, preview.entries, preview.removedFolders, preview.gitDestinations]))
   }
   return { preview: preview, inventory:inventory, mapping:mapping, pages:pages, updates:updates, entries:entries }
+}
+
+// Keep the Git registry locked through the same snapshot and publication for both move types.
+MiniAWikiManager.prototype._reviewTransfer = function(entries, preview, options) {
+  var wm = this
+  var names = isDef(options.updateGitDestinations) ? options.updateGitDestinations : []
+  if (!isArray(names) || names.length > 500 || !names.every(name => isString(name) && name.trim().length) ||
+      new Set(names).size !== names.length) {
+    throw new Error("Provide distinct saved Git selection names in updateGitDestinations")
+  }
+
+  // The callbacks are internal. No caller-supplied paths or registry writes enter the plan.
+  function transfer(resolve, save) {
+    var plan = Object.assign({}, options, { resolveDestinations: resolve, saveDestinations: save })
+    return preview ? wm._transferPlan(entries, plan).preview : wm._changeTransfer(entries, plan, plan.codePrefix)
+  }
+
+  if (!names.length) return transfer()
+  if (entries[0].to === null || wm._backendType !== "fs" || wm._catalog || wm._archiveRoot) {
+    throw new Error("Git destinations require a local skill folder move")
+  }
+  loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
+  return WikiStudio.withGitDestinations(wm._backend.root, options.gitConfig, names, !preview, transfer)
 }
 
 // A selected skill folder represents the template and its declared supporting pages.
@@ -317,7 +355,6 @@ MiniAWikiManager.prototype._pageTransfer = function(entries, prefix, preview, op
     }
 
     if (paths.length) {
-      if (!parent && opts.updateGitDestinations?.length) throw new Error("Choose a non-root folder to update Git destinations")
       var request = { paths: paths, destination: parent, expectedRevision: opts.expectedRevision,
         updateGitDestinations: opts.updateGitDestinations }
       var host = { gitConfig: opts.gitConfig || {}, pageMove: { destinations: destinations, ordinary: ordinary,
@@ -332,9 +369,10 @@ MiniAWikiManager.prototype._pageTransfer = function(entries, prefix, preview, op
       }
       return result
     }
-    if (opts.updateGitDestinations?.length) throw new Error("Select a virtual skill folder to update Git destinations")
-    if (preview) return this._transferPlan(entries, { codePrefix: prefix }).preview
-    return this._changeTransfer(entries, opts, prefix)
+    return this._reviewTransfer(entries, preview, {
+      codePrefix: prefix, expectedRevision: opts.expectedRevision, gitConfig: opts.gitConfig,
+      updateGitDestinations: opts.updateGitDestinations, snapshot: opts.snapshot, onProgress: opts.onProgress
+    })
   } catch(e) {
     return { ok: false, error: __miniAErrMsg(e) }
   }
@@ -390,9 +428,9 @@ MiniAWikiManager.prototype.createFolder = function(path, options) {
     var section = this._normalizeSectionPath(path)
     var folder = section.replace(/\/$/, "")
     if (!folder || /^\.mini-a|(^|\/)\.(mini-a|git)/i.test(folder) || this._isHiddenPath(section + "index.md")) throw new Error("protected-folder-path")
-    if (this._backend.exists(section + "index.md")) throw new Error("folder-exists: " + folder)
     var done = this.init(folder)
     if (!done || done.ok !== true) return done || { ok: false, error: "folder-create-failed" }
+    if (done.created.length === 0) throw new Error("folder-exists: " + folder)
     return { ok: true, path: folder, index: section + "index.md", created: done.created }
   } catch(e) { return { ok: false, error: __miniAErrMsg(e) } }
 }
@@ -405,7 +443,7 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
     if (this._backendType !== "fs" || this._catalog || this._archiveRoot) throw new Error("folder-operations-require-local-filesystem")
     lock = __miniAWikiWriterLock(root)
     priorBatch = this._servingBatchChanges; priorOrigins = this._servingMoveOrigins; stateCaptured = true
-    var planOptions = prefix === "skill" ? opts : { codePrefix: prefix }
+    var planOptions = to === null ? { codePrefix: prefix } : opts
     var plan = this._transferPlan(entries, planOptions), self = this
     if (!opts.expectedRevision || opts.expectedRevision !== plan.preview.revision) throw new Error(prefix + "-stale-preview")
     if (to === null && opts.confirmation !== (prefix === "folder" ? from : plan.preview.confirmation)) throw new Error(prefix === "folder" ? "folder-exact-source-confirmation-required" : "selection-confirmation-required")
@@ -476,8 +514,8 @@ MiniAWikiManager.prototype._changeTransfer = function(entries, options, codePref
         var dir = __miniAWikiFolder.path(self, path)
         if (dir.isDirectory()) java.nio.file.Files.delete(dir.toPath())
       })
-      if (plan.preview.gitDestinations.length) opts.saveDestinations()
     }
+    if (plan.preview.gitDestinations?.length) opts.saveDestinations()
     if (!this.knowledgeSaveState(state)) throw new Error("folder-ownership-save-failed")
     this._invalidateReadCache()
     this._servingBatchChanges = {}; this._servingMoveOrigins = {}

@@ -1881,10 +1881,18 @@ MiniAWikiMan.prototype.gitBatch = function(kind, items) {
 // A Pages move can include skills. Offer the same opt-in picker and review the revised plan.
 MiniAWikiMan.prototype.pageMovePreview = function(runner, id, params) {
   var preview = runner.execute(runner.spec(id, params))
-  if (preview.ok && preview.skills && preview.skillDestination && isUnDef(params.updateGitDestinations)) {
-    this.show("Moving " + preview.skills + " skill(s) with " + preview.resources + " supporting file(s). Unrelated files in skill folders stay in place.")
-    this.skillMoveDestinations(params)
+  if (preview.ok && preview.skills && (preview.skillDestination || preview.skillParents?.length) && isUnDef(params.updateGitDestinations)) {
+    this.show("Moving " + preview.skills + " skill(s) with " + preview.resources + " supporting file(s).")
+    if (preview.skillParents?.length) {
+      this.show("Parent folders move with all contents. Selected Git destinations keep their relative subfolders.")
+      preview.skillParents.forEach(item => this.show(item.from + " → " + item.to))
+    }
+    if (preview.operation === "skill-move") this.show("Unrelated files in individually selected skill folders stay in place.")
+    this.skillMoveDestinations(params, preview)
     if (params.updateGitDestinations) preview = runner.execute(runner.spec(id, params))
+  }
+  if (preview.ok && preview.gitDestinations?.length) {
+    preview.gitDestinations.forEach(item => this.show("Git · " + item.name + " · " + item.from + " → " + item.to))
   }
   this.show(preview)
   return preview

@@ -19,7 +19,7 @@ var __miniAWikiWriterLock = function(root, options) {
       if (String(new java.io.File(path).getCanonicalPath()) !== path) throw new Error("unsafe-writer-lock")
       if (!opts.maintenance && io.fileExists(canonical + "/.mini-a-wiki-maintenance/pending.json")) throw new Error("wiki-maintenance-pending: run /dream wiki auto to reconcile")
       var dir = new java.io.File(path).getParentFile()
-      if (!dir.exists() && !dir.mkdirs()) throw new Error("cannot create wiki writer directory")
+      if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new Error("cannot create wiki writer directory")
       try {
         file = new java.io.RandomAccessFile(path, "rw"); channel = file.getChannel(); lock = channel.tryLock()
         if (!lock) throw new Error("wiki-writer-busy")

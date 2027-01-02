@@ -146,6 +146,21 @@ function __miniAErrMsg(e) {
   return (isDef(e) && isString(e.message)) ? e.message : String(e)
 }
 
+// Use the same signed MinIO conditional PUT for wiki pages and immutable family objects.
+function __miniAS3ConditionalPut(client, bucket, key, raw, contentType, headers) {
+  var bytes = af.fromString2Bytes(raw)
+  // Keep the condition on a single PutObject request, including for large pages.
+  var partSize = Math.max(bytes.length, 5 * 1024 * 1024)
+  var args = Packages.io.minio.PutObjectArgs.builder()
+    .bucket(bucket)
+    .object(key)
+    .extraHeaders(client._toStringMap(headers))
+    .contentType(contentType)
+    .stream(new java.io.ByteArrayInputStream(bytes), bytes.length, partSize)
+    .build()
+  return client.s3.putObject(args)
+}
+
 function __miniAIsContextOverflowError(error) {
   var err = isObject(error) ? error : {}
   if (isString(error)) err = { message: error }

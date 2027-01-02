@@ -1,6 +1,7 @@
 // Trusted hosts supply the catalog and its authorizer. Never construct these from tool arguments.
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 loadLib(__miniAPath("js/memory/mini-a-embeddings.js"))
+loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ontology-layers.js"))
 
 var MiniAFamilies = function(directory, scope, authorize) {
@@ -48,15 +49,7 @@ var MiniAFamilies = function(directory, scope, authorize) {
       else {
         var client = storage().client
         check(client && client.s3 && isFunction(client._toStringMap))
-        var bytes = af.fromString2Bytes(raw)
-        var args = Packages.io.minio.PutObjectArgs.builder()
-          .bucket(directory.bucket)
-          .object(directory.prefix + key)
-          .extraHeaders(client._toStringMap({ "If-None-Match": "*" }))
-          .contentType("application/json")
-          .stream(new java.io.ByteArrayInputStream(bytes), bytes.length, -1)
-          .build()
-        client.s3.putObject(args)
+        __miniAS3ConditionalPut(client, directory.bucket, directory.prefix + key, raw, "application/json", { "If-None-Match": "*" })
       }
     } catch (error) {
       // A retry after a lost response may find an identical authorized object.

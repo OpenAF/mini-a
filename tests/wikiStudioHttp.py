@@ -18,8 +18,12 @@ import urllib.request
 import uuid
 import zipfile
 
+from wikiMutationProcesses import paused, result
+from wikiMcpSkills import server, tool
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--base", default=str(Path(__file__).resolve().parents[1]))
+parser.add_argument("--page-race-only", action="store_true")
 args = parser.parse_args()
 base = Path(args.base).resolve()
 fixtures = Path(__file__).resolve().parent / "fixtures" / "documents"
@@ -77,6 +81,34 @@ def wait_job(job_id, expected="completed"):
     raise AssertionError("Worker timeout: " + job_id)
 
 
+
+def page_race(page):
+    """Verify that the HTTP editor and an independently running MCP share a writer."""
+    with server(temp, "mcp-wiki-edit", root=root / "a") as mcp:
+        mcp("initialize", dict(protocolVersion="2025-03-26", capabilities={}, clientInfo=dict(name="studio-race", version="1")), modern=False)
+        mcp_page = tool(mcp, "read", modern=False, path="first.md")
+        saved = tool(mcp, "edit", modern=False, path="first.md", revision=mcp_page["revision"], append="MCP winner")
+        assert saved["ok"], saved
+        request("wikis/a/page?path=first.md", "PUT",
+                {"content": "# Lost update", "expectedRevision": page["revision"]}, status=409)
+        page = request("wikis/a/page?path=first.md")
+        assert "MCP winner" in page["content"] and saved["revision"] == hashlib.sha1(page["content"].encode()).hexdigest()
+        cfg = {"root": str(root / "a"), "access": "rw", "skipBootstrap": True, "maintenanceSourceOnly": True}
+        with paused(temp, cfg, "first.md", operation="mcp", action="edit", path="first.md",
+                    args={"revision": saved["revision"], "append": "MCP in progress"}) as (actor, release):
+            request("wikis/a/page?path=first.md", "PUT",
+                    {"content": "# Lost while busy", "expectedRevision": page["revision"]}, status=423)
+            release()
+            assert result(actor)["response"]["ok"]
+        page = request("wikis/a/page?path=first.md")
+        assert "MCP in progress" in page["content"]
+        saved = request("wikis/a/page?path=first.md", "PUT",
+                        {"content": page["content"] + "\nStudio winner", "expectedRevision": page["revision"]})
+        assert saved["revision"] == hashlib.sha256(saved["content"].encode()).hexdigest()
+        refused = tool(mcp, "replace", modern=False, path="first.md",
+                       revision=hashlib.sha1(page["content"].encode()).hexdigest(), content="Lost")
+        assert refused["error"] == "stale-revision", refused
+
 root = temp / "wikis"
 root.mkdir()
 for name in ["a", "b"]:
@@ -98,6 +130,15 @@ try:
             if time.monotonic() > deadline:
                 raise AssertionError((temp / "server.log").read_text())
             time.sleep(0.3)
+    if args.page_race_only:
+        request("wikis", "POST", {"id": "a", "name": "A", "root": str(root / "a"), "access": "rw"})
+        page = request("wikis/a/pages", "POST", {"path": "first.md", "content": "---\r\ntitle: 'First' # keep\r\n---\r\n# First\r\n[[next]]\r\n", "expectedRevision": None})
+        assert "# keep\r\n" in page["content"]
+        request("wikis/a/page?path=first.md", "PUT", {"content": "# Conflict", "expectedRevision": "old"}, status=409)
+        page = request("wikis/a/page?path=first.md", "PUT", {"content": page["content"] + "Extra\r\n", "expectedRevision": page["revision"]})
+        page_race(page)
+        print(f"PASS: {checks} HTTP assertions for the Studio/MCP writer race")
+        raise SystemExit(0)
     # Static assets must come from the selected package even from an unrelated cwd.
     for route, relative in [("/", "index.html"), ("/studio.js", "studio.js"), ("/studio-mcp.js", "studio-mcp.js"), ("/studio-ontology.js", "studio-ontology.js"), ("/studio-theme.js", "studio-theme.js"), ("/studio.css", "studio.css")]:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}" + route, timeout=30) as response:
@@ -330,6 +371,7 @@ try:
     assert "# keep\r\n" in page["content"]
     request("wikis/a/page?path=first.md", "PUT", {"content": "# Conflict", "expectedRevision": "old"}, status=409)
     page = request("wikis/a/page?path=first.md", "PUT", {"content": page["content"] + "Extra\r\n", "expectedRevision": page["revision"]})
+    page_race(page)
     request("wikis/a/page?path=..%2Foutside.md", status=400)
     request("wikis/a/page?path=AGENTS.md", status=400)
     request("wikis/a/search?q=First")

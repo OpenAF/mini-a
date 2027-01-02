@@ -770,14 +770,51 @@
   }) }
   exports.testBorrowedRemoteContractsAndFailures = function() { fixture(function(f) {
     f.write('a.md', '# A\n\nSource'); f.write('b.md', '# B\n\nSource')
-    var pages = {}, state, closed = 0, saveFails = false, deleteFails = false, writeFails = false
+    var pages = {}, versions = {}, state, closed = 0, conflictPath
+    var saveFails = false, deleteFails = false, writeFails = false
     var wm = Object.create(MiniAWikiManager.prototype)
     wm._access = 'rw'; wm._backendType = 'es'; wm._config = { esurl: 'mock://es', esindex: 'wiki', indexdir: f.wiki }; wm._logFn = function() {}
-    wm._backend = { root: f.wiki, read: function(p) { return pages[p] } }
+    // Model a remote store that accepts writes only for the observed version.
+    wm._backend = {
+      root: f.wiki,
+      read: function(path) { return pages[path] },
+      observe: function(path) {
+        return isDef(pages[path]) ? { raw: pages[path], token: versions[path] } : { raw: null }
+      },
+      mutate: function(path, raw, observed) {
+        if (conflictPath === path) {
+          pages[path] += '\n\nConcurrent manual edit.'
+          versions[path]++
+          conflictPath = __
+        }
+        if (this.observe(path).token !== observed.token) return false
+        if (raw === null) {
+          if (deleteFails) throw new Error('fault: delete')
+          delete pages[path]
+        } else {
+          if (writeFails) throw new Error('fault: write')
+          pages[path] = raw
+        }
+        versions[path] = (versions[path] || 0) + 1
+        return true
+      }
+    }
     wm.close = function() { closed++ }; wm.knowledgeLoadState = function() { return state ? af.fromJson(stringify(state)) : wm._knowledgeEmptyState() }
     wm.knowledgeSaveState = function(s) { if (saveFails) return false; state = af.fromJson(stringify(s)); return true }
-    wm.write = function(p, m, b) { if (writeFails) return { ok: false, error: 'fault: write' }; pages[p] = wm._serializeFrontmatter(m, b); return { ok: true } }
-    wm.delete = function(p) { if (deleteFails) return { ok: false, error: 'fault: delete' }; delete pages[p]; return { ok: true } }
+    wm.write = function(path, meta, body, options) {
+      var raw = wm._serializeFrontmatter(meta, body)
+      try {
+        this._commitMutation(path, raw, options.observed)
+        options.capture.raw = raw
+        return { ok: true }
+      } catch(e) { return __miniAWikiMutationResult(e) }
+    }
+    wm.delete = function(path, options) {
+      try {
+        this._commitMutation(path, null, options.observed)
+        return { ok: true }
+      } catch(e) { return __miniAWikiMutationResult(e) }
+    }
     var run = function(extra) { var params = merge({}, extra || {}); params.wikimanager = wm; var runner = f.runner(params); runner._finalize = function() { return { ok: true, reindexed: true } }; return runner.run() }
     var initial = run(); assert(initial.ok, true, 'simulated remote write: ' + stringify(initial)); assert(closed, 0, 'borrowed manager never closed')
     f.write('a.md', '# A\n\nChanged'); saveFails = true; var r = run(); assert(r.ok, false, 'state persistence failure reported'); saveFails = false
@@ -785,6 +822,16 @@
     io.rm(f.src + '/b.md'); deleteFails = true; r = run({ ingestprune: true }); assert(r.ok, false, 'delete failure reported'); deleteFails = false
     r = run({ ingestprune: true }); assert(r.ok, true, stringify(r)); assert(isDef(pages['docs/b.md']), false, 'recovered delete')
     f.write('a.md', '# A\n\nAnother'); writeFails = true; r = run(); assert(r.ok, false, 'write failure reported'); writeFails = false; assert(run().ok, true, 'write recovery succeeds')
+    var priorState = stringify(state)
+    f.write('a.md', '# A\n\nNew source content')
+    conflictPath = 'docs/a.md'
+    r = run()
+    assert(r.ok, false, 'ingestion refuses a stale observation')
+    assert(r.error.indexOf('stale-revision') >= 0, true, 'reports the remote conflict')
+    assert(r.recovery_pending, true, 'retains the unresolved ingestion journal')
+    assert(r.written.length, 0, 'a refused write is not reported as applied')
+    assert(pages['docs/a.md'].indexOf('Concurrent manual edit.') >= 0, true, 'preserves the winning page')
+    assert(stringify(state), priorState, 'losing ingestion does not advance ownership')
     assert(closed, 0, 'all borrowed-manager paths preserve ownership')
   }) }
   exports.testConcurrentManifestChange = function() { fixture(function(f) {
@@ -1018,7 +1065,13 @@
   exports.testConcurrentChangesDuringApplication = function() { fixture(function(f) {
     f.initial(); f.write('a.md', '# A\n\nNew'); var runner = f.runner(), apply = runner._applyJournal
     runner._applyJournal = function(wm, journal, path, result) {
-      var write = wm.write; wm.write = function(p, m, b) { var r = write.call(this, p, m, b), s = f.state(); s.telemetry.concurrent = true; f.save(s); return r }
+      var write = wm.write
+      wm.write = function() {
+        var written = write.apply(this, arguments), state = f.state()
+        state.telemetry.concurrent = true
+        f.save(state)
+        return written
+      }
       try { return apply.call(this, wm, journal, path, result) } finally { wm.write = write }
     }
     var r = runner.run(); assert(r.ok, false, 'commit refuses concurrent manifest change'); assert(f.state().telemetry.concurrent, true, 'concurrent namespace update retained'); assert(r.error.indexOf('concurrently during application') >= 0, true, 'explicit recovery review needed')

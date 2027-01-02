@@ -599,6 +599,30 @@
     assert(saved.content, raw + "More\r\n", "Preserve frontmatter comments")
     rejects(function() { s.wikiRoute({method:"PUT",query:{path:"original.md"},body:{content:"lost update",expectedRevision:p.revision}},w,["page"],"admin") }, "revision_conflict")
     rejects(function() { s.wikiRoute({method:"PUT",query:{path:"original.md"},body:{content:"no",expectedRevision:saved.revision}},merge(w,{access:"ro"}),["page"],"admin") }, "read_only")
+    assert(saved.revision, WikiStudio.hash(WikiStudio.bytes(saved.content)), "Revision covers committed bytes")
+    var manage = s.manager, winner = "# MCP winner\n"
+    try {
+      s.manager = function(wiki, writing, action, options) {
+        return manage.call(this, wiki, writing, function(wm) {
+          if (writing) {
+            var write = wm.write
+            wm.write = function(path, raw, body, opts) {
+              var current = wm.read(path)
+              var result = write.call(wm, path, winner, __, { condition: { revision: sha1(current.raw) }, preserveRaw: true })
+              assert(result.ok, true, "Competing writer saved before the Studio write dispatch")
+              return write.call(wm, path, raw, body, opts)
+            }
+          }
+          return action(wm)
+        }, options)
+      }
+      rejects(function() {
+        s.wikiRoute({ method: "PUT", query: { path: "original.md" },
+          body: { content: "# Lost", expectedRevision: saved.revision } }, w, ["page"], "admin")
+      }, "revision_conflict")
+      assert(io.readFileString(w.root + "/original.md"), winner, "Final check preserves the competing write")
+    } finally { s.manager = manage }
+    saved = s.readPage(w, "original.md")
     var moved = s.wikiRoute({method:"POST",body:{source:"original.md",destination:"moved.md",expectedRevision:saved.revision}},w,["pages","move"],"admin")
     assert(moved.path,"moved.md","Supported move")
     s.wikiRoute({method:"DELETE",query:{path:"moved.md"},body:{expectedRevision:moved.revision,confirmation:"moved.md"}},w,["page"],"admin")

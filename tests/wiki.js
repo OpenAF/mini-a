@@ -196,6 +196,52 @@
     ow.test.assert(closed,1,"legacy existence stream closed")
   }
 
+  // Check error classification and committed revisions without relying on timing.
+  exports.testConditionalMutations = function() {
+    var dir = createTestDir()
+    var wm = new MiniAWikiManager({ root: dir, access: "rw", usegraph: true })
+    var publish = wm._logWrite, observe = wm._backend.observe, mutate = wm._backend.mutate
+    var path = "page.md", revisions = {}, calls = 0
+    try {
+      wm.write(path, "# Original")
+      var first = wm.read(path).raw
+      var log = wm.read("log.md").raw
+      var graph = wm._graph && wm._graph.stats()
+      wm._backend.mutate = function() { calls++; return mutate.apply(this, arguments) }
+      wm._backend.observe = function(p) {
+        if (p === "new.md") throw new Error("transient read failure")
+        return observe.call(this, p)
+      }
+      var failed = wm.write("new.md", "# Cannot assume absent", __, { condition: { create: true, revision: null } })
+      ow.test.assert(failed.error, "page-read-failed", "Read failure cannot authorize create")
+      ow.test.assert(calls, 0, "Failed observation prevented dispatch")
+      ow.test.assert(wm.read("log.md").raw, log, "Failed observation does not append a log entry")
+      if (graph) ow.test.assert(wm._graph.stats(), graph, "Failed observation does not change graph")
+      wm._backend.observe = observe
+      wm._backend.mutate = __
+      var unsupported = wm.delete(path, { condition: { revision: sha1(first) } })
+      ow.test.assert(unsupported.error, "conditional-mutation-unsupported", "Guarded delete fails closed")
+      ow.test.assert(wm.read(path).raw, first, "Unsupported CAS does not delete the page")
+      wm._backend.mutate = mutate
+
+      // Emulate another remote writer replacing the page immediately after commit.
+      wm._logWrite = function(p) {
+        if (p === path) wm._backend.write(path, "# Later writer")
+      }
+      var saved = wm.write(path, "# Committed", __, {
+        condition: { revision: sha1(first) }, capture: revisions, returnRevision: true
+      })
+      ow.test.assert(saved.ok, true, "Guarded replacement succeeded")
+      ow.test.assert(saved.revision, sha1(revisions.raw), "Revision is derived from the exact committed Markdown")
+      ow.test.assert(wm.read(path).raw, "# Later writer", "A later read would observe another revision")
+      ow.test.assert(saved.revision !== sha1(wm.read(path).raw), true, "The later observation cannot supply the returned revision")
+    } finally {
+      wm._logWrite = publish
+      wm.close()
+      cleanupTestDir(dir)
+    }
+  }
+
   exports.testWikiRunnerCoverage = function() {
     var jobs=[], todo=[], seen={}
     var visit=function(path){
@@ -1413,7 +1459,7 @@
     ow.test.assert(raw.indexOf("backlinks:") >= 0, true, "MCP metadata should expose backlinks")
     ow.test.assert(/^\s+move\s*:/m.test(raw), false, "read-only MCP must not expose move")
     var ops = io.readFileString("mcps/mcp-wiki-ops.yaml")
-    ow.test.assert(ops.indexOf("operation    : \"move\"") >= 0, true, "operations MCP should wire move")
+    ow.test.assert(ops.indexOf("global.__wikiManager.move(args.path, args.to, {") >= 0, true, "operations MCP should wire manager move")
   }
 
   exports.testMcpWikiSearchSchemasDescribeLexicalRetrieval = function() {

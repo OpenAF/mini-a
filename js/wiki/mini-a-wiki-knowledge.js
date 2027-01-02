@@ -74,15 +74,17 @@ MiniAWikiManager.prototype.knowledgeWriteRepair = function(path, meta, body, exp
     if (this._knowledgeJournalPending()) return { ok: false, error: "ingest-pending" }
     var state = this.knowledgeLoadState()
     if (state._corrupt) return { ok: false, error: "ingest-state-corrupt" }
-    var raw = this._backend.read(path)
+    var observed = this._observeMutation(path)
+    var raw = observed.raw
     var before = isString(raw) ? this.knowledgePageSignature(this.parseFrontmatter(raw)) : ""
     if (isString(expectedSignature) && before !== expectedSignature) return { ok: false, error: "repair-page-changed" }
     var owners = Object.keys(state.sources).filter(function(k) { return state.sources[k].page === path })
     var owner = owners.length === 1 ? state.sources[owners[0]] : null
     var verified = owner && owner.signature && owner.signature === before
-    var result = this.write(path, meta, body)
+    var capture = {}
+    var result = this.write(path, meta, body, { observed: observed, capture: capture })
     if (!result || result.ok !== true || !verified) return result
-    var actual = this._backend.read(path)
+    var actual = capture.raw
     owner.signature = this.knowledgePageSignature(this.parseFrontmatter(actual))
     // Failure leaves the old signature authoritative, so later overwrites remain blocked.
     if (!this.knowledgeSaveState(state)) throw new Error("repair ownership manifest persistence failed")
@@ -100,44 +102,124 @@ MiniAWikiManager.prototype._knowledgeMoveAtomic = function(path, value) {
     java.nio.file.Files.move(new java.io.File(tmp).toPath(), new java.io.File(path).toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
   } finally { if (io.fileExists(tmp)) io.rm(tmp) }
 }
-MiniAWikiManager.prototype.knowledgeRecoverMove = function() {
+MiniAWikiManager.prototype.knowledgeRecoverMove = function(capture) {
   if (!this.knowledgeMovePending()) return { ok: true, recovered: false }
   if (this._access !== "rw") throw new Error("structural move recovery requires writable wiki")
   var self = this, lock = __miniAWikiWriterLock(this._getIndexRoot()), journalPath = this._getIndexRoot() + "/.mini-a-wiki-move/journal.json"
   try {
+    if (!io.fileExists(journalPath)) return { ok: true, recovered: false }
     var j = af.fromJson(io.readFileString(journalPath))
-    if (j.version !== 1 || j.destination !== this._getBackendIdentity() || !isArray(j.operations) || !isMap(j.state)) throw new Error("invalid structural move journal")
+    if ([1, 2].indexOf(j.version) < 0 || j.destination !== this._getBackendIdentity() || !isArray(j.operations) || !isMap(j.state)) throw new Error("invalid structural move journal")
     var stateHash = function(state) { var copy = af.fromJson(stringify(state, __, "")); delete copy.updated; return sha1(stringify(copy, __, "")) }
     var state = this.knowledgeLoadState()
     if (state._corrupt || [j.beforeState, stateHash(j.state)].indexOf(stateHash(state)) < 0) throw new Error("structural move manifest conflict")
-    // Preflight the whole operation before replaying any page.
-    j.operations.forEach(function(op) {
+    var applied = [], remaining = []
+    var conflict = function(op, result) {
+      // A definitive refusal before any page changed needs no recovery authority.
+      if (j.version === 2 && !j.operations.some(function(step) { return step.started })) io.rm(journalPath)
+      return __miniAWikiMutationError(result && result.error || "structural-move-page-conflict", op.path, {
+        from: j.from, to: j.to, applied_pages: applied.slice(), partial_conflict: applied.length > 0, recovery_pending: io.fileExists(journalPath)
+      })
+    }
+
+    // A native receipt binds a completed operation to its exact backend version.
+    var committed = function(op, observed) {
+      return observed.raw === op.raw &&
+        (isUnDef(op.afterToken) || stringify(observed.token) === stringify(op.afterToken))
+    }
+
+    // Preflight every page, retaining the observations for native CAS during replay.
+    // V1 journals recorded semantic signatures only. V2 also requires exact bytes
+    // and the original backend token, even when a replacement has the same text.
+    for (var i = 0; i < j.operations.length; i++) {
+      var op = j.operations[i]
       if (!isString(op.path) || op.path !== __miniAWikiNormalizePath(op.path, { requireMarkdown: true }) || /(^|\/)(\.|@)/.test(op.path) || /(^|\/)(AGENTS|log)\.md$/i.test(op.path)) throw new Error("unsafe structural move path")
       if (op.raw !== null && !isString(op.raw) || (op.raw === null ? "" : self.knowledgePageSignature(self.parseFrontmatter(op.raw))) !== op.after) throw new Error("invalid structural move payload")
-      var raw = self._backend.read(op.path), signature = isString(raw) ? self.knowledgePageSignature(self.parseFrontmatter(raw)) : ""
-      if (signature !== op.before && signature !== op.after) throw new Error("structural move page conflict: " + op.path)
-    })
+      var observed = self._observeMutation(op.path)
+      if (j.version === 2) {
+        if (op.started && committed(op, observed)) {
+          applied.push(op.path)
+          continue
+        }
+        if (op.committed || self._mutationRevision(observed, "sha256") !== op.beforeRevision ||
+            stringify(observed.token) !== stringify(op.token)) {
+          throw conflict(op)
+        }
+      } else {
+        var signature = observed.raw === null ? "" : self.knowledgePageSignature(self.parseFrontmatter(observed.raw))
+        if (signature === op.after) {
+          applied.push(op.path)
+          continue
+        }
+        if (signature !== op.before) throw conflict(op)
+      }
+      remaining.push({ op: op, observed: observed })
+    }
+
+    if (isFunction(self._backend.ensureMutation)) {
+      remaining.forEach(function(step) {
+        try { self._backend.ensureMutation(step.op.path, step.op.raw, step.observed) }
+        catch(e) { throw conflict(step.op, __miniAWikiMutationResult(e)) }
+      })
+    }
+
+    // Keep source, backlink and destination conflicts recoverable on remote stores.
+    // No index, graph, ownership or log changes are published during partial replay.
     this._knowledgeRecoveringMove = true
-    j.operations.forEach(function(op) {
-      var raw = self._backend.read(op.path), signature = isString(raw) ? self.knowledgePageSignature(self.parseFrontmatter(raw)) : ""
-      if (signature === op.after) return
-      if (signature !== op.before) throw new Error("structural move page changed during replay: " + op.path)
-      var result = op.raw === null ? self.delete(op.path) : self.write(op.path, op.raw)
-      if (!result || !result.ok) throw new Error("structural move page write failed: " + op.path)
-      var actual = self._backend.read(op.path)
-      if ((isString(actual) ? self.knowledgePageSignature(self.parseFrontmatter(actual)) : "") !== op.after) throw new Error("structural move page verification failed: " + op.path)
-    })
+    for (var i = 0; i < remaining.length; i++) {
+      var step = remaining[i], op = step.op
+      if (j.version === 2 && !op.started) {
+        op.started = true
+        this._knowledgeMoveAtomic(journalPath, j)
+      }
+      var receipt = {}
+      var options = { observed: step.observed, preserveRaw: j.version === 2, deferPublication: true, capture: receipt }
+      var result = op.raw === null ? self.delete(op.path, options) : self.write(op.path, op.raw, __, options)
+      if (!result || !result.ok) {
+        // A definitive refusal cannot later be mistaken for an acknowledged write.
+        if (j.version === 2 && result && ["stale-revision", "page-exists", "conditional-mutation-unsupported"].indexOf(result.error) >= 0) {
+          delete op.started
+          this._knowledgeMoveAtomic(journalPath, j)
+        }
+        throw conflict(op, result)
+      }
+      applied.push(op.path)
+      if (j.version === 2) {
+        op.committed = true
+        op.afterToken = receipt.token
+        this._knowledgeMoveAtomic(journalPath, j)
+      }
+    }
+    // A competing remote writer can still change an earlier page during replay.
+    // Preserve the journal and the original manifest if a completed page diverged.
+    for (var i = 0; i < j.operations.length; i++) {
+      var op = j.operations[i], observed = self._observeMutation(op.path)
+      if (j.version === 2 ? !committed(op, observed) :
+          (observed.raw === null ? "" : self.knowledgePageSignature(self.parseFrontmatter(observed.raw))) !== op.after) {
+        throw conflict(op)
+      }
+    }
     var latest = this.knowledgeLoadState()
     if (latest._corrupt || stateHash(latest) !== stateHash(state)) throw new Error("structural move manifest changed during replay")
     if (stateHash(state) !== stateHash(j.state) && !this.knowledgeSaveState(j.state)) throw new Error("structural move manifest save failed")
     // Normal V2 moves publish once in move(); a restarted replay rebuilds before completion.
-    if (isMap(this._servingBatchChanges)) return merge(j.result, { recovery_pending: true })
+    if (isMap(this._servingBatchChanges)) {
+      j.operations.forEach(function(op) {
+        if (op.raw === null) self._removePageIndexes(op.path)
+        else {
+          var raw = j.version === 2 ? op.raw : self._observeMutation(op.path).raw
+          self._updatePageIndexes(op.path, raw, self.parseFrontmatter(raw))
+        }
+      })
+      return merge(j.result, { recovery_pending: true })
+    }
     var priorOrigins = this._servingMoveOrigins, indexed
     try {
       this._servingMoveOrigins = {}; this._servingMoveOrigins[j.to] = j.from
       indexed = this._config.maintenanceSourceOnly === true ? null : this.reindex()
     } finally { this._servingMoveOrigins = priorOrigins }
     if (this._config.maintenanceSourceOnly !== true && (!indexed || indexed.ok !== true)) throw new Error("structural move publication failed")
+    if (capture) capture.raw = j.version === 2 ? j.operations[0].raw : this._observeMutation(j.to).raw
     this._knowledgeFinishMove(j)
     return merge(j.result, { recovered: true })
   } finally { this._knowledgeRecoveringMove = false; lock.release() }
@@ -164,40 +246,65 @@ MiniAWikiManager.prototype.knowledgeMove = function(fromPath, toPath, opts) {
     if (Object.keys(state.sources).filter(function(key) { return state.sources[key].page === fromPath }).length > 1) return { ok: false, error: "ambiguous-ingestion-move-owner" }
     if (Object.keys(state.sources).some(function(key) { return state.sources[key].page === toPath })) return { ok: false, error: "move-target-owned-by-ingestion" }
     var baseline = af.fromJson(stringify(state, __, "")); delete baseline.updated
-    var operations = [], changed = [], raw = this._backend.read(fromPath)
-    var add = function(path, beforeRaw, afterRaw) {
+    var operations = [], changed = [], now = new Date().toISOString()
+    var sourcePage = this._checkMutation(fromPath, opts, true)
+    var raw = sourcePage.raw
+    if (raw === null) return { ok: false, error: "page not found: " + fromPath }
+    if (fromPath === toPath && !opts.targetConflict) return { ok: true, from: fromPath, to: toPath, pages_moved: 0, pages_changed: 0, redirect_created: false }
+    var target = fromPath === toPath ? sourcePage : this._observeMutation(toPath)
+    if (target.raw !== null && opts.overwrite !== true) {
+      return { ok: false, error: opts.targetConflict || "target exists: " + toPath, path: toPath }
+    }
+
+    // Serialize the final bytes once so journal replay and returned revisions agree.
+    var add = function(path, before, afterRaw) {
       if (isString(afterRaw)) {
         var parsed = self.parseFrontmatter(afterRaw)
+        var previous = self.parseFrontmatter(before.raw).meta
         if (!isString(parsed.meta.type) || !parsed.meta.type.trim()) parsed.meta.type = "concept"
         if (!isString(parsed.meta.title) || !parsed.meta.title.trim()) parsed.meta.title = path.replace(/\.md$/, "").replace(/[-_/]/g, " ")
+        if (!parsed.meta.created) parsed.meta.created = previous.created || now
+        parsed.meta.updated = now
+        parsed.meta.timestamp = now
         afterRaw = self._serializeFrontmatter(parsed.meta, parsed.body)
       }
-      operations.push({ path: path, raw: afterRaw, before: isString(beforeRaw) ? self.knowledgePageSignature(self.parseFrontmatter(beforeRaw)) : "", after: isString(afterRaw) ? self.knowledgePageSignature(self.parseFrontmatter(afterRaw)) : "" })
+      operations.push({
+        path: path, raw: afterRaw, token: before.token,
+        beforeRevision: self._mutationRevision(before, "sha256"),
+        before: before.raw === null ? "" : self.knowledgePageSignature(self.parseFrontmatter(before.raw)),
+        after: afterRaw === null ? "" : self.knowledgePageSignature(self.parseFrontmatter(afterRaw))
+      })
     }
-    var movedRaw = this._rewriteLinksForMove(raw, fromPath, fromPath, toPath, true)
-    add(toPath, this._backend.read(toPath), movedRaw)
-    var candidates = this.list(""), linkDiscovery = "legacy-full-scan"
+    add(toPath, target, this._rewriteLinksForMove(raw, fromPath, fromPath, toPath, true))
+    var candidates, linkDiscovery = "legacy-full-scan"
+    if (isFunction(this._backend.listForMutation)) candidates = this._backend.listForMutation("")
+    else {
+      var inventory = this._backend.enumerate("")
+      if (inventory.ok !== true) throw new Error("structural-move-page-list-failed")
+      candidates = inventory.pages
+    }
+    candidates = candidates.filter(function(path) { return !self._isHiddenPath(path) })
     if (this._servingMoveSnapshot && isMap(this._servingMoveSnapshot.catalog.moveReverse)) {
       var catalog = this._servingMoveSnapshot.catalog, incoming = catalog.moveReverse[fromPath] || [], pending = this._retrievalV2._pending()
-      candidates = this._safeListPages("").filter(function(path) {
+      candidates = candidates.filter(function(path) {
         return incoming.indexOf(path) >= 0 || !catalog.pages[path] || !self._retrievalV2._active(catalog.pages[path], pending, __, __, __, __, self._servingMoveSnapshot)
       })
       linkDiscovery = "derived-with-changed-page-validation"
     }
     candidates.forEach(function(path) {
       if (path === fromPath || path === toPath || /(^|\/)(AGENTS|log)\.md$/i.test(path)) return
-      var before = self._backend.read(path)
-      if (!isString(before)) return
-      var after = self._rewriteLinksForMove(before, path, fromPath, toPath, false)
-      if (after !== before) { add(path, before, after); changed.push(path) }
+      var before = self._observeMutation(path)
+      if (before.raw === null) return
+      var after = self._rewriteLinksForMove(before.raw, path, fromPath, toPath, false)
+      if (after !== before.raw) { add(path, before, after); changed.push(path) }
     })
     var redirect = opts.leaveRedirect === true || opts.redirect === true || opts.stub === true
     if (redirect) {
       var page = this.parseFrontmatter(raw), meta = page.meta || {}; meta.superseded_by = toPath
       // Match the normal writer's frontmatter serialization without mutating the page.
       var stub = "---\n" + af.toYAML(meta) + "---\n\n> Superseded - this page moved to [" + toPath + "](" + this._relativePath(fromPath, toPath) + ").\n"
-      add(fromPath, raw, stub)
-    } else add(fromPath, raw, null)
+      add(fromPath, sourcePage, stub)
+    } else add(fromPath, sourcePage, null)
     Object.keys(state.sources).forEach(function(key) {
       var source = state.sources[key], oldPath = source.page
       var op = operations.filter(function(x) { return x.path === (oldPath === fromPath ? toPath : oldPath) })[0]
@@ -241,8 +348,11 @@ MiniAWikiManager.prototype.knowledgeMove = function(fromPath, toPath, opts) {
       })
     })
     var result = { ok: true, from: fromPath, to: toPath, pages_moved: 1, pages_changed: changed.length, changed_pages: changed, link_discovery: linkDiscovery, redirect_created: redirect }
-    this._knowledgeMoveAtomic(this._getIndexRoot() + "/.mini-a-wiki-move/journal.json", { version: 1, destination: this._getBackendIdentity(), from: fromPath, to: toPath, beforeState: sha1(stringify(baseline, __, "")), state: state, operations: operations, result: result })
-    return this.knowledgeRecoverMove()
+    if (opts.returnRevision === true) result.revision = this._mutationRevision({ raw: operations[0].raw }, opts.condition && opts.condition.algorithm)
+    this._knowledgeMoveAtomic(this._getIndexRoot() + "/.mini-a-wiki-move/journal.json", { version: 2, destination: this._getBackendIdentity(), from: fromPath, to: toPath, beforeState: sha1(stringify(baseline, __, "")), state: state, operations: operations, result: result })
+    var recovered = this.knowledgeRecoverMove()
+    if (recovered.ok && opts.capture) opts.capture.raw = operations[0].raw
+    return recovered
   } finally { lock.release() }
 }
 
@@ -705,12 +815,9 @@ MiniAWikiManager.prototype.knowledgeRepairStructure = function(options) {
     if (this._knowledgeJournalPending()) throw new Error("ingest-pending")
     return engine._guard(function() {
       if (self._knowledgeJournalPending()) throw new Error("ingest-pending")
-      var current = self._backend.read(path)
-      if (!isString(current) || sha1(current) !== opts.revision) throw new Error("stale-repair-proposal")
-      self._backend.write(path,proposed); wrote = true
-      self._invalidateReadCache()
-      self._updatePageIndexes(path,proposed,self.parseFrontmatter(proposed))
-      self._logWrite(path,page.metadata)
+      var saved = self.write(path, proposed, __, { preserveRaw: true, condition: { revision: opts.revision } })
+      if (!saved.ok) throw new Error(saved.error === "stale-revision" || saved.error === "page-not-found" ? "stale-repair-proposal" : saved.error)
+      wrote = true
       return { ok: !self._lastServingUpdate || self._lastServingUpdate.ok === true, mode: "deterministic-repair", proposal: proposal, writes: 1, modelCalls: 0, publication: self._lastServingUpdate }
     })
   } catch(e) { return { ok: false, error: __miniAErrMsg(e), writes: wrote ? 1 : 0, modelCalls: 0 } }
@@ -723,7 +830,7 @@ var __miniAKnowledgeSaveUnlocked = MiniAWikiManager.prototype.knowledgeSaveState
 MiniAWikiManager.prototype.knowledgeSaveState = function(state) {
   var lock
   try {
-    if (this._backendType === "fs" && this._access === "rw" && !this._archiveRoot) lock = __miniAWikiWriterLock(this._backend.root)
+    if (["fs", "s3fs"].indexOf(this._backendType) >= 0 && this._access === "rw" && !this._archiveRoot) lock = __miniAWikiWriterLock(this._backend.root)
     return __miniAKnowledgeSaveUnlocked.call(this, state)
   } finally { if (lock) lock.release() }
 }

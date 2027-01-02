@@ -188,7 +188,33 @@ try {
   check(!wm.previewSelection(["mixed/renamed/references"], null).ok, "protect resource-only delete")
   var collection = wm.previewFolder("mixed", "archive")
   check(collection.ok && collection.affectedSkills.length === 1 && collection.affectedSkills[0].resources === 2, JSON.stringify(collection))
-  check(wm.moveFolder("mixed", "archive", { expectedRevision: collection.revision }).ok, "rename parent collection")
+  check(collection.skillParents[0].from === "mixed" && !collection.gitDestinations.length, "parent updates are opt-in")
+  var nested = { name: "Nested", repository: repo, ref: "refs/tags/v3", folder: "tools", destination: "mixed/tools/dev", preserveHierarchy: true }
+  var similar = Object.assign({}, nested, { name: "Similar", destination: "mixed-other" })
+  var stay = Object.assign({}, nested, { name: "Stay" })
+  ;[nested, similar, stay].forEach(item => WikiStudio.changeGitSelection(root, null, item, host))
+  var redirect = { gitConfig: host, updateGitDestinations: ["Nested", "Engineering"] }
+  var original = io.readFileString(registry)
+  var parentPlan = wm.previewFolder("mixed", "archive", redirect)
+  check(parentPlan.ok && parentPlan.gitDestinations[0].to === "archive" &&
+    parentPlan.gitDestinations[1].to === "archive/tools/dev" && io.readFileString(registry) === original, "exact and nested preview")
+  check(!wm.previewFolder("mixed", "archive", { gitConfig: host, updateGitDestinations: ["Similar"] }).ok, "segment boundaries")
+  check(!wm.previewFolder("mixed", "archive", { gitConfig: { studiogitrepositories: [] }, updateGitDestinations: ["Nested"] }).ok, "repository allowlist")
+  check(!wm.previewFolder("mixed", null, redirect).ok, "deletes cannot retarget selections")
+  redirect.expectedRevision = parentPlan.revision
+  check(!wm.moveFolder("mixed", "archive", { expectedRevision: parentPlan.revision }).ok, "cannot drop reviewed changes")
+  check(!wm.moveFolder("mixed", "other", redirect).ok, "cannot change reviewed parent destination")
+  var changed = Object.assign({}, nested, { ref: "refs/tags/v4" })
+  WikiStudio.changeGitSelection(root, nested, changed, host)
+  check(!wm.moveFolder("mixed", "archive", redirect).ok && !io.fileExists(root + "/archive"), "stale registry blocks parent move")
+  redirect.expectedRevision = wm.previewFolder("mixed", "archive", redirect).revision
+  check(wm.moveFolder("mixed", "archive", redirect).ok, "rename parent collection")
+  function savedByName(name) {
+    return WikiStudio.gitSelections(root, host).find(item => item.name === name)
+  }
+  check(savedByName("Engineering").destination === "archive" && savedByName("Nested").destination === "archive/tools/dev" &&
+    savedByName("Nested").ref === changed.ref && savedByName("Nested").preserveHierarchy, "preserve branch, hierarchy and subpath")
+  check(savedByName("Stay").destination === stay.destination && savedByName("Similar").destination === similar.destination, "unselected destinations preserved")
   var archived = "archive/renamed/skill.md"
   check(call("inspect", { path: archived }).meta.skill_files.every(f => f.path.startsWith("archive/renamed/")), "parent rename resource mappings")
   var logic = wm.read("archive/renamed/LOGIC.md").raw
@@ -200,6 +226,35 @@ try {
   check(deletion.incomingLinks.some(link => link.path === "user.md"), "report skill dependencies on delete")
   check(wm.deleteFolder("archive/renamed", { expectedRevision: deletion.revision, confirmation: "archive/renamed" }).ok, "delete full skill")
   check(!io.fileExists(root + "/archive/renamed") && io.readFileString(root + "/user.md").includes(archived), "leave incoming links on delete")
+  // Marked parent folders move independently even when the target is the wiki root.
+  io.mkdir(root + "/source/alpha/a")
+  io.mkdir(root + "/source/beta/b")
+  io.writeFileString(root + "/source/alpha/a/skill.md", "---\ntype: skill\nname: a\n---\nAlpha")
+  io.writeFileString(root + "/source/beta/b/skill.md", "---\ntype: skill\nname: b\n---\nBeta")
+  var one = Object.assign({}, nested, { name: "One", destination: "source/alpha" })
+  var second = Object.assign({}, nested, { name: "Second", destination: "source/beta/team" })
+  ;[one, second].forEach(item => WikiStudio.changeGitSelection(root, null, item, host))
+  var marked = ["source/alpha", "source/beta"]
+  var multiple = { gitConfig: host, updateGitDestinations: ["One", "Second"] }
+  var planned = wm.previewSelection(marked, "", multiple)
+  check(planned.ok && planned.skillParents.length === 2 && planned.gitDestinations[1].to === "beta/team", JSON.stringify(planned))
+  multiple.expectedRevision = planned.revision
+  check(wm.moveSelection(marked, "", multiple).ok && savedByName("One").destination === "alpha" &&
+    savedByName("Second").destination === "beta/team", "batch parent remapping")
+
+  // One review can preserve a parent subtree and redirect a separate individual skill.
+  io.mkdir(root + "/target")
+  var combined = ["alpha", "beta/b"]
+  var mixedPlan = wm.previewSelection(combined, "target", multiple)
+  check(mixedPlan.ok && mixedPlan.skills === 2 && mixedPlan.skillParents.length === 1 &&
+    mixedPlan.gitDestinations[0].to === "target/alpha" && mixedPlan.gitDestinations[1].to === "target", JSON.stringify(mixedPlan))
+  multiple.expectedRevision = mixedPlan.revision
+  check(wm.moveSelection(combined, "target", multiple).ok && savedByName("One").destination === "target/alpha" &&
+    savedByName("Second").destination === "target", "combined parent and direct skill move")
+  var unchanged = io.readFileString(registry)
+  var keep = wm.previewFolder("target", "final")
+  check(keep.ok && wm.moveFolder("target", "final", { expectedRevision: keep.revision }).ok &&
+    io.readFileString(registry) === unchanged, "parent rename without opt-in preserves registry bytes")
   print("PASS " + count + " skill move checks")
 } finally {
   wm.close()

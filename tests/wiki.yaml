@@ -33,6 +33,10 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wiki.js").testS3ExistsUsesMetadata
 
+- name: MiniA Wiki Tests::ConditionalMutations
+  to: oJob Test
+  exec: args.func = require("tests/wiki.js").testConditionalMutations
+
 - name: MiniA Wiki Tests::WikiRunnerCoverage
   to: oJob Test
   exec: args.func = require("tests/wiki.js").testWikiRunnerCoverage
@@ -822,6 +826,7 @@ todo:
 - MiniA Wiki Tests::WikiConfigSharedMapping
 - MiniA Wiki Tests::ContextAvoidsRedundantReads
 - MiniA Wiki Tests::S3ExistsUsesMetadata
+- MiniA Wiki Tests::ConditionalMutations
 - MiniA Wiki Tests::WikiRunnerCoverage
 - MiniA Wiki Tests::ListSupportsOffsetAndLimitWithoutMeta
 - MiniA Wiki Tests::WriteIncrementallyUpdatesGraph

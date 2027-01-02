@@ -99,6 +99,13 @@ try {
   manager.runOperation("wiki.folderMove", false)
   check(!io.fileExists(root + "/teams/review/one") && io.fileExists(root + "/teams/release/one/demo.sh.md"), "Pages skill move")
   check(manager.skillRequest("gitSelections").items[0].destination === "teams/release", "Pages Git destination")
+  // Moving the whole parent includes the nested destination and keeps cancellation read-only.
+  answers = ["teams", "staff", 1, "*", 0]
+  manager.runOperation("wiki.folderMove", false)
+  check(io.fileExists(root + "/teams/release/one/skill.md") && manager.skillRequest("gitSelections").items[0].destination === "teams/release", "Cancelled collection rename")
+  answers = ["teams", "staff", 1, "*", 1]
+  manager.runOperation("wiki.folderMove", false)
+  check(io.fileExists(root + "/staff/release/one/demo.sh.md") && manager.skillRequest("gitSelections").items[0].destination === "staff/release", "WikiMan collection destination")
   print("PASS WikiMan skill selection, cancellation, round trip and guided creation")
 } finally {
   io.rm(home)

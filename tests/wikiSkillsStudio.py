@@ -264,6 +264,42 @@ with tempfile.TemporaryDirectory(prefix="skill-studio-", dir="/private/tmp") as 
             expect(warning).to_contain_text("This deletes 1 skill and 1 supporting file")
             warning.get_by_role("button", name="Cancel").click()
             assert (root / "teams/files/references/names.md").is_file()
+
+            # The Pages worker must redirect only checked descendants of a renamed collection.
+            for name, destination in [("Keep", "teams"), ("Similar", "teams-old")]:
+                api("wikis/demo/git/selections", dict(name=name, selection=dict(selection, destination=destination)))
+            open_folder("teams")
+            click("Move/rename folder")
+            page.get_by_role("dialog").get_by_role("textbox").fill("staff")
+            click("Continue")
+            dialog.get_by_text("Skills in this move", exact=True).wait_for()
+            click("Update saved Git destinations")
+            dialog.get_by_label("Engineering · teams/tools", exact=True).check()
+            expect(dialog.get_by_label("Keep · teams", exact=True)).not_to_be_checked()
+            expect(dialog.get_by_label("Similar · teams-old", exact=True)).to_have_count(0)
+            expect(dialog.get_by_role("button", name="Apply move")).to_be_disabled()
+            click("Preview move")
+            change = dialog.get_by_text("Engineering · teams/tools → staff/tools", exact=True)
+            change.wait_for()
+            assert api("wikis/demo/git/selections")["items"][0]["destination"] == "teams/tools"
+            for theme, width in [("light", 1280), ("dark", 390)]:
+                page.emulate_media(color_scheme=theme)
+                page.set_viewport_size({"width": width, "height": 850})
+                change.scroll_into_view_if_needed()
+                assert dialog.evaluate("box => box.scrollWidth <= box.clientWidth")
+                if os.getenv("SKILLS_CAPTURE"):
+                    page.screenshot(path=os.environ["SKILLS_CAPTURE"] + "/parent-" + theme + ".png")
+            page.set_viewport_size({"width": 1280, "height": 850})
+            click("Apply move")
+            page.get_by_label("Select staff", exact=True).wait_for(timeout=90000)
+            assert not (root / "teams").exists()
+            assert "staff/files/references/names.md" in (root / "staff/files/skill.md").read_text()
+            names = api("wikis/demo/git/selections")["items"]
+            assert {item["name"]: item["destination"] for item in names} == {
+                "Engineering": "staff/tools", "Keep": "teams", "Similar": "teams-old"
+            }
+            print("PASS Studio parent rename and selective Git updates")
+
             # Run the actual copied commands using disposable sources and the registered wiki.
             offline = dict(env, HOME=str(home))
             offline.pop("STUDIO_TOKEN")

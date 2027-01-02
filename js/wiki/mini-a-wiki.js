@@ -2923,10 +2923,10 @@ MiniAWikiManager.prototype._bootstrapWiki = function() {
     if (pages.length > 0 && !(pages.length === 1 && hasAgents && !hasIndex)) return
 
     var now = new Date().toISOString()
-    if (!hasAgents) { this._backend.write("AGENTS.md", __miniAWikiAgentsTemplate(now)); this._bootstrappedFiles.push("AGENTS.md") }
-    if (!hasIndex)  { this._backend.write("index.md",  __miniAWikiIndexRootTemplate(now)); this._bootstrappedFiles.push("index.md") }
-    if (!this._backend.exists("log.md")) { this._backend.write("log.md", __miniAWikiLogTemplate(now)); this._bootstrappedFiles.push("log.md") }
-    this._bootstrappedEmptyWiki = pages.length === 0
+    if (this._createMissing("AGENTS.md", __miniAWikiAgentsTemplate(now))) this._bootstrappedFiles.push("AGENTS.md")
+    if (this._createMissing("index.md", __miniAWikiIndexRootTemplate(now))) this._bootstrappedFiles.push("index.md")
+    if (this._createMissing("log.md", __miniAWikiLogTemplate(now))) this._bootstrappedFiles.push("log.md")
+    this._bootstrappedEmptyWiki = pages.length === 0 && this._bootstrappedFiles.length > 0
   } catch(e) {}
 }
 
@@ -3238,20 +3238,22 @@ MiniAWikiManager.prototype.regenerateIndexes = function(options) {
     }
 
     // preserve the human-authored title/description, intro prose and custom sections
-    var title = __, description = __, created = __, updated = __, extras = { intro: "", sections: "" }, existingRaw = __
+    var title, description, created, updated, extras = { intro: "", sections: "" }
     try {
-      var existing = self.read(indexPath)
-      if (isObject(existing) && isObject(existing.meta)) {
+      var observed = self._observeMutation(indexPath)
+      var existingRaw = observed.raw
+      if (existingRaw !== null) {
+        var existing = self.parseFrontmatter(existingRaw)
+        if (existing.meta.ingest_source_index === true) {
+          out.skipped.push(indexPath)
+          return
+        }
         if (isString(existing.meta.title)) title = existing.meta.title
         if (isString(existing.meta.description)) description = existing.meta.description
         if (isDef(existing.meta.created)) created = existing.meta.created
         if (isDef(existing.meta.updated)) updated = existing.meta.updated
+        extras = self._indexBodyExtras(existing.body)
       }
-      if (isObject(existing) && isString(existing.body)) extras = self._indexBodyExtras(existing.body)
-      existingRaw = self._backend.read(indexPath)
-    } catch(eRead) {}
-
-    try {
       var makeContent = function(indexUpdated) {
         var content = self._makeIndexContent(indexPath, title, description, {
           pages: direct, sections: childSections, recent: recent, attachedWikis: attached,
@@ -3284,7 +3286,7 @@ MiniAWikiManager.prototype.regenerateIndexes = function(options) {
           out.skipped.push(indexPath)
           return
         }
-      } else self._backend.write(indexPath, content)
+      } else self._commitMutation(indexPath, content, observed)
       self._updatePageIndexes(indexPath, content, self.parseFrontmatter(content))
       out.regenerated.push(indexPath)
     } catch(eWrite) {
@@ -3304,18 +3306,14 @@ MiniAWikiManager.prototype.init = function(path) {
     try {
       var section = this._normalizeSectionPath(path)
       var indexPath = section + "index.md"
-      if (this._backend.exists(indexPath)) return { ok: true, created: [], skipped: [ indexPath ] }
       var content = this._makeIndexContent(indexPath)
-      this._backend.write(indexPath, content)
+      if (!this._createMissing(indexPath, content)) return { ok: true, created: [], skipped: [ indexPath ] }
       this._updatePageIndexes(indexPath, content, this.parseFrontmatter(content))
       return { ok: true, created: [ indexPath ], skipped: [] }
     } catch(sectionErr) {
       return { ok: false, error: __miniAErrMsg(sectionErr) }
     }
   }
-  var hasAgents = this._backend.exists("AGENTS.md")
-  var hasIndex  = this._backend.exists("index.md")
-  var hasLog    = this._backend.exists("log.md")
   var bootstrapped = isArray(this._bootstrappedFiles) ? this._bootstrappedFiles : []
   this._bootstrappedFiles = []
   var created = []
@@ -3324,26 +3322,17 @@ MiniAWikiManager.prototype.init = function(path) {
     var bootstrapPageDocs = this._readAllPageDocs()
     this._rebuildSearchIndex(__, bootstrapPageDocs)
     this._rebuildGraphIndex(bootstrapPageDocs)
-    if (!hasAgents) {
-      this._backend.write("AGENTS.md", __miniAWikiAgentsTemplate(now))
-      created.push("AGENTS.md")
-    } else if (bootstrapped.indexOf("AGENTS.md") >= 0) {
+    if (this._createMissing("AGENTS.md", __miniAWikiAgentsTemplate(now)) || bootstrapped.indexOf("AGENTS.md") >= 0) {
       created.push("AGENTS.md")
     } else {
       skipped.push("AGENTS.md")
     }
-    if (!hasIndex) {
-      this._backend.write("index.md", __miniAWikiIndexRootTemplate(now))
-      created.push("index.md")
-    } else if (bootstrapped.indexOf("index.md") >= 0) {
+    if (this._createMissing("index.md", __miniAWikiIndexRootTemplate(now)) || bootstrapped.indexOf("index.md") >= 0) {
       created.push("index.md")
     } else {
       skipped.push("index.md")
     }
-    if (!hasLog) {
-      this._backend.write("log.md", __miniAWikiLogTemplate(now))
-      created.push("log.md")
-    } else if (bootstrapped.indexOf("log.md") >= 0) {
+    if (this._createMissing("log.md", __miniAWikiLogTemplate(now)) || bootstrapped.indexOf("log.md") >= 0) {
       created.push("log.md")
     } else {
       skipped.push("log.md")
@@ -3601,6 +3590,26 @@ MiniAWikiManager.prototype._makeFsBackend = function(cfg) {
         return { status: (e.javaException || e) instanceof java.nio.file.NoSuchFileException ? "missing" : "unavailable" }
       }
     },
+    observe: function(path) {
+      try {
+        var bytes = java.nio.file.Files.readAllBytes(new java.io.File(resolvePath(path, false)).toPath())
+        var digest = String(sha256(bytes))
+        return { raw: String(new java.lang.String(bytes, "UTF-8")), token: digest, digest: digest }
+      } catch(e) {
+        if ((e.javaException || e) instanceof java.nio.file.NoSuchFileException) return { raw: null }
+        throw e
+      }
+    },
+    mutate: function(path, content, observed, permit) {
+      var current = this.observe(path)
+      if (current.token !== observed.token) return false
+      if (content === null) {
+        this.delete(path)
+        return true
+      }
+      if (this.write(path, content, permit) === false) throw new Error("wiki-write-refused")
+      return { token: String(sha256(af.fromString2Bytes(content))) }
+    },
     write: function(path, content, permit) {
       var full = resolvePath(path, true)
       var commit
@@ -3716,21 +3725,98 @@ MiniAWikiManager.prototype._makeS3Backend = function(cfg) {
   var s3client = new S3(url, cfg.accessKey, cfg.secret, cfg.region,
                         toBoolean(cfg.useVersion1) === true,
                         toBoolean(cfg.ignoreCertCheck) === true)
+  var verified = {}
+  // MinIO forwards explicit conditions with the signed request.
+  var removeIfMatch = function(key, etag) {
+    var args = Packages.io.minio.RemoveObjectArgs.builder()
+      .bucket(bucket)
+      .object(key)
+      .extraHeaders(s3client._toStringMap({ "If-Match": etag }))
+      .build()
+    s3client.s3.removeObject(args)
+  }
+
+  // Read error codes without making access failures look like absent objects.
+  var failure = function(error) {
+    var cause = error.javaException || error
+    if (cause instanceof Packages.io.minio.errors.ErrorResponseException) {
+      return { status: Number(cause.response().code()), code: String(cause.errorResponse().code()) }
+    }
+    return {}
+  }
+
+  // Some S3-compatible servers accept but ignore conditions. Test each operation
+  // on disposable non-page keys before allowing it to touch a real page.
+  var verify = function(operation, path) {
+    if (verified[operation] === true) return
+    var key = prefix + ".mini-a-conditional/" + java.util.UUID.randomUUID()
+    var wrong = '"' + String(java.util.UUID.randomUUID()).replace(/-/g, "") + '"'
+    var cleanup = []
+    // A successful request with an impossible condition means the endpoint is unsafe.
+    var expectRefusal = function(action, absent) {
+      try { action() }
+      catch(e) {
+        var failed = failure(e)
+        if (failed.status === 412 || absent && failed.code === "NoSuchKey") return
+        if (![400, 405, 501].includes(failed.status)) throw __miniAWikiMutationError("page-mutation-failed", path)
+      }
+      throw __miniAWikiMutationError("conditional-mutation-unsupported", path)
+    }
+
+    try {
+      __miniAS3ConditionalPut(s3client, bucket, key, "probe", "text/plain", { "If-None-Match": "*" })
+      cleanup.push(key)
+      expectRefusal(function() {
+        if (operation === "delete") removeIfMatch(key, wrong)
+        else {
+          var headers = operation === "create" ? { "If-None-Match": "*" } : { "If-Match": wrong }
+          __miniAS3ConditionalPut(s3client, bucket, key, "check", "text/plain", headers)
+        }
+      }, false)
+      if (operation === "replace") {
+        // Older endpoints can check If-Match on existing objects yet recreate
+        // a page that was deleted after we observed it.
+        var absentKey = key + "-absent"
+        expectRefusal(function() {
+          __miniAS3ConditionalPut(s3client, bucket, absentKey, "check", "text/plain", { "If-Match": wrong })
+          cleanup.push(absentKey)
+        }, true)
+      }
+      verified[operation] = true
+    } catch(e) {
+      if (e.wikiMutation) throw e
+      var status = failure(e).status
+      throw __miniAWikiMutationError([400, 405, 501].includes(status) ? "conditional-mutation-unsupported" : "page-mutation-failed", path)
+    } finally {
+      cleanup.forEach(function(probe) {
+        try { s3client.removeObject(bucket, probe) }
+        catch(e) { if (isFunction(parent._logFn)) parent._logFn("warn", "Could not remove wiki conditional probe: " + probe) }
+      })
+    }
+  }
+
+  // Probe the specific operation before a structural journal starts applying pages.
+  var operationFor = function(content, observed) {
+    return content === null ? "delete" : (observed.raw === null ? "create" : "replace")
+  }
+
   return {
     type  : "s3",
     bucket: bucket,
     prefix: prefix,
     client: s3client,
-    list: function(pfx) {
+    listForMutation: function(pfx) {
       var p = prefix + (isString(pfx) && pfx.length > 0 ? pfx : "")
-      try {
-        var objs = s3client.listObjects(bucket, p, false, true)
-        if (!isArray(objs)) return []
-        return objs
-          .map(function(o) { return isString(o.filename) ? o.filename : (isString(o.canonicalPath) ? o.canonicalPath : "") })
-          .filter(function(n) { return n.length > 0 && n.endsWith(".md") && !n.endsWith("/") })
-          .map(function(n) { return n.startsWith(prefix) ? n.substring(prefix.length) : n })
-      } catch(e) {
+      var objs = s3client.listObjects(bucket, p, false, true)
+      if (!isArray(objs)) throw new Error("s3-page-list-failed")
+      return objs
+        .map(function(o) { return isString(o.filename) ? o.filename : (isString(o.canonicalPath) ? o.canonicalPath : "") })
+        .filter(function(n) { return n.length > 0 && n.endsWith(".md") && !n.endsWith("/") })
+        .map(function(n) { return n.startsWith(prefix) ? n.substring(prefix.length) : n })
+    },
+    list: function(pfx) {
+      try { return this.listForMutation(pfx) }
+      catch(e) {
         if (isFunction(parent._logFn)) parent._logFn("warn", "Failed to list wiki S3 objects: " + __miniAErrMsg(e))
         return []
       }
@@ -3746,6 +3832,40 @@ MiniAWikiManager.prototype._makeS3Backend = function(cfg) {
       } catch(e) {
         parent._auditRetrieval("s3", identifier, path, false, 0, { operation: "read", protocol: "s3", method: "GET", totalMillis: __miniAWikiAuditMillis(started) })
         return __
+      }
+    },
+    observe: function(path) {
+      var stream
+      try {
+        stream = s3client.getObjectStream(bucket, prefix + path)
+        var etag = stream.headers().get("ETag")
+        if (etag === null || !String(etag).length) throw __miniAWikiMutationError("conditional-mutation-unsupported", path)
+        return { raw: String(af.fromInputStream2String(stream, "UTF-8")), token: String(etag) }
+      } catch(e) {
+        if (failure(e).code === "NoSuchKey") return { raw: null }
+        throw e
+      } finally { if (stream) stream.close() }
+    },
+    ensureMutation: function(path, content, observed) {
+      verify(operationFor(content, observed), path)
+    },
+    mutate: function(path, content, observed) {
+      var operation = operationFor(content, observed)
+      verify(operation, path)
+      try {
+        if (operation === "delete") {
+          removeIfMatch(prefix + path, observed.token)
+          return true
+        }
+        var headers = operation === "create" ? { "If-None-Match": "*" } : { "If-Match": observed.token }
+        var put = __miniAS3ConditionalPut(s3client, bucket, prefix + path, content, "text/markdown", headers)
+        var etag = put.headers().get("ETag")
+        return etag === null ? true : { token: String(etag) }
+      } catch(e) {
+        var failed = failure(e)
+        if (failed.status === 412 || failed.status === 409 || failed.code === "NoSuchKey") return false
+        if (failed.status === 501 || failed.code === "NotImplemented") throw __miniAWikiMutationError("conditional-mutation-unsupported", path)
+        throw __miniAWikiMutationError("page-mutation-failed", path)
       }
     },
     write: function(path, content) {
@@ -3956,11 +4076,45 @@ MiniAWikiManager.prototype._makeEsBackend = function(cfg) {
   var esurl = isString(cfg.esurl) ? cfg.esurl : "http://127.0.0.1:9200"
   var index = isString(cfg.esindex) && cfg.esindex.length > 0 ? cfg.esindex : "mini_a_wiki"
   var es = new ElasticSearch(esurl, cfg.esuser, cfg.espass)
-  var chName = "__mini_a_wiki_es_" + sha1(index).substring(0, 8)
-  es.createCh(index, ["path"], chName)
+  var chName = "__mini_a_wiki_es_" + sha1(index + "|" + java.util.UUID.randomUUID()).substring(0, 16)
+  es.createCh(index, "path", chName)
+
+  // The Elasticsearch channel addresses documents by the encoded path.
+  var request = function(method, endpoint, query, payload) {
+    var http = ow.obj.rest.connectionFactory()
+    var rest = $rest(Object.assign({}, es.restmap, { throwExceptions: true, uriQuery: true, httpClient: http }))
+    try {
+      var url = es.url + "/" + index + "/" + endpoint
+      var data = method === "put" ? rest.put(url, payload, query) : rest[method](url, query)
+      return { status: Number(http.responseCode()), data: data }
+    } catch(e) {
+      var body
+      try { body = http.getErrorResponse(true) } catch(ignore) {}
+      if (body && isNumber(body.responseCode)) {
+        return { status: body.responseCode, data: body.response }
+      }
+      throw e
+    } finally { http.close() }
+  }
+
+  // Sequence numbers must round-trip exactly through JavaScript before use as preconditions.
+  var version = function(data, path) {
+    if (!Number.isSafeInteger(data._seq_no) || data._seq_no < 0 ||
+        !Number.isSafeInteger(data._primary_term) || data._primary_term < 1) {
+      throw __miniAWikiMutationError("conditional-mutation-unsupported", path)
+    }
+    return { seqNo: data._seq_no, primaryTerm: data._primary_term }
+  }
+
   return {
     type: "es",
     index: index,
+    listForMutation: function(pfx) {
+      var prefix = isString(pfx) ? pfx : ""
+      var rows = $ch(chName).getAll({ query: { prefix: { path: prefix } }, size: 10000 })
+      if (!isArray(rows) || rows.length >= 10000) throw new Error("elasticsearch-page-list-incomplete")
+      return __miniAWikiEsRowsToPaths(rows)
+    },
     list: function(pfx) {
       var prefix = isString(pfx) ? pfx : ""
       var rows = $ch(chName).getAll({ query: { prefix: { path: prefix } }, size: 10000 })
@@ -3975,6 +4129,31 @@ MiniAWikiManager.prototype._makeEsBackend = function(cfg) {
       parent._auditRetrieval("es", "es:" + index + "/" + path, path, isDef(raw), __miniAWikiAuditBytes(raw), { operation: "read", protocol: "elasticsearch", totalMillis: __miniAWikiAuditMillis(started) })
       return raw
     },
+    observe: function(path) {
+      var response = request("get", "_doc/" + encodeURIComponent(path))
+      var data = response.data || {}
+      if (response.status === 404 && (data.found === false || data.error && data.error.type === "index_not_found_exception")) return { raw: null }
+      if (response.status !== 200 || data.found !== true || !isMap(data._source) || !isString(data._source.raw)) {
+        throw new Error("elasticsearch-page-read-failed")
+      }
+      return { raw: data._source.raw, token: version(data, path) }
+    },
+    mutate: function(path, content, observed) {
+      var create = observed.raw === null, deleting = content === null
+      var query = create ? {} : { if_seq_no: observed.token.seqNo, if_primary_term: observed.token.primaryTerm }
+      var endpoint = (create ? "_create/" : "_doc/") + encodeURIComponent(path)
+      var response = request(deleting ? "delete" : "put", endpoint, query, { path: path, raw: content })
+      var data = response.data || {}
+      if (response.status === 409 || deleting && response.status === 404 && data.result === "not_found") return false
+      if (response.status < 200 || response.status >= 300 ||
+          data.result !== (create ? "created" : deleting ? "deleted" : "updated")) {
+        throw __miniAWikiMutationError(response.status === 400 || response.status === 405 || response.status === 501
+          ? "conditional-mutation-unsupported" : "page-mutation-failed", path)
+      }
+      if (deleting) return true
+      try { return { token: version(data, path) } }
+      catch(e) { throw __miniAWikiMutationError("page-mutation-failed", path) }
+    },
     write: function(path, content) { $ch(chName).set({ path: path }, { path: path, raw: content }) },
     exists: function(path) {
       var started = Number(java.lang.System.nanoTime()), exists = isMap($ch(chName).get({ path: path }))
@@ -3988,9 +4167,7 @@ MiniAWikiManager.prototype._makeEsBackend = function(cfg) {
 
 MiniAWikiManager.prototype._makeS3FsBackend = function(cfg) {
   var fsb = this._makeFsBackend(cfg)
-  var access = isString(cfg.access) ? cfg.access.toLowerCase() : "rw"
-
-  if (access !== "ro") {
+  if (this._access === "rw") {
     var s3b = this._makeS3Backend(cfg)
     try {
       var pages = s3b.list("")
@@ -3998,15 +4175,10 @@ MiniAWikiManager.prototype._makeS3FsBackend = function(cfg) {
         var raw = s3b.read(pages[i])
         if (!isString(raw)) continue
 
-        var shouldWrite = true
-        try {
-          if (isFunction(fsb.exists) && fsb.exists(pages[i])) {
-            var current = isFunction(fsb.read) ? fsb.read(pages[i]) : __
-            shouldWrite = raw !== current
-          }
-        } catch(ig) {}
-
-        if (shouldWrite) fsb.write(pages[i], raw)
+        var current = fsb.observe(pages[i])
+        if (raw !== current.raw && !fsb.mutate(pages[i], raw, current)) {
+          throw new Error("s3fs-import-conflict: " + pages[i])
+        }
       }
     } catch(e) {
       this._logFn("warn", "Failed to bootstrap s3fs wiki: " + __miniAErrMsg(e))
@@ -4348,6 +4520,24 @@ function __miniAWikiDeadlineOptions(options) {
   return opts
 }
 
+// Decorate a page from the bytes used by the caller, including a committed write.
+MiniAWikiManager.prototype._pageFromRaw = function(path, raw, parsed) {
+  parsed = parsed || this.parseFrontmatter(raw)
+  var self = this
+  var npath = path.trim()
+  var entries = self._extractLinkEntries(parsed.body)
+  var seenLinks = {}
+  var resolvedLinks = []
+  entries.forEach(function(e) {
+    var resolved = e.type === "wiki" ? e.raw : self.resolveLink(npath, e.raw)
+    if (isString(resolved) && resolved.length > 0 && !seenLinks[resolved]) {
+      seenLinks[resolved] = true
+      resolvedLinks.push(resolved)
+    }
+  })
+  return this._decorateEntry({ path: npath, meta: parsed.meta, body: parsed.body, raw: raw, links: resolvedLinks })
+}
+
 MiniAWikiManager.prototype.read = function(path, options) {
   options = __miniAWikiDeadlineOptions(options)
   if (isNumber(options.__deadline) && options.maxMillis <= 0) return __
@@ -4377,19 +4567,7 @@ MiniAWikiManager.prototype.read = function(path, options) {
     || (isString(opts.section)   && opts.section.trim().length > 0)
 
   if (!hasRangeOpts) {
-    var self = this
-    var npath = path.trim()
-    var entries = self._extractLinkEntries(parsed.body)
-    var seenLinks = {}
-    var resolvedLinks = []
-    entries.forEach(function(e) {
-      var resolved = e.type === "wiki" ? e.raw : self.resolveLink(npath, e.raw)
-      if (isString(resolved) && resolved.length > 0 && !seenLinks[resolved]) {
-        seenLinks[resolved] = true
-        resolvedLinks.push(resolved)
-      }
-    })
-    return this._decorateEntry({ path: npath, meta: parsed.meta, body: parsed.body, raw: raw, links: resolvedLinks })
+    return this._pageFromRaw(path, raw, parsed)
   }
 
   var lines  = raw.split("\n")
@@ -5296,6 +5474,94 @@ MiniAWikiManager.prototype._validateDreamTags = function(path, meta, body) {
   return accepted
 }
 
+// Keep compatibility hashes at the API boundary and backend versions at the write boundary.
+function __miniAWikiMutationError(code, path, details) {
+  var error = new Error(code)
+  error.wikiMutation = Object.assign({ ok: false, error: code, path: path }, details || {})
+  return error
+}
+
+// Retain conflict details through the manager's existing result contract.
+function __miniAWikiMutationResult(error) {
+  return error && error.wikiMutation || { ok: false, error: __miniAErrMsg(error) }
+}
+
+// Observe the authoritative source without turning a failed read into an absent page.
+MiniAWikiManager.prototype._observeMutation = function(path) {
+  if (!isFunction(this._backend.observe) || !isFunction(this._backend.mutate)) {
+    throw __miniAWikiMutationError("conditional-mutation-unsupported", path)
+  }
+  try {
+    var observed = this._backend.observe(path)
+    if (!isMap(observed) || observed.raw !== null && !isString(observed.raw)) throw new Error("invalid observation")
+    return observed
+  } catch(e) {
+    if (e.wikiMutation) throw e
+    throw __miniAWikiMutationError("page-read-failed", path)
+  }
+}
+
+// SHA-256 Studio revisions cover the original bytes, including newline encoding.
+MiniAWikiManager.prototype._mutationRevision = function(observed, algorithm) {
+  if (observed.raw === null) return null
+  return String(algorithm === "sha256" ? observed.digest || sha256(af.fromString2Bytes(observed.raw)) : sha1(observed.raw))
+}
+
+// Validate a caller revision against the same observation that supplies the CAS token.
+MiniAWikiManager.prototype._checkMutation = function(path, opts, observe) {
+  var condition = opts.condition
+  if (!condition && !observe && !opts.observed) return
+  var current = opts.observed || this._observeMutation(path)
+  if (condition) {
+    var actual = this._mutationRevision(current, condition.algorithm)
+    var details = { currentRevision: actual }
+    if (condition.create === true) {
+      if (actual !== null) throw __miniAWikiMutationError("page-exists", path, details)
+      if (condition.revision !== null) throw __miniAWikiMutationError("revision-required", path, details)
+    } else {
+      if (actual === null) throw __miniAWikiMutationError("page-not-found", path, details)
+      if (!isString(condition.revision) || !condition.revision.length) throw __miniAWikiMutationError("revision-required", path, details)
+      if (condition.revision !== actual) throw __miniAWikiMutationError("stale-revision", path, details)
+    }
+  }
+  return current
+}
+
+// Gate all publication on the backend's acknowledgement of this exact mutation.
+MiniAWikiManager.prototype._commitMutation = function(path, raw, observed, permit, capture) {
+  if (!observed) {
+    if (raw === null) this._backend.delete(path)
+    else this._backend.write(path, raw, permit)
+    return
+  }
+  if (observed.raw === null && raw === null) throw __miniAWikiMutationError("page-not-found", path)
+  if (observed.raw !== null && isUnDef(observed.token)) throw __miniAWikiMutationError("conditional-mutation-unsupported", path)
+  var receipt = this._backend.mutate(path, raw, observed, permit)
+  if (!receipt) throw __miniAWikiMutationError(observed.raw === null ? "page-exists" : "stale-revision", path)
+  if (capture && isMap(receipt)) capture.token = receipt.token
+}
+
+// Bootstrap and section creation share the backend's create-only primitive.
+MiniAWikiManager.prototype._createMissing = function(path, raw) {
+  var observed = this._observeMutation(path)
+  if (observed.raw !== null) return false
+  return !!this._backend.mutate(path, raw, observed)
+}
+
+// Carry committed bytes to in-process callers without changing legacy response shapes.
+MiniAWikiManager.prototype._publishWrite = function(path, raw, meta, tagReasons, opts, modified) {
+  var result = { ok: true, path: path }
+  if (opts.capture) opts.capture.raw = raw
+  if (opts.returnRevision === true) result.revision = this._mutationRevision({ raw: raw }, opts.condition && opts.condition.algorithm)
+  if (modified && isDef(modified.replaced)) result.replaced = modified.replaced
+  this._invalidateReadCache()
+  if (opts.deferPublication === true) return result
+  if (tagReasons && tagReasons.length) this._dreamTagReasons = (this._dreamTagReasons || []).concat(tagReasons)
+  this._updatePageIndexes(path, raw, this.parseFrontmatter(raw))
+  this._logWrite(path, meta)
+  return result
+}
+
 MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
   if (this._access !== "rw") return { ok: false, error: this._readOnlyError("wiki is read-only (wikiaccess=ro)") }
   if (!isString(path) || path.trim().length === 0) return { ok: false, error: "path is required" }
@@ -5303,7 +5569,7 @@ MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
   try {
     path = __miniAWikiNormalizePath(path, { requireMarkdown: true })
   } catch(e) {
-    return { ok: false, error: __miniAErrMsg(e) }
+    return __miniAWikiMutationResult(e)
   }
 
   var opts         = isObject(options) ? options : {}
@@ -5313,8 +5579,24 @@ MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
   var doSection    = isString(opts.section) && opts.section.trim().length > 0
   var now          = new Date().toISOString()
 
-  if (doAppend || doInsert || doRangeEdit || doSection) {
-    var existing = this.read(path)
+  var partial = doAppend || doInsert || doRangeEdit || doSection
+  var observed, modified
+  try {
+    observed = this._checkMutation(path, opts, partial || isFunction(opts.transform))
+    if (isFunction(opts.transform)) {
+      if (observed.raw === null) return { ok: false, error: "page-not-found", path: path }
+      modified = opts.transform(observed.raw)
+      if (modified.error) return Object.assign({ ok: false, path: path }, modified)
+      metaOrRaw = modified.text
+    }
+    if (opts.requireContent === true && (!isString(metaOrRaw) || !metaOrRaw.trim().length)) {
+      return { ok: false, error: "content-required", path: path }
+    }
+  } catch(e) { return __miniAWikiMutationResult(e) }
+
+  if (partial) {
+    var existing = observed.raw === null ? __ : this.parseFrontmatter(observed.raw)
+    if (existing) existing.raw = observed.raw
     if (!isObject(existing)) return { ok: false, error: "page not found: " + path }
 
     var rawLines   = existing.raw.split("\n")
@@ -5363,14 +5645,10 @@ MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
     try {
       var tagReasons = this._validateDreamTags(path, updatedMeta, reparsed.body)
       var updatedRaw = this._serializeFrontmatter(updatedMeta, reparsed.body)
-      this._backend.write(path, updatedRaw)
-      if (tagReasons && tagReasons.length) this._dreamTagReasons = (this._dreamTagReasons || []).concat(tagReasons)
-      this._invalidateReadCache()
-      this._updatePageIndexes(path, updatedRaw, this.parseFrontmatter(updatedRaw))
-      this._logWrite(path, updatedMeta)
-      return { ok: true, path: path }
+      this._commitMutation(path, updatedRaw, observed, __, opts.capture)
+      return this._publishWrite(path, updatedRaw, updatedMeta, tagReasons, opts, modified)
     } catch(e) {
-      return { ok: false, error: __miniAErrMsg(e) }
+      return __miniAWikiMutationResult(e)
     }
   }
 
@@ -5381,13 +5659,9 @@ MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
     try {
       var rawParsed = this.parseFrontmatter(metaOrRaw)
       var tagReasons = this._validateDreamTags(path, rawParsed.meta, rawParsed.body)
-      this._backend.write(path, metaOrRaw)
-      if (tagReasons && tagReasons.length) this._dreamTagReasons = (this._dreamTagReasons || []).concat(tagReasons)
-      this._invalidateReadCache()
-      this._updatePageIndexes(path, metaOrRaw, rawParsed)
-      this._logWrite(path, rawParsed.meta)
-      return { ok: true, path: path }
-    } catch(rawError) { return { ok: false, error: __miniAErrMsg(rawError) } }
+      this._commitMutation(path, metaOrRaw, observed, __, opts.capture)
+      return this._publishWrite(path, metaOrRaw, rawParsed.meta, tagReasons, opts, modified)
+    } catch(rawError) { return __miniAWikiMutationResult(rawError) }
   }
   var meta, bodyText, parsedRaw
   if (isUnDef(body) && isString(metaOrRaw)) {
@@ -5399,7 +5673,7 @@ MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
     bodyText = isString(body) ? body : ""
   }
 
-  var existingPage = this.read(path)
+  var existingPage = observed ? (observed.raw === null ? __ : this.parseFrontmatter(observed.raw)) : this.read(path)
   if (!meta.created) {
     meta.created = (isObject(existingPage) && isObject(existingPage.meta) && existingPage.meta.created) ? existingPage.meta.created : now
   }
@@ -5418,14 +5692,10 @@ MiniAWikiManager.prototype.write = function(path, metaOrRaw, body, options) {
   try {
     var tagReasons = this._validateDreamTags(path, meta, bodyText)
     var content = this._serializeFrontmatter(meta, bodyText)
-    this._backend.write(path, content)
-    if (tagReasons && tagReasons.length) this._dreamTagReasons = (this._dreamTagReasons || []).concat(tagReasons)
-    this._invalidateReadCache()
-    this._updatePageIndexes(path, content, this.parseFrontmatter(content))
-    this._logWrite(path, meta)
-    return { ok: true, path: path }
+    this._commitMutation(path, content, observed, __, opts.capture)
+    return this._publishWrite(path, content, meta, tagReasons, opts, modified)
   } catch(e) {
-    return { ok: false, error: __miniAErrMsg(e) }
+    return __miniAWikiMutationResult(e)
   }
 }
 
@@ -5436,14 +5706,14 @@ MiniAWikiManager.prototype._logWrite = function(path, meta) {
   try { this.appendLog("write", isObject(meta) && isString(meta.title) ? meta.title : path, path) } catch(e) {}
 }
 
-MiniAWikiManager.prototype.delete = function(path) {
+MiniAWikiManager.prototype.delete = function(path, options) {
   if (this._access !== "rw") return { ok: false, error: this._readOnlyError("wiki is read-only (wikiaccess=ro)") }
   if (!isString(path) || path.trim().length === 0) return { ok: false, error: "path is required" }
   if (path.trim().startsWith("@")) return { ok: false, error: "mounted wikis are read-only; cannot delete " + path.trim() }
   try {
     path = __miniAWikiNormalizePath(path, { requireMarkdown: true })
   } catch(e) {
-    return { ok: false, error: __miniAErrMsg(e) }
+    return __miniAWikiMutationResult(e)
   }
 
   if (path === "AGENTS.md") return { ok: false, error: "cannot delete AGENTS.md (protected)" }
@@ -5451,13 +5721,17 @@ MiniAWikiManager.prototype.delete = function(path) {
   if (this._isHiddenPath(path)) return { ok: false, error: "cannot delete hidden wiki index files" }
 
   try {
-    this._backend.delete(path)
+    var opts = options || {}
+    var observed = this._checkMutation(path, opts, false)
+    this._commitMutation(path, null, observed)
     this._invalidateReadCache()
-    this._removePageIndexes(path)
-    try { this.appendLog("delete", path, path) } catch(le) {}
+    if (opts.deferPublication !== true) {
+      this._removePageIndexes(path)
+      try { this.appendLog("delete", path, path) } catch(le) {}
+    }
     return { ok: true, path: path }
   } catch(e) {
-    return { ok: false, error: __miniAErrMsg(e) }
+    return __miniAWikiMutationResult(e)
   }
 }
 
@@ -6149,9 +6423,17 @@ MiniAWikiManager.prototype.move = function(from, to, options) {
   global.__miniAWikiKnowledge.install(this)
   if (this.knowledgeMovePending()) {
     try {
-      var recovered = this.knowledgeRecoverMove()
-      if (recovered.from === from && recovered.to === to) return recovered
-    } catch(e) { return { ok: false, error: __miniAErrMsg(e), recovery_pending: true } }
+      var capture = {}
+      var recovered = this.knowledgeRecoverMove(capture)
+      if (recovered.ok !== true) return recovered
+      if (recovered.from === from && recovered.to === to) {
+        if (options && options.capture) options.capture.raw = capture.raw
+        if (options && options.returnRevision === true && isString(capture.raw)) {
+          recovered.revision = this._mutationRevision(capture, options.condition && options.condition.algorithm)
+        }
+        return recovered
+      }
+    } catch(e) { return Object.assign(__miniAWikiMutationResult(e), { recovery_pending: this.knowledgeMovePending() }) }
   }
   if (!this._retrievalV2 || this._access !== "rw" || !io.fileExists(this._retrievalV2.root + "/current.json")) return this._movePages(from, to, options)
   if (isMap(this._servingBatchChanges)) return { ok: false, error: "move-during-journal-not-supported" }
@@ -6197,12 +6479,6 @@ MiniAWikiManager.prototype._movePages = function(from, to, options) {
   if (fromPath === "AGENTS.md" || toPath === "AGENTS.md") return { ok: false, error: "cannot move AGENTS.md (protected)" }
   if (fromPath === "log.md"    || toPath === "log.md")    return { ok: false, error: "cannot move log.md (protected)" }
   if (this._isHiddenPath(fromPath) || this._isHiddenPath(toPath)) return { ok: false, error: "cannot move hidden wiki index files" }
-  if (!this._backend.exists(fromPath)) return { ok: false, error: "page not found: " + fromPath }
-  if (fromPath === toPath) return { ok: true, from: fromPath, to: toPath, pages_moved: 0, pages_changed: 0, redirect_created: false }
-  if (this._backend.exists(toPath) && opts.overwrite !== true) return { ok: false, error: "target exists: " + toPath }
-
-  var raw = this._backend.read(fromPath)
-  if (!isString(raw)) return { ok: false, error: "page not readable: " + fromPath }
   if (!global.__miniAWikiKnowledge) loadLib(__miniAPath("js/wiki/mini-a-wiki-knowledge.js"))
   global.__miniAWikiKnowledge.install(this)
   try {
@@ -6212,7 +6488,11 @@ MiniAWikiManager.prototype._movePages = function(from, to, options) {
     }
     return moved
   }
-  catch(e) { return { ok: false, error: __miniAErrMsg(e), recovery_pending: this.knowledgeMovePending() } }
+  catch(e) {
+    var failed = __miniAWikiMutationResult(e)
+    if (failed.error === "page-exists" && failed.path === toPath && opts.targetConflict) failed.error = opts.targetConflict
+    return Object.assign(failed, { recovery_pending: this.knowledgeMovePending() })
+  }
 
 }
 
@@ -6482,14 +6762,15 @@ MiniAWikiManager.prototype.appendLog = function(op, title, path) {
   try {
     var dateStr = new Date().toISOString().substring(0, 10)
     var entry   = "## [" + dateStr + "] " + String(op) + " | " + (isString(title) ? title : path) + " — " + path
-    var existing = this._backend.read("log.md")
-    var content
-    if (isString(existing)) {
-      content = existing.replace(/\s+$/, "") + "\n\n" + entry
-    } else {
-      content = __miniAWikiLogTemplate(new Date().toISOString()) + "\n\n" + entry
+    for (var attempt = 0; attempt < 8; attempt++) {
+      var observed = this._observeMutation("log.md")
+      var existing = observed.raw === null
+        ? __miniAWikiLogTemplate(new Date().toISOString())
+        : observed.raw.replace(/\s+$/, "")
+      var content = existing + "\n\n" + entry
+      if (this._backend.mutate("log.md", content, observed)) return
     }
-    this._backend.write("log.md", content)
+    throw new Error("log-write-conflict")
   } catch(e) {
     this._logFn("warn", "Failed to append to log.md: " + __miniAErrMsg(e))
   }
@@ -6509,14 +6790,22 @@ MiniAWikiManager.prototype.upgradeAgents = function() {
   var MANAGED_END_STR   = "<!-- mini-a:agents managed:end -->"
   var now = new Date().toISOString()
 
-  if (!this._backend.exists("AGENTS.md")) {
-    this._backend.write("AGENTS.md", __miniAWikiAgentsTemplate(now))
-    return { ok: true, action: "created", agentsVersion: CURRENT }
+  var observed
+  try { observed = this._observeMutation("AGENTS.md") }
+  catch(e) { return __miniAWikiMutationResult(e) }
+  var self = this
+  var save = function(content, action) {
+    try {
+      self._commitMutation("AGENTS.md", content, observed)
+      return { ok: true, action: action, agentsVersion: CURRENT }
+    } catch(e) { return __miniAWikiMutationResult(e) }
   }
 
-  var raw    = this._backend.read("AGENTS.md")
-  if (!isString(raw)) return { ok: false, error: "could not read AGENTS.md" }
-  var parsed = this.parseFrontmatter(raw)
+  if (observed.raw === null) {
+    return save(__miniAWikiAgentsTemplate(now), "created")
+  }
+
+  var parsed = this.parseFrontmatter(observed.raw)
   var curVer = isNumber(parsed.meta.agentsVersion) ? parsed.meta.agentsVersion : 0
   if (curVer >= CURRENT) return { ok: true, action: "noop", agentsVersion: curVer }
 
@@ -6537,14 +6826,12 @@ MiniAWikiManager.prototype.upgradeAgents = function() {
     var meta = merge({}, isObject(parsed.meta) ? parsed.meta : {})
     meta.agentsVersion = CURRENT
     meta.updated = now
-    this._backend.write("AGENTS.md", this._serializeFrontmatter(meta, beforeManaged + newManaged + afterManaged))
-    return { ok: true, action: "upgraded", agentsVersion: CURRENT }
+    return save(this._serializeFrontmatter(meta, beforeManaged + newManaged + afterManaged), "upgraded")
   }
 
   // Case 2: no markers, stock v1 fingerprint → wholesale replace
   if (body.indexOf(__MINI_A_WIKI_V1_STOCK_PHRASE) >= 0) {
-    this._backend.write("AGENTS.md", __miniAWikiAgentsTemplate(now))
-    return { ok: true, action: "upgraded", agentsVersion: CURRENT }
+    return save(__miniAWikiAgentsTemplate(now), "upgraded")
   }
 
   // Case 3: no markers, user-customized → prepend managed block, preserve user content
@@ -6559,8 +6846,7 @@ MiniAWikiManager.prototype.upgradeAgents = function() {
   meta2.updated = now
   var userContent = body.trim()
   var newFullBody = "\n" + managedBlock + "\n\n<!-- Your customizations below are never overwritten -->\n\n" + userContent + "\n"
-  this._backend.write("AGENTS.md", this._serializeFrontmatter(meta2, newFullBody))
-  return { ok: true, action: "preserved", agentsVersion: CURRENT }
+  return save(this._serializeFrontmatter(meta2, newFullBody), "preserved")
 }
 
 // ── Federation (attach / detach / mounts) ─────────────────────────────────────
@@ -6873,11 +7159,13 @@ MiniAWikiManager.prototype._autoReconcileGraph = function(force) {
     }
     if (pendingMove(this)) return { ok: false, error: "structural-move-recovery-required" }
     var cfg = name === "configure" ? arguments[0] || {} : this._config || {}
-    var local = name === "configure" ? String(cfg.backend || "fs") === "fs" : this._backendType === "fs"
-    var writable = name === "configure" ? cfg.access === "rw" : this._access === "rw"
-    var graphWrite = writesGraph
-    var root = name === "configure" ? cfg.root || "." : this._backend.root
-    if (!local || !writable || !graphWrite || cfg.__catalog === true || new java.io.File(String(root)).isFile()) return original.apply(this, arguments)
+    var backend = name === "configure" ? String(cfg.backend || "fs").toLowerCase().trim() : this._backendType
+    var local = ["fs", "s3fs"].indexOf(backend) >= 0
+    var sharesIndex = name !== "configure" && ["s3", "es"].indexOf(backend) >= 0
+    var writable = name === "configure" ? String(cfg.access || "").toLowerCase().trim() === "rw" : this._access === "rw"
+    if ((!local && !sharesIndex) || !writable || !writesGraph || cfg.__catalog === true || name !== "configure" && this._catalog) return original.apply(this, arguments)
+    var root = name === "configure" ? cfg.root || "." : this._getIndexRoot()
+    if (new java.io.File(String(root)).isFile()) return original.apply(this, arguments)
     var lock
     try { lock = __miniAWikiWriterLock(root, {folderRecovery: name === "configure" && cfg.folderRecovery === true && cfg.maintenanceSourceOnly === true}) }
     catch(e) {

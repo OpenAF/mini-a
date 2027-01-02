@@ -249,16 +249,33 @@ travel with them. The single-page rename command still changes only the page pat
   **Browse & organize**. You can move ordinary items in the same selection.
   A rename uses the exact destination path you enter. The skill name and ID
   stay unchanged. Choose which saved Git selections should follow the new
-  parent folder. A move to the wiki root leaves saved destinations unchanged.
+  parent folder. Moving an individual skill to the wiki root leaves its saved destinations unchanged.
 - **oJobs** — [Preview and apply the same batch with WikiOps](#move-a-batch-with-wikiops).
 
-Selecting a **parent collection** moves its entire tree and updates nested
-skill references. **Delete folder** removes everything under the selected
-folder, including unrelated files. Review the affected skills, supporting
-files and incoming links before confirming. Deletion leaves incoming links
-for lint to report. These recursive operations keep saved Git destinations.
-Mini-A blocks folder operations that would split a skill from its declared
-resources. Select the whole skill folder instead.
+Moving or renaming a **parent collection** moves the entire tree and updates
+nested skill references. You can also redirect future imports for selected
+Git names. By default, all saved destinations stay unchanged.
+
+- In **Studio → Pages**, choose **Update saved Git destinations**, check the
+  names to redirect, then **Preview move**. Review the old and new destinations
+  before choosing **Apply move**.
+- In **WikiMan**, choose **Yes** when prompted to update saved destinations.
+  Enter the numbers for the names to change, or `*` for all listed names.
+  Check the destination changes before confirming the folder operation.
+
+For a parent move, the picker lists destinations equal to or below the moved
+collection. Each checked destination keeps its relative path. For example,
+renaming `teams` to `staff` changes a checked `teams/tools` to `staff/tools`.
+An unchecked `teams` stays `teams`, and `teams-old` is outside the collection.
+When moving several collections, each destination follows its own parent.
+In a selection that also includes individual skills, other checked names use
+the destination chosen for those skills.
+
+**Delete folder** removes everything under the selected folder, including
+unrelated files. Review the affected skills, supporting files and incoming
+links before confirming. Deletion keeps saved Git destinations and leaves
+incoming links for lint to report. Mini-A blocks folder operations that would
+split a skill from its declared resources. Select the whole skill folder instead.
 
 For example, moving `skills/engineering/prototype/skill.md` to `teams/platform`
 creates `teams/platform/prototype/skill.md`. Its `LOGIC.md` and nested supporting
@@ -532,6 +549,28 @@ For several folders use `wiki.selectionPreview` and `wiki.selectionMove` with
 and `"to":"teams/platform"` for an existing destination parent. Review
 `affectedSkills` for recursive moves and deletions. To preview a folder
 deletion omit `to` and `updateGitDestinations`.
+
+To rename a **parent collection**, pass the same saved names in the preview
+and move. Suppose `Engineering` points to `skills/engineering`. Renaming
+`skills` to `library` changes that destination to `library/engineering`.
+Review `skillParents` for the moved collections and `gitDestinations` for the
+exact changes. Use this preview's `revision` as `expectedRevision`.
+
+```bash
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=wiki.folderPreview \
+  params='{"from":"skills","to":"library","updateGitDestinations":["Engineering"]}'
+ojob utils/wikiOps.yaml wikiroot="$wiki" operation=wiki.folderMove \
+  wikiaccess=rw confirm=true \
+  params='{"from":"skills","to":"library","updateGitDestinations":["Engineering"],"expectedRevision":"REVIEWED_REVISION"}'
+```
+
+For a batch of parent folders use `wiki.selectionPreview` and
+`wiki.selectionMove` with the same parameters in both requests, adding
+`expectedRevision` to the move. For example, with an existing `archive`
+folder, `{"items":["teams","guides"],"to":"archive","updateGitDestinations":["Engineering","QA"]}`
+moves `teams` to `archive/teams` and `guides` to `archive/guides`. Each
+named destination must belong to a moved collection containing skills.
+Use `skills.gitSelections` to verify the result.
 
 If the selected skills, saved Git settings, destination or wiki content
 change, run the preview again.

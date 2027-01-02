@@ -1151,8 +1151,9 @@ MiniAIngest.prototype._applyJournalPages = function(wm, journal, path, result) {
     if (i > 0 && i % 25 === 0) self._log("[ingest] Applied " + i + "/" + journal.operations.length + " page operation(s).")
     var op = journal.operations[i]
     if (!self._safeJournalPage(op, journal)) throw new Error("unsafe journal operation")
-    var current = self._page(wm, op.path), sig = self._signature(current)
-    if (!current && isFunction(wm._backend.sourceStatus) && wm._backend.sourceStatus(op.path).status !== "missing") throw new Error("source-read-unavailable: " + op.path)
+    var pageObservation = wm._observeMutation(op.path)
+    var current = pageObservation.raw === null ? __ : wm.parseFrontmatter(pageObservation.raw)
+    var sig = self._signature(current)
     if (op.kind === "write" && sig === op.after && sig !== op.before) { result.progress.pages_applied++; continue }
     if (op.kind === "delete" && op.remote && self._remotePresence(op.remote)[op.sourceRel]) throw new Error("prune source reappeared: " + op.sourceRel)
     if (op.kind === "delete" && op.sourceRoot && io.fileExists(op.sourceRoot + "/" + op.sourceRel)) throw new Error("prune source reappeared: " + op.sourceRel)
@@ -1163,7 +1164,7 @@ MiniAIngest.prototype._applyJournalPages = function(wm, journal, path, result) {
     }
     if (sig !== op.before) throw new Error("journal ownership conflict: " + op.path)
     if (isDef(op.indexBefore)) {
-      var indexRaw = wm._backend.read(op.path)
+      var indexRaw = pageObservation.raw
       if ((isString(indexRaw) ? sha256(indexRaw) : "") !== op.indexBefore) throw new Error("ingest-conflict: index changed before write: " + op.path)
       if (isString(indexRaw)) {
         var backupId = journal.generation + "-" + sha256(op.path)
@@ -1173,15 +1174,19 @@ MiniAIngest.prototype._applyJournalPages = function(wm, journal, path, result) {
         result.index_backups.push({ page: op.path, id: backupId })
       }
     }
-    var applied = op.kind === "write" ? wm.write(op.path, op.meta, op.bodyRef ? wm._officePayload(op.bodyRef) : op.body) : wm.delete(op.path)
+    var capture = {}
+    var mutation = { observed: pageObservation, capture: capture }
+    var applied = op.kind === "write"
+      ? wm.write(op.path, op.meta, op.bodyRef ? wm._officePayload(op.bodyRef) : op.body, mutation)
+      : wm.delete(op.path, mutation)
     if (!isMap(applied) || applied.ok !== true) throw new Error(op.kind + " failed: " + op.path + " " + (applied && applied.error || ""))
     if (op.kind === "write") {
-      if (self._signature(self._page(wm, op.path)) !== op.after) throw new Error("written page signature mismatch: " + op.path)
+      if (self._signature(wm.parseFrontmatter(capture.raw)) !== op.after) throw new Error("written page signature mismatch: " + op.path)
       result.written.push(op.path)
       // Bind subsequent Discovery links to the actual write, including the final page bytes.
       if (self._args.ingeststudiosource === true && isString(op.meta.source)) {
         if (!result.sourcePages) result.sourcePages = []
-        result.sourcePages.push({ path: op.meta.source, page: op.path, hash: sha256(wm._backend.read(op.path)) })
+        result.sourcePages.push({ path: op.meta.source, page: op.path, hash: sha256(capture.raw) })
       }
     } else result.removed.push(op.path)
     result.progress.pages_applied++

@@ -1,10 +1,13 @@
 """Exercise the editing wiki MCP through its real server: revisions, exact edits and read-only wikis."""
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import zipfile
 from wikiMcpSkills import server
+from wikiMutationProcesses import REPO, elasticsearch, legacy_section, moves, paused, races, result, seaweedfs
 
 WRITE = {"create", "edit", "replace", "move", "delete", "create_section", "reindex"}
 
@@ -117,7 +120,6 @@ def maintenance(work):
     with server(work, "mcp-wiki-ops", root=root) as rpc:
         tools, call = client(rpc)
         assert all(tools[t]["annotations"]["destructiveHint"] and "mcp-wiki-edit" in tools[t]["description"] for t in ("edit", "maintain")), tools
-        import hashlib
         revision = lambda name: hashlib.sha1((root / name).read_bytes()).hexdigest()
 
         # A partial heading is refused, and the exact one changes only its own section.
@@ -140,7 +142,78 @@ def maintenance(work):
     print("Maintenance server checks revisions and headings", flush=True)
 
 
-CASES = dict(maintenance=maintenance, stdio=lambda w: editing(w, "stdio", "false"), http=lambda w: editing(w, "http", "true"), readonly=readonly, ontology=ontology)
+
+def cross_process(work):
+    # Two real MCP servers share a page, including a revision-less legacy section editor.
+    root = work / "shared"
+    root.mkdir()
+    original = "# Shared\n\n## Edit here\n\nOriginal.\n"
+    (root / "Shared.md").write_text(original)
+    with server(work, "mcp-wiki-edit", root=root, timeout=90) as modern:
+        _, edit = client(modern)
+        revision = edit("read", path="Shared.md")["revision"]
+        with server(work, "mcp-wiki-ops", root=root, timeout=90) as legacy:
+            _, ops = client(legacy)
+            assert ops("edit", path="Shared.md", section="Edit here", content="Legacy winner")["ok"]
+        refused = edit("replace", path="Shared.md", revision=revision, content="Lost")
+        assert "stale-revision" in str(refused), refused
+        assert "Legacy winner" in (root / "Shared.md").read_text()
+        # The CLI uses the same writer as WikiMan. Ingestion owns a separate page.
+        def cli(operation, **params):
+            command = ["ojob", str(REPO / "utils/wikiOps.yaml"), "operation=" + operation, "wikiroot=" + str(root),
+                       "wikiaccess=rw", "wikiretrievalv2=false", "confirm=true", "params=" + json.dumps(params)]
+            return subprocess.run(command, cwd=work, text=True, capture_output=True, timeout=50)
+
+        cli_page = work / "cli.md"
+        cli_page.write_text("# CLI winner\n")
+        revision = edit("read", path="Shared.md")["revision"]
+        cfg = {"root": str(root), "access": "rw", "skipBootstrap": True, "maintenanceSourceOnly": True}
+        with paused(work, cfg, "Shared.md", operation="mcp", action="edit", path="Shared.md",
+                    args={"revision": revision, "append": "MCP winner"}) as (actor, release):
+            refused = cli("wiki.write", path="Shared.md", contentfile=str(cli_page))
+            assert "wiki-writer-busy" in refused.stdout + refused.stderr, refused
+            release()
+            assert result(actor)["response"]["ok"]
+        revision = edit("read", path="Shared.md")["revision"]
+        outcome = cli("wiki.write", path="Shared.md", contentfile=str(cli_page))
+        assert "CLI winner" in (root / "Shared.md").read_text(), outcome
+        assert edit("replace", path="Shared.md", revision=revision, content="Lost")["error"] == "stale-revision"
+
+        # Verify that a real model-free ingestion update invalidates an earlier MCP revision.
+        sources = work / "source"
+        sources.mkdir()
+        (sources / "receipt.md").write_text("# Receipt\n\nOriginal source.\n")
+        ingest = dict(source=str(sources), section="docs", mode="raw", dryrun=False)
+        outcome = cli("ingest.run", **ingest)
+        managed = root / "docs" / "receipt.md"
+        assert managed.is_file(), outcome
+        revision = edit("read", path="docs/receipt.md")["revision"]
+        (sources / "receipt.md").write_text("# Receipt\n\nCurrent source.\n")
+        active = dict(cfg, maintenanceSourceOnly=False, wikiretrievalv2=False)
+        with paused(work, active, "docs/receipt.md", operation="ingest", source=str(sources)) as (actor, release):
+            refused = edit("replace", path="docs/receipt.md", revision=revision, content="Lost while busy")
+            assert "wiki-writer-busy" in refused["error"], refused
+            release()
+            outcome = result(actor)
+            assert outcome["response"]["ok"], outcome
+        assert "Current source." in managed.read_text(), outcome
+        refused = edit("replace", path="docs/receipt.md", revision=revision, content="Lost")
+        assert refused["error"] == "stale-revision" and "Current source." in managed.read_text(), refused
+        print("fs MCP/legacy MCP, MCP/CLI and MCP/ingestion passed", flush=True)
+    legacy_section(work)
+    races(work, "fs")
+    moves(work, "fs")
+
+
+CASES = dict(maintenance=maintenance, stdio=lambda w: editing(w, "stdio", "false"),
+             http=lambda w: editing(w, "http", "true"), readonly=readonly, ontology=ontology,
+             concurrency=cross_process)
 with tempfile.TemporaryDirectory() as folder:
+    work = Path(folder).resolve()
     for case in sys.argv[1:] or CASES:
-        CASES[case](Path(folder).resolve())
+        if case == "--es":
+            elasticsearch(work)
+        elif case == "--seaweedfs":
+            seaweedfs(work)
+        else:
+            CASES[case](work)

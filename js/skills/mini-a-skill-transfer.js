@@ -279,9 +279,6 @@ function MiniASkillTransfer(wm, action, p, host) {
   function moveSkills() {
     var pageMove = host.pageMove
     ensure(isString(p.destination) && isArray(p.paths) && p.paths.length && p.paths.every(path => isString(path)), "Select skills and a destination folder")
-    var selections = isDef(p.updateGitDestinations) ? p.updateGitDestinations : []
-    ensure(isArray(selections) && selections.length <= 500 && selections.every(name => isString(name) && name.trim().length) &&
-      new Set(selections).size === selections.length, "Provide distinct saved Git selection names in updateGitDestinations")
     var entries = []
     var owners = Object.create(null)
     var targets = Object.create(null)
@@ -366,30 +363,19 @@ function MiniASkillTransfer(wm, action, p, host) {
       return candidates.filter(path => !retained.has(path)).sort().reverse()
     }
 
-    // Hold the registry lock for opt-in edits only. The wiki snapshot includes the registry.
-    function transfer(changes, save) {
-      var options = { codePrefix: "skill", owners: owners, aliases: aliases, expectedRevision: p.expectedRevision,
-        emptyFolders: emptyFolders, gitDestinations: changes, saveDestinations: save }
-      if (pageMove) {
-        options.snapshot = pageMove.snapshot
-        options.onProgress = pageMove.onProgress
-      }
-      return action === "movePreview" ? wm._transferPlan(entries, options).preview :
-        wm._changeTransfer(entries, options, "skill")
-    }
-    var result
-    if (selections.length) {
-      loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
-      result = WikiStudio.withGitDestinations(wm._backend.root, host.gitConfig || host, selections,
-        layout.destination, action === "moveBatch", transfer)
-    } else {
-      result = transfer([])
-    }
+    // A mixed Pages selection can include both individual skills and parent collections.
+    var result = wm._reviewTransfer(entries, action === "movePreview", {
+      codePrefix: "skill", owners: owners, aliases: aliases, expectedRevision: p.expectedRevision,
+      emptyFolders: emptyFolders, skillDestination: layout.destination, gitConfig: host.gitConfig || host,
+      updateGitDestinations: p.updateGitDestinations, snapshot: pageMove?.snapshot, onProgress: pageMove?.onProgress
+    })
     if (pageMove && result.ok === false) return result
     if (result.recovery_pending) throw new Error("Restore folder snapshot " + result.recoveryId + " before continuing. " + result.error)
     ensure(result.ok, result.error === "skill-stale-preview" ? "Selection or wiki changed. Preview the move again." : result.error)
-    result.skills = p.paths.length
-    result.resources = resourceCount
+    if (!result.skillParents) {
+      result.skills = p.paths.length
+      result.resources = resourceCount
+    }
     result.destination = layout.destination
     if (!pageMove) {
       delete result.snapshot

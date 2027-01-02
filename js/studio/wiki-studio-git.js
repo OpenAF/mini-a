@@ -268,25 +268,36 @@ WikiStudio.changeGitSelection = function(root, expected, replacement, config) {
 
 // Review exact saved names. Keep the registry lock through the journaled move so an
 // edit cannot race the revision check or replace an unrelated saved selection.
-WikiStudio.withGitDestinations = function(root, config, names, destination, writing, run) {
+WikiStudio.withGitDestinations = function(root, config, names, writing, run) {
   var home = root + "/.mini-a-wiki-git"
   var path = home + "/selections.json"
 
   // Use the canonical saved layout, including the implicit default of skills.
   function prepare() {
     var entries = WikiStudio.json(path, [])
-    var changes = names.slice().sort().map(function(name) {
+    var selected = names.slice().sort().map(function(name) {
       var index = entries.findIndex(item => item.name === name)
       WikiStudio.assert(index >= 0, 409, "selection_changed", "Saved Git selection changed. Preview the move again.")
-      var entry = entries[index]
-      var before = WikiStudio.gitSelectionValues(entry, config)
-      var layout = __miniASkillImportLayout(before)
-      var after = WikiStudio.gitSelectionValues(Object.assign({}, before, { destination: destination }), config)
-      entries[index] = Object.assign({ name: name }, after)
-      return { name: name, repository: before.repository, ref: before.ref, folder: before.folder,
-        preserveHierarchy: layout.preserveHierarchy, from: layout.destination, to: destination }
+      var before = WikiStudio.gitSelectionValues(entries[index], config)
+      return { index: index, name: name, before: before, layout: __miniASkillImportLayout(before) }
     })
-    return run(changes, function() { WikiStudio.atomic(path, entries) })
+
+    // Resolve each destination against the verified folder plan on every revision check.
+    function resolve(parents, directDestination) {
+      return selected.map(function(item) {
+        var from = item.layout.destination
+        var parent = parents.find(move => from === move.from || from.startsWith(move.from + "/"))
+        var to = parent ? parent.to + from.slice(parent.from.length) : directDestination
+        WikiStudio.assert(!!to, 409, "invalid_destination",
+          "Choose a saved Git destination inside a moved skill collection. Check " + item.name + " and preview again.")
+        var after = WikiStudio.gitSelectionValues(Object.assign({}, item.before, { destination: to }), config)
+        entries[item.index] = Object.assign({ name: item.name }, after)
+        return { name: item.name, repository: item.before.repository, ref: item.before.ref, folder: item.before.folder,
+          preserveHierarchy: item.layout.preserveHierarchy, from: from, to: to }
+      })
+    }
+
+    return run(resolve, function() { WikiStudio.atomic(path, entries) })
   }
 
   WikiStudio.noLinks(home + "/locks")

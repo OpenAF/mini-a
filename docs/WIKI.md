@@ -197,6 +197,43 @@ search and read skill without wiki-specific resources.
 
 `wikiaccess=ro` never builds or updates indexes. `wikiaccess=rw` permits page edits, reindexing, and graph generation where the backend supports writes. HTTP and archive roots force read-only access even when `rw` is requested.
 
+
+### Concurrent writes
+
+The editing MCP uses SHA-1 page revisions. Wiki Studio uses SHA-256 over the
+page bytes. Create reserves an absent path, and edits, replacements, deletions
+and moves validate the supplied revision at the write boundary. A successful
+editing response identifies the content committed by that request. Legacy
+full-page writes and legacy deletes without a revision retain their existing
+unconditional behavior.
+
+- **Filesystem and S3FS.** Mini-A writers sharing a canonical root use the same
+  filesystem writer lock. Writable S3FS opens refresh matching local pages from
+  S3 while holding that lock. Page edits write local files. Processes that write
+  Markdown files directly can bypass the lock.
+- **S3.** Conditional writes use the page ETag from the same GET as the content.
+  Mini-A checks support using temporary objects under
+  `.mini-a-conditional/` inside the configured prefix. Include this subprefix
+  in object permissions so Mini-A can test and clean up these objects. Endpoints
+  that ignore a required condition return `conditional-mutation-unsupported`.
+  Some MinIO releases support conditional PUT but ignore conditional DELETE.
+  A move that leaves a redirect uses a conditional PUT on the original path.
+  An ETag-based backend can treat identical recreated bytes as the same object.
+- **Elasticsearch.** Conditional writes use the existing path document ID and the
+  sequence number and primary term from its GET response. A create uses the
+  server's create-only endpoint.
+
+A remote move applies destination, backlink and source changes separately. If a
+conflict interrupts a partially applied move, the response identifies the
+conflicting path and reports `partial_conflict` and `recovery_pending`. The
+journal retains the operations for recovery. Recovery checks the observed pages
+again. A conflicting backend revision requires operator review, even if a
+separate writer restores the previous text. Ownership, derived publication
+and the move log are finalized after the page changes pass these checks. A
+non-cooperating remote writer can still introduce a new backlink outside the
+move's observed inventory or change a page after its individual update.
+
+
 ## Core operations
 
 The console supports `/wiki list`, `read`, `search`, `write`, `delete`, `move`, `tree`, `browse`, `backlinks`, `lint`, `reindex`, and `graph`. The same operations are exposed to agents through the wiki tool. Paths are wiki-relative Markdown paths such as `guides/setup.md`; traversal outside the wiki is rejected.
@@ -1532,12 +1569,12 @@ Do not edit managed pages or state while recovery is pending; changed preconditi
 cause a conflict rather than silently overwriting them. State replacement requires
 atomic rename support; unsupported filesystems return a persistence failure.
 
-Ingestion writers sharing the same local wiki/index directory are serialized with a
-filesystem lock, and manifest changes observed during planning are rejected. This is
-not distributed coordination: remote backends with independent index caches require
-one writer/operator. Ordinary wiki tools and external writers do not acquire this
-ingestion lock; do not run them concurrently with ingestion. Each page operation
-rechecks ownership, but there is no backend-wide transaction or distributed CAS.
+Ingestion and other Mini-A writers sharing the same local wiki or index
+directory use the same filesystem lock. Ingestion rechecks ownership at each
+page mutation. S3 and Elasticsearch use native conditions for individual pages.
+Each remote index directory still holds its own manifest and recovery journal,
+so use one ingestion owner for a remote wiki when writers use independent index
+directories. Direct filesystem writes can bypass Mini-A's lock.
 The console's existing manager is reused and never closed by ingestion.
 
 Dry-run reports `planned_writes`/`planned_removals`, conflicts and budget estimates;

@@ -849,37 +849,19 @@ function __miniAMcpWikiChange(raw, args) {
   return { text: raw.split(args.oldText).join(args.newText), replaced: count }
 }
 
-// Run a change of the maintenance server. Its revision is optional, so existing callers keep working.
-function __miniAMcpWikiGuarded(path, revision, change) {
-  var wm = global.__wikiManager
-  if (!isString(revision) || revision.length === 0 || wm._access !== "rw" || String(path).trim().charAt(0) === "@") return change()
-  var lock
-  try {
-    var page = __miniAWikiNormalizePath(path, { requireMarkdown: true })
-    if (wm._backendType === "fs") lock = __miniAWikiWriterLock(wm._backend.root)
-    var current = wm.read(page)
-    if (!isObject(current)) return { ok: false, error: "page-not-found", path: page }
-    if (revision !== sha1(String(current.raw || ""))) return { ok: false, error: "stale-revision", path: page, message: "The page changed. Read it again before changing it." }
-    return change()
-  } catch(e) {
-    return { ok: false, error: __miniAErrMsg(e) }
-  } finally {
-    if (lock) lock.release()
-  }
+// Keep legacy revisions optional while passing supplied revisions to the manager.
+function __miniAMcpWikiCondition(revision) {
+  return isString(revision) && revision.length > 0 ? { revision: revision } : __
 }
 
-// Replace the text below one exact heading of an existing page.
-function __miniAMcpWikiWriteSection(path, section, content) {
-  var wm = global.__wikiManager
-  if (wm._access !== "rw" || String(path).trim().charAt(0) === "@") return wm.write(path, content, __, { section: section })
-  var current = wm.read(path)
-  if (!isObject(current)) return { ok: false, error: "page-not-found", path: path }
-  var change = __miniAMcpWikiChange(String(current.raw || ""), { section: section, content: content })
-  return change.error ? Object.assign({ ok: false, path: path }, change) : wm.write(path, change.text)
+// Replace the text below one exact heading using the manager's observed page.
+function __miniAMcpWikiWriteSection(path, section, content, options) {
+  var opts = { condition: options && options.condition }
+  opts.transform = function(raw) { return __miniAMcpWikiChange(raw, { section: section, content: content }) }
+  return global.__wikiManager.write(path, content, __, opts)
 }
 
-// Change one page of the primary wiki. Existing pages need the revision that read returned, so a
-// change made by someone else is never overwritten. The check and the write share one lock.
+// Change one page of the primary wiki using the revision from read.
 function __miniAMcpWikiEdit(action, args) {
   var wm = global.__wikiManager
   if (wm._access !== "rw" || wm._catalog) return { ok: false, error: "wiki-read-only" }
@@ -888,26 +870,15 @@ function __miniAMcpWikiEdit(action, args) {
     if (wm._isHiddenPath(path) || path.split("/").some(function(part) { return part.charAt(0) === "." })) throw new Error("hidden path: " + path)
     return path
   }
-  var lock
   try {
     if (String(args.path).trim().charAt(0) === "@") return { ok: false, error: "wiki-read-only", message: "Mounted wikis cannot be changed." }
-    var path = action === "create_section" ? String(args.path) : page(args.path)
-    if (wm._backendType === "fs") lock = __miniAWikiWriterLock(wm._backend.root)
-    if (action === "create_section") return wm.init(path)
-
-    var current = wm.read(path)
-    var raw = isObject(current) ? String(current.raw || "") : __
-    if (action === "create") {
-      if (isDef(raw)) return { ok: false, error: "page-exists", path: path, message: "Use edit or replace." }
-    } else {
-      if (isUnDef(raw)) return { ok: false, error: "page-not-found", path: path }
-      if (!isString(args.revision) || args.revision.length === 0) return { ok: false, error: "revision-required", path: path, message: "Read the page first and send its revision." }
-      if (args.revision !== sha1(raw)) return { ok: false, error: "stale-revision", path: path, message: "The page changed. Read it again before editing." }
-    }
+    if (action === "create_section") return wm.init(String(args.path))
+    var path = page(args.path)
+    var condition = action === "create" ? { create: true, revision: null } : { revision: args.revision }
 
     if (action === "delete") {
       var links = wm.backlinks(path)
-      var deleted = wm.delete(path)
+      var deleted = wm.delete(path, { condition: condition })
       if (deleted.ok === true && isMap(links) && links.count > 0) {
         deleted.brokenLinks = links.backlinks.slice(0, 50).map(function(link) { return link.path })
         deleted.brokenLinksTotal = links.count
@@ -915,29 +886,20 @@ function __miniAMcpWikiEdit(action, args) {
       return deleted
     }
     if (action === "move") {
-      var to = page(args.to)
-      if (isObject(wm.read(to))) return { ok: false, error: "page-exists", path: to }
-      return wm.move(path, to, { leaveRedirect: args.leaveRedirect === true, overwrite: false })
+      return wm.move(path, page(args.to), {
+        leaveRedirect: args.leaveRedirect === true,
+        overwrite: false,
+        condition: condition,
+        targetConflict: "page-exists",
+        returnRevision: true
+      })
     }
 
-    var text = args.content
-    var change = {}
-    if (action === "edit") {
-      change = __miniAMcpWikiChange(raw, args)
-      if (change.error) return Object.assign({ ok: false, path: path }, change)
-      text = change.text
-    }
-    if (!isString(text) || text.trim().length === 0) return { ok: false, error: "content-required", path: path }
-    var saved = wm.write(path, text)
-    if (!isObject(saved) || saved.ok !== true) return saved
-    // Return the next revision, so several edits do not need a read in between.
-    var out = { ok: true, path: path, revision: sha1(String(wm.read(path).raw || "")) }
-    if (isDef(change.replaced)) out.replaced = change.replaced
-    return out
+    var opts = { condition: condition, requireContent: true, returnRevision: true }
+    if (action === "edit") opts.transform = function(raw) { return __miniAMcpWikiChange(raw, args) }
+    return wm.write(path, args.content, __, opts)
   } catch(e) {
     return { ok: false, error: __miniAErrMsg(e) }
-  } finally {
-    if (lock) lock.release()
   }
 }
 

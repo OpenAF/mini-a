@@ -1,17 +1,25 @@
 // Share selection controls and the exact review with the Pages folder workflows.
-function studioSkillMoveGit(git, picks, action, active, invalidate) {
+function studioSkillMoveGit(git, picks, action, active, invalidate, move) {
   if (studioSession.role === "admin") {
     action(git, "Update saved Git destinations", async function() {
       var saved = await StudioApi.request(wikiPath("git/selections"))
       if (!active() || !git.isConnected) return
       git.replaceChildren()
-      if (!saved.items.length) {
-        el("p", "No saved Git selections are available for this wiki.", git)
+      // Collection moves keep each selected destination relative to its original parent.
+      var parents = move?.skillParents || []
+      var items = saved.items.filter(function(item) {
+        var from = item.destination || "skills"
+        return !parents.length || move.skillDestination ||
+          parents.some(parent => from === parent.from || from.startsWith(parent.from + "/"))
+      })
+      if (!items.length) {
+        el("p", parents.length ? "No saved Git destinations match these folders." : "No saved Git selections are available for this wiki.", git)
         return
       }
       el("h4", "Update saved Git destinations", git)
-      el("p", "Choose which selections should use the new folder for future skills and copies. Leave all unchecked to keep current destinations.", git)
-      saved.items.forEach(function(item) {
+      el("p", parents.length ? "Selected destinations follow their moved parent, keeping any subfolders. Leave all unchecked to keep current destinations." :
+        "Choose which selections should use the new folder for future skills and copies. Leave all unchecked to keep current destinations.", git)
+      items.forEach(function(item) {
         var option = check(git, item.name + " · " + (item.destination || "skills"))
         el("small", item.repository + " · " + item.ref + " · " + (item.folder || "/") +
           (item.preserveHierarchy ? " · Preserve source hierarchy" : ""), git)
@@ -30,6 +38,12 @@ function studioSkillMovePreview(output, preview) {
   el("h4", studioCount(preview.skills, "skill") + " · " + studioCount(preview.resources, "supporting file"), output)
   var entries = el("ul", undefined, output)
   preview.entries.forEach(item => el("li", item.from + " → " + item.to, entries))
+  if (preview.skillParents?.length) {
+    el("p", preview.pages + " pages, " + preview.files + " files and " + preview.folders + " folders affected.", output)
+    el("h4", "Skills in this move", output)
+    var skills = el("ul", undefined, output)
+    preview.affectedSkills.forEach(item => el("li", item.path + " → " + item.to, skills))
+  }
   el("h4", "Pages with updated references (" + preview.updatedPages.length + ")", output)
   var references = el("ul", undefined, output)
   preview.updatedPages.forEach(path => el("li", path, references))
@@ -56,7 +70,12 @@ async function studioPageSkillMove(route, body, first, active) {
   var details = el("div", undefined, dialog)
   details.className = "skill-move-content"
   details.tabIndex = 0
-  el("p", "Each skill moves with its supporting files. Unrelated files in skill folders stay in place. Other marked items move normally.", details)
+  if (first.skillParents?.length) {
+    el("p", "Parent folders move with all their contents, including ordinary pages, attachments and empty folders. Skill names and IDs stay the same.", details)
+  }
+  if (first.operation === "skill-move") {
+    el("p", "Individually selected skills move with their supporting files. Unrelated files in those skill folders stay in place. Other marked items move normally.", details)
+  }
   var picks = new Set()
   var git = el("div", undefined, details)
   var output = el("section", undefined, details)
@@ -111,11 +130,11 @@ async function studioPageSkillMove(route, body, first, active) {
     if (!busy && preview && active()) dialog.close("apply")
   }, "folder")
   apply.classList.add("primary")
-  if (first.skillDestination) {
+  if (first.skillDestination || first.skillParents?.length) {
     studioSkillMoveGit(git, picks, action, active, function() {
       preview = null
       show()
-    })
+    }, first)
   }
   show()
   var result = new Promise(resolve => dialog.addEventListener("close", function() {

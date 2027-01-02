@@ -528,11 +528,11 @@ jobs:
     }
     var hasPartial = opts.append === true || isNumber(opts.lineInsert) || isNumber(opts.lineStart) || isNumber(opts.lineEnd) || isString(opts.section)
     if (args.content.length === 0 && !hasPartial) return { ok: false, error: "content is required" }
-    var res = __miniAMcpWikiGuarded(args.path, args.revision, function() {
-      if (args.raw === true && !hasPartial) return global.__wikiTool.wiki({ operation: "write", path: args.path, content: args.content })
-      if (isString(opts.section) && !opts.append) return __miniAMcpWikiWriteSection(args.path, opts.section, args.content)
-      return global.__wikiManager.write(args.path, args.content, __, opts)
-    })
+    opts.condition = __miniAMcpWikiCondition(args.revision)
+    opts.requireContent = args.raw === true && !hasPartial
+    var res = isString(opts.section) && !opts.append
+      ? __miniAMcpWikiWriteSection(args.path, opts.section, args.content, opts)
+      : global.__wikiManager.write(args.path, args.content, __, opts)
     if (!isObject(res)) return { ok: false, error: "edit failed" }
     return res
 
@@ -562,19 +562,13 @@ jobs:
       return global.__wikiTool.wiki({ operation: "init", path: args.path })
     }
     if (op === "delete") {
-      return __miniAMcpWikiGuarded(args.path, args.revision, function() {
-        return global.__wikiTool.wiki({ operation: "delete", path: args.path })
-      })
+      return global.__wikiManager.delete(args.path, { condition: __miniAMcpWikiCondition(args.revision) })
     }
     if (op === "move") {
-      return __miniAMcpWikiGuarded(args.path, args.revision, function() {
-        return global.__wikiTool.wiki({
-          operation    : "move",
-          path         : args.path,
-          to           : args.to,
-          leaveRedirect: args.leaveRedirect,
-          overwrite    : args.overwrite
-        })
+      return global.__wikiManager.move(args.path, args.to, {
+        leaveRedirect: args.leaveRedirect,
+        overwrite: args.overwrite,
+        condition: __miniAMcpWikiCondition(args.revision)
       })
     }
     return { ok: false, error: "unknown op: " + op + ". use init|move|delete|repair_heading" }

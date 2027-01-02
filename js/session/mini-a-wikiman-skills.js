@@ -242,8 +242,15 @@ MiniAWikiMan.prototype.skillPaths = function(localOnly) {
 }
 
 // Pages and Skills use the same named selection picker and opt-in default.
-MiniAWikiMan.prototype.skillMoveDestinations = function(request) {
+MiniAWikiMan.prototype.skillMoveDestinations = function(request, preview) {
   var saved = this.skillRequest("gitSelections").items
+  if (preview?.skillParents?.length && !preview.skillDestination) {
+    saved = saved.filter(function(item) {
+      var from = item.destination || "skills"
+      return preview.skillParents.some(parent => from === parent.from || from.startsWith(parent.from + "/"))
+    })
+    if (!saved.length) this.show("No saved Git destinations match these folders.")
+  }
   if (saved.length && this.yes("Update saved Git destinations for future skills and copies?")) {
     request.updateGitDestinations = this.skillSelection(saved, function(item) {
       return item.name + " · " + (item.destination || "skills") + " · " + item.repository + " · " + item.ref +

@@ -37,22 +37,46 @@ WikiStudioServer.prototype.checkPage = function(w, path) {
   WikiStudio.assert(new java.io.File(file).length() <= this.config.maxPageBytes, 413, "page_too_large", "Page exceeds the complete editor read limit; no partial content was returned")
   return file
 }
+// Build editor metadata and revisions from one trusted page observation.
+WikiStudioServer.prototype.pageResponse = function(w, wm, path, raw, bytes, file) {
+  WikiStudio.assert(bytes.length <= this.config.maxPageBytes, 413, "page_too_large", "Page exceeds the complete editor read limit; no partial content was returned")
+  var page = wm._pageFromRaw(path, raw), meta = page.meta || {}, sourceIds = []
+  Object.keys(meta).forEach(function(k) { if (/source.?id/i.test(k) && isString(meta[k])) sourceIds.push(meta[k]) })
+  return {
+    path: path, content: raw, revision: WikiStudio.hash(bytes),
+    modifiedAt: new Date(Number(new java.io.File(file).lastModified())).toISOString(),
+    metadata: meta, links: page.links || [], sourceManaged: sourceIds.length > 0 || !!meta.source,
+    sourceIds: sourceIds, permissions: { canEdit: w.access === "rw" },
+    warnings: ["Processes that write files directly can bypass shared wiki locks."]
+  }
+}
+
 WikiStudioServer.prototype.readPage = function(w, path) {
   var file = this.checkPage(w, path), self = this
   return this.manager(w, false, function(wm) {
-    var bytes = java.nio.file.Files.readAllBytes(WikiStudio.path(file)), page = wm.read(path)
-    WikiStudio.assert(page && isString(page.raw), 404, "page_not_found", "Page not found")
+    var bytes = java.nio.file.Files.readAllBytes(WikiStudio.path(file))
     var raw = String(new java.lang.String(bytes, "UTF-8"))
-    WikiStudio.assert(page.raw === raw, 409, "external_change", "Page changed during read; reload")
-    var meta = page.meta || {}, sourceIds = []
-    Object.keys(meta).forEach(function(k) { if (/source.?id/i.test(k) && isString(meta[k])) sourceIds.push(meta[k]) })
-    return { path: path, content: raw, revision: WikiStudio.hash(bytes), modifiedAt: new Date(Number(new java.io.File(file).lastModified())).toISOString(), metadata: meta, links: page.links || [], sourceManaged: sourceIds.length > 0 || !!meta.source, sourceIds: sourceIds, permissions: { canEdit: w.access === "rw" }, warnings: ["External CLI writers are outside Studio locks. Stop them before editing or maintenance."] }
+    return self.pageResponse(w, wm, path, raw, bytes, file)
   })
 }
 WikiStudioServer.prototype.revision = function(w, path, expected, creating) {
-  var file = WikiStudio.safeFile(w.root, path), exists = new java.io.File(file).isFile()
-  var actual = exists ? WikiStudio.hash(java.nio.file.Files.readAllBytes(WikiStudio.path(this.checkPage(w, path)))) : null
-  WikiStudio.assert(creating ? !exists && expected === null : exists && isString(expected) && actual === expected, 409, "revision_conflict", "The page changed or the expected revision is missing; reload and merge", { path: path, currentRevision: actual })
+  var file = WikiStudio.path(WikiStudio.safeFile(w.root, path)), bytes, actual = null
+  try {
+    WikiStudio.assert(java.nio.file.Files.size(file) <= this.config.maxPageBytes, 413, "page_too_large", "Page exceeds the complete editor read limit")
+    bytes = java.nio.file.Files.readAllBytes(file)
+  } catch(e) {
+    if (e.code) throw e
+    if (!((e.javaException || e) instanceof java.nio.file.NoSuchFileException)) {
+      WikiStudio.fail(422, "page_read_failed", "The page could not be read; retry the operation")
+    }
+  }
+  if (bytes) {
+    WikiStudio.assert(bytes.length <= this.config.maxPageBytes, 413, "page_too_large", "Page exceeds the complete editor read limit")
+    actual = WikiStudio.hash(bytes)
+  }
+  var valid = creating ? actual === null && expected === null : actual !== null && isString(expected) && actual === expected
+  if (!valid) WikiStudio.fail(409, "revision_conflict", "The page changed or the expected revision is missing; reload and merge",
+    { path: path, currentRevision: actual })
 }
 WikiStudioServer.prototype.validateMarkdown = function(content) {
   WikiStudio.assert(isString(content) && WikiStudio.bytes(content).length <= this.config.maxPageBytes && content.indexOf("\u0000") < 0, 413, "page_limit", "Content must be UTF-8 text within the page byte limit")
@@ -271,25 +295,45 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       WikiStudio.assert(["PUT", "POST", "DELETE"].indexOf(req.method) >= 0, 405, "method_not_allowed", "Method not allowed")
       WikiStudio.scan(w.root, true)
       if((route==="pages/move"||req.method==="DELETE")&&isFunction(WikiStudio.snapshot)) WikiStudio.snapshot(self.config,w,"manual-page-"+WikiStudio.id())
-      // Opening a rw manager can bootstrap missing core pages. Verify once more
-      // immediately before the supported manager operation.
-      var result = self.manager(w, true, function(wm) {
-        self.revision(w, path, body.expectedRevision, creating)
-        if (route === "pages/move" && req.method === "POST") return wm.move(path, body.destination)
-        if (route === "page" && req.method === "DELETE") {
-          var owner = (wm.read(path).meta || {}).ingest_source_key
-          if (owner && (wm.knowledgeLoadState().sources[owner] || {}).officePartNumber) {
-            var preview = wm.previewSelection([path], null)
-            WikiStudio.assert(preview.ok, 409, "selection_changed", preview.error || "Cannot delete imported page")
-            return wm.deleteSelection([path], { expectedRevision: preview.revision, confirmation: preview.confirmation })
+      var capture = {}
+      var opts = { condition: { revision: body.expectedRevision, algorithm: "sha256", create: creating }, capture: capture }
+      // Office deletion goes through the selection journal. Hold the same lock as
+      // its writers while checking the editor revision and confirming the plan.
+      var lock
+      try {
+        try { lock = __miniAWikiWriterLock(w.root) }
+        catch(e) { WikiStudio.fail(423, "wiki_writer_busy", __miniAErrMsg(e)) }
+        return self.manager(w, true, function(wm) {
+          var result, destination = path
+          if (route === "pages/move" && req.method === "POST") {
+            destination = body.destination
+            opts.targetConflict = "destination_exists"
+            result = wm.move(path, destination, opts)
+          } else if (route === "page" && req.method === "DELETE") {
+            self.revision(w, path, body.expectedRevision, false)
+            var current = wm.read(path)
+            var owner = current && (current.meta || {}).ingest_source_key
+            if (owner && (wm.knowledgeLoadState().sources[owner] || {}).officePartNumber) {
+              var preview = wm.previewSelection([path], null)
+              WikiStudio.assert(preview.ok, 409, "selection_changed", preview.error || "Cannot delete imported page")
+              self.revision(w, path, body.expectedRevision, false)
+              result = wm.deleteSelection([path], { expectedRevision: preview.revision, confirmation: preview.confirmation })
+            } else result = wm.delete(path, opts)
+          } else if ((route === "page" && req.method === "PUT") || creating) {
+            opts.preserveRaw = true
+            result = wm.write(path, body.content, __, opts)
+          } else {
+            WikiStudio.fail(405, "method_not_allowed", "Method not allowed")
           }
-          return wm.delete(path)
-        }
-        if ((route === "page" && req.method === "PUT") || creating) return wm.write(path, body.content, __, { preserveRaw: true })
-        WikiStudio.fail(405, "method_not_allowed", "Method not allowed")
-      })
-      WikiStudio.assert(result && result.ok !== false, 422, "engine_error", "Page operation failed; inspect wiki health", result)
-      return req.method === "DELETE" ? result : self.readPage(w, route === "pages/move" ? body.destination : path)
+          if (result && result.error === "destination_exists") WikiStudio.fail(409, "destination_exists", "Destination exists")
+          if (result && ["stale-revision", "page-exists", "page-not-found", "revision-required"].indexOf(result.error) >= 0) {
+            WikiStudio.fail(409, "revision_conflict", "The page changed or the expected revision is missing; reload and merge", result)
+          }
+          WikiStudio.assert(result && result.ok !== false, 422, "engine_error", "Page operation failed; inspect wiki health", result)
+          if (req.method === "DELETE") return result
+          return self.pageResponse(w, wm, destination, capture.raw, WikiStudio.bytes(capture.raw), WikiStudio.safeFile(w.root, destination))
+        })
+      } finally { if (lock) lock.release() }
     }
     if (read) {
       if (route === "graph/stats" && (!w.graph.enabled || !io.fileExists(w.root + "/.mini-a-wiki-graph/graph.json"))) return { stats: { enabled: w.graph.enabled, snapshotAvailable: false }, source: "markdown-links-fallback", freshness: "No active extracted graph snapshot. The graph viewer uses current Markdown links.", semantic: "Not inferred; semantic extraction is opt-in" }

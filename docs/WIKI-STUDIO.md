@@ -1229,9 +1229,17 @@ move together. Unrelated files stay behind. Review the exact paths, updated
 references and empty directories, optionally update saved Git destinations,
 then choose **Apply move**. A rename keeps the skill name and ID.
 
-Moving a parent collection and deleting any folder include all nested files,
-attachments and empty directories. The preview identifies affected skills and
-incoming links. Moves update nested skill metadata. A folder operation that
+When you move or rename a parent collection, all nested files, attachments
+and empty directories move together. The preview lists nested skills and
+updated references. Choose **Update saved Git destinations** to see saved
+names pointing to that collection or its subfolders. Check the names that
+should follow the move and click **Preview move**. For example, renaming
+`teams` to `staff` takes a checked `teams/tools` to `staff/tools`. Each
+collection in a marked move keeps its own subfolders. Review the destination
+changes and choose **Apply move**. Unchecked selections stay unchanged.
+
+**Delete folder** includes the entire tree and keeps saved Git destinations.
+The preview identifies affected skills and incoming links. A folder operation that
 would separate a resource from its skill is blocked. Select the whole skill folder.
 To delete, review the entire contents and type the exact source path.
 

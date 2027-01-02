@@ -26,7 +26,10 @@ help:
     This moves declared supporting files and updates references in the local primary wiki.
     wiki.folderPreview and wiki.folderMove accept a skill folder and the exact new path.
     wiki.selectionPreview and wiki.selectionMove accept items and an existing destination folder.
-    Both support updateGitDestinations on skill folder moves. Review affectedSkills before deleting.
+    For a parent folder containing skills, include updateGitDestinations in both preview
+    and move to redirect selected names at or below that folder. Each keeps its relative
+    subfolder. Review skillParents and gitDestinations before applying the same request
+    with expectedRevision, wikiaccess=rw and confirm=true. Deleting keeps saved destinations.
     Set preserveHierarchy=true alongside destination in skill preview and apply to match
     the Studio and WikiMan default. Omitted layouts stay flat in oJobs. Save both inside git
     with skills.saveGitSelection (name, git, optional expected) and wikiaccess=rw confirm=true.
