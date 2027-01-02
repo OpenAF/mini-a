@@ -1,5 +1,6 @@
 // Resolve dependencies from this package before loading other modules.
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 
 // Author: Nuno Aguiar
 // License: Apache 2.0
@@ -55,10 +56,10 @@ function __miniAConsoleStreamFrame(view, content, width, height, notices) {
   return "\x1b[H" + rows.map(function(row) { return "\x1b[2K" + row }).join("\r\n") + "\x1b[J"
 }
 
-// Wiki lifecycle shortcuts: mini-a wikihydrate=true|wikidream=true|wikiquery=true (or --wiki-hydrate, ...).
+// Wiki lifecycle shortcuts: mini-a wikidiscover=true|wikihydrate=true|wikidream=true|wikiquery=true (or --wiki-hydrate, ...).
 // Returns { kind, job, args, error } with kind undefined when no shortcut was requested. The jobs under
 // utils/ own the behavior; this only picks one, normalizes the --alias form and rejects mixed modes.
-var MINIA_WIKI_SHORTCUTS = { hydrate: "utils/wikiHydrate.yaml", dream: "utils/wikiDream.yaml", query: "utils/wikiQuery.yaml" }
+var MINIA_WIKI_SHORTCUTS = { discover: "utils/wikiDiscover.yaml", hydrate: "utils/wikiHydrate.yaml", dream: "utils/wikiDream.yaml", query: "utils/wikiQuery.yaml" }
 function MiniAWikiShortcut(args) {
   var result = {}
   if (!isObject(args)) return result
@@ -69,14 +70,18 @@ function MiniAWikiShortcut(args) {
     var kind = Object.keys(MINIA_WIKI_SHORTCUTS).filter(function(k) { return lower === "wiki" + k || lower === "--wiki-" + k })[0]
     if (isDef(kind)) {
       var v = args[key]
+      if (kind === "discover" && !["", "true", "false"].includes(String(v).toLowerCase())) {
+        result.error = "wikidiscover requires a boolean"
+        return
+      }
       // "--wiki-query" with no value arrives as true/"" ; an explicit false disables it
       if (!(v === false || String(v).toLowerCase() === "false")) { if (requested.indexOf(kind) < 0) requested.push(kind) }
       return
     }
     out[key] = args[key]
   })
-  if (requested.length === 0) return result
-  if (requested.length > 1) return { error: "Only one of wikihydrate, wikidream and wikiquery can be used at a time (got " + requested.join(", ") + ")" }
+  if (result.error || requested.length === 0) return result
+  if (requested.length > 1) return { error: "Only one of wikidiscover, wikihydrate, wikidream and wikiquery can be used at a time (got " + requested.join(", ") + ")" }
   var kind = requested[0]
   var conflicts = ["wikiman", "modelman", "mcptest", "memoryman", "dream", "workermode"].filter(function(key) { return toBoolean(out[key]) === true })
   if (kind !== "query") ["web", "onport", "goal"].forEach(function(key) { if (isDef(out[key])) conflicts.push(key) })
@@ -131,12 +136,15 @@ function MiniAInteractiveSession(args, adapter) {
   if (!adapter) plugin("Console")
   var miniABasePath = __miniASessionBundleRoot
   loadLib(miniABasePath + "/js/core/mini-a-common.js")
+  loadLib(__miniAPath("js/core/mini-a-citations.js"))
   loadLib(miniABasePath + "/js/core/mini-a-launcher.js")
   var agentLoadThread, agentLoadError
   function ensureAgentLoaded() {
     if (isDef(agentLoadThread)) { agentLoadThread.join(); agentLoadThread = __ }
     if (isDef(agentLoadError)) { var error = agentLoadError; agentLoadError = __; throw error }
     MiniALauncher.loadAgent(miniABasePath)
+    // The agent reads inherited ontologies with the grants that the operator chose at startup.
+    if (isDef(familyGrants) && isUnDef(MiniAWikiManager._familyGrants)) MiniAWikiManager.familyGrantsPath(familyGrants)
   }
   var fileAccess = new MiniAFileAccess(args.fileallow)
   var explicitCLIArgKeys = {}
@@ -213,6 +221,18 @@ function MiniAInteractiveSession(args, adapter) {
     })
   }
 
+  // The Discovery profile may be named on the operator's command line instead of MINIA_DISCOVERY_PROFILE.
+  // Only this startup path registers it; /set, modes and web requests cannot.
+  if (!adapter && isObject(args) && (isDef(args.wikidiscoveryprofile) || isDef(args.wikidiscoverydir))) {
+    try {
+      MiniADiscoveryProfile.register(args.wikidiscoveryprofile)
+      MiniADiscoveryProfile.registerDir(args.wikidiscoverydir)
+    } catch (e) {
+      logErr(String(e.message || e))
+      exit(1, true)
+    }
+  }
+
   // Wiki lifecycle shortcuts run the utils/ jobs before any mode or launcher defaults are applied
   if (!adapter && !helpRequested && !cheatsheetRequested && isUnDef(requestedTemplateKind)) {
     var wikiShortcut = MiniAWikiShortcut(args)
@@ -222,6 +242,11 @@ function MiniAInteractiveSession(args, adapter) {
       exit(0, true)
     }
   }
+
+  // Keep the host's grants path separate from mode defaults and editable session settings.
+  var familyGrants
+  if (!adapter && !helpRequested && !cheatsheetRequested) familyGrants = args.wikifamilies
+  delete args.wikifamilies
 
   // Init
   MiniALauncher.applyLauncherEnvDefaults(args)
@@ -279,7 +304,7 @@ function MiniAInteractiveSession(args, adapter) {
         if (isObject(value) || isArray(value)) value = af.toSLON(value)
         if (isString(key) && key.length > 0) {
           var normalizedKey = key.toLowerCase()
-          if (normalizedKey !== "mode" && isObject(explicitKeys) && explicitKeys[normalizedKey] === true) {
+          if (normalizedKey === "wikifamilies" || (normalizedKey !== "mode" && isObject(explicitKeys) && explicitKeys[normalizedKey] === true)) {
             skipped.push(key)
             return
           }
@@ -490,7 +515,7 @@ function MiniAInteractiveSession(args, adapter) {
       var wikiManConflicts = ["modelman", "mcptest", "memoryman", "dream", "workermode", "web"].filter(function(key) { return toBoolean(args[key]) === true })
       if (isDef(args.onport) || hasRunnableExecArg || isDef(args.goal) || isDef(args.agent) || isDef(args.agentfile)) wikiManConflicts.push("onport/exec/goal/agent")
       if (wikiManConflicts.length) { logErr("wikiman=true conflicts with " + wikiManConflicts.join(", ")); exit(1, true) }
-      global._args = args
+      global._args = Object.assign({}, args, { wikifamilies: familyGrants })
       ensureAgentLoaded()
       loadLib(miniABasePath + "/mini-a-wikiman.js", true)
       exit(0, true)
@@ -604,7 +629,7 @@ function MiniAInteractiveSession(args, adapter) {
   var consoleReader         = __
   var commandHistory        = __
   var lastConversationStats = __
-  var slashCommands         = ["help", "set", "toggle", "unset", "show", "reset", "restore", "last", "save", "clear", "cls", "context", "compact", "summarize", "rewind", "history", "model", "models", "decide", "stats", "debug", "skills", "edit", "editor", "wiki", "graph", "dream", "ingest", "absorb", "delegate", "subtasks", "subtask", "exit", "quit"]
+  var slashCommands         = ["help", "set", "toggle", "unset", "show", "reset", "restore", "last", "sources", "save", "clear", "cls", "context", "compact", "summarize", "rewind", "history", "model", "models", "decide", "stats", "debug", "skills", "edit", "editor", "wiki", "graph", "dream", "ingest", "absorb", "delegate", "subtasks", "subtask", "exit", "quit"]
   var builtInSlashCommands  = {}
   slashCommands.forEach(function(cmd) { builtInSlashCommands[cmd] = true })
   var customSlashCommands      = {}
@@ -907,15 +932,36 @@ function MiniAInteractiveSession(args, adapter) {
     wikiartifactrefreshsecs: { type: "number", default: 0, description: "Recheck HTTP or bundled-S3 wiki artifacts between requests (0 disables)." },
     wikilintstaleddays: { type: "number", default: 90, description: "Default stale-page threshold in days for wiki lint." },
     wikilintresultlimit: { type: "number", default: 0, description: "Default maximum lint issues returned to an agent (0 returns all; dream reorg defaults to 25)." },
+    wikilocalskillroots: { type: "string", description: "Approved local skill directories for WikiMan import (JSON array)." },
     wikitarget     : { type: "string", description: "Initial read-only mount selected by wikiman (otherwise the primary)." },
     wikimounts     : { type: "string", dataEditor: "array", description: "SLON/JSON array of read-only wiki mounts; fs roots may be directories or local .zip/.okt archives." },
     wikimountshint : { type: "boolean", default: false, description: "Opt-in: list mounted wikis (name, label, description) in the system prompt so the model knows which topics they cover." },
     wikimountshintmax: { type: "number", default: 12, description: "Maximum mounts listed by wikimountshint; the rest are summarized as +N more." },
+    wikirepositorysearch: { type: "boolean", description: "Enable V2 repository passage retrieval and project filtering on indexed repository wikis" },
+    wikirepositorystructured: { type: "boolean", description: "Score structured options and conditions during repository search (default true)" },
+    wikirepositorylexical: { type: "boolean", description: "Boost source filenames, API members, phrases and definitions during repository search" },
+    wikirepositoryselection: { type: "boolean", description: "Select additional answer passages within leading repository pages (default true)" },
+    wikirepositorycoverage: { type: "boolean", description: "Diversify repository pages and preserve distinct evidence during reranking (default false)" },
+    wikirepositoryadaptive: { type: "string", default: "auto", description: "Repository reranking profile: auto (default), true for adaptive or false for fixed" },
+    wikirepositorydecision: { type: "string", description: "One-shot rank decision assistance including previews (off, flags, arbitrate, hierarchy)" },
+    wikirepositoryblocks: { type: "boolean", description: "Score nearby source lines and use the best block when clipping repository evidence" },
+    wikirepositoryneighbors: { type: "boolean", description: "Include bounded adjacent passages in primary repository retrieval" },
     wikiretrievalv2: { type: "boolean", description: "Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning until explicitly reindexed; false forces legacy." },
     wikiretrievalconfig: { type: "string", dataEditor: "map", description: "Validated SLON/JSON passage/cache/artifact budgets; readPolicy auto (default) adopts published analysis for read-only V2 wikis, strict requires a configured match." },
     wikitelemetry: { type: "boolean", description: "Record local aggregate wiki retrieval telemetry (off by default); writable managers persist it, read-only managers keep it in memory." },
     wikilexical    : { type: "string", dataEditor: "map", description: "SLON/JSON Lucene lexical configuration; defaults to {language:'english'} and supports optional synonymsFile." },
     usewikigraph   : { type: "boolean", default: false, description: "Enable the wiki knowledge graph for structural and semantic page relationships." },
+    wikiontology: { type: "boolean", description: "Enable local typed Wiki evidence and the `wiki_ontology` action (off by default)" },
+    wikiontologyadvisor: { type: "boolean", description: "Enable explicit ontology model proposals in WikiMan" },
+    wikiontologyadvisordream: { type: "boolean", description: "Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled" },
+    wikiontologyadvisorbudget: { type: "number", description: "Dream advisor total token budget per run (default 32768)" },
+    wikiontologyadvisorcalls: { type: "number", description: "Dream advisor maximum model calls per run (default 4)" },
+    wikiontologyadvisorseconds: { type: "number", description: "Dream advisor model time budget in seconds (default 120)" },
+    wikiontologyingest: { type: "boolean", description: "Refresh ontology after verified ingestion" },
+    wikiontologydream: { type: "boolean", description: "Refresh ontology after offline Wiki Dream" },
+    citations: { type: "string", default: "auto", description: "Numbered sources for each answer (auto, always, strict or off)" },
+    wikiunifiedretrieval: { type: "boolean", description: "Answer from current Wiki evidence and enabled knowledge layers" },
+    wikidiscoverygaps: { type: "string", description: "Investigation queue: off (default), review or auto" },
     wikigraphreconcile: { type: "string", description: "off|lexical|hybrid; relationship reconciliation, default lexical (deterministic, no provider calls)" },
     wikigraphreconcilellm: { type: "string", description: "off|auto; optional grounded pair validation, default off" },
     wikigraphreconcilemaxcandidates: { type: "number", description: "Maximum discovery candidates per page (default 16)" },
@@ -1154,7 +1200,19 @@ function MiniAInteractiveSession(args, adapter) {
     mcpheaders     : { type: "string", default: "", description: "Required web request headers to forward to server-configured HTTP MCP connections, comma-separated. Disabled by default. Changing values requires a new session." },
     onport         : { type: "number", description: "Start the web UI on the provided port." },
     web            : { type: "boolean", default: false, description: "Start in web UI mode." },
+    wikidiscover   : { type: "boolean", default: false, description: "Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only." },
+    discoveryoperation: { type: "string", description: "Wiki Discovery operation. Confirm explicit mutations with confirm=true." },
+    discoveryparams: { type: "string", description: "Discovery parameters as JSON or SLON." },
+    discoverypolicy: { type: "boolean", description: "With wikidiscover, inspect policy without connecting to sources." },
+    wikidiscoverydir: { type: "string", description: "Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR)." },
+    wikifamilies: { type: "string", description: "Startup only, private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS)." },
+    wikidiscoveryprofile: { type: "string", description: "Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml." },
+    discoverycalls : { type: "number", description: "Reduce the Wiki Discovery call ceiling." },
+    discoveryintro : { type: "string", description: "Local ranking context for Wiki Discovery." },
+    discoveryinteractive: { type: "boolean", description: "Prompt for queued discovery approvals and questions." },
+    discoverygoal  : { type: "string", description: "Optional Wiki Discovery focus." },
     wikiman        : { type: "boolean", default: false, description: "Start the guided wiki operations manager." },
+    studiogitrepositories: { type: "string", description: "JSON array of trusted HTTPS Git repositories for wiki imports. Overrides STUDIO_GIT_REPOSITORIES." },
     wikihydrate    : { type: "boolean", default: false, description: "Create/update a local wiki from source=<folder> (runs utils/wikiHydrate.yaml; alias --wiki-hydrate)." },
     wikidream      : { type: "boolean", default: false, description: "Reorganize a local wiki (runs utils/wikiDream.yaml; alias --wiki-dream). Not the memory dream=true." },
     wikiquery      : { type: "boolean", default: false, description: "Query a local wiki read-only in the console, with onport=/web=true or goal= (runs utils/wikiQuery.yaml; alias --wiki-query)." },
@@ -1167,7 +1225,7 @@ function MiniAInteractiveSession(args, adapter) {
     dreammode      : { type: "string", description: "Dream mode selector for dream=true: memory, wiki, or both (default auto: memory when memory is configured, otherwise wiki)." },
     dreamwiki      : { type: "boolean", default: false, description: "Force wiki dream when dream=true and memory is also configured." },
     dreamwikipolicy: { type: "string", description: "Wiki writes under Dream (preserve or manage, default manage)." },
-    dreamwikimode  : { type: "string", description: "Wiki dream mode: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, or indexes." },
+    dreamwikimode  : { type: "string", description: "Wiki dream mode: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, or ontology." },
     dreammemorymode: { type: "string", description: "Memory dream mode: plan or apply." },
     dreamwikillm   : { type: "boolean", default: true, description: "Allow semantic wiki auto repairs, using configured decide for bounded link choices and the main model for remaining proposals." },
     dreammaxsteps  : { type: "number", default: 40, description: "Total model step budget for wiki auto/reorg." },
@@ -1189,7 +1247,9 @@ function MiniAInteractiveSession(args, adapter) {
     ingestargs     : { type: "string", description: "MCP tool arguments as JSON or SLON." },
     ingestselection: { type: "string", description: "MCP result field paths as JSON or SLON." },
     ingesttype     : { type: "string", description: "Ingest source type: markdown, repo, url, s3, s3browse, youtube or mcp (auto-detected when unset)." },
-    ingestindexpolicy: { type: "string", default: "preserve", description: "Index policy: preserve source indexes or manage navigation." },
+    ingestrepository: { type: "boolean", default: false, description: "Ingest literal source code and searchable documentation indexes." },
+    ingestreponame: { type: "string", description: "Repository name for a single source tree." },
+    ingestindexpolicy: { type: "string", description: "Index policy: preserve source indexes or manage navigation." },
     ingestlayout: { type: "string", default: "source", description: "New-page layout: flat or source folders." },
     ingestsection  : { type: "string", description: "Wiki section ingested pages are written into." },
     ingestinclude  : { type: "string", description: "Comma-separated path fragments to include when ingesting." },
@@ -1274,6 +1334,9 @@ function MiniAInteractiveSession(args, adapter) {
 
   // Explicit help taxonomy; uncategorized future parameters remain visible below.
   var argumentHelpGroups = [
+    { category: "Delegation and servers", subcategory: "Web handoff", names: "webhandoffsecret webhandofforigins webhandoffttl".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Embeddings", names: "historyembeddings skillsembeddings embeddingmaxcalls".split(" ") },
+    { category: "Session", subcategory: "Plugin manager", names: "pluginquery pluginacquisition pluginop pluginman pluginsource pluginout plugintarget pluginformat pluginspec pluginexclude plugindryrun pluginid".split(" ") },
     { category: "Session", subcategory: "Goals and prompts", names: "agentcomms agent agentfile chatbotmode chatyouare goal goalprefix knowledge noagentsmd rules state youare".split(" ") },
     { category: "Session", subcategory: "History and attachments", names: "conversation historykeep historykeepcount historykeepperiod historypath historyretention historys3accesskey historys3bucket historys3ignorecertcheck historys3prefix historys3region historys3secret historys3url historys3useversion1 resume useattach usehistory".split(" ") },
     { category: "Session", subcategory: "Context management", names: "adaptivecontext contextguard contextguardbudget compressgoal compressgoalchars compressgoaltokens contextvirtualization contextvirtualizationshadow historyvm historyvmmode historyvmshadow maxcontent maxcontext maxcontextdiscovery maxpromptchars".split(" ") },
@@ -1293,10 +1356,11 @@ function MiniAInteractiveSession(args, adapter) {
     { category: "Tools and permissions", subcategory: "Skills and extensions", names: "extracommands extrahooks extraskills mini-a-docs miniadocs plugins pluginsroot pluginsroots skillcontextchars skillmanifestchars skillmaxautoload skillsautolimit skillsautosearch skillsmaxchars skillsmaxloaded skillwikibackend skillwikimounts skillwikiroot useskills useskillswiki".split(" ") },
     { category: "Memory and knowledge", subcategory: "Memory stores and retention", names: "memoryartifactttldays memoryindexttldays memoryinject memoryrelevantcap usememorywrite memorywritemax memorymd memoryreflect memoryreflectmode acceptancereview acceptanceoptimization proxyargrepair memoryreflectmodel memoryreflectmin memorycandidatedays memorybudget memorysearchbudget memorysessionmaxdays memorypersistevery memorych memorycompactevery memorydedup memoryman memorymaxentries memorymaxpersection memorypromote memoryscope memorysessionch memorysessionheader memorysessionid memorystaledays memoryuser memoryusersession usememory".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki graph", names: "wikigraphreconcile wikigraphreconcilellm wikigraphreconcilemaxcandidates wikigraphreconcilemaxedges wikigraphreconcilemaxcalls wikigraphreconcilemaxtokens wikigraphreconcilemaxminutes wikigraphreconcilemaxpages wikigraphreconcilemaxdf wikigraphembeddingmaxcalls wikigraphembeddingmaxcomparisons wikigraphautosave wikigraphsavedebouncems usewikigraph wikigraphcommunity wikigraphcross wikigraphcrosscap wikigraphcrossdepth wikigraphcrossjoin wikigraphcrossmaxdf wikigraphcrossminkeylen wikigraphproximity wikigraphimplicitlinks wikigraphautoreconcile wikigraphautoreconcilemaxpages wikigraphfalkorgraph wikigraphfalkorhost wikigraphfalkorpass wikigraphfalkorport wikigraphfalkoruser wikigraphhintcap wikigraphmounts wikigraphsearchhints wikigraphsemantic wikimountgraphttlms".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikitarget wikitelemetry".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki knowledge", names: "citations wikiontology wikiontologyadvisor wikiontologyadvisordream wikiontologyadvisorbudget wikiontologyadvisorcalls wikiontologyadvisorseconds wikiontologyingest wikiontologydream wikiunifiedretrieval wikidiscoverygaps".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki retrieval and maintenance", names: "wikimetacache wikisourceurl wikisourcefield wikisourceinline wikilexical wikilintresultlimit wikilintstaleddays wikiretrievalconfig wikiretrievalv2 wikirepositorysearch wikirepositorystructured wikirepositorylexical wikirepositoryselection wikirepositorycoverage wikirepositoryadaptive wikirepositorydecision wikirepositoryblocks wikirepositoryneighbors wikitarget wikitelemetry".split(" ") },
     { category: "Memory and knowledge", subcategory: "Wiki model budgets", names: "wikillmbudget wikiingestbudget wikiingestmaxcalls wikimaxprompttokens".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikiman wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
-    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Wiki storage and access", names: "wikiindexdir s3artifactbundle usewiki wikiaccess wikiaccesskey wikiartifactrefreshsecs wikibackend wikibucket wikihttpindexurl wikihttptimeout wikiignorecertcheck wikidream wikihydrate wikidiscover wikidiscoverydir wikidiscoveryprofile wikifamilies discoveryoperation discoveryparams discoverypolicy discoverycalls discoverygoal discoveryintro discoveryinteractive wikiman studiogitrepositories wikimounts wikimountshint wikimountshintmax wikiprefix wikiquery wikiregion wikiroot wikis3artifactprefix wikisecret wikiurl wikiuseversion1".split(" ") },
+    { category: "Memory and knowledge", subcategory: "Ingestion and absorption", names: "ingestmode absorbmaxpages absorbmaxtokens absorboutput ingestallowemptyprune ingestchunkchars ingestconcurrency ingestdryrun ingestexclude ingestexcluderegex ingestendpoint ingestregion ingestbrowsemount ingestbrowseprefix ingestsourcelinks ingestformat ingestforce ingestinclude ingestindependent ingestrepository ingestreponame ingestindexpolicy ingestlayout ingestledger ingestmaxfilekb ingestprune ingestsection ingestsource ingestsourceid ingesttype ingestlang ingesttool ingestargs ingestselection".split(" ") },
     { category: "Memory and knowledge", subcategory: "Dream consolidation", names: "dreamwikimaxaffected dryrun maxauditrecords dream dreammaxsteps dreammemorymode dreammode dreamreport dreamwiki dreamwikiapproval dreamwikidryrun dreamwikiinstructions dreamwikilintresultlimit dreamwikillm dreamwikimaxdepth dreamwikiminpages dreamwikimode dreamwikiorganize dreamwikipolicy dreamwikireorg".split(" ") },
     { category: "Delegation and servers", subcategory: "Delegation and subtasks", names: "autodelegation autodelegationmaxperstep autodelegationthreshold delegationhardtimeout delegationmaxdepth delegationmaxrepairs delegationmaxretries delegationstalltimeout delegationtimeout forkstatemaxbytes forkpolicy forkdecide maxconcurrent noisytools showdelegate subtasks subtasksfile subtaskssequential usea2a usedelegation".split(" ") },
     { category: "Delegation and servers", subcategory: "Worker registry", names: "workerevictionttl workermode workerreg workerreginterval workerregtoken workerregurl workers workerskills workertags workerurl".split(" ") },
@@ -1907,6 +1971,17 @@ function MiniAInteractiveSession(args, adapter) {
   }
 
   var webWikiManager, webSkillWikiManager
+  var wikiUsage
+
+  // Keep the collector when the next goal replaces the active agent.
+  function setActiveAgent(agent) {
+    activeAgent = agent
+    if (!isObject(agent) || !agent._wikiUsage) return
+    if (!wikiUsage) wikiUsage = agent._wikiUsage
+    agent._wikiUsage = wikiUsage
+    if (agent._wikiManager) agent._wikiManager._setUsage(wikiUsage)
+  }
+
   function getConsoleWikiManager() {
     ensureAgentLoaded()
     if (adapter && webWikiManager) return webWikiManager
@@ -1919,6 +1994,8 @@ function MiniAInteractiveSession(args, adapter) {
       var mountsRaw = isDef(sessionOptions.wikimounts) ? sessionOptions.wikimounts : (isObject(extraCLIArgs) ? extraCLIArgs.wikimounts : __)
       wikiCfg = __miniAWikiPrimaryConfig(wikiCfg, sessionOptions.wikiroot, mountsRaw)
       var wm = __miniAWikiCreatePrimary(wikiCfg, function(level, message) { if (level === "warn") logWarn(message) })
+      if (!wikiUsage) wikiUsage = new MiniAWikiUsage()
+      wm._setUsage(wikiUsage)
       if (adapter) webWikiManager = wm
       return wm
     } catch(ignoreWikiInitError) {
@@ -1980,6 +2057,7 @@ function MiniAInteractiveSession(args, adapter) {
 
   function getWikiSubcommandCompletions() {
     var completions = ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "mounts", "attach", "detach"]
+    if (!adapter && MiniADiscoveryProfile.configured()) completions.push("discovery")
     if (String(sessionOptions.wikiaccess || "").toLowerCase() === "rw") completions.push("write", "move", "delete", "init", "reindex", "compact")
     return completions
   }
@@ -2916,8 +2994,8 @@ function MiniAInteractiveSession(args, adapter) {
 
           // Handle /dream command completions
           if (lookupName === "dream") {
-            var dreamSubcmds = ["memory", "wiki", "dryrun", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes"]
-            var dreamWikiModes = ["preserve", "manage", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "dryrun"]
+            var dreamSubcmds = ["memory", "wiki", "dryrun", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "ontology"]
+            var dreamWikiModes = ["preserve", "manage", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "ontology", "dryrun"]
             var remainder = uptoCursor.substring(firstSpace + 1)
             var trimmedRemainder = remainder.replace(/^\s*/, "")
             var insertionPoint = cursor - trimmedRemainder.length
@@ -3321,9 +3399,10 @@ function MiniAInteractiveSession(args, adapter) {
     payload = loadConversationPayload(path)
     if (!isObject(payload) || !isArray(payload.c)) return { messages: [], unavailable: true }
     var messages = [], remaining = 20000, truncated = false, title = ""
-    payload.c.forEach(function(entry) {
+    payload.c.forEach(function(entry, index) {
       if (!isMap(entry) || ["user", "assistant"].indexOf(entry.role) < 0) return
       var content = flattenConversationContent(entry.content)
+      if (entry.role === "assistant") content += MiniACitations.list(payload.sourceTurns?.[index])
       if (entry.role === "user" && isString(prefix) && prefix.length && content.indexOf(prefix) === 0) content = content.substring(prefix.length).replace(/^\s*\n/, "")
       if (!content.length) return
       if (!title && entry.role === "user") title = content.replace(/\s+/g, " ").trim().substring(0, 100)
@@ -4033,6 +4112,7 @@ function MiniAInteractiveSession(args, adapter) {
       if (normalizedAnswer.hasAnswer !== true) continue
       pair.answer = normalizedAnswer.display
       pair.answerOriginal = normalizedAnswer.original
+      pair.index = i
       assistantIdx = i
       break
     }
@@ -4051,6 +4131,7 @@ function MiniAInteractiveSession(args, adapter) {
   }
 
   function restoreLastResultFromConversation() {
+    lastSources = __
     var convoPath = getConversationPath()
     var payload = loadConversationPayload(convoPath)
     var restored = false
@@ -4061,6 +4142,7 @@ function MiniAInteractiveSession(args, adapter) {
         restored = true
       }
       if (isDef(payload.last.result)) {
+        lastSources = payload.last.sources
         lastResult = payload.last.result
         lastOrigResult = isDef(payload.last.original) ? payload.last.original : payload.last.result
         restored = true
@@ -4077,6 +4159,7 @@ function MiniAInteractiveSession(args, adapter) {
       restored = true
     }
     if (isString(pair.answer) && pair.answer.length > 0) {
+      lastSources = payload?.sourceTurns?.[pair.index]
       lastResult = pair.answer
       lastOrigResult = isDef(pair.answerOriginal) ? pair.answerOriginal : pair.answer
       restored = true
@@ -4121,6 +4204,7 @@ function MiniAInteractiveSession(args, adapter) {
 
   function resetMetrics() {
     directDecisionMetrics = __
+    if (wikiUsage) wikiUsage.reset()
     if (isObject(global.__mini_a_metrics)) {
       // Reset all atomic counters
       Object.keys(global.__mini_a_metrics).forEach(function(key) {
@@ -4168,7 +4252,10 @@ function MiniAInteractiveSession(args, adapter) {
         sessionOptions.conversation = buildHistoryConversationPath()
         historyFileKeptRecorded = false
       }
-      if (adapter) { lastResult = __; lastOrigResult = __; lastGoalPrompt = __ }
+      lastSources = __
+      lastResult = __
+      lastOrigResult = __
+      lastGoalPrompt = __
       resetMetrics()
       if (adapter) adapter.event("history-clear", "Conversation cleared")
       print(colorifyText("Conversation and metrics cleared. Future goals will start fresh.", successColor))
@@ -4251,10 +4338,13 @@ function MiniAInteractiveSession(args, adapter) {
         activeAgent._historyVm.rewind(truncateAt)
       }
       replaceProviderConversation(newConversation)
-      if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath) !== true) {
+      if (!isObject(activeAgent) || !isFunction(activeAgent._writeConversationPayload) || activeAgent._writeConversationPayload(convoPath, function(payload) {
+        delete payload.last
+      }) !== true) {
         io.writeFileJSON(convoPath, { u: new Date(), c: newConversation }, "")
       }
 
+      lastSources = __
       if (newConversation.length > 0) {
         restoreLastResultFromConversation()
       } else {
@@ -4269,7 +4359,14 @@ function MiniAInteractiveSession(args, adapter) {
         var pair = extractLastGoalAndAnswer(newConversation)
         lastGoalPrompt = pair.goal; lastResult = pair.answer; lastOrigResult = pair.answerOriginal || pair.answer
         persistConversationSnapshot(activeAgent)
-        adapter.event("history-replace", newConversation.filter(function(e) { return e.role === "user" || e.role === "assistant" }).map(function(e) { return { event: e.role === "user" ? "👤" : "final", message: e.role === "user" ? extractGoalFromPlannerPrompt(flattenConversationContent(e.content)) : flattenConversationContent(e.content) } }))
+        var turns = loadConversationPayload(convoPath)?.sourceTurns || {}
+        var events = []
+        newConversation.forEach(function(entry, index) {
+          var text = flattenConversationContent(entry.content)
+          if (entry.role === "user") events.push({ event: "👤", message: extractGoalFromPlannerPrompt(text) })
+          if (entry.role === "assistant") events.push({ event: "final", message: normalizeAssistantAnswer(text).display, sources: turns[index] })
+        })
+        adapter.event("history-replace", events)
         browserResult({ exchanges: actualCount, removed: removedCount, cancelled: cancelledIds, context: contextMeasurements(updatedStats), previous: pair }, "rewind")
       }
 
@@ -4541,6 +4638,7 @@ function MiniAInteractiveSession(args, adapter) {
     }
   })
   var lastResult = __, lastOrigResult = __, lastGoalPrompt = __
+  var lastSources
   var lastDebugTrace = __
   var internalParameters = { goalprefix: true, usehistory: true, historykeep: true, historykeepperiod: true, historykeepcount: true, useeditor: true, editor: true }
   var activeDream = __
@@ -4695,6 +4793,10 @@ function MiniAInteractiveSession(args, adapter) {
   function setOption(name, rawValue, literal) {
     if (adapter) adapter.validateOption(String(name).toLowerCase())
     var key = name.toLowerCase()
+    if (key === "wikifamilies") {
+      printErr("Set wikifamilies at startup to choose a family grants file.")
+      return
+    }
     if (!Object.prototype.hasOwnProperty.call(parameterDefinitions, key)) {
       print(colorifyText(buildUnknownParameterMessage(name), errorColor))
       return
@@ -5845,6 +5947,14 @@ function MiniAInteractiveSession(args, adapter) {
           }
           if (isDef(lastResult)) {
             payload.last = payload.last || {}
+            if (lastSources) {
+              payload.last.sources = lastSources
+              var pair = extractLastGoalAndAnswer(payload.c)
+              if (isNumber(pair.index) && pair.answer.trim() === extractAnswerText(lastOrigResult, false).trim()) {
+                if (!payload.sourceTurns) payload.sourceTurns = {}
+                payload.sourceTurns[pair.index] = lastSources
+              }
+            } else delete payload.last.sources
             payload.last.result = lastResult
             payload.last.original = isDef(lastOrigResult) ? lastOrigResult : lastResult
           }
@@ -5946,7 +6056,7 @@ function MiniAInteractiveSession(args, adapter) {
     }
     var agent = isObject(preparedAgent) ? preparedAgent : new MiniA()
     preparedAgent = __
-    activeAgent = agent
+    setActiveAgent(agent)
     agent._beginStartupTiming(_args)
     agent.setInteractionFn(function(event, message) {
       sync(function() {
@@ -6087,6 +6197,7 @@ function MiniAInteractiveSession(args, adapter) {
         print(colorifyText("Human review " + agent._hitl.status, hintColor))
         return false
       }
+      lastSources = agent._citationReport
       lastResult = agentResult
       lastOrigResult = agentOrigResult
       // `$o(..., __format:"md")` may return undefined in an oJob console
@@ -6144,6 +6255,9 @@ function MiniAInteractiveSession(args, adapter) {
           }
           //print()
         }
+        // Both the streamed and buffered console paths end here.
+        var footer = MiniACitations.list(lastSources)
+        if (footer && !_args.raw && _args.format === "md") print(footer)
       } else {
         print(colorifyText("Final answer written to " + _args.outfile, successColor))
       }
@@ -6251,7 +6365,7 @@ function MiniAInteractiveSession(args, adapter) {
     try {
       var agent = new MiniA()
       if (adapter && isFunction(adapter.configureAgent)) adapter.configureAgent(agent)
-      activeAgent = agent
+      setActiveAgent(agent)
       agent.setInteractionFn(function(event, message) {
         agent.defaultInteractionFn(event, message, function(icon, text, id) {
           printEvent(event, icon, text, id)
@@ -6283,7 +6397,7 @@ function MiniAInteractiveSession(args, adapter) {
 
     try {
       var agent = new MiniA()
-      activeAgent = agent
+      setActiveAgent(agent)
       agent.setInteractionFn(function(event, message) {
         agent.defaultInteractionFn(event, message, function(icon, text, id) {
           printEvent(event, icon, text, id)
@@ -6417,6 +6531,14 @@ function MiniAInteractiveSession(args, adapter) {
 
   function sessionMetrics() {
     var metrics = isObject(activeAgent) && isFunction(activeAgent.getMetrics) ? clone(activeAgent.getMetrics()) : __
+    if (wikiUsage && toBoolean(sessionOptions.usewiki) === true) {
+      if (!isMap(metrics)) metrics = {}
+      metrics.wiki = wikiUsage.wikiSnapshot(true)
+      metrics.graph = Object.assign({}, metrics.wiki.graph, {
+        enabled: toBoolean(sessionOptions.usewikigraph) === true ||
+          isString(sessionOptions.wikigraphfalkorhost) && sessionOptions.wikigraphfalkorhost.trim().length > 0
+      })
+    }
     if (!directDecisionMetrics) return metrics
     if (!isMap(metrics)) metrics = {}
     var combined = isMap(metrics.decisions) ? metrics.decisions : {}
@@ -6913,15 +7035,35 @@ function MiniAInteractiveSession(args, adapter) {
       } else {
         var wiki = metrics.wiki
         var wikiRows = [
-          { category: "Status",   metric: "Enabled",  value: "true" },
-          { category: "Ops",      metric: "Total",    value: wiki.ops_total || 0 },
-          { category: "",         metric: "List",     value: wiki.ops_list  || 0 },
-          { category: "",         metric: "Read",     value: wiki.ops_read  || 0 },
-          { category: "",         metric: "Search",   value: wiki.ops_search || 0 },
-          { category: "",         metric: "Write",    value: wiki.ops_write || 0 },
-          { category: "",         metric: "Lint",     value: wiki.ops_lint  || 0 },
-          { category: "Errors",   metric: "Op Errors", value: wiki.ops_errors || 0 }
+          { category: "Status", metric: "Enabled", value: "true" },
+          { category: "Operations", metric: "Total", value: wiki.ops_total || 0 },
+          { category: "", metric: "List", value: wiki.ops_list || 0 },
+          { category: "", metric: "Read", value: wiki.ops_read || 0 },
+          { category: "", metric: "Search", value: wiki.ops_search || 0 },
+          { category: "", metric: "Write", value: wiki.ops_write || 0 },
+          { category: "", metric: "Delete", value: wiki.ops_delete || 0 },
+          { category: "", metric: "Lint", value: wiki.ops_lint || 0 },
+          { category: "", metric: "Other", value: wiki.ops_other || 0 },
+          { category: "", metric: "Errors", value: wiki.ops_errors || 0 }
         ]
+        var index = wiki.index || {}
+        var graph = wiki.graph || {}
+        var ontology = wiki.ontology || {}
+        wikiRows.push(
+          { category: "Lucene", metric: "Queries", value: index.queries_total || 0 },
+          { category: "", metric: "Legacy Queries", value: index.legacy_queries || 0 },
+          { category: "", metric: "Passage Queries", value: index.passage_queries || 0 },
+          { category: "", metric: "Scan Searches", value: index.scan_searches || 0 },
+          { category: "Graph", metric: "Operations", value: graph.ops_total || 0 },
+          { category: "", metric: "Retrieval Lookups", value: graph.retrieval_lookups || 0 },
+          { category: "", metric: "Errors", value: graph.ops_errors || 0 },
+          { category: "Ontology", metric: "Operations", value: ontology.ops_total || 0 },
+          { category: "", metric: "Queries", value: ontology.ops_query || 0 },
+          { category: "", metric: "Answers", value: ontology.ops_answer || 0 },
+          { category: "", metric: "Comparisons", value: ontology.ops_comparison || 0 },
+          { category: "", metric: "Reconciliations", value: ontology.ops_reconcile || 0 },
+          { category: "", metric: "Errors", value: ontology.ops_errors || 0 }
+        )
         print(colorifyText("Wiki Statistics:", accentColor))
         print()
         print(printTable(wikiRows, (__conAnsi ? isDef(__con) && __con.getTerminal().getWidth() : __), true, __conAnsi, (__conAnsi || isDef(this.__codepage) ? "utf" : __), __, true, false, true))
@@ -7148,6 +7290,7 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/show [prefix]", description: "Display configured parameters (filtered by prefix)" },
       { command: "/reset", description: "Restore default parameters" },
       { command: "/restore", description: "Restore a saved conversation like resume=true" },
+      { command: "/sources [all|N [open]]", description: "List citations or inspect an excerpt and its current wiki page" },
       { command: "/last [md]", description: "Print the previous final answer (md: raw markdown)" },
       { command: "/save [file.md]", description: "Save the last response to a file (default: response.md)" },
       { command: "/clear", description: "Reset the ongoing conversation and accumulated metrics" },
@@ -7167,10 +7310,13 @@ function MiniAInteractiveSession(args, adapter) {
       { command: "/edit [last]", description: "Compose and submit one goal in the configured external editor (last pre-fills the previous goal; /editor also works)" },
       { command: "/wiki [op] [args]", description: "Interact with wiki; ops: context, list, tree, browse, read, search, backlinks, delete, lint, write, move, init, reindex, compact, mounts, attach, detach" },
       { command: "/graph [op] [args]", description: "Interact with wiki graph; ops: build, report, query, retrieve, answer (retrieval alias; no synthesis), neighbors, path, communities, surprise, export, stats, falkor, cross (requires usewikigraph=true)" },
-      { command: "/dream [memory|wiki] [mode] [preserve|manage]", description: "Consolidate memory/wiki in dream mode; modes: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, dryrun" },
+      { command: "/dream [memory|wiki] [mode] [preserve|manage]", description: "Consolidate memory/wiki in dream mode; modes: auto, plan, apply (default), reorg, repair, reindex, rebuild, graph, indexes, ontology, dryrun" },
       { command: "/absorb plan|show|apply|status|resume|delete|cancel [spec|id]", description: "Plan, review and apply local wiki absorption (see ABSORB.md)." },
       { command: "/ingest <source> [section]", description: "Ingest docs into the wiki; flags: indexpolicy=preserve|manage, dryrun, force, replaceindex=<preview-id>, independent. No source: recovery choices." }
     ]
+    if (!adapter && MiniADiscoveryProfile.configured()) {
+      helpCommands.push({ command: "/wiki discovery <operation> [params]", description: "Use /wiki discovery configure to choose sources and tools. Operations accept JSON or SLON." })
+    }
     helpCommands.push(
       { command: "/delegate <goal>", description: "Delegate using forkpolicy; modifiers: fork, clean, auto; -- preserves literal goals (requires usedelegation=true)" },
       { command: "/subtasks", description: "List sub-agents, assigned tasks and acceptance status" },
@@ -7183,7 +7329,7 @@ function MiniAInteractiveSession(args, adapter) {
   function commandMetadata() {
     var destinations = {
       help: "help", set: "settings", toggle: "settings", unset: "settings", show: "settings", reset: "settings",
-      restore: "history", last: "answer", save: "answer", clear: "history", rewind: "history", history: "history",
+      restore: "history", last: "answer", sources: "answer", save: "answer", clear: "history", rewind: "history", history: "history",
       cls: "activity", context: "context", compact: "context", summarize: "context", model: "models", models: "models", decide: "decide",
       stats: "stats", debug: "debug", skills: "skills", edit: "editor", editor: "editor", wiki: "wiki", graph: "graph",
       dream: "dream", ingest: "ingest", absorb: "absorb", delegate: "subtasks", subtasks: "subtasks", subtask: "subtasks",
@@ -7207,13 +7353,13 @@ function MiniAInteractiveSession(args, adapter) {
       if (name !== canonical) syntax = syntax.replace("/" + canonical, "/" + name)
       return { name: name, command: "/" + name, syntax: syntax, arguments: syntax.indexOf(" ") < 0 ? "" : syntax.substring(syntax.indexOf(" ") + 1),
         description: descriptions[canonical] || row.description || "", destination: destinations[name],
-        subcommands: ({ decide: ["interactive", "help"], context: ["details", "llm", "analyze", "vm"], model: ["main", "lc", "val", "dec", "visual"], last: ["md"], edit: ["last"], editor: ["last"], stats: ["detailed", "tools", "memory", "wiki", "out="], debug: debugTraceFilters.map(function(f) { return f.key }),
+        subcommands: ({ decide: ["interactive", "help"], context: ["details", "llm", "analyze", "vm"], model: ["main", "lc", "val", "dec", "visual"], last: ["md"], sources: ["all"], edit: ["last"], editor: ["last"], stats: ["detailed", "tools", "memory", "wiki", "out="], debug: debugTraceFilters.map(function(f) { return f.key }),
           wiki: ["context", "list", "tree", "browse", "read", "search", "backlinks", "lint", "write", "move", "mv", "delete", "remove", "rm", "init", "reindex", "compact", "mounts", "attach", "detach"],
           graph: ["query", "retrieve", "answer", "neighbors", "path", "cross", "communities", "surprise", "stats", "report", "build", "falkor", "export"],
           skills: ["search", "remote", "recommend", "open", "read", "related", "context"], absorb: ["plan", "show", "apply", "status", "resume", "delete", "cancel"], ingest: ["recovery", "dryrun", "force", "prune", "allowemptyprune", "sourceid=", "independent"],
-          dream: ["memory", "wiki", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "dryrun"], subtask: ["result", "cancel"] })[name] || [],
+          dream: ["memory", "wiki", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "ontology", "dryrun"], subtask: ["result", "cancel"] })[name] || [],
         aliases: canonical === "edit" ? ["editor"] : canonical === "exit" ? ["quit"] : [],
-        examples: ({ decide: ["/decide", "/decide interactive", '/decide {"state":"Evidence","questions":{"urgent":{"type":"boolean","instructions":"Is this urgent?"}}}'], set: ["/set debug true"], show: ["/show wiki"], model: ["/model lc"], last: ["/last", "/last md"], history: ["/history 10"], stats: ["/stats detailed tools", "/stats out=metrics.json"], wiki: ['/wiki read "Team Docs/index.md"', '/wiki write "notes.md"'], graph: ["/graph export mermaid", "/graph retrieve installation"], skills: ["/skills search testing", "/skills read reference"], ingest: ['/ingest "./docs" "Docs" dryrun prune sourceid=docs'], absorb: ["/absorb status", "/absorb show plan-id"], dream: ["/dream wiki plan dryrun"], subtask: ["/subtask result task-id", "/subtask cancel task-id"] })[name] || ["/" + name], prerequisite: name === "decide" ? "modeldec or OAF_DECIDE_MODEL configured; usedecide must not be false." : ["wiki", "graph", "ingest", "absorb"].indexOf(name) >= 0 ? "Wiki enabled; write operations require wikiaccess=rw." : name === "delegate" ? "usedelegation=true" : "" }
+        examples: ({ decide: ["/decide", "/decide interactive", '/decide {"state":"Evidence","questions":{"urgent":{"type":"boolean","instructions":"Is this urgent?"}}}'], set: ["/set debug true"], show: ["/show wiki"], model: ["/model lc"], last: ["/last", "/last md"], sources: ["/sources", "/sources 2", "/sources 2 open", "/sources all"], history: ["/history 10"], stats: ["/stats detailed tools", "/stats out=metrics.json"], wiki: ['/wiki read "Team Docs/index.md"', '/wiki write "notes.md"'], graph: ["/graph export mermaid", "/graph retrieve installation"], skills: ["/skills search testing", "/skills read reference"], ingest: ['/ingest "./docs" "Docs" dryrun prune sourceid=docs'], absorb: ["/absorb status", "/absorb show plan-id"], dream: ["/dream wiki plan dryrun"], subtask: ["/subtask result task-id", "/subtask cancel task-id"] })[name] || ["/" + name], prerequisite: name === "decide" ? "modeldec or OAF_DECIDE_MODEL configured; usedecide must not be false." : ["wiki", "graph", "ingest", "absorb"].indexOf(name) >= 0 ? "Wiki enabled; write operations require wikiaccess=rw." : name === "delegate" ? "usedelegation=true" : "" }
     })
     ;[customSlashCommands, customSkillSlashCommands].forEach(function(entries, index) {
       Object.keys(entries).sort().forEach(function(name) {
@@ -7561,6 +7707,36 @@ function MiniAInteractiveSession(args, adapter) {
   }
 
   function printWiki(subcmdRaw) {
+    // Bind controls to the local operator. Never inherit remote session authority.
+    if (!adapter && /^discovery(\s|$)/i.test(String(subcmdRaw))) {
+      try {
+        loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+        var runner = new MiniAWikiOps(sessionOptions)
+        runner.familyGrants = MiniAWikiManager.familyGrantsPath(familyGrants)
+        var match = /^discovery(?:\s+(\w+))?(?:\s+([\s\S]+))?$/i.exec(subcmdRaw)
+        if (match[1] === "configure") {
+          var previousMode = global.__mini_a_wikiman_lib_mode
+          try {
+            global.__mini_a_wikiman_lib_mode = true
+            loadLib(__miniAPath("js/session/mini-a-wikiman.js"), true)
+            loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+            var cfg = runner.targetConfig()
+            cfg.discoveryOwner = true
+            new MiniAWikiMan(sessionOptions).manageDiscovery(cfg, MiniADiscoveryProfile.manage(cfg, { action: "get" }))
+          } finally {
+            global.__mini_a_wikiman_lib_mode = previousMode
+          }
+          return
+        }
+        var spec = runner.spec("discovery." + (match[1] || "preview"), match[2])
+        var write = MiniAWikiOps.mutates(spec)
+        if (write && String(ask("Confirm " + spec.operation + " on " + runner.args.wikiroot + " [yes/no] ")).toLowerCase() !== "yes") return
+        print(printTree(runner.execute(spec, { confirm: write })))
+      } catch (e) {
+        printErr("Use /wiki discovery <operation> [JSON or SLON parameters]")
+      }
+      return
+    }
     var wm = getConsoleWikiManager()
     if (!isObject(wm)) {
       print(colorifyText("Wiki is not enabled. Start with usewiki=true and wikiroot=<path> (or wikibackend=s3).", hintColor))
@@ -7570,13 +7746,18 @@ function MiniAInteractiveSession(args, adapter) {
     var sub   = parts.length > 0 ? parts[0].toLowerCase() : "list"
     var rest  = (adapter ? String(subcmdRaw || "").replace(/^\s*/, "") : String(subcmdRaw || "").trim()).replace(/^\S+\s*/, "")
 
+    // Exclude completion previews and commands cancelled before dispatch.
+    var runWikiRequest = function(run) {
+      return wm._usage ? wm._usage.track("wiki", sub || "list", run) : run()
+    }
+
     try {
       if (sub === "list" || sub === "") {
         var listArgs = parseConsolePathArgs(rest).argv
         var withMeta = listArgs.indexOf("--meta") >= 0
         listArgs = listArgs.filter(function(arg) { return arg !== "--meta" })
         if (listArgs.length > 1) throw new Error("Usage: /wiki list [prefix] [--meta]; quote paths containing spaces.")
-        var pages = wm.list(listArgs[0] || "", { withMeta: withMeta })
+        var pages = runWikiRequest(function() { return wm.list(listArgs[0] || "", { withMeta: withMeta }) })
         if (adapter) { browserResult(pages, "pages"); return }
         if (pages.length === 0) {
           print(colorifyText("Wiki is empty.", hintColor))
@@ -7586,7 +7767,7 @@ function MiniAInteractiveSession(args, adapter) {
           else pages.forEach(function(p) { print("  " + colorifyText(p, promptColor)) })
         }
       } else if (sub === "tree") {
-        var tree = wm.tree(consolePathValue(rest), 3)
+        var tree = runWikiRequest(function() { return wm.tree(consolePathValue(rest), 3) })
         if (adapter) { browserResult(tree, "wiki-tree"); return }
         print(colorifyText("Wiki tree: " + (tree.path || "/") + " (" + tree.page_count + " pages)", accentColor))
         if (isObject(tree.index)) print("  index: " + colorifyText(tree.index.path + (tree.index.exists ? "" : " (missing)"), tree.index.exists ? promptColor : errorColor))
@@ -7594,8 +7775,33 @@ function MiniAInteractiveSession(args, adapter) {
           print("  section: " + colorifyText(s.path, promptColor) + " pages=" + s.page_count + " index=" + (s.index.exists ? "yes" : "missing"))
         })
         tree.pages.forEach(function(p) { print("  page: " + colorifyText(p.path, promptColor) + (p.title ? " — " + p.title : "")) })
+      } else if (sub === "answer" || sub === "ontology") {
+        var result = runWikiRequest(function() {
+          return sub === "answer" ? wm.answer(rest) : wm.ontology("query", rest ? { subject: rest, limit: 20 } : { limit: 20 })
+        })
+        if (sub === "answer" && result.ok) {
+          var explicitSources = new MiniACitations("always")
+          var explicitAnswer = explicitSources.packet(result, true, wm).answer
+          lastSources = explicitSources.resolve(explicitAnswer)
+          lastGoalPrompt = rest
+          lastResult = explicitAnswer
+          lastOrigResult = explicitAnswer
+          if (adapter) result = Object.assign({}, result, { sources: lastSources, answer: explicitAnswer })
+        }
+        if (adapter) browserResult(result, "wiki-" + sub)
+        else if (!result.ok) print(colorifyText(result.error, errorColor))
+        else if (sub === "answer") {
+          print(result.status + (result.partial ? " (partial)" : ""))
+          print(explicitAnswer + MiniACitations.list(lastSources))
+        } else {
+          if (!result.edges.length) print("No matching assertions")
+          result.edges.forEach(function(edge) {
+            print((edge.wiki ? "@" + edge.wiki + ": " : "") + edge.subject.value + " " + edge.predicate + " " + edge.object.value + " (" + edge.state + ")")
+          })
+          if (result.more || result.partial) print("Partial results")
+        }
       } else if (sub === "browse") {
-        var browse = wm.browse(consolePathValue(rest))
+        var browse = runWikiRequest(function() { return wm.browse(consolePathValue(rest)) })
         if (adapter) { browserResult(browse, "wiki-browse"); return }
         print(colorifyText("Wiki browse: " + (browse.path || "/"), accentColor))
         print("  index: " + colorifyText(browse.nearest_index.path + (browse.nearest_index.exists ? "" : " (missing)"), browse.nearest_index.exists ? promptColor : errorColor))
@@ -7604,7 +7810,7 @@ function MiniAInteractiveSession(args, adapter) {
         if (browse.suggested_next_reads.length > 0) print("  suggested: " + browse.suggested_next_reads.join(", "))
       } else if (sub === "read") {
         if (rest.length === 0) { print(colorifyText("Usage: /wiki read <path>", errorColor)); return }
-        var page = wm.read(consolePathValue(rest))
+        var page = runWikiRequest(function() { return wm.read(consolePathValue(rest)) })
         if (!isObject(page)) { print(colorifyText("Page not found: " + rest, errorColor)); return }
         if (adapter) { browserResult(page.body, "markdown", { path: consolePathValue(rest), page: page.meta }); return }
         print(colorifyText("── " + rest + " ──", accentColor))
@@ -7612,7 +7818,7 @@ function MiniAInteractiveSession(args, adapter) {
         print(page.body)
       } else if (sub === "search") {
         if (rest.length === 0) { print(colorifyText("Usage: /wiki search <query>", errorColor)); return }
-        var hits = __miniAWikiRequireSearchHits(wm.search(rest))
+        var hits = runWikiRequest(function() { return __miniAWikiRequireSearchHits(wm.search(rest)) })
         var incomplete = hits.outcome === "partial" || hits.truncated === true
         if (adapter) { browserResult({ hits: hits.slice(), partial: incomplete, sources: hits.sources, stopReasons: hits.stopReasons, budget: hits.budget }, "wiki-search"); return }
         if (incomplete) {
@@ -7630,12 +7836,12 @@ function MiniAInteractiveSession(args, adapter) {
         }
       } else if (sub === "backlinks") {
         if (rest.length === 0) { print(colorifyText("Usage: /wiki backlinks <path>", errorColor)); return }
-        var refs = wm.backlinks(consolePathValue(rest))
+        var refs = runWikiRequest(function() { return wm.backlinks(consolePathValue(rest)) })
         if (adapter) { browserResult(refs, "wiki-backlinks"); return }
         print(colorifyText("Backlinks to " + refs.target + " (" + refs.count + "):", accentColor))
         refs.backlinks.forEach(function(b) { print("  " + colorifyText(b.path, promptColor) + (b.title ? " — " + b.title : "")) })
       } else if (sub === "lint") {
-        var lintResult = wm.lint(isObject(activeAgent) ? activeAgent._memoryManager : __)
+        var lintResult = runWikiRequest(function() { return wm.lint(isObject(activeAgent) ? activeAgent._memoryManager : __) })
         if (adapter) { browserResult(lintResult, "lint"); return }
         var s = lintResult.summary
         print(colorifyText("Wiki lint: " + s.pages + " pages, " + s.errors + " errors, " + s.warnings + " warnings, " + s.info + " info", accentColor))
@@ -7668,7 +7874,7 @@ function MiniAInteractiveSession(args, adapter) {
           writeContent = adapter ? adapter.ask("wiki-editor", "Write " + writePath, [], "") : collectMultiline("")
           if (isUnDef(writeContent)) return
         }
-        var writeResult = wm.write(writePath, writeContent)
+        var writeResult = runWikiRequest(function() { return wm.write(writePath, writeContent) })
         browserResult(writeResult, "operation")
         if (isObject(writeResult) && writeResult.ok === true) {
           print(colorifyText("Wrote " + writePath, successColor))
@@ -7682,7 +7888,7 @@ function MiniAInteractiveSession(args, adapter) {
         }
         var moveParts = parseConsolePathArgs(rest).argv
         if (moveParts.length !== 2) { print(colorifyText("Usage: /wiki move <from.md> <to.md>", errorColor)); return }
-        var moveResult = wm.move(moveParts[0], moveParts[1])
+        var moveResult = runWikiRequest(function() { return wm.move(moveParts[0], moveParts[1]) })
         browserResult(moveResult, "operation")
         if (isObject(moveResult) && moveResult.ok === true) {
           print(colorifyText("Moved " + moveResult.from + " -> " + moveResult.to + " (changed " + moveResult.pages_changed + " pages)", successColor))
@@ -7696,7 +7902,7 @@ function MiniAInteractiveSession(args, adapter) {
         }
         if (rest.length === 0) { print(colorifyText("Usage: /wiki delete <path>", errorColor)); return }
         var deletePath = consolePathValue(rest)
-        var deleteResult = wm.delete(deletePath)
+        var deleteResult = runWikiRequest(function() { return wm.delete(deletePath) })
         browserResult(deleteResult, "operation")
         if (isObject(deleteResult) && deleteResult.ok === true) {
           print(colorifyText("Deleted " + deletePath, successColor))
@@ -7708,7 +7914,7 @@ function MiniAInteractiveSession(args, adapter) {
           print(colorifyText("Wiki is read-only. Start with wikiaccess=rw to enable init.", errorColor))
           return
         }
-        var initResult = wm.init(consolePathValue(rest))
+        var initResult = runWikiRequest(function() { return wm.init(consolePathValue(rest)) })
         browserResult(initResult, "operation")
         if (isObject(initResult) && initResult.ok === true) {
           if (initResult.created.length > 0) print(colorifyText("Created: " + initResult.created.join(", "), successColor))
@@ -7720,7 +7926,7 @@ function MiniAInteractiveSession(args, adapter) {
         if (rest.trim() !== "" && rest.trim() !== "dryrun" && rest.trim() !== "offline=true") {
           print(colorifyText("Usage: /wiki compact [dryrun|offline=true]", errorColor)); return
         }
-        var compactResult = wm.compact({ dryRun: rest.trim() !== "offline=true", offline: rest.trim() === "offline=true" })
+        var compactResult = runWikiRequest(function() { return wm.compact({ dryRun: rest.trim() !== "offline=true", offline: rest.trim() === "offline=true" }) })
         print(printTree(compactResult))
       } else if (sub === "reindex") {
         if (String(sessionOptions.wikiaccess || "").toLowerCase() !== "rw") {
@@ -7728,17 +7934,15 @@ function MiniAInteractiveSession(args, adapter) {
           return
         }
         print(colorifyText("Reindexing wiki search...", hintColor))
-        var reindexResult
-        if (isFunction(wm.reindex)) {
-          reindexResult = wm.reindex()
-        } else {
+        var reindexResult = runWikiRequest(function() {
+          if (isFunction(wm.reindex)) return wm.reindex()
           try {
             wm._rebuildSearchIndex()
-            reindexResult = { ok: true }
+            return { ok: true }
           } catch(reindexErr) {
-            reindexResult = { ok: false, error: __miniAErrMsg(reindexErr) }
+            return { ok: false, error: __miniAErrMsg(reindexErr) }
           }
-        }
+        })
         browserResult(reindexResult, "operation")
         if (isObject(reindexResult) && reindexResult.ok === true) {
           print(colorifyText("Wiki reindex completed.", successColor))
@@ -7759,9 +7963,9 @@ function MiniAInteractiveSession(args, adapter) {
         })
         if (contextOptions.wiki === "" || contextOptions.path === "") throw new Error("A wiki name or mounted path is required.")
         if (isDef(contextOptions.wiki) && isDef(contextOptions.path)) throw new Error("Choose wiki= or path=, not both.")
-        print(printTree(wm.context(contextOptions)))
+        print(printTree(runWikiRequest(function() { return wm.context(contextOptions) })))
       } else if (sub === "mounts") {
-        var mountList = wm.mounts()
+        var mountList = runWikiRequest(function() { return wm.mounts() })
         if (adapter) { browserResult(mountList, "mounts"); return }
         if (mountList.length === 0) {
           print(colorifyText("No mounts attached.", hintColor))
@@ -7779,7 +7983,7 @@ function MiniAInteractiveSession(args, adapter) {
           var eq = kv.indexOf("="); if (eq < 0) return
           attachCfg[kv.substring(0, eq)] = kv.substring(eq + 1)
         })
-        var attachResult = wm.attach(attachName, attachCfg)
+        var attachResult = runWikiRequest(function() { return wm.attach(attachName, attachCfg) })
         browserResult(attachResult, "operation")
         if (adapter) browserResult(wm.mounts(), "mounts")
         if (isObject(attachResult) && attachResult.ok) {
@@ -7789,7 +7993,7 @@ function MiniAInteractiveSession(args, adapter) {
         }
       } else if (sub === "detach") {
         if (rest.trim().length === 0) { print(colorifyText("Usage: /wiki detach <name>", errorColor)); return }
-        var detachResult = wm.detach(rest.trim())
+        var detachResult = runWikiRequest(function() { return wm.detach(rest.trim()) })
         browserResult(detachResult, "operation")
         if (adapter) browserResult(wm.mounts(), "mounts")
         if (isObject(detachResult) && detachResult.ok) {
@@ -7798,13 +8002,55 @@ function MiniAInteractiveSession(args, adapter) {
           print(colorifyText("Detach failed: " + (isObject(detachResult) ? detachResult.error : "unknown error"), errorColor))
         }
       } else {
-        print(colorifyText("Usage: /wiki [context|list|tree|browse|read|search|backlinks|delete|lint|write|move|init|reindex|compact|mounts|attach|detach] [args]", errorColor))
+        print(colorifyText("Usage: /wiki [context|list|tree|browse|read|search|answer|ontology|backlinks|delete|lint|write|move|init|reindex|compact|mounts|attach|detach] [args]", errorColor))
         print(colorifyText("  list --meta   show pages with title+description", hintColor))
         print(colorifyText("  attach <name> [backend=fs] [root=directory|archive.zip|archive.okt]", hintColor))
         print(colorifyText("  detach <name>", hintColor))
       }
     } catch(wikiErr) {
       printErr(ansiColor("ITALIC," + errorColor, "!!") + colorifyText(" Wiki error: " + wikiErr, errorColor))
+    }
+  }
+
+  // Open only through the session's current wiki manager. Saved paths never authorize filesystem reads.
+  function showSources(input) {
+    if (!lastSources || !isArray(lastSources.citations)) {
+      print("No sources recorded for this answer.")
+      return
+    }
+    if (!input || input === "all") {
+      if (adapter) browserResult(lastSources, "sources", { all: input === "all" })
+      else print(MiniACitations.list(lastSources, input === "all") || "No sources cited. Use /sources all to see available evidence.")
+      return
+    }
+    var match = /^(\d+)(?:\s+(open))?$/.exec(input)
+    var row = match && lastSources.citations.find(item => item.number === Number(match[1]))
+    if (!row) {
+      print("Unknown reference. Use /sources all to list available numbers.")
+      return
+    }
+    print(MiniACitations.label(row))
+    if (!match[2]) {
+      print(row.excerpt || "No excerpt was supplied.")
+      if (row.clipped) print("Excerpt truncated.")
+      if (row.revision) print("Saved revision " + row.revision)
+      return
+    }
+    if (row.type !== "wiki" || !row.page) {
+      print("No local wiki page. Check the original source using the displayed reference.")
+      return
+    }
+    try {
+      var manager = getConsoleWikiManager()
+      var page = manager && manager.read(row.page)
+      if (!page || !isString(page.body)) throw new Error("Page unavailable in this session.")
+      if (row.revision && (!isString(page.raw) || sha1(page.raw) !== row.revision)) {
+        print("Current page differs or its revision could not be verified. Use /sources " + row.number + " for the saved excerpt.")
+      }
+      if (adapter) browserResult(page.body, "markdown", { path: row.page })
+      else print(page.body)
+    } catch (error) {
+      printErr("Unable to open the current wiki page. Use /sources " + row.number + " for the saved excerpt.")
     }
   }
 
@@ -8037,7 +8283,7 @@ function MiniAInteractiveSession(args, adapter) {
     var hasMemory = isString(dreamSessionOptions.memorych) && dreamSessionOptions.memorych.trim().length > 0
     var hasWiki   = toBoolean(dreamSessionOptions.usewiki) === true
 
-    var isWikiMode = ["wiki", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes"].indexOf(mode) >= 0
+    var isWikiMode = ["wiki", "auto", "plan", "apply", "reorg", "repair", "reindex", "rebuild", "graph", "indexes", "ontology"].indexOf(mode) >= 0
     if (mode === "memory" && !hasMemory) {
       print(colorifyText("No memory channel configured. Start with memorych=...", errorColor)); return
     }
@@ -8076,7 +8322,7 @@ function MiniAInteractiveSession(args, adapter) {
 
     try {
       if (parts.indexOf("auto") >= 0 || parts.indexOf("plan") >= 0 || parts.indexOf("apply") >= 0 || parts.indexOf("reorg") >= 0 || parts.indexOf("repair") >= 0 ||
-          parts.indexOf("reindex") >= 0 || parts.indexOf("rebuild") >= 0 || parts.indexOf("graph") >= 0 || parts.indexOf("indexes") >= 0) {
+          parts.indexOf("reindex") >= 0 || parts.indexOf("rebuild") >= 0 || parts.indexOf("graph") >= 0 || parts.indexOf("indexes") >= 0 || parts.indexOf("ontology") >= 0) {
         if (parts.indexOf("auto") >= 0) dreamArgs.dreamwikimode = "auto"
         if (parts.indexOf("plan") >= 0) dreamArgs.dreamwikimode = "plan"
         if (parts.indexOf("apply") >= 0) dreamArgs.dreamwikimode = "apply"
@@ -8085,6 +8331,7 @@ function MiniAInteractiveSession(args, adapter) {
         if (parts.indexOf("reindex") >= 0) dreamArgs.dreamwikimode = "reindex"
         if (parts.indexOf("graph") >= 0) dreamArgs.dreamwikimode = "graph"
         if (parts.indexOf("indexes") >= 0) dreamArgs.dreamwikimode = "indexes"
+        if (parts.indexOf("ontology") >= 0) dreamArgs.dreamwikimode = "ontology"
         if (parts.indexOf("reorg") >= 0) {
           dreamArgs.dreamwikimode = "reorg"
           dreamArgs.dreamwikireorg = "true"
@@ -8144,7 +8391,7 @@ function MiniAInteractiveSession(args, adapter) {
 
       if ((mode === "" || mode === "memory") && hasMemory) reportDream("memory", runner.dreamMemory())
       if ((mode === "" || mode === "wiki" || mode === "auto" || mode === "plan" || mode === "apply" || mode === "reorg" || mode === "repair" ||
-           mode === "reindex" || mode === "rebuild" || mode === "graph" || mode === "indexes") && hasWiki) reportDream("wiki", runner.dreamWiki())
+           mode === "reindex" || mode === "rebuild" || mode === "graph" || mode === "indexes" || mode === "ontology") && hasWiki) reportDream("wiki", runner.dreamWiki())
     } catch(dreamErr) {
       printErr(ansiColor("ITALIC," + errorColor, "!!") + colorifyText(" Dream error: " + dreamErr, errorColor))
     } finally { activeDream = __ }
@@ -8285,6 +8532,10 @@ function MiniAInteractiveSession(args, adapter) {
         restoreConversationSelection()
         continue
       }
+      if (commandLower === "sources" || commandLower.indexOf("sources ") === 0) {
+        showSources(commandLower.substring(7).trim())
+        continue
+      }
       if (commandLower === "last" || commandLower.indexOf("last ") === 0) {
         if (isUnDef(lastResult) && isUnDef(lastOrigResult) && isUnDef(lastGoalPrompt)) {
           print(colorifyText("No goal executed yet.", hintColor))
@@ -8292,7 +8543,7 @@ function MiniAInteractiveSession(args, adapter) {
         }
 
         if (adapter) {
-          browserResult({ goal: lastGoalPrompt, answer: extractAnswerText(isDef(lastOrigResult) ? lastOrigResult : lastResult, false) }, "answer", { raw: parsedSlashCommand.argsRaw.trim().toLowerCase() === "md" })
+          browserResult({ goal: lastGoalPrompt, sources: lastSources, answer: extractAnswerText(isDef(lastOrigResult) ? lastOrigResult : lastResult, false) }, "answer", { raw: parsedSlashCommand.argsRaw.trim().toLowerCase() === "md" })
           continue
         }
         // Check for "md" option
@@ -8320,6 +8571,8 @@ function MiniAInteractiveSession(args, adapter) {
             var renderedAnswerText = extractAnswerText(lastDisplayResult, true)
             print(_renderConsoleAnswerMarkdown(renderedAnswerText))
           }
+          var lastFooter = MiniACitations.list(lastSources)
+          if (lastFooter) print(lastFooter)
         }
         continue
       }
@@ -8344,6 +8597,7 @@ function MiniAInteractiveSession(args, adapter) {
             content = stringify(lastOrigResult, __, "  ")
           } else {
             content = String(lastOrigResult)
+            if (/\.md$/i.test(fileName)) content += MiniACitations.list(lastSources)
           }
 
           io.writeFileString(fileAccess.assert(fileName), content)
@@ -8806,7 +9060,7 @@ function MiniAInteractiveSession(args, adapter) {
       contextWindow: function() { return contextWindow(activeAgent) },
       stopDream: function() { if (activeDream) activeDream.requestStop() },
       attach: function(agent) {
-        activeAgent = agent
+        setActiveAgent(agent)
         if (adapter && adapter.callFlow) agent._callFlow = adapter.callFlow
         if (isFunction(agent.setUserInputFn)) agent.setUserInputFn(function(request) {
           if (request.private === true) return adapter.ask(isArray(request.choices) ? "choice" : "text",
@@ -8823,10 +9077,14 @@ function MiniAInteractiveSession(args, adapter) {
       previewSavedConversation: previewSavedConversation,
       afterGoal: function(goal, result) { runHooks("after_goal", { MINI_A_GOAL: goal, MINI_A_RESULT: String(result || "").substring(0, 2000) }) },
       options: function() { return merge({}, sessionOptions) },
-      sync: function(agent, goal, result) {
-        activeAgent = agent
+      sync: function(agent, goal, result, sources) {
+        setActiveAgent(agent)
         if (isDef(goal)) lastGoalPrompt = goal
-        if (isDef(result)) { lastResult = result; lastOrigResult = result }
+        if (isDef(result)) {
+          lastSources = sources || agent._citationReport
+          lastResult = result
+          lastOrigResult = result
+        }
       },
       setOptions: function(values, report) {
         var apply = function() { Object.keys(values).forEach(function(key) { setOption(key, values[key], true) }) }

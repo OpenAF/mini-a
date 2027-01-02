@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["scheduler","assigns","Pods"],["controller","watches","resources"],["controller","tracks","replicas"],["container","mounts","ConfigMap"]],
+    "negative": [["controller","assigns","Pods"],["Pods","assigns","scheduler"]]
+  },
+  "python": {
+    "positive": [["coroutine","receives","messages"],["coroutine","returns","results"],["caller","cancels","future"],["descriptor","intercepts","attribute access"]],
+    "negative": [["timeout","cancels","task"],["future","cancels","caller"]]
+  },
+  "rfc": {
+    "positive": [["multiple active deliveries","requiresOrderingBy","order received"],["multiple pending signals","requiresOrderingBy","order sent"],["PEEK","shouldMirrorAttributesOf","FETCH"]],
+    "negative": [["multiple pending jobs","requiresOrderingBy","order received"],["FETCH","shouldMirrorAttributesOf","PEEK"]]
+  },
+  "air": {
+    "positive": [["agency","assigns","code"],["authority","monitors","airports"],["registry","lists","regions"]],
+    "negative": [["continent","assigns","local code"],["airports","monitors","authority"]]
+  },
+  "pet": {
+    "positive": [["store","tracks","shipment"],["courier","delivers","parcels"],["pet","belongsTo","owner"]],
+    "negative": [["store","cancels","orders"],["owner","belongsTo","pet"]]
+  }
+}

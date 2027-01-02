@@ -1181,6 +1181,19 @@ MiniADreams.prototype.dreamWikiAuto = function() {
   return this._dispatchWiki("auto")
 }
 
+// Dedicated offline consolidation. The caller cannot select a source,
+// invoke the normal repair path or request online work through this method.
+MiniADreams.prototype.dreamDiscovery = function() {
+  var a = this._args
+  if (!isString(a.wikiroot) || a.wikiaccess !== "rw" || toBoolean(a.dryrun) ||
+      toBoolean(a.dreamwikidryrun) || isDef(a.wikibackend) && a.wikibackend !== "fs") {
+    return { ok: false, error: "maintenance_denied" }
+  }
+  loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+  loadLib(__miniAPath("js/wiki/mini-a-wikiops.js"))
+  return MiniADiscovery.maintain(new MiniAWikiOps(a).targetConfig(), "dream")
+}
+
 MiniADreams.prototype.dreamWiki = function(opts) {
   return this._dispatchWiki(String(this._args.dreamwikimode || "apply").trim().toLowerCase(), opts)
 }
@@ -1193,11 +1206,162 @@ MiniADreams.prototype._dispatchWiki = function(mode, opts) {
     return { ok: false, reason: __miniAErrMsg(e), policy: "blocked" }
   }
   this._log("[dreams:wiki] Write policy " + policy)
+  if (mode === "ontology") {
+    var refreshed = this._dreamOntology(opts || {})
+    refreshed.policy = policy
+    this._log("[dreams:wiki] " + (refreshed.ok ? "Ontology refresh finished" : "Ontology refresh failed: " + refreshed.reason))
+    return refreshed
+  }
   var result = policy === "preserve" ? this._preserveWiki(mode, opts || {}) :
     mode === "auto" ? this._manageWikiAuto() : this._manageWiki(opts)
   result.policy = policy
+  // Run after the original writer exits. A dry run or a failed Dream cannot publish evidence.
+  var a = this._args
+  if (result.ok && !result.dryrun && ["apply", "auto", "reindex", "rebuild", "reorg"].includes(mode) &&
+      !toBoolean(a.dryrun) && !toBoolean(a.dreamwikidryrun) && (!opts || !toBoolean(opts.dryrun)) &&
+      (MiniAWikiManager.integrationRequested() || toBoolean(a.wikiontologydream) === true)) {
+    var reader
+    try {
+      var cfg = this._buildWikiConfig()
+      if (cfg && cfg.backend === "fs" && cfg.root && cfg.access === "rw" && a.wikiaccess !== "ro") {
+        var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+        if (integration.wikiontology && integration.wikiontologydream) {
+          cfg.skipBootstrap = true
+          cfg.usegraph = false
+          // A writing Dream may refresh the proposal cache only with separate model consent.
+          var advisor = toBoolean(a.wikiontologyadvisor) === true && toBoolean(a.wikiontologyadvisordream) === true &&
+            toBoolean(a.dreamwikillm) !== false && a.wikiaccess === "rw" && !a.wikitarget
+          if (advisor) {
+            cfg.wikiontologyadvisor = true
+            cfg.discoveryOptions = () => a
+          }
+          reader = new MiniAWikiManager(cfg, function() {})
+          reader.enrichOntology("dream", result, this._ontologyRefreshOptions())
+          if (advisor && result.ontology && result.ontology.ok && !result.ontology.pending) {
+            result.advisor = this._cacheOntologyProposals(reader, cfg)
+          }
+        }
+      }
+    } catch (ignore) {
+      result.ontology = { ok: false, error: "ontology_unavailable" }
+    } finally {
+      if (reader) reader.close()
+    }
+  }
   this._log("[dreams:wiki] " + (result.ok ? "Completed" : "Failed") + " with write policy " + policy)
   return result
+}
+
+// Share progress and cancellation between the ontology Dream and the refresh after other modes.
+MiniADreams.prototype._ontologyRefreshOptions = function(maxSeconds) {
+  var self = this
+  return {
+    maxSeconds: maxSeconds,
+    isCancelled: self._args.isCancelled,
+    onProgress: function(p) {
+      self._log("[dreams:wiki:ontology] Pass " + p.passes + ": " + p.changed + " pages updated, " + p.pending + " pending")
+    }
+  }
+}
+
+// Update the cached model proposals within the existing budgets. A person still reviews every proposal.
+MiniADreams.prototype._cacheOntologyProposals = function(reader, cfg, limits) {
+  var a = this._args
+  var budget = {}
+  if (isDef(a.wikiontologyadvisorbudget)) budget.maxTokens = Number(a.wikiontologyadvisorbudget)
+  if (isDef(a.wikiontologyadvisorcalls)) budget.maxCalls = Number(a.wikiontologyadvisorcalls)
+  if (isDef(a.wikiontologyadvisorseconds)) budget.maxSeconds = Number(a.wikiontologyadvisorseconds)
+  ;["maxTokens", "maxCalls", "maxSeconds"].forEach(function(k) {
+    if (limits && isDef(limits[k])) budget[k] = Number(limits[k])
+  })
+  if (isFunction(cfg.familySession)) reader._config.family = cfg.familySession()
+  var report = reader.ontology("incremental", budget)
+
+  // Keep page text and model-generated content out of Dream reports.
+  return { ok: report.ok, error: report.error, modelCalls: report.modelCalls, cacheHits: report.cacheHits,
+    remaining: report.remaining, failed: report.failed, stopReason: report.stopReason, familyHits: report.familyHits, proposals: (report.proposals || []).length,
+    inputTokens: report.inputTokens, outputTokens: report.outputTokens, costMicros: report.costMicros }
+}
+
+// Refresh the ontology alone. Pages, relationships and merges are never changed here,
+// so both write policies allow it. Everything that needs a decision is only counted.
+MiniADreams.prototype._dreamOntology = function(opts) {
+  var a = this._args
+  var dry = toBoolean(a.dryrun) === true || toBoolean(a.dreamwikidryrun) === true || toBoolean(opts.dryrun) === true
+  var result = { ok: true, mode: "ontology", dryrun: dry, pages_changed: 0 }
+  var reader
+
+  function fail(reason) {
+    result.ok = false
+    result.reason = reason
+    return result
+  }
+
+  try {
+    var cfg = this._buildWikiConfig()
+    if (!cfg || cfg.backend !== "fs" || cfg.__catalog || a.wikitarget || !this._argStr(cfg.root).length ||
+        !new java.io.File(String(cfg.root)).isDirectory()) return fail("ontology-requires-local-wiki")
+    if (!dry && (cfg.access !== "rw" || isDef(a.wikiaccess) && String(a.wikiaccess).toLowerCase() !== "rw")) return fail("wiki-read-only")
+    var integration = MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath()))
+    if (!integration.wikiontology) return fail("ontology-disabled")
+
+    // Model access needs the advisor switch and a request for this run or for every Dream.
+    var requested = isDef(opts.proposals) ? toBoolean(opts.proposals) === true : toBoolean(a.wikiontologyadvisordream) === true
+    var enabled = toBoolean(a.wikiontologyadvisor) === true && toBoolean(a.dreamwikillm) !== false
+    if (!dry && toBoolean(opts.proposals) === true && !enabled) return fail("advisor-disabled")
+    var propose = !dry && requested && enabled
+
+    cfg.skipBootstrap = true
+    cfg.usegraph = false
+    if (dry) cfg.access = "ro"
+    if (propose) {
+      cfg.wikiontologyadvisor = true
+      cfg.discoveryOptions = () => a
+    }
+    reader = new MiniAWikiManager(cfg, function() {})
+
+    if (!dry) {
+      result.ontology = reader.refreshOntology(this._ontologyRefreshOptions(opts.refreshSeconds))
+      if (!result.ontology.ok) return fail(result.ontology.error)
+      if (result.ontology.stopReason === "cancelled") {
+        result.status = "cancelled"
+        return result
+      }
+      if (result.ontology.pending) {
+        result.partial = true
+        result.reason = result.ontology.stopReason
+      } else if (result.ontology.partial) {
+        result.partial = true
+        result.reason = result.ontology.coverage.stalePages ? "reindex_required" : "incomplete_extraction"
+      }
+    }
+
+    // Proposals read the indexed passages, so only stale or unprocessed pages postpone them.
+    // An extraction limit stays visible in the report but would block them on every run.
+    if (propose && !result.ontology.pending && !(result.ontology.coverage && result.ontology.coverage.stalePages)) {
+      result.advisor = this._cacheOntologyProposals(reader, cfg, opts)
+      if (!result.advisor.ok || result.advisor.remaining) {
+        result.partial = true
+        result.reason = result.advisor.error || result.advisor.stopReason
+      }
+    }
+
+    var report = reader.ontology("report")
+    if (report.ok) {
+      result.review = { outdated: report.outdated, claims: report.claims, documented: report.documented, coverage: report.coverage,
+        disputed: report.disputed, suggestions: report.suggestions, skipped: report.skipped, skippedPages: report.skippedPages }
+      // Merge counts only exist for wikis with saved Discovery runs.
+      ;["model", "mergeCandidates", "mergeRuns", "moreRuns"].forEach(function(k) {
+        if (isDef(report[k])) result.review[k] = report[k]
+      })
+    } else if (dry) return fail(report.error)
+    else result.review = { ok: false, error: report.error }
+    return result
+  } catch(e) {
+    return fail(__miniAErrMsg(e))
+  } finally {
+    if (reader) reader.close()
+  }
 }
 
 // No repair, journal replay, agent, shell, external tools or bootstrap. Only
@@ -2306,7 +2470,7 @@ MiniADreams.prototype.run = function() {
     self._log("  dreammaxsteps=  Total model steps for wiki auto/reorg (default: 40)")
     self._log("  dreammode=      Explicit run mode: memory, wiki or both")
     self._log("  dreamwiki=true  Force wiki dream when memorych is also configured")
-    self._log("  dreamwikimode=  Wiki mode: auto, plan, apply (default), reorg, repair, reindex, graph, indexes")
+    self._log("  dreamwikimode=  Wiki mode: auto, plan, apply (default), reorg, repair, reindex, graph, indexes, ontology")
     self._log("  dreammemorymode=Memory mode: plan, apply")
     self._log("  dreamwikipolicy=preserve|manage  Protect existing pages or allow conventional maintenance")
     self._log("  dreamwikidryrun=true  Propose without writing (opt-out of apply)")

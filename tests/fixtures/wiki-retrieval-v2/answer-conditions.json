@@ -1,0 +1,331 @@
+{
+  "revision": "b914438572dd187e4c19efa477419daa4dded5c8",
+  "pages": [
+    "docs/ALERTS-HISTORY.md",
+    "docs/COLLECTION-CONTRACTS.md",
+    "docs/CONFIG-ENGINE.md",
+    "docs/HTTP-METRICS.md",
+    "docs/OBJECTS-METADATA.md",
+    "docs/OPENTELEMETRY.md",
+    "docs/QUERY-BUILDER.md",
+    "docs/REMEDIATION-VERIFICATION.md",
+    "docs/RUNTIME-LIFECYCLE.md",
+    "docs/TERMINAL-DASHBOARD.md"
+  ],
+  "questions": [
+    {
+      "id": "c01",
+      "query": "Can two deliveries from the same mailer run at the same time?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/ALERTS-HISTORY.md",
+          "anchor": "return without sending another message"
+        }
+      ]
+    },
+    {
+      "id": "c02",
+      "query": "Does an alert become ineligible for another send if rendering its email fails?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/ALERTS-HISTORY.md",
+          "anchor": "leave the warnings eligible on the next normal invocation"
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "query": "When do you write the acknowledgment for a notification that was successfully delivered?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/ALERTS-HISTORY.md",
+          "anchor": "warning channel only after the email send succeeds"
+        }
+      ]
+    },
+    {
+      "id": "c04",
+      "query": "Can a brief failure be ignored until a check stays unhealthy for five minutes?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/ALERTS-HISTORY.md",
+          "anchor": "to persist for five minutes"
+        }
+      ]
+    },
+    {
+      "id": "c05",
+      "query": "If the same exact ID is both allowed and denied, which list prevails?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/COLLECTION-CONTRACTS.md",
+          "anchor": "exclusion wins when an id appears in"
+        }
+      ]
+    },
+    {
+      "id": "c06",
+      "query": "How much historical state does the database collector fetch before running its next statement?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/COLLECTION-CONTRACTS.md",
+          "anchor": "reads the requested last-value entry immediately before each query"
+        }
+      ]
+    },
+    {
+      "id": "c07",
+      "query": "What goes into a generated configuration if I leave out a mandatory setting with no fallback?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/CONFIG-ENGINE.md",
+          "anchor": "emitted as `null` and listed in `missingRequired`"
+        }
+      ]
+    },
+    {
+      "id": "c08",
+      "query": "Does inspection run an expression embedded in the YAML file?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/CONFIG-ENGINE.md",
+          "anchor": "expressions stay inert during inspection"
+        }
+      ]
+    },
+    {
+      "id": "c09",
+      "query": "Does a component without metadata need to execute to appear in the component browser?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/CONFIG-ENGINE.md",
+          "anchor": "by filename only"
+        }
+      ]
+    },
+    {
+      "id": "c10",
+      "query": "How are files preserved if I load configuration without modifying it?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/CONFIG-ENGINE.md",
+          "anchor": "are re-emitted byte for byte"
+        }
+      ]
+    },
+    {
+      "id": "c11",
+      "query": "What kind of response comes back if I omit the format from the metrics request?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/HTTP-METRICS.md",
+          "anchor": "retains its legacy text format"
+        }
+      ]
+    },
+    {
+      "id": "c12",
+      "query": "How can I identify the end of a strict OpenMetrics reply?",
+      "split": "conditions",
+      "category": "named",
+      "support": [
+        {
+          "path": "docs/HTTP-METRICS.md",
+          "anchor": "finish with one `# EOF` line"
+        }
+      ]
+    },
+    {
+      "id": "c13",
+      "query": "Can a second exporter invocation overlap the first with the sample settings?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/OPENTELEMETRY.md",
+          "anchor": "channel updates remain eligible while"
+        }
+      ]
+    },
+    {
+      "id": "c14",
+      "query": "If overlap is disabled, are pending exports saved for later?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/OPENTELEMETRY.md",
+          "anchor": "it does not queue them for later delivery"
+        }
+      ]
+    },
+    {
+      "id": "c15",
+      "query": "What conversion is applied to true and false when publishing measurement values?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/OPENTELEMETRY.md",
+          "anchor": "Booleans become `0` or `1`"
+        }
+      ]
+    },
+    {
+      "id": "c16",
+      "query": "Can a caller keep using the old reference after the monitored object is recreated?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/RUNTIME-LIFECYCLE.md",
+          "anchor": "a reference held by your plug still points to the"
+        }
+      ]
+    },
+    {
+      "id": "c17",
+      "query": "Can you signal an unhealthy resource by returning false from its check?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/RUNTIME-LIFECYCLE.md",
+          "anchor": "returning `false` does not report failure"
+        }
+      ]
+    },
+    {
+      "id": "c18",
+      "query": "What happens to earlier updates if processing a batch stops partway through?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/RUNTIME-LIFECYCLE.md",
+          "anchor": "Earlier commits remain"
+        }
+      ]
+    },
+    {
+      "id": "c19",
+      "query": "What does the terminal viewer show if it cannot load a fresh snapshot?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/TERMINAL-DASHBOARD.md",
+          "anchor": "last valid snapshot and its original timestamps"
+        }
+      ]
+    },
+    {
+      "id": "c20",
+      "query": "Can I export the data instead of starting the live terminal viewer?",
+      "split": "conditions",
+      "category": "descriptive",
+      "support": [
+        {
+          "path": "docs/TERMINAL-DASHBOARD.md",
+          "anchor": "skips the live view entirely and dumps every"
+        }
+      ]
+    },
+    {
+      "id": "cp1",
+      "query": "Can two deliveries from the same mailer run at the same time? If overlap is disabled, are pending exports saved for later?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/ALERTS-HISTORY.md",
+          "anchor": "return without sending another message"
+        },
+        {
+          "path": "docs/OPENTELEMETRY.md",
+          "anchor": "it does not queue them for later delivery"
+        }
+      ]
+    },
+    {
+      "id": "cp2",
+      "query": "What goes into a generated configuration if I leave out a mandatory setting with no fallback? What kind of response comes back if I omit the format from the metrics request?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/CONFIG-ENGINE.md",
+          "anchor": "emitted as `null` and listed in `missingRequired`"
+        },
+        {
+          "path": "docs/HTTP-METRICS.md",
+          "anchor": "retains its legacy text format"
+        }
+      ]
+    },
+    {
+      "id": "cp3",
+      "query": "Does a component without metadata need to execute to appear in the component browser? Can you signal an unhealthy resource by returning false from its check?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/CONFIG-ENGINE.md",
+          "anchor": "by filename only"
+        },
+        {
+          "path": "docs/RUNTIME-LIFECYCLE.md",
+          "anchor": "returning `false` does not report failure"
+        }
+      ]
+    },
+    {
+      "id": "cp4",
+      "query": "If the same exact ID is both allowed and denied, which list prevails? What does the terminal viewer show if it cannot load a fresh snapshot?",
+      "split": "paired",
+      "support": [
+        {
+          "path": "docs/COLLECTION-CONTRACTS.md",
+          "anchor": "exclusion wins when an id appears in"
+        },
+        {
+          "path": "docs/TERMINAL-DASHBOARD.md",
+          "anchor": "last valid snapshot and its original timestamps"
+        }
+      ]
+    },
+    {
+      "id": "cn1",
+      "query": "Which telephone number should users call to report a broken metrics viewer?",
+      "split": "negative",
+      "support": [],
+      "absent": "telephone number"
+    },
+    {
+      "id": "cn2",
+      "query": "What is the annual licensing fee for the configuration engine?",
+      "split": "negative",
+      "support": [],
+      "absent": "annual licensing fee"
+    }
+  ]
+}

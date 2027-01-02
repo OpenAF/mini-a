@@ -6,6 +6,7 @@ Use --legacy-only to exercise a tools-only runtime.
 """
 from contextlib import contextmanager
 from functools import partial
+from itertools import count
 import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -35,9 +36,13 @@ MODERN = {
 
 
 @contextmanager
-def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None):
+def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=False, root=None, timeout=25,
+           headers=None, tool_prefix="kb-"):
     args = [str(REPO / "mcps" / (descriptor + ".yaml")), "wikiroot=" + str(root or work / "wiki"),
-            "label=Team Handbook", "wikiretrievalv2=false", "toolPrefix=kb-", *extra]
+            "label=Team Handbook", "wikiretrievalv2=false"]
+    if tool_prefix:
+        args.append("toolPrefix=" + tool_prefix)
+    args.extend(extra)
     if transport == "http":
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
@@ -52,28 +57,39 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
         process = subprocess.Popen(launcher + args, cwd=work, env=env, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, stderr=diagnostics, bufsize=0,
                                    start_new_session=True)
-        counter = 0
+        counter = count(1)
 
-        def rpc(method, params=None, modern=True, failure=False):
-            nonlocal counter
-            counter += 1
+        def rpc(method, params=None, modern=True, failure=False, request_headers=None):
+            call_id = next(counter)
             params = dict(params or {})
             if modern:
                 params["_meta"] = MODERN
-            payload = json.dumps(dict(jsonrpc="2.0", id=counter, method=method, params=params)).encode()
-            deadline = time.monotonic() + 25
+            payload = json.dumps(dict(jsonrpc="2.0", id=call_id, method=method, params=params)).encode()
+            deadline = time.monotonic() + timeout
             if transport == "http":
                 req = urllib.request.Request(
                     f"http://127.0.0.1:{port}/mcp", data=payload,
                     headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+                for key, value in {**(headers or {}), **(request_headers or {})}.items():
+                    req.add_header(key, value)
+                # Modern HTTP routing headers must mirror the JSON-RPC envelope.
+                if modern:
+                    req.add_header("MCP-Protocol-Version", MODERN["io.modelcontextprotocol/protocolVersion"])
+                    req.add_header("Mcp-Method", method)
+                    if method in ("tools/call", "resources/read"):
+                        req.add_header("Mcp-Name", params["name" if method == "tools/call" else "uri"])
                 while True:
                     try:
-                        with urllib.request.urlopen(req, timeout=8) as response:
+                        with urllib.request.urlopen(req, timeout=8 if timeout == 25 else timeout) as response:
                             body = response.read().decode()
                         wire = next((line[5:] for line in body.splitlines() if line.startswith("data:")), body)
                         result = json.loads(wire)
+                        assert result["id"] == call_id, method
                         break
-                    except urllib.error.URLError:
+                    except urllib.error.URLError as error:
+                        # During startup oJob returns a bare 401 until routes are registered.
+                        if isinstance(error, urllib.error.HTTPError) and error.headers.get("WWW-Authenticate"):
+                            raise
                         if process.poll() is not None or time.monotonic() >= deadline:
                             raise
                         time.sleep(0.1)
@@ -88,13 +104,17 @@ def server(work, descriptor="mcp-wiki", transport="stdio", extra=(), modern_env=
                         result = json.loads(line)
                     except ValueError:
                         continue
-                    if result.get("id") == counter:
+                    if result.get("id") == call_id:
                         break
                 else:
                     raise TimeoutError(method)
             assert ("error" in result) is failure, result
             return result["error" if failure else "result"]
 
+        # Inspect a private child's stderr without moving the writer's file offset.
+        rpc.diagnostics = lambda: os.pread(diagnostics.fileno(), 1024 * 1024, 0)
+        if transport == "http":
+            rpc.port = port
         try:
             yield rpc
         except Exception:

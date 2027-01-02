@@ -948,8 +948,25 @@
   exports.testDryMigrationNoWrite = function() { fixture(function(f) {
     f.initial(); var s = f.state(), old = {}, root = String(new java.io.File(f.src).getCanonicalPath())
     Object.keys(s.sources).forEach(function(k) { var v = s.sources[k]; old[sha1('markdown|' + root + '|' + v.source)] = { source: v.source, sourceHash: v.sourceHash, page: v.page, chunks: v.chunks.slice(0, 1) } })
-    s.sources = old; f.save(s); var before = io.readFileString(f.wiki + '/.mini-a-wiki-state/manifest.json'), r = f.run({ ingestdryrun: true })
-    assert(r.ok, true, stringify(r)); assert(io.readFileString(f.wiki + '/.mini-a-wiki-state/manifest.json'), before, 'dry migration changes no manifest'); assert(io.fileExists(f.wiki + '/.mini-a-wiki-ingest/pre-migration.json'), false, 'no dry migration backup mutation')
+    s.version = 1
+    s.sources = old
+    f.save(s)
+    var before = io.readFileString(f.wiki + '/.mini-a-wiki-state/manifest.json')
+    var current = f.body('docs/a.md')
+    // A v1 ledger cannot authenticate a newer description without a signature.
+    var blocked = f.run({ ingestdryrun: true })
+    assert(blocked.ok, false, 'unverified description blocks migration')
+    assert(blocked.conflicts.some(c => c.source === 'a.md'), true, 'ownership conflict identified')
+    assert(f.body('docs/a.md'), current, 'unverified page preserved')
+    assert(io.readFileString(f.wiki + '/.mini-a-wiki-state/manifest.json'), before, 'conflict preserves manifest')
+    var legacy = current.replace(/^description: FIRST$/m, 'description: "## One FIRST ## Two SECOND ## Three THIRD"')
+    io.writeFileString(f.wiki + '/docs/a.md', legacy)
+    var r = f.run({ ingestdryrun: true })
+    assert(r.ok, true, stringify(r))
+    assert(r.planned_migrations.length, 2, 'both legacy records verified')
+    assert(f.body('docs/a.md'), legacy, 'dry migration changes no page')
+    assert(io.readFileString(f.wiki + '/.mini-a-wiki-state/manifest.json'), before, 'dry migration changes no manifest')
+    assert(io.fileExists(f.wiki + '/.mini-a-wiki-ingest/pre-migration.json'), false, 'no dry migration backup mutation')
   }) }
   exports.testReadOnlyEntryAndBorrowedManager = function() { fixture(function(f) {
     f.initial(); var wm = new MiniAWikiManager({ backend: 'fs', root: f.wiki, access: 'rw' }, function() {}), closed = false, originalClose = wm.close

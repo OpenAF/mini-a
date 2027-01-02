@@ -1,0 +1,4592 @@
+{
+  "answerable": 24,
+  "reviewed": 30,
+  "rounds": 3,
+  "majority": 2,
+  "summary": {
+    "lexical": {
+      "native_anchors": 18,
+      "native_anchors_any": 22,
+      "native_qualified": 18,
+      "equal_anchors": 18,
+      "equal_anchors_any": 22,
+      "equal_qualified": 18,
+      "measurements": 90,
+      "medianMs": 99.49,
+      "p95Ms": 138.57,
+      "meanPacketBytes": 11287,
+      "meanNativeEvidenceBytes": 3924,
+      "meanEqualEvidenceBytes": 3903,
+      "partial": 81,
+      "graphExpansions": 0,
+      "graphExpansionMeasurements": 90,
+      "stopReasons": {
+        "candidate-budget": 81,
+        "output-budget": 33
+      },
+      "lookupStatuses": {
+        "off": 90
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    },
+    "graph": {
+      "native_anchors": 18,
+      "native_anchors_any": 22,
+      "native_qualified": 18,
+      "equal_anchors": 18,
+      "equal_anchors_any": 22,
+      "equal_qualified": 18,
+      "measurements": 90,
+      "medianMs": 99.6,
+      "p95Ms": 133.87,
+      "meanPacketBytes": 11304,
+      "meanNativeEvidenceBytes": 3919,
+      "meanEqualEvidenceBytes": 3898,
+      "partial": 90,
+      "graphExpansions": 0,
+      "graphExpansionMeasurements": 90,
+      "stopReasons": {
+        "candidate-budget": 81,
+        "graph-budget": 90,
+        "output-budget": 33
+      },
+      "lookupStatuses": {
+        "off": 90
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    },
+    "unified": {
+      "native_anchors": 20,
+      "native_anchors_any": 24,
+      "native_qualified": 20,
+      "equal_anchors": 20,
+      "equal_anchors_any": 24,
+      "equal_qualified": 20,
+      "measurements": 90,
+      "medianMs": 22.62,
+      "p95Ms": 38.08,
+      "meanPacketBytes": 6175,
+      "meanNativeEvidenceBytes": 2935,
+      "meanEqualEvidenceBytes": 2935,
+      "partial": 90,
+      "graphExpansions": 0,
+      "graphExpansionMeasurements": 0,
+      "stopReasons": {},
+      "lookupStatuses": {
+        "off": 90
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    },
+    "ontology": {
+      "native_anchors": 20,
+      "native_anchors_any": 24,
+      "native_qualified": 20,
+      "equal_anchors": 20,
+      "equal_anchors_any": 24,
+      "equal_qualified": 20,
+      "measurements": 90,
+      "medianMs": 52.18,
+      "p95Ms": 139.03,
+      "meanPacketBytes": 6232,
+      "meanNativeEvidenceBytes": 2935,
+      "meanEqualEvidenceBytes": 2935,
+      "partial": 90,
+      "graphExpansions": 0,
+      "graphExpansionMeasurements": 0,
+      "stopReasons": {},
+      "lookupStatuses": {
+        "unavailable": 90
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    },
+    "scoped-ontology": {
+      "native_anchors": 20,
+      "native_anchors_any": 24,
+      "native_qualified": 20,
+      "equal_anchors": 20,
+      "equal_anchors_any": 24,
+      "equal_qualified": 20,
+      "measurements": 90,
+      "medianMs": 149.64,
+      "p95Ms": 221.9,
+      "meanPacketBytes": 6486,
+      "meanNativeEvidenceBytes": 2966,
+      "meanEqualEvidenceBytes": 2765,
+      "partial": 90,
+      "graphExpansions": 0,
+      "graphExpansionMeasurements": 0,
+      "stopReasons": {},
+      "lookupStatuses": {
+        "unavailable": 72,
+        "excerpts": 18
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    },
+    "lexical-headroom": {
+      "native_anchors": 17,
+      "native_anchors_any": 21,
+      "native_qualified": 17,
+      "equal_anchors": 17,
+      "equal_anchors_any": 21,
+      "equal_qualified": 17,
+      "measurements": 90,
+      "medianMs": 86.71,
+      "p95Ms": 123.03,
+      "meanPacketBytes": 11154,
+      "meanNativeEvidenceBytes": 3790,
+      "meanEqualEvidenceBytes": 3769,
+      "partial": 84,
+      "graphExpansions": 0,
+      "graphExpansionMeasurements": 90,
+      "stopReasons": {
+        "candidate-budget": 84,
+        "output-budget": 30
+      },
+      "lookupStatuses": {
+        "off": 90
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    },
+    "graph-headroom": {
+      "native_anchors": 17,
+      "native_anchors_any": 21,
+      "native_qualified": 16,
+      "equal_anchors": 17,
+      "equal_anchors_any": 21,
+      "equal_qualified": 16,
+      "measurements": 90,
+      "medianMs": 89.23,
+      "p95Ms": 127.09,
+      "meanPacketBytes": 11015,
+      "meanNativeEvidenceBytes": 3594,
+      "meanEqualEvidenceBytes": 3573,
+      "partial": 90,
+      "graphExpansions": 96,
+      "graphExpansionMeasurements": 90,
+      "stopReasons": {
+        "candidate-budget": 84,
+        "graph-budget": 90,
+        "output-budget": 45
+      },
+      "lookupStatuses": {
+        "off": 90
+      },
+      "unjustifiedProofs": 0,
+      "inconsistent": 0
+    }
+  },
+  "paired": {
+    "ontology:lexical:native_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:lexical:native_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:lexical:equal_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:lexical:equal_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph:native_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph:native_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph:equal_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph:equal_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:unified:native_anchors": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "ontology:unified:native_qualified": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "ontology:unified:equal_anchors": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "ontology:unified:equal_qualified": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "ontology:graph-headroom:native_anchors": {
+      "gain": 4,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.125,
+      "approximate95": [
+        -0.177,
+        0.384
+      ],
+      "mcnemarExactP": 0.375,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph-headroom:native_qualified": {
+      "gain": 5,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.167,
+      "approximate95": [
+        -0.153,
+        0.429
+      ],
+      "mcnemarExactP": 0.2188,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t01",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph-headroom:equal_anchors": {
+      "gain": 4,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.125,
+      "approximate95": [
+        -0.177,
+        0.384
+      ],
+      "mcnemarExactP": 0.375,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "ontology:graph-headroom:equal_qualified": {
+      "gain": 5,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.167,
+      "approximate95": [
+        -0.153,
+        0.429
+      ],
+      "mcnemarExactP": 0.2188,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t01",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:lexical:native_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:lexical:native_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:lexical:equal_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:lexical:equal_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph:native_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph:native_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph:equal_anchors": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph:equal_qualified": {
+      "gain": 3,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.083,
+      "approximate95": [
+        -0.198,
+        0.336
+      ],
+      "mcnemarExactP": 0.625,
+      "gained": [
+        "e01",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:unified:native_anchors": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "scoped-ontology:unified:native_qualified": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "scoped-ontology:unified:equal_anchors": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "scoped-ontology:unified:equal_qualified": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "scoped-ontology:graph-headroom:native_anchors": {
+      "gain": 4,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.125,
+      "approximate95": [
+        -0.177,
+        0.384
+      ],
+      "mcnemarExactP": 0.375,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph-headroom:native_qualified": {
+      "gain": 5,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.167,
+      "approximate95": [
+        -0.153,
+        0.429
+      ],
+      "mcnemarExactP": 0.2188,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t01",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph-headroom:equal_anchors": {
+      "gain": 4,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.125,
+      "approximate95": [
+        -0.177,
+        0.384
+      ],
+      "mcnemarExactP": 0.375,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "scoped-ontology:graph-headroom:equal_qualified": {
+      "gain": 5,
+      "loss": 1,
+      "n": 24,
+      "delta": 0.167,
+      "approximate95": [
+        -0.153,
+        0.429
+      ],
+      "mcnemarExactP": 0.2188,
+      "gained": [
+        "e01",
+        "e07",
+        "e08",
+        "t01",
+        "t04"
+      ],
+      "lost": [
+        "w01"
+      ]
+    },
+    "graph-headroom:lexical-headroom:native_anchors": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "graph-headroom:lexical-headroom:native_qualified": {
+      "gain": 0,
+      "loss": 1,
+      "n": 24,
+      "delta": -0.042,
+      "approximate95": [
+        -0.236,
+        0.167
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": [
+        "t01"
+      ]
+    },
+    "graph-headroom:lexical-headroom:equal_anchors": {
+      "gain": 0,
+      "loss": 0,
+      "n": 24,
+      "delta": 0.0,
+      "approximate95": [
+        -0.173,
+        0.173
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": []
+    },
+    "graph-headroom:lexical-headroom:equal_qualified": {
+      "gain": 0,
+      "loss": 1,
+      "n": 24,
+      "delta": -0.042,
+      "approximate95": [
+        -0.236,
+        0.167
+      ],
+      "mcnemarExactP": 1,
+      "gained": [],
+      "lost": [
+        "t01"
+      ]
+    }
+  },
+  "cases": {
+    "lexical": {
+      "e01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    },
+    "graph": {
+      "e01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    },
+    "unified": {
+      "e01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    },
+    "ontology": {
+      "e01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    },
+    "scoped-ontology": {
+      "e01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "excerpts": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "excerpts": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "excerpts": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "excerpts": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "excerpts": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "excerpts": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "unavailable": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    },
+    "lexical-headroom": {
+      "e01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    },
+    "graph-headroom": {
+      "e01": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e03": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e07": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e08": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "e10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t04": {
+        "native_anchors": 0,
+        "native_anchors_any": 0,
+        "native_qualified": 0,
+        "native_qualified_any": 0,
+        "equal_anchors": 0,
+        "equal_anchors_any": 0,
+        "equal_qualified": 0,
+        "equal_qualified_any": 0,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "t10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w01": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w02": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w03": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w04": {
+        "native_anchors": 0,
+        "native_anchors_any": 3,
+        "native_qualified": 0,
+        "native_qualified_any": 3,
+        "equal_anchors": 0,
+        "equal_anchors_any": 3,
+        "equal_qualified": 0,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w05": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w06": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w07": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w08": {
+        "native_anchors": 3,
+        "native_anchors_any": 3,
+        "native_qualified": 3,
+        "native_qualified_any": 3,
+        "equal_anchors": 3,
+        "equal_anchors_any": 3,
+        "equal_qualified": 3,
+        "equal_qualified_any": 3,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w09": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      },
+      "w10": {
+        "native_anchors": null,
+        "native_anchors_any": null,
+        "native_qualified": null,
+        "native_qualified_any": null,
+        "equal_anchors": null,
+        "equal_anchors_any": null,
+        "equal_qualified": null,
+        "equal_qualified_any": null,
+        "lookupStatuses": {
+          "off": 3
+        },
+        "unjustifiedProofs": 0
+      }
+    }
+  },
+  "ranges": {
+    "e01": {
+      "anchors": [
+        [
+          "DELEGATION.md",
+          1830,
+          1978
+        ],
+        [
+          "DELEGATION.md",
+          34463,
+          34503
+        ]
+      ],
+      "qualified": [
+        [
+          "DELEGATION.md",
+          1534,
+          1578
+        ],
+        [
+          "DELEGATION.md",
+          1830,
+          1978
+        ],
+        [
+          "DELEGATION.md",
+          34463,
+          34503
+        ]
+      ]
+    },
+    "e02": {
+      "anchors": [
+        [
+          "DELEGATION.md",
+          2574,
+          2677
+        ],
+        [
+          "DELEGATION.md",
+          22059,
+          22141
+        ]
+      ],
+      "qualified": [
+        [
+          "DELEGATION.md",
+          1534,
+          1578
+        ],
+        [
+          "DELEGATION.md",
+          2574,
+          2677
+        ],
+        [
+          "DELEGATION.md",
+          22059,
+          22141
+        ]
+      ]
+    },
+    "e03": {
+      "anchors": [
+        [
+          "DELEGATION.md",
+          10343,
+          10426
+        ],
+        [
+          "DELEGATION.md",
+          15903,
+          15972
+        ]
+      ],
+      "qualified": [
+        [
+          "DELEGATION.md",
+          9954,
+          9998
+        ],
+        [
+          "DELEGATION.md",
+          10343,
+          10426
+        ],
+        [
+          "DELEGATION.md",
+          15903,
+          15972
+        ]
+      ]
+    },
+    "e04": {
+      "anchors": [
+        [
+          "DELEGATION.md",
+          36234,
+          36378
+        ],
+        [
+          "DELEGATION.md",
+          37208,
+          37310
+        ]
+      ],
+      "qualified": [
+        [
+          "DELEGATION.md",
+          36234,
+          36378
+        ],
+        [
+          "DELEGATION.md",
+          37048,
+          37085
+        ],
+        [
+          "DELEGATION.md",
+          37208,
+          37310
+        ]
+      ]
+    },
+    "e05": {
+      "anchors": [
+        [
+          "SUPERVISED.md",
+          594,
+          705
+        ]
+      ],
+      "qualified": [
+        [
+          "SUPERVISED.md",
+          594,
+          705
+        ]
+      ]
+    },
+    "e06": {
+      "anchors": [
+        [
+          "OPTIMIZATIONS.md",
+          12846,
+          12894
+        ]
+      ],
+      "qualified": [
+        [
+          "OPTIMIZATIONS.md",
+          12846,
+          12894
+        ]
+      ]
+    },
+    "e07": {
+      "anchors": [
+        [
+          "DELEGATION.md",
+          1711,
+          1829
+        ]
+      ],
+      "qualified": [
+        [
+          "DELEGATION.md",
+          1534,
+          1578
+        ],
+        [
+          "DELEGATION.md",
+          1711,
+          1829
+        ]
+      ]
+    },
+    "e08": {
+      "anchors": [
+        [
+          "DELEGATION.md",
+          10427,
+          10500
+        ]
+      ],
+      "qualified": [
+        [
+          "DELEGATION.md",
+          9954,
+          9998
+        ],
+        [
+          "DELEGATION.md",
+          10427,
+          10500
+        ]
+      ]
+    },
+    "e09": {
+      "anchors": [],
+      "qualified": []
+    },
+    "e10": {
+      "anchors": [],
+      "qualified": []
+    },
+    "t01": {
+      "anchors": [
+        [
+          "MCPPROXY-FEATURE.md",
+          2670,
+          2910
+        ]
+      ],
+      "qualified": [
+        [
+          "MCPPROXY-FEATURE.md",
+          2356,
+          2400
+        ],
+        [
+          "MCPPROXY-FEATURE.md",
+          2670,
+          2910
+        ]
+      ]
+    },
+    "t02": {
+      "anchors": [
+        [
+          "MCPPROXY-FEATURE.md",
+          2586,
+          2669
+        ]
+      ],
+      "qualified": [
+        [
+          "MCPPROXY-FEATURE.md",
+          2356,
+          2400
+        ],
+        [
+          "MCPPROXY-FEATURE.md",
+          2586,
+          2669
+        ]
+      ]
+    },
+    "t03": {
+      "anchors": [
+        [
+          "WEB-EMBED.md",
+          1818,
+          1917
+        ]
+      ],
+      "qualified": [
+        [
+          "WEB-EMBED.md",
+          1239,
+          1269
+        ],
+        [
+          "WEB-EMBED.md",
+          1818,
+          1917
+        ]
+      ]
+    },
+    "t04": {
+      "anchors": [
+        [
+          "WEB-EMBED.md",
+          1351,
+          1538
+        ]
+      ],
+      "qualified": [
+        [
+          "WEB-EMBED.md",
+          1351,
+          1538
+        ]
+      ]
+    },
+    "t05": {
+      "anchors": [
+        [
+          "VIRTUAL-SKILLS.md",
+          14825,
+          14946
+        ]
+      ],
+      "qualified": [
+        [
+          "VIRTUAL-SKILLS.md",
+          14189,
+          14222
+        ],
+        [
+          "VIRTUAL-SKILLS.md",
+          14825,
+          14946
+        ]
+      ]
+    },
+    "t06": {
+      "anchors": [
+        [
+          "VIRTUAL-SKILLS.md",
+          14947,
+          15111
+        ]
+      ],
+      "qualified": [
+        [
+          "VIRTUAL-SKILLS.md",
+          14189,
+          14222
+        ],
+        [
+          "VIRTUAL-SKILLS.md",
+          14947,
+          15111
+        ]
+      ]
+    },
+    "t07": {
+      "anchors": [
+        [
+          "VIRTUAL-SKILLS.md",
+          15320,
+          15417
+        ]
+      ],
+      "qualified": [
+        [
+          "VIRTUAL-SKILLS.md",
+          14189,
+          14222
+        ],
+        [
+          "VIRTUAL-SKILLS.md",
+          15320,
+          15417
+        ]
+      ]
+    },
+    "t08": {
+      "anchors": [
+        [
+          "MCPPROXY-FEATURE.md",
+          3330,
+          3453
+        ]
+      ],
+      "qualified": [
+        [
+          "MCPPROXY-FEATURE.md",
+          2356,
+          2400
+        ],
+        [
+          "MCPPROXY-FEATURE.md",
+          3330,
+          3453
+        ]
+      ]
+    },
+    "t09": {
+      "anchors": [],
+      "qualified": []
+    },
+    "t10": {
+      "anchors": [],
+      "qualified": []
+    },
+    "w01": {
+      "anchors": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          6196,
+          6312
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          31888,
+          31966
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          31967,
+          32044
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          32045,
+          32124
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          5808,
+          5845
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          6196,
+          6312
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          31888,
+          31966
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          31967,
+          32044
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          32045,
+          32124
+        ]
+      ]
+    },
+    "w02": {
+      "anchors": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          6385,
+          6536
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          5808,
+          5845
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          6385,
+          6536
+        ]
+      ]
+    },
+    "w03": {
+      "anchors": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          6057,
+          6195
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          5808,
+          5845
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          6057,
+          6195
+        ]
+      ]
+    },
+    "w04": {
+      "anchors": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          5867,
+          6056
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          14311,
+          14386
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          5867,
+          6056
+        ],
+        [
+          "WIKI-RETRIEVAL-V2.md",
+          14311,
+          14386
+        ]
+      ]
+    },
+    "w05": {
+      "anchors": [
+        [
+          "WIKI.md",
+          99215,
+          99314
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI.md",
+          98135,
+          98176
+        ],
+        [
+          "WIKI.md",
+          99215,
+          99314
+        ]
+      ]
+    },
+    "w06": {
+      "anchors": [
+        [
+          "WIKI.md",
+          98244,
+          98401
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI.md",
+          98203,
+          98403
+        ]
+      ]
+    },
+    "w07": {
+      "anchors": [
+        [
+          "WIKI.md",
+          99315,
+          99419
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI.md",
+          98135,
+          98176
+        ],
+        [
+          "WIKI.md",
+          99315,
+          99419
+        ]
+      ]
+    },
+    "w08": {
+      "anchors": [
+        [
+          "WIKI-INTEGRATION.md",
+          3096,
+          3268
+        ]
+      ],
+      "qualified": [
+        [
+          "WIKI-INTEGRATION.md",
+          3096,
+          3268
+        ]
+      ]
+    },
+    "w09": {
+      "anchors": [],
+      "qualified": []
+    },
+    "w10": {
+      "anchors": [],
+      "qualified": []
+    }
+  },
+  "config": {
+    "runtime": "20261228",
+    "arms": [
+      "lexical",
+      "graph",
+      "unified",
+      "ontology",
+      "scoped-ontology",
+      "lexical-headroom",
+      "graph-headroom"
+    ],
+    "budget": {
+      "wiki": "primary",
+      "maxMillis": 2000,
+      "maxCandidates": 32,
+      "maxQueries": 16,
+      "maxInspected": 32,
+      "maxGraphExpansion": 5,
+      "maxGraphEdges": 128,
+      "maxBytes": 12000,
+      "tokens": 3000,
+      "chunks": 5,
+      "__noTelemetry": true
+    },
+    "revision": "0637d0d82e7f8c1a3aac066150e8e097551d953a",
+    "rounds": 3,
+    "questionsHash": "62443abd339c786863b9f6814a79d9c2ad86e7cd51fd932265f004891d06842a",
+    "documents": {
+      "execution": {
+        "DELEGATION.md": "fa230936b807ee68e478abfe38b059ce4bd78ef3fe84236b9d54bbdc04a12160",
+        "OPTIMIZATIONS.md": "905f7d545026bf8e926aab4a12e723772d3d8390e16b32861b1dd4a46683bde6",
+        "SUPERVISED.md": "5e872eb51b2cbd44c0acdee67cf5a78549db4a1c2b34abf10486c6fb37721b51",
+        "AGENT-PLUGINS.md": "5c71a59b28c37d4bb1dc16be9404de20060a8749292d78c5cc080f9c95c50629",
+        "WORKIQ.md": "5133c7d7ad35873e61e0842fa40e0de813d04e1e60d2763a8833b34f85a9bc6c"
+      },
+      "tools": {
+        "MCPPROXY-FEATURE.md": "78b55f09e92ca2829bce31c8788b85a98f6814b09f4a6ac2f322b8d4f33040ec",
+        "WEB-EMBED.md": "e9242359025d3cd7f2da07b8446777040a2db3b6a0591dda694a36ec9c247534",
+        "VIRTUAL-SKILLS.md": "bb0faf3457f260033c87e322cb022e852768df518982df38e2ffb1c3d3c4b92b",
+        "GENERATED-FILES.md": "73b7757d8900383be441866c7723e3b640cad0f09cf37bc1f7ab71b41fd943d3",
+        "WEB-HANDOFF.md": "bfe54cbe647da203afb9ef536f426762a00b4f62dc4ca79c479cc6aedba14e20"
+      },
+      "wiki": {
+        "WIKI.md": "03c8191c2ecb67dab6cb9f89e2c7787fd4bfd16027e9e0c8c66c0f9f0e96c97b",
+        "WIKI-RETRIEVAL-V2.md": "b75074b4ee05bd14f7ed3dc51146be919b8b9304810d4c16bbe0e408a9aa2dd4",
+        "WIKI-INTEGRATION.md": "fb6c0e9207c23d3e1ed78d183fe60ff219f3ce179f652ec12dcb71a7177b8f34",
+        "WIKI-QUICKSTART.md": "fda4731cc591d55868f594b2c52217dd188ab06c75222e646d2bb92a686b804f",
+        "WIKI-GRAPH-V2.md": "f3cfc983692272473c70fcc12718dfd30c550304828fb61dc805d50250389198",
+        "WIKI-MEMORY.md": "81c793df0eb8f811b472f662578cc3febb0b11dae427d004fc332bf44ac9026f"
+      }
+    }
+  },
+  "setup": [
+    {
+      "wiki": "execution",
+      "pages": 5,
+      "indexMs": 734.448792,
+      "graphMs": 917.293709,
+      "ontologyMs": 555.697667,
+      "graph": {
+        "nodes": 746,
+        "edges": 1147,
+        "provenance": {
+          "EXTRACTED": 1147,
+          "INFERRED": 0,
+          "AMBIGUOUS": 0
+        },
+        "danglingLinks": 7,
+        "implicitLinks": 0,
+        "communities": 1
+      },
+      "ontology": {
+        "ok": true,
+        "changed": 5,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 0,
+        "truncated": 0,
+        "statements": 0,
+        "proseCandidates": 2,
+        "writes": 1,
+        "modelCalls": 0,
+        "coverage": {
+          "declarationTruncated": 0,
+          "pending": 0,
+          "stalePages": 0,
+          "truncated": 1,
+          "invalid": 0,
+          "unreadable": 0
+        },
+        "partial": true,
+        "model": {
+          "changed": 5,
+          "removed": 0,
+          "facts": 100,
+          "coverage": {
+            "pending": 0,
+            "stalePages": 0,
+            "truncated": 1,
+            "invalid": 0,
+            "unreadable": 0
+          },
+          "pending": 0,
+          "unreadable": 0
+        }
+      }
+    },
+    {
+      "wiki": "tools",
+      "pages": 5,
+      "indexMs": 287.295458,
+      "graphMs": 514.563833,
+      "ontologyMs": 133.333292,
+      "graph": {
+        "nodes": 493,
+        "edges": 780,
+        "provenance": {
+          "EXTRACTED": 780,
+          "INFERRED": 0,
+          "AMBIGUOUS": 0
+        },
+        "danglingLinks": 6,
+        "implicitLinks": 0,
+        "communities": 2
+      },
+      "ontology": {
+        "ok": true,
+        "changed": 5,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 0,
+        "truncated": 0,
+        "statements": 0,
+        "proseCandidates": 4,
+        "writes": 1,
+        "modelCalls": 0,
+        "coverage": {
+          "declarationTruncated": 0,
+          "pending": 0,
+          "stalePages": 0,
+          "truncated": 1,
+          "invalid": 0,
+          "unreadable": 0
+        },
+        "partial": true,
+        "model": {
+          "changed": 5,
+          "removed": 0,
+          "facts": 30,
+          "coverage": {
+            "pending": 0,
+            "stalePages": 0,
+            "truncated": 1,
+            "invalid": 0,
+            "unreadable": 0
+          },
+          "pending": 0,
+          "unreadable": 0
+        }
+      }
+    },
+    {
+      "wiki": "wiki",
+      "pages": 6,
+      "indexMs": 500.855,
+      "graphMs": 1636.340959,
+      "ontologyMs": 379.514958,
+      "graph": {
+        "nodes": 1228,
+        "edges": 2291,
+        "provenance": {
+          "EXTRACTED": 2291,
+          "INFERRED": 0,
+          "AMBIGUOUS": 0
+        },
+        "danglingLinks": 28,
+        "implicitLinks": 0,
+        "communities": 1
+      },
+      "ontology": {
+        "ok": true,
+        "changed": 6,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 0,
+        "truncated": 0,
+        "statements": 0,
+        "proseCandidates": 10,
+        "writes": 1,
+        "modelCalls": 0,
+        "coverage": {
+          "declarationTruncated": 0,
+          "pending": 0,
+          "stalePages": 0,
+          "truncated": 3,
+          "invalid": 0,
+          "unreadable": 0
+        },
+        "partial": true,
+        "model": {
+          "changed": 6,
+          "removed": 0,
+          "facts": 136,
+          "coverage": {
+            "pending": 0,
+            "stalePages": 0,
+            "truncated": 3,
+            "invalid": 0,
+            "unreadable": 0
+          },
+          "pending": 0,
+          "unreadable": 0
+        }
+      }
+    }
+  ],
+  "questionsHash": "62443abd339c786863b9f6814a79d9c2ad86e7cd51fd932265f004891d06842a",
+  "documents": {
+    "execution": {
+      "DELEGATION.md": "fa230936b807ee68e478abfe38b059ce4bd78ef3fe84236b9d54bbdc04a12160",
+      "OPTIMIZATIONS.md": "905f7d545026bf8e926aab4a12e723772d3d8390e16b32861b1dd4a46683bde6",
+      "SUPERVISED.md": "5e872eb51b2cbd44c0acdee67cf5a78549db4a1c2b34abf10486c6fb37721b51",
+      "AGENT-PLUGINS.md": "5c71a59b28c37d4bb1dc16be9404de20060a8749292d78c5cc080f9c95c50629",
+      "WORKIQ.md": "5133c7d7ad35873e61e0842fa40e0de813d04e1e60d2763a8833b34f85a9bc6c"
+    },
+    "tools": {
+      "MCPPROXY-FEATURE.md": "78b55f09e92ca2829bce31c8788b85a98f6814b09f4a6ac2f322b8d4f33040ec",
+      "WEB-EMBED.md": "e9242359025d3cd7f2da07b8446777040a2db3b6a0591dda694a36ec9c247534",
+      "VIRTUAL-SKILLS.md": "bb0faf3457f260033c87e322cb022e852768df518982df38e2ffb1c3d3c4b92b",
+      "GENERATED-FILES.md": "73b7757d8900383be441866c7723e3b640cad0f09cf37bc1f7ab71b41fd943d3",
+      "WEB-HANDOFF.md": "bfe54cbe647da203afb9ef536f426762a00b4f62dc4ca79c479cc6aedba14e20"
+    },
+    "wiki": {
+      "WIKI.md": "03c8191c2ecb67dab6cb9f89e2c7787fd4bfd16027e9e0c8c66c0f9f0e96c97b",
+      "WIKI-RETRIEVAL-V2.md": "b75074b4ee05bd14f7ed3dc51146be919b8b9304810d4c16bbe0e408a9aa2dd4",
+      "WIKI-INTEGRATION.md": "fb6c0e9207c23d3e1ed78d183fe60ff219f3ce179f652ec12dcb71a7177b8f34",
+      "WIKI-QUICKSTART.md": "fda4731cc591d55868f594b2c52217dd188ab06c75222e646d2bb92a686b804f",
+      "WIKI-GRAPH-V2.md": "f3cfc983692272473c70fcc12718dfd30c550304828fb61dc805d50250389198",
+      "WIKI-MEMORY.md": "81c793df0eb8f811b472f662578cc3febb0b11dae427d004fc332bf44ac9026f"
+    }
+  },
+  "verifiedCitations": 6192
+}

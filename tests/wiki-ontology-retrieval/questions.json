@@ -1,0 +1,41 @@
+{
+  "revision": "0637d0d82e7f8c1a3aac066150e8e097551d953a",
+  "split": "phase5-holdout-v1",
+  "corpora": {
+    "execution": ["DELEGATION.md", "OPTIMIZATIONS.md", "SUPERVISED.md", "AGENT-PLUGINS.md", "WORKIQ.md"],
+    "tools": ["MCPPROXY-FEATURE.md", "WEB-EMBED.md", "VIRTUAL-SKILLS.md", "GENERATED-FILES.md", "WEB-HANDOFF.md"],
+    "wiki": ["WIKI.md", "WIKI-RETRIEVAL-V2.md", "WIKI-INTEGRATION.md", "WIKI-QUICKSTART.md", "WIKI-GRAPH-V2.md", "WIKI-MEMORY.md"]
+  },
+  "questions": [
+    {"id":"e01","wiki":"execution","query":"If I leave forkstatemaxbytes unset, what is the byte limit and what does it limit?","lookup":{"name":"forkstatemaxbytes","property":"default"}},
+    {"id":"e02","wiki":"execution","query":"After how long without a heartbeat can a dynamic worker be evicted under the default workerevictionttl?","lookup":{"name":"workerevictionttl","property":"default"}},
+    {"id":"e03","wiki":"execution","query":"In the worker API, what is the default maxtimeout and what does it cap?","lookup":{"name":"maxtimeout","property":"default"}},
+    {"id":"e04","wiki":"execution","query":"How large is an observation by default before autodelegationthreshold triggers delegation?","lookup":{"name":"autodelegationthreshold","property":"default"}},
+    {"id":"e05","wiki":"execution","query":"What does contractfile point to and what happens if it is missing or malformed?","lookup":{"name":"contractfile"}},
+    {"id":"e06","wiki":"execution","query":"Which formats can planformat select for progress tracking?","lookup":{"name":"planformat"}},
+    {"id":"e07","wiki":"execution","query":"Is forkdecide enabled by default, and when can it assist?","lookup":{"name":"forkdecide","property":"default"}},
+    {"id":"e08","wiki":"execution","query":"What is taskretention by default, including its unit and the items it retains?","lookup":{"name":"taskretention","property":"default"}},
+    {"id":"e09","wiki":"execution","query":"What is the documented default for forkRetryCeiling?","lookup":{"name":"forkRetryCeiling","property":"default"}},
+    {"id":"e10","wiki":"execution","query":"Does planhandoffchecksum default to enabled?","lookup":{"name":"planhandoffchecksum","property":"default"}},
+    {"id":"t01","wiki":"tools","query":"What is the default mcpproxythreshold, and when does a result spill to a file?","lookup":{"name":"mcpproxythreshold","property":"default"}},
+    {"id":"t02","wiki":"tools","query":"What does mcplazy defer and is it on by default?","lookup":{"name":"mcplazy","property":"default"}},
+    {"id":"t03","wiki":"tools","query":"What is the default for webembedprompt and what does turning it on permit?","lookup":{"name":"webembedprompt","property":"default"}},
+    {"id":"t04","wiki":"tools","query":"What kind of origins can I put in webembedorigins, and can I include a wildcard?","lookup":{"name":"webembedorigins"}},
+    {"id":"t05","wiki":"tools","query":"By default how many different local or wiki skills can skillsmaxloaded allow in one run?","lookup":{"name":"skillsmaxloaded","property":"default"}},
+    {"id":"t06","wiki":"tools","query":"What is the default skillsmaxchars budget and which kind of guidance shares it?","lookup":{"name":"skillsmaxchars","property":"default"}},
+    {"id":"t07","wiki":"tools","query":"What does skillsautolimit cap by default, and for which selector?","lookup":{"name":"skillsautolimit","property":"default"}},
+    {"id":"t08","wiki":"tools","query":"Does mcpproxynative use native function calling by default and what happens when it is off?","lookup":{"name":"mcpproxynative","property":"default"}},
+    {"id":"t09","wiki":"tools","query":"What default is documented for webembedallowanonymous?","lookup":{"name":"webembedallowanonymous","property":"default"}},
+    {"id":"t10","wiki":"tools","query":"What is the default mcpproxyspillcompression format?","lookup":{"name":"mcpproxyspillcompression","property":"default"}},
+    {"id":"w01","wiki":"wiki","query":"What is the default sharedBlockStore setting, and how are its files reclaimed?","lookup":{"name":"sharedBlockStore","property":"default"}},
+    {"id":"w02","wiki":"wiki","query":"What is cacheBytes by default and what is its maximum per manager?","lookup":{"name":"cacheBytes","property":"default"}},
+    {"id":"w03","wiki":"wiki","query":"Can I use hard links for immutable indexes by default, and when does linkImmutableFiles use copies?","lookup":{"name":"linkImmutableFiles","property":"default"}},
+    {"id":"w04","wiki":"wiki","query":"What does readPolicy auto do for a read-only reader and how does strict differ?","lookup":{"name":"readPolicy"}},
+    {"id":"w05","wiki":"wiki","query":"What is the default wikimetacache setting and how does turning it off change metadata reads?","lookup":{"name":"wikimetacache","property":"default"}},
+    {"id":"w06","wiki":"wiki","query":"When wikimaxprompttokens is zero, does ingestion force an input cap or try the whole source first?","lookup":{"name":"wikimaxprompttokens"}},
+    {"id":"w07","wiki":"wiki","query":"Which persistence modes are available for wikigraphautosave and which is the default?","lookup":{"name":"wikigraphautosave","property":"default"}},
+    {"id":"w08","wiki":"wiki","query":"What does an enabled wikiontologydream do after successful maintenance and are dry runs included?","lookup":{"name":"wikiontologydream"}},
+    {"id":"w09","wiki":"wiki","query":"What is the default for wikianswercachettl?","lookup":{"name":"wikianswercachettl","property":"default"}},
+    {"id":"w10","wiki":"wiki","query":"How many stripes does wikigraphreservationstripes use by default?","lookup":{"name":"wikigraphreservationstripes","property":"default"}}
+  ]
+}

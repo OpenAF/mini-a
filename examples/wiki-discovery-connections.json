@@ -1,0 +1,39 @@
+[
+  {
+    "id": "docs",
+    "type": "remote",
+    "url": "http://127.0.0.1:8123/mcp",
+    "discovery": {
+      "domain": "billing",
+      "inventory": true,
+      "readOnly": true,
+      "enforcedLimits": true,
+      "publicRelease": true,
+      "retention": "permanent",
+      "perMinute": 8,
+      "maxRows": 1,
+      "maxResponseBytes": 8192,
+      "allowedFields": ["feature", "tableId"],
+      "deny": ["approve"],
+      "allow": [
+        {
+          "name": "r47",
+          "effect": "read",
+          "kind": "metadata",
+          "support": "documented",
+          "lineage": "mapping",
+          "predicate": "mapsTo",
+          "collection": "docsItems",
+          "fields": {"subject": "feature", "object": "tableId"},
+          "args": {"size": 1},
+          "schema": {
+            "type": "object",
+            "properties": {"size": {"enum": [1]}},
+            "required": ["size"],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  }
+]

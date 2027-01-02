@@ -64,6 +64,14 @@ help:
     desc     : Local cache directory used for downloaded S3 search and graph artifacts
     example  : "/var/cache/mini-a/wiki"
     mandatory: false
+  - name     : wikiunifiedretrieval
+    desc     : Offer the read-only answer tool on local primary or mounted wikis (default false)
+  - name     : wikifamilies
+    desc     : Private Ontology Families grants JSON file for vocabulary search (requires an mcp grant)
+    example  : grants.json
+    mandatory: false
+  - name     : wikiontology
+    desc     : Consult current local typed evidence when answering and offer the read-only ontology tool (default false)
   - name     : wikiretrievalv2
     desc     : Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning; false forces legacy behavior
     example  : "true"
@@ -265,6 +273,10 @@ todo:
         inputSchema:
           type      : object
           properties:
+            familyVocabulary:
+              type       : boolean
+              description: "With wiki=primary, request only host-approved family definitions. These are never local evidence."
+              default    : false
             query:
               type       : string
               description: "Lexical keyword query for page metadata/body. Prefer exact terms, names, aliases, and short phrases; this is not a semantic natural-language question-answering field."
@@ -584,6 +596,59 @@ jobs:
 - name: Set Wiki MCP Skills
   exec: | #js
     args.skills = global.__miniAMcpWiki.skills
+    // The safe reader has its own fixed tool surface.
+    if (global.__wikiManager.supportsOntology("answer")) {
+      args.fns.answer = "Wiki cited answer"
+      args.fnsMeta.answer = {
+        name: "answer", description: "Ask a question of the primary wiki, or of every mounted wiki when there is no primary. Use wiki to choose sources. Cite returned passages and preserve disputes and unknowns. Optional reasoning follows documented aliases or retrieves unverified curated leads. Never treat guidance as proof.",
+        inputSchema: { type: "object", properties: { question: { type: "string", maxLength: 1000 },
+          reasoning: { type: "string", enum: ["off", "documented", "curated", "both"] },
+          ontologyLookup: { type: "object", description: "Optional exact name and scope for retrieving original ontology passages from one wiki.", properties: {
+            name: { type: "string", maxLength: 100 }, kind: { type: "string", maxLength: 100 }, owner: { type: "string", maxLength: 100 },
+            page: { type: "string", maxLength: 512 }, property: { type: "string", enum: ["definition", "default", "owner", "alias"] } },
+            required: ["name"], additionalProperties: false },
+          wiki: { type: "string", description: "Optional: primary, a mount name, or * for all." } },
+          required: ["question"], additionalProperties: false },
+        annotations: { title: "answer", readOnlyHint: true, idempotentHint: true }
+      }
+    }
+
+    if (global.__wikiManager.supportsOntology("explore")) {
+      args.fns.ontology = "Wiki ontology explore"
+      args.fnsMeta.ontology = {
+        name: "ontology", description: "Explore named things in the wiki ontology. describe gives definition, classes, properties, issues and source lines. neighbors lists direct links. path connects name to another entry in to. Names must match exactly. If several entries match, choose one by id or page. Each link has a status, and candidate means unverified. A path with sameDirection false may only show that both entries share something. Treat results as leads and cite the page, or use answer for cited proof.",
+        inputSchema: { type: "object", properties: {
+          operation: { type: "string", enum: ["describe", "neighbors", "path"] },
+          name: { type: "string", maxLength: 200, description: "Exact name. Use this or id." }, id: { type: "string", maxLength: 200 },
+          page: { type: "string", maxLength: 512, description: "Page that describes the entry, when names repeat." },
+          to: { type: "string", maxLength: 200, description: "For path: exact name of the other entry. Use this or toId." },
+          toId: { type: "string", maxLength: 200 }, toPage: { type: "string", maxLength: 512 },
+          depth: { type: "integer", minimum: 1, maximum: 6, description: "For path: most links to follow (default 4)." },
+          predicate: { type: "string", maxLength: 100, description: "For neighbors: only this relationship." },
+          limit: { type: "integer", minimum: 1, maximum: 100 }, offset: { type: "integer", minimum: 0 },
+          wiki: { type: "string", description: "Optional: primary or a mount name." } },
+          required: ["operation"], additionalProperties: false },
+        annotations: { title: "ontology", readOnlyHint: true, idempotentHint: true }
+      }
+    }
+
+- name: Wiki ontology explore
+  check:
+    in:
+      operation: isString
+  exec: | #js
+    var params = {}
+    ;["operation", "name", "id", "page", "to", "toId", "toPage", "predicate", "depth", "limit", "offset", "wiki"].forEach(function(key) {
+      if (isDef(args[key])) params[key] = args[key]
+    })
+    return global.__wikiManager.ontology("explore", params)
+
+- name: Wiki cited answer
+  check:
+    in:
+      question: isString
+  exec: | #js
+    return global.__wikiManager.answer(args.question, { reasoning: args.reasoning, wiki: args.wiki, ontologyLookup: args.ontologyLookup })
 
 - name : Init
   check:
@@ -647,6 +712,7 @@ jobs:
       agenticRetrieval: true,
       logPrefix: "mcp-wiki"
     })
+    info.familyGrants = MiniAWikiManager.familyGrantsPath(args.wikifamilies)
     info.guides = __miniAMcpWikiGuides(global.__wikiManager, args.wikiguide)
     __miniAMcpWikiSkills(args, info, false)
 
@@ -739,6 +805,7 @@ jobs:
 - name : Wiki search pages
   check:
     in:
+      familyVocabulary: toBoolean.isBoolean.default(false)
       query        : isString
       limit        : toNumber.isNumber.default(20)
       caseSensitive: toBoolean.isBoolean.default(false)
@@ -756,6 +823,23 @@ jobs:
       maxMillis: default(__)
       maxBytes: default(__)
   exec : | #js
+    if (args.familyVocabulary) {
+      // Deliberately separate vocabulary from page results and opaque restricted references.
+      var info = global.__miniAMcpWiki
+      try {
+        if (info.restriction.enabled || args.wiki !== "primary" || args.path || args.regex || isDef(args.applicability) ||
+            !(info.familyGrants || getEnv("MINIA_FAMILY_GRANTS"))) throw new Error("Unavailable")
+        loadLib(__miniAPath("js/wiki/mini-a-families.js"))
+        var host = MiniAFamilies.host(info.config, info.familyGrants)
+        var bytes = isDef(args.maxBytes) ? Number(args.maxBytes) : 16384
+        if (!host || !isFinite(bytes) || bytes < 128) throw new Error("Unavailable")
+        return { vocabulary: host.vocabulary(args.query, args.limit, bytes), localEvidence: false }
+      } catch (ignore) {
+        return { error: "Family vocabulary unavailable" }
+      } finally {
+        if (host) host.close()
+      }
+    }
     return global.__wikiTool.wiki({
       operation    : "search",
       query        : args.query,

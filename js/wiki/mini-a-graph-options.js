@@ -96,7 +96,13 @@ MiniAGraphBuild.modelAdapters = function(args) {
     var config = entry.raw, client
     if (!config || entry.role === "decision" && toBoolean(args.usedecide) === false) return
     if (isString(config)) { try { config = af.fromJSSLON(config) } catch(ignoreParse) {} }
-    if (isString(config) && isDef(_sec)) { try { config = _sec.get(config, "models") } catch(ignoreAlias) {} }
+    // Standalone graph builds may have no secret-store binding. An
+    // unresolved alias cannot supply a model adapter.
+    if (isString(config) && typeof _sec !== "undefined" && isDef(_sec)) {
+      try {
+        config = _sec.get(config, "models")
+      } catch (ignoreAlias) {}
+    }
     if (!isMap(config)) return
     var adapter = { role: entry.role, fingerprint: self.fingerprint(config) + (entry.role === "decision" ? ":decide-v1" : ""), extract: function(payload, remainingMs) {
       // Classification uses the bounded Decide contract and never generates paths.

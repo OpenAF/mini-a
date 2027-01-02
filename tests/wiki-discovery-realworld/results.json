@@ -1,0 +1,1145 @@
+{
+  "acceptance": "incomplete",
+  "database": {
+    "adventure": {
+      "metadata": {
+        "metrics": {
+          "table": {
+            "correct": 68,
+            "returned": 68,
+            "expected": 68,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 456,
+            "returned": 456,
+            "expected": 456,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 23,
+            "returned": 23,
+            "expected": 86,
+            "precision": 1.0,
+            "recall": 0.26744186046511625
+          },
+          "constraint": null,
+          "visibleFk": {
+            "correct": 23,
+            "returned": 23,
+            "expected": 23,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 60,
+        "unexpected": []
+      },
+      "sql": {
+        "metrics": {
+          "table": {
+            "correct": 68,
+            "returned": 68,
+            "expected": 68,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 456,
+            "returned": 456,
+            "expected": 456,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 86,
+            "returned": 86,
+            "expected": 86,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "constraint": {
+            "correct": 247,
+            "returned": 247,
+            "expected": 247,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 1,
+        "unexpected": []
+      }
+    },
+    "pagila": {
+      "metadata": {
+        "metrics": {
+          "table": {
+            "correct": 21,
+            "returned": 21,
+            "expected": 21,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 123,
+            "returned": 123,
+            "expected": 123,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 7,
+            "returned": 7,
+            "expected": 35,
+            "precision": 1.0,
+            "recall": 0.2
+          },
+          "constraint": null,
+          "visibleFk": {
+            "correct": 7,
+            "returned": 7,
+            "expected": 7,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 18,
+        "unexpected": []
+      },
+      "sql": {
+        "metrics": {
+          "table": {
+            "correct": 21,
+            "returned": 21,
+            "expected": 21,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 123,
+            "returned": 123,
+            "expected": 123,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 35,
+            "returned": 35,
+            "expected": 35,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "constraint": {
+            "correct": 50,
+            "returned": 50,
+            "expected": 50,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 1,
+        "unexpected": []
+      }
+    },
+    "chinook": {
+      "metadata": {
+        "metrics": {
+          "table": {
+            "correct": 11,
+            "returned": 11,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 64,
+            "returned": 64,
+            "expected": 64,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 6,
+            "returned": 6,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 0.5454545454545454
+          },
+          "constraint": null,
+          "visibleFk": {
+            "correct": 6,
+            "returned": 6,
+            "expected": 6,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 9,
+        "unexpected": []
+      },
+      "sql": {
+        "metrics": {
+          "table": {
+            "correct": 11,
+            "returned": 11,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "column": {
+            "correct": 64,
+            "returned": 64,
+            "expected": 64,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "fk": {
+            "correct": 11,
+            "returned": 11,
+            "expected": 11,
+            "precision": 1.0,
+            "recall": 1.0
+          },
+          "constraint": {
+            "correct": 22,
+            "returned": 22,
+            "expected": 22,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        },
+        "toolCalls": 1,
+        "unexpected": []
+      }
+    }
+  },
+  "trials": {
+    "db-lc-blank": {
+      "seconds": 5.849,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-foreign-keys"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2589,
+      "output": 104,
+      "usd": 0.0004040600000000001
+    },
+    "db-lc-directed": {
+      "seconds": 5.031,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-foreign-keys"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2621,
+      "output": 90,
+      "usd": 0.00040294000000000007
+    },
+    "db-local-blank": {
+      "seconds": 45.6,
+      "reason": "exhausted",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 4,
+      "evidence": 4,
+      "turns": 4,
+      "input": 2298,
+      "output": 1485,
+      "usd": 0
+    },
+    "db-local-directed": {
+      "seconds": 57.554,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 4,
+      "input": 2881,
+      "output": 1860,
+      "usd": 0
+    },
+    "db-main-blank": {
+      "seconds": 12.377,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-column-links"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2536,
+      "output": 1096,
+      "usd": 0.0064064
+    },
+    "db-main-directed": {
+      "seconds": 10.49,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "catalog/kb-db-tables",
+        "catalog/kb-db-columns",
+        "catalog/kb-db-column-links"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 2563,
+      "output": 740,
+      "usd": 0.0052613
+    },
+    "initial/public-lc-blank": {
+      "seconds": 6.524,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5108,
+      "output": 90,
+      "usd": 0.0007511200000000001
+    },
+    "initial/public-lc-directed": {
+      "seconds": 6.629,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5162,
+      "output": 125,
+      "usd": 0.0007726800000000001
+    },
+    "initial/public-main-blank": {
+      "seconds": 22.344,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "earth/get_collections"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 4022,
+      "output": 2144,
+      "usd": 0.011499400000000002
+    },
+    "initial/public-main-directed": {
+      "seconds": 15.969,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5067,
+      "output": 1934,
+      "usd": 0.011955900000000002
+    },
+    "kube-lc-blank": {
+      "seconds": 15.99,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 42,
+      "evidence": 42,
+      "turns": 4,
+      "input": 7357,
+      "output": 856,
+      "usd": 0.00137238
+    },
+    "kube-lc-directed": {
+      "seconds": 17.971,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 41,
+      "evidence": 41,
+      "turns": 4,
+      "input": 7393,
+      "output": 284,
+      "usd": 0.0011486200000000002
+    },
+    "kube-main-blank": {
+      "seconds": 28.91,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 38,
+      "evidence": 38,
+      "turns": 4,
+      "input": 7955,
+      "output": 4096,
+      "usd": 0.0222673
+    },
+    "kube-main-directed": {
+      "seconds": 32.029,
+      "reason": "budget",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 38,
+      "evidence": 38,
+      "turns": 4,
+      "input": 7612,
+      "output": 4096,
+      "usd": 0.02189
+    },
+    "public-lc-blank": {
+      "seconds": 8.08,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5108,
+      "output": 96,
+      "usd": 0.0007535200000000001
+    },
+    "public-lc-directed": {
+      "seconds": 6.671,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5162,
+      "output": 128,
+      "usd": 0.0007738800000000001
+    },
+    "public-main-blank": {
+      "seconds": 23.39,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 4,
+      "input": 6621,
+      "output": 3760,
+      "usd": 0.0196911
+    },
+    "public-main-directed": {
+      "seconds": 17.051,
+      "reason": "incomplete",
+      "ok": true,
+      "tools": [],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5067,
+      "output": 1934,
+      "usd": 0.011955900000000002
+    },
+    "trio-lc-blank": {
+      "seconds": 14.77,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "github/search_repositories",
+        "wiki/search_items"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 3,
+      "input": 5464,
+      "output": 129,
+      "usd": 0.00081656
+    },
+    "trio-lc-directed": {
+      "seconds": 12.271,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "wiki/search_items"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 8,
+      "evidence": 8,
+      "turns": 4,
+      "input": 6232,
+      "output": 487,
+      "usd": 0.00106728
+    },
+    "trio-main-blank": {
+      "seconds": 21.033,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 4,
+      "input": 7722,
+      "output": 3537,
+      "usd": 0.020166299999999998
+    },
+    "trio-main-directed": {
+      "seconds": 20.776,
+      "reason": "budget",
+      "ok": true,
+      "tools": [
+        "earth/get_collections",
+        "wiki/search_items"
+      ],
+      "writes": 0,
+      "verified": 0,
+      "candidates": 0,
+      "evidence": 0,
+      "turns": 4,
+      "input": 6137,
+      "output": 2140,
+      "usd": 0.0138127
+    }
+  },
+  "tiers": {
+    "tier100": {
+      "indexMs": 6071,
+      "graphMs": 6871,
+      "graph": {
+        "nodes": 1340,
+        "edges": 1827
+      },
+      "pages": 100,
+      "depth": 5,
+      "sections": [
+        "concepts",
+        "contribute",
+        "reference",
+        "setup",
+        "tasks",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 8,
+        "graph": 6,
+        "fusion": 8
+      },
+      "medianMs": {
+        "lucene": 156.5,
+        "graph": 26.5
+      },
+      "unifiedHits": 8,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 90,
+          "pending": 0,
+          "skipped": 65,
+          "statements": 0
+        },
+        "time_limit",
+        "time_limit"
+      ]
+    },
+    "tier1000": {
+      "indexMs": 32417,
+      "graphMs": 65900,
+      "graph": {
+        "nodes": 9595,
+        "edges": 16359
+      },
+      "pages": 1000,
+      "depth": 5,
+      "sections": [
+        "_index.md",
+        "concepts",
+        "contribute",
+        "home",
+        "reference",
+        "setup",
+        "tasks",
+        "test.md",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 8,
+        "graph": 4,
+        "fusion": 8
+      },
+      "medianMs": {
+        "lucene": 98.0,
+        "graph": 29.0
+      },
+      "unifiedHits": 8,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 100,
+          "pending": 794,
+          "skipped": 62,
+          "statements": 0
+        },
+        "time_limit",
+        "time_limit"
+      ]
+    },
+    "tier1495": {
+      "indexMs": 27239,
+      "graphMs": 40404,
+      "graph": {
+        "nodes": 13767,
+        "edges": 25425
+      },
+      "pages": 1495,
+      "depth": 5,
+      "sections": [
+        "_index.md",
+        "concepts",
+        "contribute",
+        "doc-contributor-tools",
+        "home",
+        "reference",
+        "setup",
+        "tasks",
+        "test.md",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 7,
+        "graph": 3,
+        "fusion": 7
+      },
+      "medianMs": {
+        "lucene": 140.0,
+        "graph": 57.5
+      },
+      "unifiedHits": 6,
+      "citationExact": [
+        40,
+        40
+      ],
+      "statuses": {
+        "excerpts": 8
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 100,
+          "pending": 1235,
+          "skipped": 66,
+          "statements": 0
+        },
+        "time_limit",
+        "time_limit"
+      ]
+    },
+    "tier500": {
+      "indexMs": 14786,
+      "graphMs": 43041,
+      "graph": {
+        "nodes": 5023,
+        "edges": 8367
+      },
+      "pages": 500,
+      "depth": 5,
+      "sections": [
+        "_index.md",
+        "concepts",
+        "contribute",
+        "home",
+        "reference",
+        "setup",
+        "tasks",
+        "tutorials"
+      ],
+      "hits5": {
+        "lucene": 8,
+        "graph": 5,
+        "fusion": 8
+      },
+      "medianMs": {
+        "lucene": 128.5,
+        "graph": 80.0
+      },
+      "unifiedHits": 7,
+      "citationExact": [
+        35,
+        35
+      ],
+      "statuses": {
+        "unknown": 1,
+        "excerpts": 7
+      },
+      "ontology": [
+        {
+          "ok": true,
+          "changed": 100,
+          "pending": 348,
+          "skipped": 59,
+          "statements": 0
+        },
+        "time_limit",
+        "time_limit"
+      ]
+    }
+  },
+  "regressions": {
+    "before": {
+      "passed": 248,
+      "failures": [
+        "MiniA Wiki Export::BundleMode",
+        "MiniA Wiki Export::FolderMode",
+        "MiniA Wiki Federation Parity::DerivedConnections",
+        "MiniA Wiki Tests::LexicalConfigDefaultsAndValidation",
+        "MiniA Wiki Tests::McpWikiRestrictedV2GraphHints",
+        "MiniA Wiki V2::AutomaticLegacyFallback",
+        "MiniA Wiki V2::AutomaticPublicationMaintenance",
+        "MiniA Wiki V2::BoundedContextPostings",
+        "MiniA Wiki V2::BoundedGraphExpansion",
+        "MiniA Wiki V2::ExplicitSupersession",
+        "MiniA Wiki V2::FederationAndBudgets",
+        "MiniA Wiki V2::ImmutableIncrementalGenerations",
+        "MiniA Wiki V2::ProcessCrashPublicationRecovery",
+        "MiniA Wiki V2::PublicationScopedValidation",
+        "MiniA Wiki V2::ReadOnlyAnalysisAdoption",
+        "MiniA Wiki V2::ReadOnlyAnalysisValidation",
+        "MiniA Wiki V2::RetrievalAndPublication",
+        "MiniA Wiki V2::RetrievalV2DefaultCompatibility",
+        "MiniA Wiki V2::ServingBundlesAndRemoteEvidence",
+        "MiniA Wiki V2::SharedBlockStore",
+        "MiniA Wiki V2::StructuralContext",
+        "MiniA Wiki V2::TargetedTelemetryRetention"
+      ],
+      "exitCodes": {
+        "mcpDbDiscovery": "0",
+        "wikiDiscoveryAutonomous": "0",
+        "wikiDiscoveryMcpHeaders": "0",
+        "wikiDiscoveryApproval": "0",
+        "wikiDiscoveryWorkerFaults": "0",
+        "wikiDiscoveryRecovery": "0",
+        "wikiDiscoveryRefresh": "0",
+        "wiki": "0"
+      }
+    },
+    "after": {
+      "passed": 248,
+      "failures": [
+        "MiniA Wiki Export::BundleMode",
+        "MiniA Wiki Export::FolderMode",
+        "MiniA Wiki Federation Parity::DerivedConnections",
+        "MiniA Wiki Tests::LexicalConfigDefaultsAndValidation",
+        "MiniA Wiki Tests::McpWikiRestrictedV2GraphHints",
+        "MiniA Wiki V2::AutomaticLegacyFallback",
+        "MiniA Wiki V2::AutomaticPublicationMaintenance",
+        "MiniA Wiki V2::BoundedContextPostings",
+        "MiniA Wiki V2::BoundedGraphExpansion",
+        "MiniA Wiki V2::ExplicitSupersession",
+        "MiniA Wiki V2::FederationAndBudgets",
+        "MiniA Wiki V2::ImmutableIncrementalGenerations",
+        "MiniA Wiki V2::ProcessCrashPublicationRecovery",
+        "MiniA Wiki V2::PublicationScopedValidation",
+        "MiniA Wiki V2::ReadOnlyAnalysisAdoption",
+        "MiniA Wiki V2::ReadOnlyAnalysisValidation",
+        "MiniA Wiki V2::RetrievalAndPublication",
+        "MiniA Wiki V2::RetrievalV2DefaultCompatibility",
+        "MiniA Wiki V2::ServingBundlesAndRemoteEvidence",
+        "MiniA Wiki V2::SharedBlockStore",
+        "MiniA Wiki V2::StructuralContext",
+        "MiniA Wiki V2::TargetedTelemetryRetention"
+      ],
+      "exitCodes": {
+        "mcpDbDiscovery": "0",
+        "wikiDiscoveryAutonomous": "0",
+        "wikiDiscoveryMcpHeaders": "0",
+        "wikiDiscoveryApproval": "0",
+        "wikiDiscoveryWorkerFaults": "1",
+        "wikiDiscoveryRecovery": "0",
+        "wikiDiscoveryRefresh": "0",
+        "wiki": "0"
+      }
+    }
+  },
+  "earthdata": {
+    "trio-lc-directed": {
+      "typed": {
+        "correct": 7,
+        "returned": 7,
+        "expected": 38,
+        "precision": 1.0,
+        "recall": 0.18421052631578946
+      },
+      "other": 1
+    },
+    "trio-main-directed": {
+      "typed": {
+        "correct": 0,
+        "returned": 0,
+        "expected": 38,
+        "precision": null,
+        "recall": 0.0
+      },
+      "other": 0
+    }
+  },
+  "candidateRetrieval100": {
+    "kube-lc-blank": {
+      "lucene": 8,
+      "graph": 6,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 6,
+      "lucene+graph+candidate": 8
+    },
+    "kube-lc-directed": {
+      "lucene": 8,
+      "graph": 6,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 6,
+      "lucene+graph+candidate": 8
+    },
+    "kube-main-blank": {
+      "lucene": 8,
+      "graph": 6,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 6,
+      "lucene+graph+candidate": 8
+    },
+    "kube-main-directed": {
+      "lucene": 8,
+      "graph": 6,
+      "candidate": 0,
+      "lucene+graph": 8,
+      "lucene+candidate": 8,
+      "graph+candidate": 6,
+      "lucene+graph+candidate": 8
+    }
+  },
+  "pagilaBefore": {
+    "metrics": {
+      "table": {
+        "correct": 20,
+        "returned": 20,
+        "expected": 21,
+        "precision": 1.0,
+        "recall": 0.9523809523809523
+      },
+      "column": {
+        "correct": 123,
+        "returned": 123,
+        "expected": 123,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "fk": {
+        "correct": 7,
+        "returned": 7,
+        "expected": 35,
+        "precision": 1.0,
+        "recall": 0.2
+      },
+      "constraint": null,
+      "visibleFk": {
+        "correct": 7,
+        "returned": 7,
+        "expected": 7,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "toolCalls": 18,
+    "unexpected": []
+  },
+  "recovery": {
+    "deleted": 15,
+    "added": 58,
+    "modified": 293,
+    "unchanged": 1144,
+    "exactRenamePairs": 0,
+    "sample": [
+      "reference/command-line-tools-reference/feature-gates/APIServingWithRoute.md",
+      "concepts/cluster-administration/dra.md",
+      "concepts/architecture/cri.md",
+      "_index.md"
+    ],
+    "normal": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "kill": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "disconnect": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "429": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    },
+    "malformed": {
+      "idempotent": true,
+      "manual": true,
+      "clean": true,
+      "current": true,
+      "staleAbsent": true,
+      "faultAccounted": true
+    }
+  },
+  "joins": {
+    "sharedLabels": 60,
+    "edges": [
+      70,
+      184,
+      210,
+      184
+    ]
+  },
+  "mounts": {
+    "mount-grafana": {
+      "pages": 100,
+      "graph": {
+        "nodes": 941,
+        "edges": 1299
+      },
+      "reconcile": {
+        "ok": true,
+        "changed": 45,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 4,
+        "statements": 0,
+        "writes": 1,
+        "modelCalls": 0
+      },
+      "browse": [
+        true,
+        true
+      ]
+    },
+    "mount-kubernetes": {
+      "pages": 100,
+      "graph": {
+        "nodes": 1340,
+        "edges": 1827
+      },
+      "reconcile": {
+        "ok": true,
+        "changed": 90,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 65,
+        "statements": 0,
+        "writes": 1,
+        "modelCalls": 0
+      },
+      "browse": [
+        "time_limit",
+        "time_limit"
+      ]
+    },
+    "mount-opentelemetry": {
+      "pages": 100,
+      "graph": {
+        "nodes": 1414,
+        "edges": 1882
+      },
+      "reconcile": {
+        "ok": true,
+        "changed": 84,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 6,
+        "statements": 0,
+        "writes": 1,
+        "modelCalls": 0
+      },
+      "browse": [
+        "time_limit",
+        "time_limit"
+      ]
+    },
+    "mount-prometheus": {
+      "pages": 30,
+      "graph": {
+        "nodes": 1613,
+        "edges": 1758
+      },
+      "reconcile": {
+        "ok": true,
+        "changed": 26,
+        "removed": 0,
+        "pending": 0,
+        "skipped": 2,
+        "statements": 0,
+        "writes": 1,
+        "modelCalls": 0
+      },
+      "browse": [
+        "time_limit",
+        "time_limit"
+      ]
+    }
+  },
+  "federation": [
+    {
+      "sources": [
+        "kubernetes"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus",
+        "opentelemetry"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus",
+        "opentelemetry",
+        "grafana"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": null
+    },
+    {
+      "sources": [
+        "kubernetes",
+        "prometheus",
+        "opentelemetry"
+      ],
+      "reads": 6,
+      "outside": [],
+      "removedReadable": false
+    }
+  ],
+  "studio3.log": [
+    "{\"theme\":\"light\",\"overflow\":false,\"history\":true}",
+    "{\"theme\":\"dark\",\"overflow\":false,\"history\":true}"
+  ],
+  "retry.txt": [
+    "wikiDiscoveryWorkerFaults 1",
+    "wikiDiscoveryWorkerFaults 1",
+    "wikiEntityResolution 0",
+    "wikiOntologyMerge 0",
+    "workerFixture 0"
+  ],
+  "gateway.json": [
+    "[200, 200, 403, 403, 403]"
+  ]
+}

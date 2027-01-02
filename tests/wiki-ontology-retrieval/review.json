@@ -1,0 +1,509 @@
+{
+  "questionsHash": "62443abd339c786863b9f6814a79d9c2ad86e7cd51fd932265f004891d06842a",
+  "documents": {
+    "execution": {
+      "DELEGATION.md": "fa230936b807ee68e478abfe38b059ce4bd78ef3fe84236b9d54bbdc04a12160",
+      "OPTIMIZATIONS.md": "905f7d545026bf8e926aab4a12e723772d3d8390e16b32861b1dd4a46683bde6",
+      "SUPERVISED.md": "5e872eb51b2cbd44c0acdee67cf5a78549db4a1c2b34abf10486c6fb37721b51",
+      "AGENT-PLUGINS.md": "5c71a59b28c37d4bb1dc16be9404de20060a8749292d78c5cc080f9c95c50629",
+      "WORKIQ.md": "5133c7d7ad35873e61e0842fa40e0de813d04e1e60d2763a8833b34f85a9bc6c"
+    },
+    "tools": {
+      "MCPPROXY-FEATURE.md": "78b55f09e92ca2829bce31c8788b85a98f6814b09f4a6ac2f322b8d4f33040ec",
+      "WEB-EMBED.md": "e9242359025d3cd7f2da07b8446777040a2db3b6a0591dda694a36ec9c247534",
+      "VIRTUAL-SKILLS.md": "bb0faf3457f260033c87e322cb022e852768df518982df38e2ffb1c3d3c4b92b",
+      "GENERATED-FILES.md": "73b7757d8900383be441866c7723e3b640cad0f09cf37bc1f7ab71b41fd943d3",
+      "WEB-HANDOFF.md": "bfe54cbe647da203afb9ef536f426762a00b4f62dc4ca79c479cc6aedba14e20"
+    },
+    "wiki": {
+      "WIKI.md": "03c8191c2ecb67dab6cb9f89e2c7787fd4bfd16027e9e0c8c66c0f9f0e96c97b",
+      "WIKI-RETRIEVAL-V2.md": "b75074b4ee05bd14f7ed3dc51146be919b8b9304810d4c16bbe0e408a9aa2dd4",
+      "WIKI-INTEGRATION.md": "fb6c0e9207c23d3e1ed78d183fe60ff219f3ce179f652ec12dcb71a7177b8f34",
+      "WIKI-QUICKSTART.md": "fda4731cc591d55868f594b2c52217dd188ab06c75222e646d2bb92a686b804f",
+      "WIKI-GRAPH-V2.md": "f3cfc983692272473c70fcc12718dfd30c550304828fb61dc805d50250389198",
+      "WIKI-MEMORY.md": "81c793df0eb8f811b472f662578cc3febb0b11dae427d004fc332bf44ac9026f"
+    }
+  },
+  "packetHash": "ff2683e454580d5412e8589eea49fa157271b6cb670cf5e116d28a09f74c36e1",
+  "reviewer": {
+    "provider": "ollama",
+    "model": "ergo:cloud",
+    "packetHash": "90aa31f5e8a42e2a4185bea573ccea9f9722f6c2dce1f4d07108e086e84236ee"
+  },
+  "metering": [
+    {
+      "tokens": {
+        "prompt": 2668,
+        "completion": 5442,
+        "total": 8110
+      },
+      "millis": 13279
+    },
+    {
+      "tokens": {
+        "prompt": 1713,
+        "completion": 3494,
+        "total": 5207
+      },
+      "millis": 9338
+    },
+    {
+      "tokens": {
+        "prompt": 2650,
+        "completion": 3395,
+        "total": 6045
+      },
+      "millis": 9000
+    },
+    {
+      "tokens": {
+        "prompt": 1331,
+        "completion": 2728,
+        "total": 4059
+      },
+      "millis": 7147
+    },
+    {
+      "tokens": {
+        "prompt": 2070,
+        "completion": 5065,
+        "total": 7135
+      },
+      "millis": 12346
+    },
+    {
+      "tokens": {
+        "prompt": 2226,
+        "completion": 3118,
+        "total": 5344
+      },
+      "millis": 7965
+    }
+  ],
+  "reviews": [
+    {
+      "id": "e01",
+      "valid": true,
+      "status": "answerable",
+      "answer": "The default limit is 65,536 serialized UTF-8 bytes. It limits automatic state plus projected context; explicit forks retain their established state trimming.",
+      "refs": [
+        {
+          "path": "DELEGATION.md",
+          "line": 46,
+          "anchor": "| `forkstatemaxbytes` | number | `65536` | UTF-8 limit on automatic state plus projected context; explicit forks retain established state trimming |"
+        },
+        {
+          "path": "DELEGATION.md",
+          "line": 759,
+          "anchor": "The limit counts serialized UTF-8 bytes."
+        }
+      ],
+      "reason": "The parameter table gives the default and scope, and the text specifies serialized UTF-8 bytes."
+    },
+    {
+      "id": "e02",
+      "valid": true,
+      "status": "answerable",
+      "answer": "A dynamic worker can be evicted after missing heartbeats beyond the default TTL of 60,000 ms (60 seconds).",
+      "refs": [
+        {
+          "path": "DELEGATION.md",
+          "line": 52,
+          "anchor": "| `workerevictionttl` | number | `60000` | Heartbeat TTL (ms) before dynamic workers are auto-evicted |"
+        },
+        {
+          "path": "DELEGATION.md",
+          "line": 555,
+          "anchor": "- `workerevictionttl=<ms>` evicts dynamic workers that miss heartbeats beyond TTL."
+        }
+      ],
+      "reason": "The supplied lines give the default TTL and the missed-heartbeat eviction condition."
+    },
+    {
+      "id": "e03",
+      "valid": true,
+      "status": "answerable",
+      "answer": "The default `maxtimeout` is 600,000 ms (600 seconds). It caps the maximum accepted worker execution limit; a submitted `timeout`, specified in seconds, is clamped to `maxtimeout`.",
+      "refs": [
+        {
+          "path": "DELEGATION.md",
+          "line": 229,
+          "anchor": "| `maxtimeout` | number | `600000` | Maximum accepted worker execution limit (ms) |"
+        },
+        {
+          "path": "DELEGATION.md",
+          "line": 346,
+          "anchor": "- `timeout` (optional): Deadline in seconds (clamped to `maxtimeout`)"
+        }
+      ],
+      "reason": "The worker parameter table and submission field description provide both requested facts."
+    },
+    {
+      "id": "e04",
+      "valid": true,
+      "status": "answerable",
+      "answer": "The default threshold is 8,192 bytes. The size condition is result size greater than or equal to `autodelegationthreshold`, so it is reached at 8,192 bytes by default.",
+      "refs": [
+        {
+          "path": "DELEGATION.md",
+          "line": 807,
+          "anchor": "2. After execution, if the result size ≥ `autodelegationthreshold` **or** the tool name is in `noisytools`, a summarization sub-agent is spawned"
+        },
+        {
+          "path": "DELEGATION.md",
+          "line": 817,
+          "anchor": "| `autodelegationthreshold` | `8192` | Byte length of the observation that triggers auto-delegation. |"
+        }
+      ],
+      "reason": "The table gives the default byte threshold, and the procedure states the greater-than-or-equal condition."
+    },
+    {
+      "id": "e05",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`contractfile` points to an explicitly configured, existing `CONTRACT.md`. Missing, malformed, or unsupported files fail closed.",
+      "refs": [
+        {
+          "path": "SUPERVISED.md",
+          "line": 14,
+          "anchor": "| `contractfile` | unset | Explicit existing CONTRACT.md; missing, malformed or unsupported files fail closed |"
+        }
+      ],
+      "reason": "The option table directly defines the file and its failure behavior."
+    },
+    {
+      "id": "e06",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`planformat` can select `md` or `json`; `md` is the default.",
+      "refs": [
+        {
+          "path": "OPTIMIZATIONS.md",
+          "line": 463,
+          "anchor": "| `planformat` | md | Plan format (md or json) |"
+        }
+      ],
+      "reason": "The planformat row lists both formats and the default."
+    },
+    {
+      "id": "e07",
+      "valid": true,
+      "status": "answerable",
+      "answer": "Yes. `forkdecide` defaults to `true`, allowing bounded configured decision assistance for ambiguous automatic inheritance.",
+      "refs": [
+        {
+          "path": "DELEGATION.md",
+          "line": 45,
+          "anchor": "| `forkdecide` | boolean | `true` | Allow bounded configured decision assistance for ambiguous automatic inheritance |"
+        }
+      ],
+      "reason": "The forkdecide row states both its default and assistance scope."
+    },
+    {
+      "id": "e08",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`taskretention` defaults to `3600` seconds and retains completed results.",
+      "refs": [
+        {
+          "path": "DELEGATION.md",
+          "line": 230,
+          "anchor": "| `taskretention` | number | `3600` | Seconds to keep completed results |"
+        }
+      ],
+      "reason": "The taskretention row states its default, unit, and retained items."
+    },
+    {
+      "id": "e09",
+      "valid": true,
+      "status": "unanswerable",
+      "answer": "",
+      "refs": [],
+      "reason": "No documentation lines were supplied."
+    },
+    {
+      "id": "e10",
+      "valid": true,
+      "status": "unanswerable",
+      "answer": "",
+      "refs": [],
+      "reason": "No documentation lines were supplied."
+    },
+    {
+      "id": "t01",
+      "valid": true,
+      "status": "answerable",
+      "answer": "The default is `0` (disabled). When `mcpproxythreshold > 0`, any `call` result whose serialized size exceeds the configured byte threshold is automatically written to a temporary file instead of being returned inline.",
+      "refs": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "line": 73,
+          "anchor": "| `mcpproxythreshold` | number (bytes) | `0` | Global auto-spill threshold. When > 0, any `call` result whose serialized size exceeds this value is automatically written to a temporary file instead of being returned inline. `0` = disabled |"
+        }
+      ],
+      "reason": "Line 73 states the default, disabled value, and spill condition."
+    },
+    {
+      "id": "t02",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`mcplazy` defers MCP connection setup until first tool use. It is off by default (`false`).",
+      "refs": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "line": 72,
+          "anchor": "| `mcplazy` | boolean | `false` | Defer MCP connection setup until first tool use |"
+        }
+      ],
+      "reason": "Line 72 states both the deferred action and the default."
+    },
+    {
+      "id": "t03",
+      "valid": true,
+      "status": "answerable",
+      "answer": "The default is `false`. Enabling it permits one same-origin initial plain-goal handoff per iframe load.",
+      "refs": [
+        {
+          "path": "WEB-EMBED.md",
+          "line": 38,
+          "anchor": "| `webembedprompt` | `false` | Permit one same-origin initial plain-goal handoff per iframe load. |"
+        }
+      ],
+      "reason": "Line 38 states both the default and the permitted handoff."
+    },
+    {
+      "id": "t04",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`webembedorigins` requires exact origins, supplied as a comma-separated list, a SLON array, or a single-entry JSON array. Wildcards are not allowed; paths, credentials, queries, and fragments are also disallowed.",
+      "refs": [
+        {
+          "path": "WEB-EMBED.md",
+          "line": 35,
+          "anchor": "| `webembedorigins` | unset | Required exact origins. Accepts a comma-separated list, a SLON array or a single-entry JSON array. No wildcards, paths, credentials, queries, or fragments. |"
+        }
+      ],
+      "reason": "Line 35 states the accepted formats and origin restrictions."
+    },
+    {
+      "id": "t05",
+      "valid": true,
+      "status": "answerable",
+      "answer": "By default, `skillsmaxloaded` allows `3` distinct local/wiki skills to be consulted per run, with the limit shared by automatic and tool loading.",
+      "refs": [
+        {
+          "path": "VIRTUAL-SKILLS.md",
+          "line": 352,
+          "anchor": "| `skillsmaxloaded` | `3` | Maximum distinct local/wiki skills consulted per run, shared by automatic and tool loading. |"
+        }
+      ],
+      "reason": "Line 352 states the default and the scope of the limit."
+    },
+    {
+      "id": "t06",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`skillsmaxchars` defaults to `12000` characters per run. It is the shared local/wiki guidance budget, including rendered invocation arguments, `resolve`, and supporting references.",
+      "refs": [
+        {
+          "path": "VIRTUAL-SKILLS.md",
+          "line": 353,
+          "anchor": "| `skillsmaxchars` | `12000` | Shared local/wiki guidance character budget per run, including rendered invocation arguments, `resolve`, and supporting references. |"
+        }
+      ],
+      "reason": "The parameter row states the default and shared guidance scope."
+    },
+    {
+      "id": "t07",
+      "valid": true,
+      "status": "answerable",
+      "answer": "By default, `skillsautolimit` is `5`; it caps combined local/wiki candidates for the primary-model selector.",
+      "refs": [
+        {
+          "path": "VIRTUAL-SKILLS.md",
+          "line": 355,
+          "anchor": "| `skillsautolimit` | `5` | Combined local/wiki candidate limit for the primary-model selector. |"
+        }
+      ],
+      "reason": "The parameter row states the default limit and its selector."
+    },
+    {
+      "id": "t08",
+      "valid": true,
+      "status": "answerable",
+      "answer": "Yes. `mcpproxynative` defaults to `true`, registering native function calling for proxy-dispatch; when `false`, it uses action-based JSON.",
+      "refs": [
+        {
+          "path": "MCPPROXY-FEATURE.md",
+          "line": 77,
+          "anchor": "| `mcpproxynative` | boolean | `true` | Register native function calling for proxy-dispatch; false uses action-based JSON |"
+        }
+      ],
+      "reason": "The parameter row states both the default and disabled behavior."
+    },
+    {
+      "id": "t09",
+      "valid": true,
+      "status": "unanswerable",
+      "answer": "",
+      "refs": [],
+      "reason": "No source lines were supplied."
+    },
+    {
+      "id": "t10",
+      "valid": true,
+      "status": "unanswerable",
+      "answer": "",
+      "refs": [],
+      "reason": "No source lines were supplied."
+    },
+    {
+      "id": "w01",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`sharedBlockStore` defaults to `false` and is opt-in. When enabled, revision blocks are retained in a local content-addressed store; reclamation uses retained-generation reachability, marking current, previous and pinned catalogue lineage under the publication lock and re-marking before unlink.",
+      "refs": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 99,
+          "anchor": "| sharedBlockStore | false | Opt-in local immutable block store; reclamation uses retained-generation reachability |"
+        },
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 468,
+          "anchor": "`wikiretrievalconfig=\"(sharedBlockStore: true)\"` retains revision blocks in an"
+        },
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 469,
+          "anchor": "opt-in local content-addressed store. Reclamation marks current, previous and"
+        },
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 470,
+          "anchor": "pinned catalogue lineage under the publication lock and re-marks before unlink."
+        }
+      ],
+      "reason": "The supplied table and store description establish both requested facts."
+    },
+    {
+      "id": "w02",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`cacheBytes` defaults to 8388608 bytes, with a maximum of 268435456 bytes per manager.",
+      "refs": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 101,
+          "anchor": "| cacheBytes | 8388608 | Shared FIFO payload budget for raw blocks, decoded catalogue shards and metadata proofs; at most 268435456 bytes per manager |"
+        }
+      ],
+      "reason": "The setting row gives both the default and per-manager maximum."
+    },
+    {
+      "id": "w03",
+      "valid": true,
+      "status": "answerable",
+      "answer": "Yes. `linkImmutableFiles` defaults to `true`, reusing immutable index files through hard links. Setting it to `false` forces copies, and unsupported links fall back to copies.",
+      "refs": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 98,
+          "anchor": "| linkImmutableFiles | true | Reuse immutable index files through hard links; false forces copies; unsupported links fall back to copies |"
+        }
+      ],
+      "reason": "The setting row establishes the default and both cases in which copies are used."
+    },
+    {
+      "id": "w04",
+      "valid": true,
+      "status": "answerable",
+      "answer": "For read-only V2 readers, `auto` is the default and adopts the published index settings/analysis. `strict` instead requires the reader's configured settings to match.",
+      "refs": [
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 97,
+          "anchor": "| readPolicy | auto | Read-only V2 analysis: `auto` adopts published index settings; `strict` requires configured settings to match. Writable managers always use their configured contract |"
+        },
+        {
+          "path": "WIKI-RETRIEVAL-V2.md",
+          "line": 218,
+          "anchor": "Read-only V2 readers default to `wikiretrievalconfig=\"(readPolicy: auto)\"`."
+        }
+      ],
+      "reason": "The documentation defines auto, its default status for read-only readers, and strict matching."
+    },
+    {
+      "id": "w05",
+      "valid": true,
+      "status": "answerable",
+      "answer": "`wikimetacache` defaults to `true` and caches parsed page metadata; setting it to `false` reads metadata afresh.",
+      "refs": [
+        {
+          "path": "WIKI.md",
+          "line": 1377,
+          "anchor": "| `wikimetacache` | boolean | `true` | Cache parsed page metadata; `false` reads metadata afresh. |"
+        }
+      ],
+      "reason": "The parameter row supplies both the default and the behavior when disabled."
+    },
+    {
+      "id": "w06",
+      "valid": true,
+      "status": "answerable",
+      "answer": "Zero/unset tries the complete source first and splits on provider context overflow; it does not impose the hard estimated input cap, which applies to positive values.",
+      "refs": [
+        {
+          "path": "WIKI.md",
+          "line": 1371,
+          "anchor": "Zero/unset tries the complete source then splits on provider context overflow. Positive values impose a hard estimated input cap and defer oversized sources."
+        }
+      ],
+      "reason": "The parameter table directly defines the zero/unset behavior."
+    },
+    {
+      "id": "w07",
+      "valid": true,
+      "status": "answerable",
+      "answer": "The persistence modes are `always`, `debounced`, and `off`; the default is `always`.",
+      "refs": [
+        {
+          "path": "WIKI.md",
+          "line": 1378,
+          "anchor": "| `wikigraphautosave` | string | `always` | Graph persistence policy: `always`, `debounced`, or `off`. |"
+        }
+      ],
+      "reason": "The parameter table lists all modes and the default."
+    },
+    {
+      "id": "w08",
+      "valid": true,
+      "status": "answerable",
+      "answer": "With ontology enabled, it updates after successful writable Wiki Dream maintenance, including preserve mode. Preview and dry runs skip this pass, so dry runs are not included.",
+      "refs": [
+        {
+          "path": "WIKI-INTEGRATION.md",
+          "line": 52,
+          "anchor": "| `wikiontologydream=true` | With ontology enabled, update after successful writable Wiki Dream maintenance, including preserve mode. Preview and dry runs skip this pass. |"
+        }
+      ],
+      "reason": "The integration table states the update behavior and dry-run exclusion."
+    },
+    {
+      "id": "w09",
+      "valid": true,
+      "status": "unanswerable",
+      "answer": "",
+      "refs": [],
+      "reason": "No source lines were supplied to establish the default."
+    },
+    {
+      "id": "w10",
+      "valid": true,
+      "status": "unanswerable",
+      "answer": "",
+      "refs": [],
+      "reason": "No source lines were supplied to establish the default."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[
+  ["What is a StatefulSet used to manage?", "statefulset.md", "stateful applications"],
+  ["What scheduling format does a CronJob use?", "cron-jobs.md", "cron (syntax|schedule|format)|five fields|crontab[_ ]+[(]cron table"],
+  ["What does a ConfigMap store?", "configmap.md", "non-confidential|key-value pairs|store configuration"],
+  ["What does the kubelet use liveness probes for?", "liveness-readiness-startup-probes.md", "restart"],
+  ["What does the kubelet use readiness probes for?", "liveness-readiness-startup-probes.md", "traffic|endpoints"],
+  ["What is the relationship between Deployment and ReplicaSet?", "deployment.md", "creat(?:ed|es|e) (?:a |a new )?replicaset"],
+  ["What is required for NetworkPolicy enforcement?", "network-policies.md", "plugin (?:that |which )?(?:support|implement|enforc)|networking solution"],
+  ["What happens to traffic when an Ingress resource has no controller?", "ingress-controllers.md", "no effect|must have an ingress controller|need an ingress controller"],
+  ["What does kubectl map to?", "", "Go"],
+  ["What does nonexistentWidget map to?", "", ""]
+]

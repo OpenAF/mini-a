@@ -25,6 +25,14 @@ The legacy `semantic=true` maps to semantic extraction with automatic assistance
 `semantic=false` explicitly requests structural extraction. Explicit `extraction` and
 `modelHelp` take precedence over that alias.
 
+For page retrieval in JavaScript, call
+`manager.graph("query", { query: text, pagesOnly: true })`. This limits results to
+document nodes with an indexed page summary before applying the 20-result cap.
+Omit the option for the full node search, including concepts and dangling links.
+Rebuild existing graphs with `strategy: "full"` to refresh links on unchanged pages.
+Fragment-only links stay on the same page. Extensionless Markdown links can resolve
+to known files or folder indexes.
+
 Incremental builds update changed or missing work and remove deleted evidence. Page batches
 calculate communities and scores after the batch completes; direct single-page updates
 still return current statistics. Wiki page writes (ingest journals, editor saves) update the

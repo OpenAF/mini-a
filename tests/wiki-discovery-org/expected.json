@@ -1,0 +1,166 @@
+{
+ "note": "Written from the pages before the rules existed. Never change a label to match the extractor.",
+ "people": [
+  "Rita Moura",
+  "Ana Silva",
+  "Bruno Costa",
+  "Carla Nunes",
+  "Diogo Alves",
+  "Joao Reis",
+  "Marta Dias",
+  "Pedro Lima",
+  "Ana Rocha",
+  "Ines Faria",
+  "Tiago Pinto",
+  "Sofia Matos",
+  "Hugo Ramos",
+  "Vera Cruz",
+  "Luis Neto",
+  "Nuno Prata",
+  "Rui Gomes"
+ ],
+ "reportsTo": [
+  [
+   "Ana Silva",
+   "Rita Moura"
+  ],
+  [
+   "Bruno Costa",
+   "Rita Moura"
+  ],
+  [
+   "Carla Nunes",
+   "Rita Moura"
+  ],
+  [
+   "Diogo Alves",
+   "Rita Moura"
+  ],
+  [
+   "Joao Reis",
+   "Ana Silva"
+  ],
+  [
+   "Marta Dias",
+   "Bruno Costa"
+  ],
+  [
+   "Pedro Lima",
+   "Carla Nunes"
+  ],
+  [
+   "Ana Rocha",
+   "Joao Reis"
+  ],
+  [
+   "Ines Faria",
+   "Joao Reis"
+  ],
+  [
+   "Tiago Pinto",
+   "Joao Reis"
+  ],
+  [
+   "Nuno Prata",
+   "Bruno Costa"
+  ],
+  [
+   "Rui Gomes",
+   "Pedro Lima"
+  ],
+  [
+   "Pedro Lima",
+   "Diogo Alves"
+  ]
+ ],
+ "memberOf": [
+  [
+   "Rita Moura",
+   "Engineering"
+  ],
+  [
+   "Ana Silva",
+   "Platform"
+  ],
+  [
+   "Bruno Costa",
+   "Payments"
+  ],
+  [
+   "Carla Nunes",
+   "Data"
+  ],
+  [
+   "Diogo Alves",
+   "Support"
+  ],
+  [
+   "Joao Reis",
+   "Storage"
+  ],
+  [
+   "Marta Dias",
+   "Billing"
+  ],
+  [
+   "Pedro Lima",
+   "Reporting"
+  ],
+  [
+   "Ana Rocha",
+   "Storage"
+  ],
+  [
+   "Sofia Matos",
+   "Network"
+  ],
+  [
+   "Hugo Ramos",
+   "Network"
+  ],
+  [
+   "Vera Cruz",
+   "Mobile"
+  ],
+  [
+   "Luis Neto",
+   "Mobile"
+  ]
+ ],
+ "leads": [
+  [
+   "Sofia Matos",
+   "Network"
+  ],
+  [
+   "Vera Cruz",
+   "Mobile"
+  ],
+  [
+   "Diogo Alves",
+   "Support"
+  ]
+ ],
+ "refused": [
+  "Joao Reis no longer reports to Ana Silva.",
+  "Joao Reis reported to Ana Silva.",
+  "Joao Reis will report to Ana Silva.",
+  "If Joao Reis reports to Ana Silva, tell Rita Moura.",
+  "Does Joao Reis report to Ana Silva?",
+  "Joao Reis met Ana Silva.",
+  "Joao Reis and Ana Silva fixed the build.",
+  "Joao Reis sent a report to Ana Silva.",
+  "Ana Silva manages the release calendar.",
+  "Ana Silva leads by example.",
+  "Alerts report to Consul.",
+  "The former lead Ana Silva manages Joao Reis.",
+  "`Joao Reis reports to Ana Silva`",
+  "> Joao Reis reports to Ana Silva.",
+  "Joao Reis reports to nobody.",
+  "It reports to Ana Silva.",
+  "Joao Reis reports to Joao Reis.",
+  "Someone said Joao Reis reports to Ana Silva.",
+  "Joao Reis reports bugs to Ana Silva.",
+  "Ana Silva leads the way."
+ ]
+}

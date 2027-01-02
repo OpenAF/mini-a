@@ -1,0 +1,678 @@
+{
+  "revision": "ab299c3999ca32e86063536dc426fb84499e2b62",
+  "pages": [
+    "docs/EMBEDDINGS.md",
+    "docs/WIKI-DISCOVERY-BASELINE.md",
+    "docs/WIKI-DISCOVERY-PROGRESS.md",
+    "docs/WIKI-DISCOVERY-REPORT.md",
+    "docs/WIKI-DISCOVERY.md",
+    "docs/WIKI-ONTOLOGY-SCREEN.md",
+    "docs/WIKI-RETRIEVAL-CANDIDATES.md",
+    "docs/mini-a-wiki-discovery.md",
+    "evals/fixtures/bundled-skills/recovery.md",
+    "evals/fixtures/skill-runtime/local/ledger-report/SKILL.md",
+    "evals/fixtures/skill-runtime/wiki/incident-review.md",
+    "examples/README.md",
+    "examples/agent-template-v2.agent.md",
+    "examples/agent-template.agent.md",
+    "examples/changelog-gen.agent.md",
+    "examples/document.agent.md",
+    "examples/email-report.agent.md",
+    "examples/learn-from-chat.agent.md",
+    "examples/summary.agent.md",
+    "examples/wiki-mcp-starter/README.md",
+    "examples/wiki-mcp-starter/wiki/operations/scheduler.md",
+    "examples/wiki-mcp-starter/wiki/team-handbook-guide/SKILL.md",
+    "examples/wiki-mcp-starter/wiki/team-handbook-guide/references/terminology.md",
+    "examples/wiki-mcp-starter/wiki/team-handbook-guide/references/workflows/finding-current-procedures.md",
+    "examples/wiki-studio/README.md",
+    "examples/wiki-studio/alpha.md",
+    "examples/wiki-studio/beta.md",
+    "examples/wiki-studio/source/lesson.md",
+    "tests/PACKAGE-CLEANUP-ASSESSMENT.md",
+    "tests/fixtures/documents/README.md",
+    "tests/fixtures/wiki-retrieval-v2/ARCHIVE.md",
+    "tests/fixtures/wiki-retrieval-v2/README.md"
+  ],
+  "questions": [
+    {
+      "id": "p01",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How can I check for an existing vector without spending a model request?",
+      "support": [
+        {
+          "path": "docs/EMBEDDINGS.md",
+          "anchor": "`peek()` reads the"
+        }
+      ]
+    },
+    {
+      "id": "p02",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How long is a provider sidelined after repeated failures to embed text?",
+      "support": [
+        {
+          "path": "docs/EMBEDDINGS.md",
+          "anchor": "60-second cooldown"
+        }
+      ]
+    },
+    {
+      "id": "p03",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "When two callers request the same uncached embedding at once, how often is it calculated?",
+      "support": [
+        {
+          "path": "docs/EMBEDDINGS.md",
+          "anchor": "Identical concurrent misses are generated once"
+        }
+      ]
+    },
+    {
+      "id": "p04",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What ceiling applies to the amount of surrounding text sent for a graph embedding?",
+      "support": [
+        {
+          "path": "docs/EMBEDDINGS.md",
+          "anchor": "up to 4096 characters"
+        }
+      ]
+    },
+    {
+      "id": "p05",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How many new documents can a single semantic search warm up?",
+      "support": [
+        {
+          "path": "docs/EMBEDDINGS.md",
+          "anchor": "at most 8 missing"
+        }
+      ]
+    },
+    {
+      "id": "p06",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What network facility does the phase zero reproduction need on the host?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY-BASELINE.md",
+          "anchor": "loopback binding available"
+        }
+      ]
+    },
+    {
+      "id": "p07",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How did letting a live planner choose the first read affect median response time in the Discovery trial?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY-REPORT.md",
+          "anchor": "716 to 972 ms"
+        }
+      ]
+    },
+    {
+      "id": "p08",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What fraction of available mappings did either ordering recover in the live comparison?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY-REPORT.md",
+          "anchor": "four of eight available mappings"
+        }
+      ]
+    },
+    {
+      "id": "p09",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Can I use a preview of a Studio import as Discovery evidence if I lost its receipt?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "without a retained write receipt cannot qualify"
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How should a reviewer record a possible dependency that a manual only hints at?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "Add a tentative relationship"
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Do delegated investigations get an allowance to spend on language models?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "zero model tokens and zero model spend"
+        }
+      ]
+    },
+    {
+      "id": "p12",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Where do the connection secrets stay when verification runs remotely?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "worker keeps the MCP endpoint, credentials"
+        }
+      ]
+    },
+    {
+      "id": "p13",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What happens to the approval if the available tools change before execution?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "changed set of eligible tools requires a new review"
+        }
+      ]
+    },
+    {
+      "id": "p14",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Does resuming a normal pause reset the time limit for an investigation?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "pause/resume preserves the existing deadline"
+        }
+      ]
+    },
+    {
+      "id": "p15",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Why was the predicate family experiment dropped from the ontology screen?",
+      "support": [
+        {
+          "path": "docs/WIKI-ONTOLOGY-SCREEN.md",
+          "anchor": "Only one of four proposed directed aliases correct"
+        }
+      ]
+    },
+    {
+      "id": "p16",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How large was the extra catalog that failed to beat the graph in the ontology experiment?",
+      "support": [
+        {
+          "path": "docs/WIKI-ONTOLOGY-SCREEN.md",
+          "anchor": "1,062 ASCII bytes"
+        }
+      ]
+    },
+    {
+      "id": "p17",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "In the candidate study, what counts as a correct response when the source has no answer?",
+      "support": [
+        {
+          "path": "docs/WIKI-RETRIEVAL-CANDIDATES.md",
+          "anchor": "grounded success requires explicit abstention"
+        }
+      ]
+    },
+    {
+      "id": "p18",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How much cheaper per successful answer would a candidate have to be to qualify on cost?",
+      "support": [
+        {
+          "path": "docs/WIKI-RETRIEVAL-CANDIDATES.md",
+          "anchor": "20% lower amortized cost"
+        }
+      ]
+    },
+    {
+      "id": "p19",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What was the ticket number for the recovery verification exercise?",
+      "support": [
+        {
+          "path": "evals/fixtures/bundled-skills/recovery.md",
+          "anchor": "ticket=BR-731"
+        }
+      ]
+    },
+    {
+      "id": "p20",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How much money should the sample customer statement show?",
+      "support": [
+        {
+          "path": "evals/fixtures/skill-runtime/local/ledger-report/SKILL.md",
+          "anchor": "fixture balance is 73 EUR"
+        }
+      ]
+    },
+    {
+      "id": "p21",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What caused the service outage in the incident review exercise?",
+      "support": [
+        {
+          "path": "evals/fixtures/skill-runtime/wiki/incident-review.md",
+          "anchor": "fixture cause is an expired connection pool lease"
+        }
+      ]
+    },
+    {
+      "id": "p22",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How are changes organized in the example that turns Git history into release notes?",
+      "support": [
+        {
+          "path": "examples/README.md",
+          "anchor": "Grouped and sorted commit entries"
+        }
+      ]
+    },
+    {
+      "id": "p23",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Which files does the documentation updater examine to decide what changed?",
+      "support": [
+        {
+          "path": "examples/README.md",
+          "anchor": "Analyzes all non-markdown files"
+        }
+      ]
+    },
+    {
+      "id": "p24",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What command starts the mail reporting agent profile?",
+      "support": [
+        {
+          "path": "examples/email-report.agent.md",
+          "anchor": "agent=examples/email-report.agent.md"
+        }
+      ]
+    },
+    {
+      "id": "p25",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What launch setting has to follow a rename of the starter handbook guide?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/README.md",
+          "anchor": "update `wikiguide` to match"
+        }
+      ]
+    },
+    {
+      "id": "p26",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Where do I find out who is responsible for a queued job if another attempt isn't scheduled?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/wiki/operations/scheduler.md",
+          "anchor": "most recent event to identify the owner"
+        }
+      ]
+    },
+    {
+      "id": "p27",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How should I narrow down ambiguous hits while navigating the team handbook?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/wiki/team-handbook-guide/SKILL.md",
+          "anchor": "For ambiguous results, consult"
+        }
+      ]
+    },
+    {
+      "id": "p28",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What does the team call the dispatcher in the handbook?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/wiki/team-handbook-guide/references/terminology.md",
+          "anchor": "refer to the **scheduler**"
+        }
+      ]
+    },
+    {
+      "id": "p29",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Which folder should I favor when looking up an up-to-date procedure?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/wiki/team-handbook-guide/references/workflows/finding-current-procedures.md",
+          "anchor": "prefer pages under `operations/`"
+        }
+      ]
+    },
+    {
+      "id": "p30",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What happens when somebody saves a stale copy in the two-wiki Studio walkthrough?",
+      "support": [
+        {
+          "path": "examples/wiki-studio/README.md",
+          "anchor": "receives a conflict"
+        }
+      ]
+    },
+    {
+      "id": "p31",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How can I view the graph when the browser refuses to display it inside Studio?",
+      "support": [
+        {
+          "path": "examples/wiki-studio/README.md",
+          "anchor": "Download offline HTML"
+        }
+      ]
+    },
+    {
+      "id": "p32",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What should I reuse when uploading a revision of the same lesson in Studio?",
+      "support": [
+        {
+          "path": "examples/wiki-studio/README.md",
+          "anchor": "using `lessons` again"
+        }
+      ]
+    },
+    {
+      "id": "p33",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What should I edit as the source of truth in the sample lesson?",
+      "support": [
+        {
+          "path": "examples/wiki-studio/source/lesson.md",
+          "anchor": "Markdown remains the editable authority"
+        }
+      ]
+    },
+    {
+      "id": "p34",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Which two build stages need matching exclusions to keep development material out of releases?",
+      "support": [
+        {
+          "path": "tests/PACKAGE-CLEANUP-ASSESSMENT.md",
+          "anchor": "both `genpack` and `pack`"
+        }
+      ]
+    },
+    {
+      "id": "p35",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Why did the cleanup review recommend removing the function listing for wiki tests?",
+      "support": [
+        {
+          "path": "tests/PACKAGE-CLEANUP-ASSESSMENT.md",
+          "anchor": "recorded function line locations are stale"
+        }
+      ]
+    },
+    {
+      "id": "p36",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "How do I point the document reader tests at a neighboring parser checkout?",
+      "support": [
+        {
+          "path": "tests/fixtures/documents/README.md",
+          "anchor": "MINI_A_TEST_TIKA_PATH=../openaf-opacks/Tika"
+        }
+      ]
+    },
+    {
+      "id": "p37",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Which worksheet holds the number in the sample spreadsheet?",
+      "support": [
+        {
+          "path": "tests/fixtures/documents/README.md",
+          "anchor": "a Budget sheet"
+        }
+      ]
+    },
+    {
+      "id": "p38",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "What Git command retrieves one of the removed V2 benchmark files?",
+      "support": [
+        {
+          "path": "tests/fixtures/wiki-retrieval-v2/ARCHIVE.md",
+          "anchor": "git show 6179d05a"
+        }
+      ]
+    },
+    {
+      "id": "p39",
+      "split": "unseen",
+      "category": "paraphrase",
+      "query": "Why can two identical retrieval fixture files still be worth retaining?",
+      "support": [
+        {
+          "path": "tests/fixtures/wiki-retrieval-v2/README.md",
+          "anchor": "Identical files may label different historical experiments"
+        }
+      ]
+    },
+    {
+      "id": "x01",
+      "split": "related",
+      "query": "What network facility does the phase zero reproduction need on the host? How did letting a live planner choose the first read affect median response time in the Discovery trial?",
+      "support": [
+        {
+          "path": "docs/WIKI-DISCOVERY-BASELINE.md",
+          "anchor": "loopback binding available"
+        },
+        {
+          "path": "docs/WIKI-DISCOVERY-REPORT.md",
+          "anchor": "716 to 972 ms"
+        }
+      ]
+    },
+    {
+      "id": "x02",
+      "split": "related",
+      "query": "How can I check for an existing vector without spending a model request? Do delegated investigations get an allowance to spend on language models?",
+      "support": [
+        {
+          "path": "docs/EMBEDDINGS.md",
+          "anchor": "`peek()` reads the"
+        },
+        {
+          "path": "docs/WIKI-DISCOVERY.md",
+          "anchor": "zero model tokens and zero model spend"
+        }
+      ]
+    },
+    {
+      "id": "x03",
+      "split": "related",
+      "query": "Why was the predicate family experiment dropped from the ontology screen? How much cheaper per successful answer would a candidate have to be to qualify on cost?",
+      "support": [
+        {
+          "path": "docs/WIKI-ONTOLOGY-SCREEN.md",
+          "anchor": "Only one of four proposed directed aliases correct"
+        },
+        {
+          "path": "docs/WIKI-RETRIEVAL-CANDIDATES.md",
+          "anchor": "20% lower amortized cost"
+        }
+      ]
+    },
+    {
+      "id": "x04",
+      "split": "related",
+      "query": "What was the ticket number for the recovery verification exercise? What caused the service outage in the incident review exercise?",
+      "support": [
+        {
+          "path": "evals/fixtures/bundled-skills/recovery.md",
+          "anchor": "ticket=BR-731"
+        },
+        {
+          "path": "evals/fixtures/skill-runtime/wiki/incident-review.md",
+          "anchor": "fixture cause is an expired connection pool lease"
+        }
+      ]
+    },
+    {
+      "id": "x05",
+      "split": "related",
+      "query": "Which files does the documentation updater examine to decide what changed? Why did the cleanup review recommend removing the function listing for wiki tests?",
+      "support": [
+        {
+          "path": "examples/README.md",
+          "anchor": "Analyzes all non-markdown files"
+        },
+        {
+          "path": "tests/PACKAGE-CLEANUP-ASSESSMENT.md",
+          "anchor": "recorded function line locations are stale"
+        }
+      ]
+    },
+    {
+      "id": "x06",
+      "split": "related",
+      "query": "What launch setting has to follow a rename of the starter handbook guide? What does the team call the dispatcher in the handbook?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/README.md",
+          "anchor": "update `wikiguide` to match"
+        },
+        {
+          "path": "examples/wiki-mcp-starter/wiki/team-handbook-guide/references/terminology.md",
+          "anchor": "refer to the **scheduler**"
+        }
+      ]
+    },
+    {
+      "id": "x07",
+      "split": "related",
+      "query": "Which folder should I favor when looking up an up-to-date procedure? Where do I find out who is responsible for a queued job if another attempt isn't scheduled?",
+      "support": [
+        {
+          "path": "examples/wiki-mcp-starter/wiki/team-handbook-guide/references/workflows/finding-current-procedures.md",
+          "anchor": "prefer pages under `operations/`"
+        },
+        {
+          "path": "examples/wiki-mcp-starter/wiki/operations/scheduler.md",
+          "anchor": "most recent event to identify the owner"
+        }
+      ]
+    },
+    {
+      "id": "x08",
+      "split": "related",
+      "query": "What happens when somebody saves a stale copy in the two-wiki Studio walkthrough? What should I edit as the source of truth in the sample lesson?",
+      "support": [
+        {
+          "path": "examples/wiki-studio/README.md",
+          "anchor": "receives a conflict"
+        },
+        {
+          "path": "examples/wiki-studio/source/lesson.md",
+          "anchor": "Markdown remains the editable authority"
+        }
+      ]
+    },
+    {
+      "id": "x09",
+      "split": "related",
+      "query": "Which two build stages need matching exclusions to keep development material out of releases? What Git command retrieves one of the removed V2 benchmark files?",
+      "support": [
+        {
+          "path": "tests/PACKAGE-CLEANUP-ASSESSMENT.md",
+          "anchor": "both `genpack` and `pack`"
+        },
+        {
+          "path": "tests/fixtures/wiki-retrieval-v2/ARCHIVE.md",
+          "anchor": "git show 6179d05a"
+        }
+      ]
+    },
+    {
+      "id": "x10",
+      "split": "related",
+      "query": "Why can two identical retrieval fixture files still be worth retaining? How do I point the document reader tests at a neighboring parser checkout?",
+      "support": [
+        {
+          "path": "tests/fixtures/wiki-retrieval-v2/README.md",
+          "anchor": "Identical files may label different historical experiments"
+        },
+        {
+          "path": "tests/fixtures/documents/README.md",
+          "anchor": "MINI_A_TEST_TIKA_PATH=../openaf-opacks/Tika"
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "split": "unknown",
+      "query": "What is the pager number for the scheduler night shift?",
+      "support": [],
+      "absent": "pager number"
+    },
+    {
+      "id": "n02",
+      "split": "unknown",
+      "query": "How much was the ledger customer's overdraft penalty?",
+      "support": [],
+      "absent": "overdraft"
+    },
+    {
+      "id": "n03",
+      "split": "unknown",
+      "query": "Which public signing certificate did Beta present during absorption?",
+      "support": [],
+      "absent": "signing certificate"
+    }
+  ]
+}

@@ -4,21 +4,14 @@ if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__
 loadLib(__miniAPath("js/core/mini-a-common.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
 loadLib(__miniAPath("js/studio/wiki-studio-outbound.js"))
+loadLib(__miniAPath("js/studio/wiki-studio-git.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ingest-sources.js"))
 loadLib(__miniAPath("js/wiki/mini-a-ingest-asciidoc.js"))
 loadLib(__miniAPath("js/wiki/mini-a-source-links.js"))
 
 // Allow common text snippets alongside documents in uploads and ZIP archives.
 WikiStudio.isSourceFile = function(path) {
-  return /\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc|inc|html?|sh|bash|zsh|ps1|py|js|ts|java|go|rs|rb|sql|xml|json|ya?ml|toml|ini|conf|properties|css|csv|diff|patch|png|jpe?g)$/i.test(path) ||
-    /(?:^|\/)(?:Dockerfile|Makefile|LICENSE)$/i.test(path) || __miniAIsTikaDocument(path)
-}
-
-// Apply the same per-file policy to every snapshot and to worker revalidation.
-WikiStudio.sourceByteLimit = function(config, path, allowZip) {
-  if (allowZip && /\.zip$/i.test(path)) return 20971520
-  if (__miniAIsOfficeDocument(path)) return config.maxOfficeSourceBytes || config.maxSourceBytes || 134217728
-  return config.maxSourceBytes || 8388608
+  return __miniASourceFile(path, true)
 }
 
 // Inventory source bytes before extraction, using their original paths.
@@ -61,74 +54,8 @@ WikiStudioServer.prototype.streamUpload = function(req, input) {
     } finally { input.close(); if (out) out.close(); new java.io.File(temp).delete() }
   })
 }
-// ZIP metadata is checked before any member is written. JDK ZipEntry does not
-// expose Unix mode/encryption flags, so inspect the central directory as well.
-WikiStudio.validateZip = function(file, config) {
-  config = config || {}
-  var maxBatchBytes = config.maxBatchBytes || 268435456
-  WikiStudio.noLinks(file)
-  var raf = new java.io.RandomAccessFile(file, "r"), size = Number(raf.length()), eocd = -1
-  function u16() { return raf.readUnsignedByte() | raf.readUnsignedByte() << 8 }
-  function u32() { return (u16() + u16() * 65536) >>> 0 }
-  try {
-    WikiStudio.assert(size <= 20971520 && size >= 22, 413, "zip_limit", "ZIP byte limit exceeded")
-    for (var p = size - 22; p >= Math.max(0, size - 65557); p--) { raf.seek(p); if (u32() === 0x06054b50) { raf.seek(p + 20); if (p + 22 + u16() === size) { eocd = p; break } } }
-    WikiStudio.assert(eocd >= 0, 400, "invalid_zip", "ZIP central directory missing")
-    raf.seek(eocd + 4); var disk = u16(), cdDisk = u16(), countDisk = u16(), count = u16(), cdSize = u32(), start = u32()
-    WikiStudio.assert(disk === 0 && cdDisk === 0 && countDisk === count && count <= 2000 && count > 0 && start + cdSize === eocd, 400, "invalid_zip", "Multipart, ZIP64 or oversized archives are unsupported")
-    raf.seek(start)
-    for (var i = 0; i < count; i++) {
-      WikiStudio.assert(u32() === 0x02014b50, 400, "invalid_zip", "Invalid central directory")
-      var made = u16(); u16(); var flags = u16(), method = u16(); raf.skipBytes(4); u32(); var compressed = u32(), expanded = u32(), nameLen = u16(), extra = u16(), comment = u16(), diskStart = u16(); u16(); var attrs = u32(); u32()
-      var mode = (attrs >>> 16) & 0xf000
-      WikiStudio.assert(!(flags & 1) && !(flags & 64) && diskStart === 0 && [0,8].indexOf(method) >= 0 && [0,0x8000,0x4000].indexOf(mode) >= 0 && expanded <= Math.max(1, compressed) * 100, 400, "unsafe_zip", "Encrypted, special, symlink or high-ratio ZIP entries are forbidden")
-      raf.skipBytes(nameLen + extra + comment)
-    }
-    WikiStudio.assert(Number(raf.getFilePointer()) === start + cdSize, 400, "invalid_zip", "Invalid central directory bounds")
-  } finally { raf.close() }
-  var zip = new java.util.zip.ZipFile(file), names = {}, total = 0, entries = [], en = zip.entries()
-  try {
-    while (en.hasMoreElements()) {
-      var entry = en.nextElement(), name = String(entry.getName()).replace(/\/$/, "")
-      WikiStudio.pagePath(name, false)
-      WikiStudio.assert(name.split("/").length <= 16 && !names[name.toLowerCase()], 400, "unsafe_zip", "Duplicate or deep ZIP path")
-      names[name.toLowerCase()] = true
-      WikiStudio.assert(entry.isDirectory() || WikiStudio.isSourceFile(name), 415, "unsupported_zip_file", "ZIP may contain supported documents and text snippets")
-      total += Number(entry.getSize())
-      WikiStudio.assert(total <= maxBatchBytes && entry.getSize() >= 0 && entry.getSize() <= WikiStudio.sourceByteLimit(config, name), 413, "zip_limit", "Uncompressed ZIP limit exceeded at " + name)
-      entries.push(name)
-    }
-  } finally { zip.close() }
-  return entries
-}
-WikiStudio.extractZip = function(file, destination, config) {
-  config = config || {}
-  var maxBatchBytes = config.maxBatchBytes || 268435456
-  WikiStudio.validateZip(file, config)
-  var zip = new java.util.zip.ZipFile(file), en = zip.entries(), total = 0
-  WikiStudio.privateDir(destination)
-  try {
-    while (en.hasMoreElements()) {
-      var entry = en.nextElement(), name = String(entry.getName()).replace(/\/$/, ""), path = WikiStudio.safeFile(destination, name, false)
-      if (entry.isDirectory()) { WikiStudio.privateDir(path); continue }
-      WikiStudio.privateDir(String(new java.io.File(path).getParent()))
-      WikiStudio.assert(!io.fileExists(path), 400, "unsafe_zip", "ZIP member collision")
-      var input = zip.getInputStream(entry), output = new java.io.FileOutputStream(path), digest = new java.util.zip.CRC32(), n, bytes = 0, buffer = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, 8192)
-      try {
-        var fileLimit = WikiStudio.sourceByteLimit(config, name)
-        while ((n = input.read(buffer)) !== -1) {
-          bytes += n
-          total += n
-          WikiStudio.assert(bytes <= fileLimit && total <= maxBatchBytes, 413, "zip_limit", "ZIP extraction limit exceeded at " + name)
-          digest.update(buffer, 0, n)
-          output.write(buffer, 0, n)
-        }
-        WikiStudio.assert(bytes === entry.getSize() && Number(digest.getValue()) === Number(entry.getCrc()), 400, "corrupt_zip", "ZIP member checksum mismatch")
-        output.getFD().sync()
-      } finally { output.close(); input.close() }
-    }
-  } finally { zip.close() }
-}
+loadLib(__miniAPath("js/studio/wiki-studio-archive.js"))
+
 WikiStudioServer.prototype.sourcePath = function(w, id) { return this.config.home + "/sources/records/" + WikiStudio.name(w.id) + "/" + WikiStudio.name(id) + ".json" }
 WikiStudioServer.prototype.sourceGet = function(w, id) {
   var record = WikiStudio.json(this.sourcePath(w, id), null)
@@ -172,8 +99,89 @@ WikiStudioServer.prototype.migrateSources = function() {
     return report
   })
 }
-WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
-  WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "filename", "adhoc", "remote", "excludeRegex", "format"]); WikiStudio.name(body.id)
+// Keep successful snapshots for source registration and remove incomplete uploads.
+WikiStudio.gitSnapshot = function(config, body, skip) {
+  var revision = WikiStudio.id()
+  var stage = config.home + "/sources/uploads/" + revision
+  try {
+    var files = []
+    var git = WikiStudio.copyGitContent(config, body, stage + "/files", skip, files)
+    WikiStudio.atomic(stage + "/git-tree.json", { git: git, files: files, excludeRegex: body.excludeRegex || [] })
+    return { revision: revision, git: git }
+  } catch (error) {
+    if (io.fileExists(stage)) io.rm(stage)
+    throw error
+  }
+}
+
+// Resolve a configured checkout again on every use, including skill preview and apply.
+WikiStudioServer.prototype.importDirectory = function(w, id) {
+  var selected = (this.config.directories || []).find(dir => dir.id === id)
+  WikiStudio.assert(selected, 403, "source_not_allowed", "Choose a configured source directory")
+  var overlaps = function(root) {
+    return WikiStudio.inside(selected.path, root) || WikiStudio.inside(root, selected.path)
+  }
+  WikiStudio.assert(!overlaps(w.root), 400, "source_overlap", "Source and wiki cannot contain each other")
+  WikiStudio.assert(!this.registry.list().some(wiki => overlaps(wiki.root)), 400, "use_absorption", "Use Absorb for registered wikis")
+  WikiStudio.assert(WikiStudio.identity(selected.path) === selected.identity, 409, "source_changed", "Source directory identity changed; restart after review")
+  return selected
+}
+
+// Reconstruct only inputs that can be acquired without another browser grant.
+WikiStudioServer.refreshInputs = function(source) {
+  if (source.git && source.git.repository) {
+    return { repository: source.git.repository, ref: source.git.ref, folder: source.git.folder || "" }
+  }
+  var remote = source.remote
+  if (remote && (!remote.requiresCredentials || remote.savedCredentials)) {
+    var spec = remote.spec
+    return { remote: {
+      bucket: spec.bucket, prefix: spec.prefix, endpoint: spec.endpoint, region: spec.region, mount: spec.mount,
+      browser: remote.links.browser, browserPrefix: remote.links.prefix, raw: remote.links.raw,
+      reuseCredentials: remote.savedCredentials === true
+    } }
+  }
+  return source.refreshInputs
+}
+
+// Follow a moving revision, but stop if the source was repointed or its filters changed.
+WikiStudioServer.sourceAutomation = function(source) {
+  if (source.adhoc) return
+  var inputs = WikiStudioServer.refreshInputs(source)
+  return {
+    refresh: isDef(inputs),
+    binding: WikiStudio.hash(JSON.stringify([source.wikiId, source.id, source.type, inputs, source.directoryIdentity, source.excludeRegex || []]))
+  }
+}
+
+// Revalidate the configured directory even after a Studio restart.
+WikiStudioServer.prototype.refreshSource = function(w, id, binding) {
+  var source = this.sourceGet(w, id)
+  var automation = source && WikiStudioServer.sourceAutomation(source)
+  WikiStudio.assert(automation && automation.binding === binding, 409, "source_changed",
+    "Review the saved source and copy a fresh automation command.")
+  if (!automation.refresh) return { revision: source.revision, refreshed: false }
+  if (source.directoryIdentity) {
+    var directory = this.importDirectory(w, source.refreshInputs.directoryId)
+    WikiStudio.assert(directory.identity === source.directoryIdentity, 409, "source_changed",
+      "The configured directory changed. Update the source and preview again.")
+  }
+  var request = Object.assign({
+    id: id, name: source.name, type: source.type, excludeRegex: source.excludeRegex,
+    expectedRevision: source.revision
+  }, WikiStudioServer.refreshInputs(source))
+  var latest = this.sourceAdd(w, request, __, __, true)
+  return { revision: latest.revision, refreshed: true }
+}
+
+WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource, browserOrigin, refreshing) {
+  WikiStudio.fields(body, ["id", "name", "type", "uploadId", "directoryId", "url", "video", "lang", "google", "filename", "adhoc", "remote", "excludeRegex", "format", "repository", "ref", "folder", "commit", "expectedRevision"])
+  WikiStudio.name(body.id)
+
+  if (Object.prototype.hasOwnProperty.call(body, "google")) {
+    WikiStudio.assert(body.type === "youtube" && isMap(body.google) && isString(browserOrigin) && browserOrigin === this.config.origin,
+      403, "youtube_origin", "Use Google sign-in from the configured Studio origin.")
+  }
 
   // Ad-hoc sources are imported once and then discarded instead of kept in the library
   WikiStudio.assert(isUnDef(body.adhoc) || isBoolean(body.adhoc), 400, "invalid_source", "Ad-hoc must be true or false")
@@ -187,6 +195,11 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
   }
 
   var sourceType = mcpSource ? "mcp" : body.type
+  var expectedRevision = body.expectedRevision
+  var refreshInputs
+  if (body.type === "directory" || body.type === "git") refreshInputs = { directoryId: body.directoryId }
+  if (body.type === "web") refreshInputs = { url: body.url, format: body.format }
+  if (body.type === "youtube" && !body.google) refreshInputs = { video: body.video, lang: body.lang, filename: fileName }
   var origin = mcpSource ? mcpSource.origin : __
   var filter = __miniAIngestPatterns(body.excludeRegex)
   var remote
@@ -196,9 +209,34 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
     remote = prepared.remote
     body = merge(body, { type: "upload", uploadId: prepared.revision })
   }
-  if(body.type==="web"||body.type==="youtube") {
-    WikiStudio.assert(isString(body.name)&&body.name.length<=120,400,"invalid_source","Provide a source display name")
-    var fetched=body.type==="web"?(WikiStudio.assert(isString(body.url)&&body.url.length<=2048,400,"invalid_url","Provide a URL"),WikiStudioOutbound.webpage(body.url, body.format, skip)):(WikiStudio.assert(isString(body.video),400,"invalid_video","Provide a YouTube URL or video ID"),WikiStudioOutbound.youtube(body.video,body.lang))
+  if (body.type === "repository") {
+    var snapshot = WikiStudio.gitSnapshot(this.config, body, skip)
+    body = merge(body, { type: "upload", uploadId: snapshot.revision })
+  }
+  if (body.type === "web" || body.type === "youtube") {
+    WikiStudio.assert(isString(body.name) && body.name.length <= 120, 400, "invalid_source", "Provide a source display name")
+    var fetched
+    if (body.type === "web") {
+      WikiStudio.assert(isString(body.url) && body.url.length <= 2048, 400, "invalid_url", "Provide a URL")
+      fetched = WikiStudioOutbound.webpage(body.url, body.format, skip, !this.config.reuseSnapshot && !refreshing)
+    } else {
+      WikiStudio.assert(isString(body.video), 400, "invalid_video", "Provide a YouTube URL or video ID")
+      if (body.google) {
+        fetched = WikiStudio.youtubeDownload(this.config, body)
+      } else {
+        // Only a public retrieval failure can offer consent. Never retry a staging error.
+        try {
+          fetched = WikiStudioOutbound.youtube(body.video, body.lang, !this.config.reuseSnapshot && !refreshing)
+        } catch (error) {
+          if (browserOrigin === this.config.origin && error.status >= 403 &&
+              ["outbound_blocked", "upstream_error", "youtube_unavailable", "no_captions", "bad_response", "empty_conversion"].includes(error.code) &&
+              WikiStudio.youtubeOAuth(this.config)) {
+            error.details = { youtubeOAuth: true }
+          }
+          throw error
+        }
+      }
+    }
     if (isDef(fileName)) fetched.name = fileName
     var webUpload=WikiStudio.id(),webStage=this.config.home+"/sources/uploads/"+webUpload+"/files"
     WikiStudio.privateDir(webStage)
@@ -212,11 +250,7 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
     body={id:body.id,name:body.name,type:"upload",uploadId:webUpload,adhoc:adhoc}
   }
   if(body.type==="directory"||body.type==="git") {
-    var selected=(this.config.directories||[]).filter(function(d){return d.id===body.directoryId})[0]
-    WikiStudio.assert(selected,403,"source_not_allowed","Select an operator-allowlisted source directory ID")
-    WikiStudio.assert(!WikiStudio.inside(selected.path,w.root)&&!WikiStudio.inside(w.root,selected.path),400,"source_overlap","Source and wiki cannot contain each other")
-    WikiStudio.assert(!this.registry.list().some(function(registered){return WikiStudio.inside(selected.path,registered.root)||WikiStudio.inside(registered.root,selected.path)}),400,"use_absorption","Use the saved-plan Absorb workflow for registered wikis")
-    WikiStudio.assert(WikiStudio.identity(selected.path)===selected.identity,409,"source_changed","Source directory identity changed; restart after review")
+    var selected = this.importDirectory(w, body.directoryId)
     var uploadId=WikiStudio.id(),stage=this.config.home+"/sources/uploads/"+uploadId+"/files"
     WikiStudio.privateDir(stage)
     var count = 0, total = 0, config = this.config, maxBatchBytes = config.maxBatchBytes || 268435456
@@ -229,11 +263,12 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
         if (String(f.filename).charAt(0) === "." || /^AGENTS\.md$/i.test(f.filename)) return
         WikiStudio.noLinks(f.filepath)
         if (f.isDirectory) {
+          if (config.acceptDirectory && !config.acceptDirectory(rel + "/")) return
           copy(f.filepath, depth + 1)
           return
         }
 
-        if (!WikiStudio.isSourceFile(rel)) return
+        if (!WikiStudio.isSourceFile(rel) || config.acceptFile && !config.acceptFile(rel)) return
         count++
         var bytes = Number(new java.io.File(f.filepath).length())
         total += bytes
@@ -246,12 +281,18 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
     try{copy(selected.path,0)}catch(e){io.rm(String(new java.io.File(stage).getParent()));throw e}
     body={id:body.id,name:body.name,type:"upload",uploadId:uploadId,adhoc:adhoc}
   }
-  WikiStudio.assert(body.type === "upload", 501, "adapter_unavailable", "Remote Git clones are disabled; webpage and YouTube adapters require type web/youtube. Upload a reviewed checkout instead.")
+  WikiStudio.assert(body.type === "upload", 501, "adapter_unavailable", "Select a supported Studio source method.")
   WikiStudio.assert(isString(body.name) && body.name.length <= 120 && /^[a-f0-9-]{36}$/.test(String(body.uploadId)), 400, "invalid_source", "Provide a source name and upload revision UUID")
   var dir = this.config.home + "/sources/uploads/" + body.uploadId, self = this
   return WikiStudio.sourceLock(this.config.home, w.id, body.id, function() {
     return WikiStudio.lock(self.config.home, "upload-" + body.uploadId, function() {
       var existing = self.sourceGet(w, body.id)
+      // Both batch checks and scheduled refreshes must still own the selected revision.
+      if ((refreshing || snapshot && Object.prototype.hasOwnProperty.call(body, "expectedRevision")) &&
+          (existing ? existing.revision : null) !== expectedRevision) {
+        io.rm(dir)
+        WikiStudio.fail(409, "source_changed", "Source ID already exists or its revision changed. Check for updates again.")
+      }
       // A staged MCP update can only replace the revision the operator reviewed.
       if (mcpSource) WikiStudio.assert((existing ? existing.revision : null) === mcpSource.expectedRevision,
         409, "source_changed", "Source revision changed. Reopen the source library before staging.")
@@ -269,10 +310,31 @@ WikiStudioServer.prototype.sourceAdd = function(w, body, mcpSource) {
         inventory = WikiStudio.scanSource(self.config, staging, false, false)
       }
       var source = { id: body.id, wikiId: w.id, name: body.name, type: sourceType, origin: origin, revision: body.uploadId, inventoryChecksum: WikiStudio.fingerprint(inventory), staging: staging, createdAt: WikiStudio.now(), lineage: existing ? (existing.lineage || []).concat([existing.revision]).slice(-100) : [], files: inventory, status: "staged" }
+      // A scheduled acquisition with identical inputs keeps the approved revision.
+      if ((self.config.reuseSnapshot || refreshing) && existing && existing.inventoryChecksum === source.inventoryChecksum &&
+          existing.type === source.type && JSON.stringify(existing.git) === JSON.stringify(snapshot?.git) &&
+          JSON.stringify(existing.captions) === JSON.stringify(fetched?.captions) && !mcpSource &&
+          (!remote || existing.remote?.spec.origin === remote.spec.origin &&
+            (!refreshing || JSON.stringify(existing.remote.skipped) === JSON.stringify(remote.skipped)))) {
+        io.rm(dir)
+        return WikiStudioServer.publicSource(existing)
+      }
+      if (self.config.reviewInventory) {
+        try {
+          self.config.reviewInventory(source)
+        } catch (error) {
+          io.rm(dir)
+          throw error
+        }
+      }
       if (remote) {
         source.remote = remote
         source.origin = remote.spec.origin
       }
+      if (snapshot) source.git = snapshot.git
+      if (refreshInputs && !adhoc) source.refreshInputs = refreshInputs
+      if (selected && !adhoc) source.directoryIdentity = selected.identity
+      if (fetched && fetched.captions) source.captions = fetched.captions
       if (filter.values.length) source.excludeRegex = filter.values
       if (adhoc) source.adhoc = true
       WikiStudio.atomic(dir + "/sealed.json", { wikiId: w.id, sourceId: source.id, checksum: source.inventoryChecksum })
@@ -335,7 +397,11 @@ WikiStudioServer.prototype.sourcePurge = function(w, record) {
 // Include one concrete citation example and bounded exclusion details.
 WikiStudioServer.publicSource = function(s) {
   var out = JSON.parse(JSON.stringify(s))
+  out.automation = WikiStudioServer.sourceAutomation(s)
+  delete out.refreshInputs
+  delete out.directoryIdentity
   delete out.staging
+  delete out.captions
   if (out.remote) {
     var path = Object.keys(out.files).filter(function(file) { return /\.(md|adoc|asciidoc|asc|txt|pdf|docx?)$/i.test(file) })[0]
     if (path) out.remote.example = __miniASourceLinkRender(__miniASourceLinkRecord(out.remote.spec, path, out.remote.links, out.id))
@@ -384,7 +450,7 @@ WikiStudioServer.prototype.stageRemoteSource = function(w, body, patterns) {
   var links = { browser: input.browser, prefix: input.browserPrefix || "", raw: input.raw === true }
   if (!direct && !links.browser) throw new Error("Provide the reader-facing browser URL")
   if (links.browser) __miniASourceLinkRecord(spec, "example.md", links, body.id)
-  var revision = WikiStudio.id(), store = WikiStudio.sourceSecrets(config), existing = this.sourceGet(w, body.id)
+  var revision = WikiStudio.id(), store = config.reuseSnapshot ? __ : WikiStudio.sourceSecrets(config), existing = this.sourceGet(w, body.id)
   if (existing && existing.remote) WikiStudio.assert(existing.remote.spec.origin === spec.origin, 409, "source_changed", "Use a new source ID for a different connection or prefix")
   var supplied = { accesskey: input.accesskey, secret: input.secret, authorization: input.authorization }
   var secretRef
@@ -395,7 +461,12 @@ WikiStudioServer.prototype.stageRemoteSource = function(w, body, patterns) {
     secretRef = existing.remote.secretRef
   }
   var options = WikiStudio.remoteConnection(spec, supplied), filter = __miniAIngestPatterns(patterns)
-  options.skip = function(path) { return __miniAIngestExcluded(path, filter.patterns) }
+  // Browse calls the same predicate before descending into a directory.
+  options.skip = function(path) {
+    if (__miniAIngestExcluded(path, filter.patterns)) return true
+    if (path.endsWith("/")) return config.acceptDirectory ? !config.acceptDirectory(path) : false
+    return config.acceptFile ? !config.acceptFile(path) : false
+  }
   options.fileLimit = function(path) { return WikiStudio.sourceByteLimit(config, path) }
   options.count = 2000
   options.maxBytes = config.maxBatchBytes || 268435456
@@ -403,6 +474,9 @@ WikiStudioServer.prototype.stageRemoteSource = function(w, body, patterns) {
   WikiStudio.privateDir(root)
   try {
     var skipped = __miniAIngestStage(spec, options, root)
+    if (config.reuseSnapshot && Object.keys(skipped).some(path => skipped[path].reason === "oversized")) {
+      throw new Error("Source contains oversized files")
+    }
     if (store && !secretRef && (supplied.accesskey || supplied.authorization)) {
       secretRef = w.id + "--" + body.id + "--" + revision
       WikiStudio.lock(config.home, "source-secrets", function() {

@@ -128,7 +128,7 @@
       ow.test.assert(!!agent._skillWikiManager && agent._skillWikiManager._catalog, true, 'dedicated skills array selects catalog')
       managers.push(agent._skillWikiManager)
       var consoleSource = io.readFileString('js/session/mini-a-session.js')
-      var start = consoleSource.indexOf('  function getConsoleWikiManager()'), end = consoleSource.indexOf('  function getWikiSubcommandCompletions()', start)
+      var start = consoleSource.indexOf('  var webWikiManager, webSkillWikiManager'), end = consoleSource.indexOf('  function getWikiSubcommandCompletions()', start)
       var consoleInit = new Function('ensureAgentLoaded', 'adapter', 'sessionOptions', 'extraCLIArgs', 'activeAgent', consoleSource.substring(start, end) + '\nreturn [getConsoleWikiManager(), getConsoleSkillWikiManager()]')
       var consoleManagers = consoleInit(function() {}, __, { usewiki:true, usewikigraph:true, useskillswiki:true, skillwikimounts:raw }, { wikimounts:raw }, __)
       consoleManagers.forEach(function(wm) { ow.test.assert(!!wm && wm._catalog, true, 'console factory selects catalog'); managers.push(wm) })
@@ -171,5 +171,178 @@
       ow.test.assert(isString(wm.agenticRead('@v2/topic.md').error), true, 'bounded read preserves published mount failure')
     } finally { if (writer) writer.close(); if (wm) wm.close(); io.rm(dir); io.rm(legacy) }
   }
+  // Create independent wikis with a published index and, optionally, saved statements.
+  function publishOntology(root, name, body, reconcile) {
+    var dir = root + '/' + name
+    io.mkdir(dir)
+    io.writeFileString(dir + '/Guide.md', body)
+    var writer = new MiniAWikiManager({ root: dir, access: 'rw', wikiretrievalv2: true, wikiontology: true }, function() {})
+    try {
+      ow.test.assert(writer.reindex().ok, true, 'publish ' + name)
+      if (reconcile !== false) ow.test.assert(writer.ontology('reconcile').ok, true, 'reconcile ' + name)
+    } finally {
+      writer.close()
+    }
+    return { name: name, root: dir }
+  }
+
+  exports.testOntologyMounts = function() {
+    var root = makeDir()
+    var flags = { wikiontology: true, wikiunifiedretrieval: true, wikiretrievalv2: true }
+    var managers = []
+    function open(mounts, extra, primaryRoot) {
+      var wm = primary(mounts, merge(flags, extra || {}), primaryRoot)
+      wm._setUsage(new MiniAWikiUsage())
+      managers.push(wm)
+      return wm
+    }
+    try {
+      var sales = publishOntology(root, 'sales', '# Sales\n\nINV12 requires Payment\nSHARED requires Approval\nCLASH requires Alpha\n\n' +
+        '| Command | Description |\n|---|---|\n| `sales sync` | Copies records after approval. |\n')
+      var stock = publishOntology(root, 'stock', '# Stock\n\nBOX7 requires Label\nSHARED requires Approval\nCLASH requires Beta\n')
+      var before = io.readFileString(sales.root + '/.mini-a-wiki-state/ontology.json')
+      var wm = open([sales, stock])
+
+      // The original defect: mounts without a primary recorded a failed answer for every goal.
+      var proof = wm.agentAnswer('What does INV12 require?')
+      ow.test.assert(proof.status, 'supported', 'a mounted ontology proves the answer')
+      ow.test.assert(proof.answer.indexOf('INV12 requires Payment') >= 0, true, 'answer text')
+      ow.test.assert(proof.claims[0].wiki, 'sales', 'claim names its wiki')
+      ow.test.assert(proof.citations[0].page, '@sales/Guide.md', 'citation path can be opened')
+      ow.test.assert(isObject(wm.read(proof.citations[0].page)), true, 'cited page opens from the catalog')
+      ow.test.assert(proof.sources.length, 2, 'every wiki is reported')
+      ow.test.assert(wm._usage.snapshot('ontology').ops_answer, 1, 'one logical call for all mounts')
+      ow.test.assert(wm._usage.snapshot('ontology').ops_errors, 0, 'no error recorded')
+
+      // Never join or choose between independent ontologies.
+      ow.test.assert(wm.answer('What does SHARED require?').status, 'supported', 'matching proofs agree')
+      var clash = wm.answer('What does CLASH require?')
+      ow.test.assert(clash.status, 'ambiguous', 'different proofs are withheld')
+      ow.test.assert(clash.answer, 'unknown', 'no answer picked by mount order')
+      var chosen = wm.answer('What does CLASH require?', { wiki: 'stock' })
+      ow.test.assert(chosen.claims[0].object.value, 'Beta', 'an explicit wiki resolves the ambiguity')
+
+      // Scoped lookup never chooses a source by mount order.
+      var lookup = { name: 'sales sync', kind: 'command' }
+      var unscoped = wm.answer('Where is the command?', { ontologyLookup: lookup })
+      ow.test.assert(unscoped.error, 'wiki_required', 'ontology lookup requires one wiki')
+      var located = wm.answer('Where is the command?', { ontologyLookup: lookup, wiki: 'sales' }).ontologyLookup
+      ow.test.assert(located.status, 'excerpts', 'named mount supplies an ontology excerpt')
+      ow.test.assert(located.citations[0].page, '@sales/Guide.md', 'lookup citation opens the named mount')
+      ow.test.assert(located.citations[0].passage.page, '@sales/Guide.md', 'lookup passage is qualified')
+      var unrelated = wm.answer('Where is the command?', { ontologyLookup: lookup, wiki: 'stock' }).ontologyLookup
+      ow.test.assert(unrelated.status, 'not_found', 'scoped lookup stays in the requested wiki')
+
+      // Queries combine wikis. Views tied to one snapshot need a selected wiki.
+      var edges = wm.ontology('query', { predicate: 'requires' }).edges
+      ow.test.assert(edges.some(e => e.wiki === 'sales') && edges.some(e => e.wiki === 'stock'), true, 'query reads every mount')
+      var page = wm.ontology('query', { predicate: 'requires', limit: 2 })
+      ow.test.assert(page.edges.map(e => e.wiki).sort().join(), 'sales,stock', 'a short page includes both wikis')
+      ow.test.assert(page.more, true, 'truncation is reported')
+      ow.test.assert(wm.ontology('query', { browse: 'index' }).error, 'wiki_required', 'browse needs one wiki')
+      ow.test.assert(wm.ontology('query', { browse: 'index', wiki: 'sales' }).ok, true, 'browse one mount')
+      ow.test.assert(wm.ontology('status').wikis.length, 2, 'status of each mount')
+      ow.test.assert(wm.ontology('query', { wiki: 'absent' }).error, 'unknown-wiki', 'unknown wiki rejected')
+      ow.test.assert(wm.ontology('reconcile').error, 'wiki_read_only', 'mounts cannot be refreshed')
+      ow.test.assert(wm.ontology('reconcile', { wiki: 'sales' }).error, 'wiki_read_only', 'selected mount cannot be refreshed')
+      ow.test.assert(io.readFileString(sales.root + '/.mini-a-wiki-state/ontology.json'), before, 'reads leave the mounted state unchanged')
+
+      // One broken wiki must not hide or fail the others.
+      io.writeFileString(stock.root + '/.mini-a-wiki-state/ontology.json', '{broken')
+      var partial = wm.answer('What does INV12 require?')
+      ow.test.assert(partial.status, 'supported', 'healthy mount still answers')
+      ow.test.assert(partial.partial, true, 'missing coverage is visible')
+
+      // Mount settings win over inherited ones.
+      var limited = open([sales, merge(stock, { wikiontology: false })])
+      ow.test.assert(limited.ontologyTargets('query').targets.map(t => t.name).join(), 'sales', 'explicit mount setting wins')
+
+      // An actual primary keeps its scope until the caller selects a mount.
+      var main = publishOntology(root, 'main', '# Main\n\nMAIN1 requires Review\n')
+      var both = open([sales], {}, main.root)
+      ow.test.assert(both.answer('What does INV12 require?').claims.length, 0, 'primary scope is unchanged')
+      ow.test.assert(both.answer('What does INV12 require?', { wiki: 'sales' }).status, 'supported', 'explicit mount beside a primary')
+
+      // Comparison uses the same inherited settings and explicit overrides as a direct answer.
+      var goal = 'Compare repositories: Main MAIN1 Review, @sales INV12 Payment.'
+      var inherited = both.agentAnswer(goal)
+      ow.test.assert(inherited.missing.length, 0, 'mount inherits unified retrieval')
+      ow.test.assert(inherited.citations.some(c => c.page === '@sales/Guide.md'), true, 'inherited mount supplies evidence')
+      var disabled = merge(sales, { wikiunifiedretrieval: false })
+      var restricted = open([disabled], {}, main.root)
+      ow.test.assert(restricted.ontologyTargets('answer', '*').targets.map(t => t.name).join(), 'primary', 'explicit opt-out wins')
+      var compared = restricted.agentAnswer(goal)
+      ow.test.assert(compared.missing.join(), 'sales', 'disabled mount is reported as missing')
+      ow.test.assert(compared.citations.some(c => c.page === 'Guide.md'), true, 'primary still supplies evidence')
+      ow.test.assert(compared.citations.some(c => c.page.startsWith('@')), false, 'disabled mount supplies no evidence')
+
+      // Unavailable names must not be resolved to a different source with matching words.
+      var catalog = open([main, disabled, merge(stock, { wikiunifiedretrieval: false })])
+      var unavailable = catalog.agentAnswer('Compare wikis: sales MAIN1 Review, stock MAIN1 Review.')
+      ow.test.assert(unavailable.missing.join(), 'sales,stock', 'report all unavailable sources')
+      ow.test.assert(unavailable.citations.length, 0, 'do not search a different wiki when every requested mount is disabled')
+
+      // Operators can use the same reads, but not writes.
+      loadLib(__miniAPath('js/wiki/mini-a-wikiops.js'))
+      var ops = new MiniAWikiOps(merge(flags, { wikimounts: [sales], wikiaccess: 'ro' }))
+      var run = function(id, params) { return ops.execute(ops.spec(id, params), {}) }
+      ow.test.assert(run('wiki.answer', { question: 'What does INV12 require?' }).ok, true, 'WikiOps answers from mounts')
+      ow.test.assert(run('ontology.reconcile', {}).ok, false, 'WikiOps still refuses to refresh mounts')
+    } finally {
+      managers.forEach(function(manager) { manager.close() })
+      io.rm(root)
+    }
+  }
+
+  // Run real goals with a scripted model. Check the first prompt, statistics and warnings.
+  exports.testOntologyGoalStart = function() {
+    var root = makeDir()
+    var agents = []
+    load('mini-a.js')
+    function goal(extra) {
+      var agent = new MiniA()
+      var seen = { prompt: '', warnings: [] }
+      agents.push(agent)
+      agent.fnI = function(level, message) {
+        if (level === 'warn' && String(message).indexOf('has no effect') >= 0) seen.warnings.push(String(message))
+      }
+      var args = merge({ goal: 'What does INV12 require?', model: '(type: openai, model: fixture, key: fixture, url: "http://127.0.0.1:1")',
+        usejsontool: true, usejsonschema: 'off', raw: true, maxsteps: 2, usememory: false, usestream: false, usedecide: false,
+        useutils: false, usetools: false, homedir: root, usewiki: true, wikiaccess: 'ro', wikiretrievalv2: true }, extra)
+      agent.init(args)
+      agent._use_lc = false
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+        if (!seen.prompt) seen.prompt = String(prompt)
+        return { response: { action: 'final', answer: 'done' }, stats: {} }
+      }
+      agent.start(merge({}, args))
+      seen.usage = agent._wikiUsage.snapshot('ontology')
+      return seen
+    }
+    try {
+      var sales = publishOntology(root, 'sales', '# Sales\n\nINV12 requires Payment\n')
+      var on = goal({ wikimounts: [sales], wikiontology: true, wikiunifiedretrieval: true })
+      ow.test.assert(on.usage.ops_answer, 1, 'mounted evidence is requested once')
+      ow.test.assert(on.usage.ops_errors, 0, 'no error for a mounts-only goal')
+      ow.test.assert(on.prompt.indexOf('@sales/Guide.md') >= 0, true, 'mounted evidence reaches the model')
+      ow.test.assert(on.warnings.length, 0, 'no warning when a mount can answer')
+
+      // No usable wiki: skip the call, record nothing and explain the unused settings once.
+      var off = merge(sales, { wikiontology: false, wikiunifiedretrieval: false })
+      var idle = goal({ wikimounts: [off], wikiontology: true, wikiunifiedretrieval: true })
+      ow.test.assert(idle.usage.ops_total, 0, 'unavailable answer is skipped')
+      ow.test.assert(idle.usage.ops_errors, 0, 'a skip is not an error')
+      ow.test.assert(idle.warnings.length, 1, 'one startup warning')
+      ow.test.assert(idle.warnings[0].indexOf('wikiunifiedretrieval') >= 0, true, 'warning names the setting')
+
+      // Maintenance settings still need a writable primary.
+      var writer = goal({ wikimounts: [sales], wikiontology: true, wikiontologydream: true })
+      ow.test.assert(writer.warnings.length === 1 && writer.warnings[0].indexOf('wikiontologydream') >= 0, true, 'read-only maintenance warning')
+    } finally {
+      agents.forEach(function(agent) { agent._stopAgentResources() })
+      io.rm(root)
+    }
+  }
+
   return exports
 })()

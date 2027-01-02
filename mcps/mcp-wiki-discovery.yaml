@@ -1,0 +1,67 @@
+help:
+  text: Read cited public claims from one administrator-bound discovery run over STDIO.
+include:
+- oJobMCP.yaml
+ojob:
+  logToConsole: false
+  daemon: true
+todo:
+- Bind discovery
+- (stdioMCP ):
+    serverInfo:
+      name: mini-a-discovery
+      version: 1.0.0
+  ((fnsMeta)):
+    consult-evidence:
+      name: consult-evidence
+      description: Look up a documented mapping or workflow step. Evidence never authorises an action.
+      annotations:
+        readOnlyHint: true
+      inputSchema:
+        type: object
+        additionalProperties: false
+        properties:
+          subject:
+            type: string
+          object:
+            type: string
+          id:
+            type: string
+            description: Stable claim ID
+          evidence:
+            type: string
+            description: Stable observation ID
+          view:
+            type: string
+            enum: [ontology]
+          instanceOf:
+            type: string
+            description: Type to verify with subject, domain and source
+          predicate:
+            type: string
+          question:
+            type: string
+          workflow:
+            type: string
+            description: Starting step for advisory workflow lookup. Omit question, subject and predicate.
+          domain:
+            type: string
+          source:
+            type: string
+  ((fns    )):
+    consult-evidence: Read discovery
+jobs:
+- name: Bind discovery
+  exec: |
+    var base = new java.io.File(String(ow.oJob.__file)).getCanonicalFile().getParentFile().getParent()
+    loadLib(String(base) + "/js/wiki/mini-a-wikiops.js")
+    global.__discoveryReader = new MiniAWikiOps({ wikiroot: args.wikiroot, wikiaccess: "ro", fileallow: args.fileallow })
+    global.__discoveryRun = args.runid || "default"
+- name: Read discovery
+  exec: |
+    var reader = global.__discoveryReader
+    var p = { runId: global.__discoveryRun, limit: 5 }
+    ;["subject", "predicate", "question", "workflow", "domain", "source", "object", "id", "evidence", "view", "instanceOf"].forEach(function(k) {
+      if (isString(args[k])) p[k] = args[k]
+    })
+    return reader.execute(reader.spec("discovery.query", p))

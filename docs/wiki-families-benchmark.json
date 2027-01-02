@@ -1,0 +1,1515 @@
+{
+  "kind": "Wiki family benchmarks, separate deterministic and local live records",
+  "baseline": "407bfce6b66b412933768422f6209682fdaa3247",
+  "delayMs": 35,
+  "artifactBytes": 2372,
+  "runs": [
+    [
+      {
+        "label": "warm",
+        "ms": 3449,
+        "cpuMs": 9051,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "cold",
+        "ms": 1119,
+        "cpuMs": 1588,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "incremental",
+        "ms": 63,
+        "cpuMs": 260,
+        "calls": 0,
+        "unchanged": 8,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "seed",
+        "ms": 1043,
+        "cpuMs": 2097,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "exact",
+        "ms": 625,
+        "cpuMs": 1334,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 977,
+        "cpuMs": 1083,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 569,
+        "cpuMs": 1409,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 964,
+        "cpuMs": 2165,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 591,
+        "cpuMs": 1380,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 948,
+        "cpuMs": 977,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 544,
+        "cpuMs": 478,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "mixed",
+        "ms": 592,
+        "cpuMs": 820,
+        "calls": 1,
+        "unchanged": 0,
+        "hits": 7,
+        "sectionHits": 7,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 300
+      },
+      {
+        "label": "renamed",
+        "ms": 934,
+        "cpuMs": 1377,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 7,
+        "verified": 8,
+        "markdownBytes": 3651,
+        "estimatedInput": 2409
+      }
+    ],
+    [
+      {
+        "label": "warm",
+        "ms": 3249,
+        "cpuMs": 9045,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "cold",
+        "ms": 1065,
+        "cpuMs": 1553,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "incremental",
+        "ms": 58,
+        "cpuMs": 243,
+        "calls": 0,
+        "unchanged": 8,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "seed",
+        "ms": 1016,
+        "cpuMs": 1976,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "exact",
+        "ms": 586,
+        "cpuMs": 1344,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1015,
+        "cpuMs": 968,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 553,
+        "cpuMs": 1428,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 936,
+        "cpuMs": 2100,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 558,
+        "cpuMs": 1273,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 908,
+        "cpuMs": 1097,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 535,
+        "cpuMs": 509,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "mixed",
+        "ms": 584,
+        "cpuMs": 606,
+        "calls": 1,
+        "unchanged": 0,
+        "hits": 7,
+        "sectionHits": 7,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 300
+      },
+      {
+        "label": "renamed",
+        "ms": 963,
+        "cpuMs": 567,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 7,
+        "verified": 8,
+        "markdownBytes": 3651,
+        "estimatedInput": 2409
+      }
+    ]
+  ],
+  "secondRunPeakRSSBytes": 1063796736,
+  "scale": {
+    "format": 2,
+    "overlap": "concurrent regression suite",
+    "adapterDelayMs": 35,
+    "artifactBytes": 3792,
+    "peakRSSBytes": 1057112064,
+    "elapsedSeconds": 31.77,
+    "rows": [
+      {
+        "label": "warm",
+        "ms": 3505,
+        "cpuMs": 9791,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "cold",
+        "ms": 1324,
+        "cpuMs": 2312,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "incremental",
+        "ms": 112,
+        "cpuMs": 493,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 8,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "seed",
+        "ms": 1357,
+        "cpuMs": 3448,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "exact",
+        "ms": 929,
+        "cpuMs": 2904,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1236,
+        "cpuMs": 2779,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 758,
+        "cpuMs": 2467,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 985,
+        "cpuMs": 2194,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 541,
+        "cpuMs": 1121,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1872,
+        "cpuMs": 1160,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 545,
+        "cpuMs": 442,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1675,
+        "cpuMs": 654,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 693,
+        "cpuMs": 460,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 928,
+        "cpuMs": 759,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 508,
+        "cpuMs": 551,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 936,
+        "cpuMs": 928,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 535,
+        "cpuMs": 1020,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 970,
+        "cpuMs": 813,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 552,
+        "cpuMs": 953,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 917,
+        "cpuMs": 1263,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 538,
+        "cpuMs": 994,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 963,
+        "cpuMs": 1215,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 528,
+        "cpuMs": 1145,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1138,
+        "cpuMs": 2813,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 744,
+        "cpuMs": 2160,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1173,
+        "cpuMs": 1718,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 746,
+        "cpuMs": 1685,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "control",
+        "ms": 1124,
+        "cpuMs": 3359,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 0,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 2400
+      },
+      {
+        "label": "repeat",
+        "ms": 761,
+        "cpuMs": 1943,
+        "sourceReads": 8,
+        "calls": 0,
+        "unchanged": 0,
+        "hits": 8,
+        "sectionHits": 8,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 0
+      },
+      {
+        "label": "mixed",
+        "ms": 674,
+        "cpuMs": 1756,
+        "sourceReads": 8,
+        "calls": 1,
+        "unchanged": 0,
+        "hits": 7,
+        "sectionHits": 7,
+        "verified": 8,
+        "markdownBytes": 3648,
+        "estimatedInput": 300
+      },
+      {
+        "label": "renamed",
+        "ms": 911,
+        "cpuMs": 1547,
+        "sourceReads": 8,
+        "calls": 8,
+        "unchanged": 0,
+        "hits": 0,
+        "sectionHits": 7,
+        "verified": 8,
+        "markdownBytes": 3651,
+        "estimatedInput": 2409
+      }
+    ]
+  },
+  "discovery": {
+    "synthetic75ms": [
+      {
+        "case": "cold",
+        "ms": 783,
+        "cpuMs": 1723,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "seed",
+        "ms": 704,
+        "cpuMs": 1377,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "exact",
+        "ms": 343,
+        "cpuMs": 1229,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "renamed",
+        "ms": 367,
+        "cpuMs": 1335,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "mixed",
+        "ms": 479,
+        "cpuMs": 1306,
+        "calls": 1,
+        "requests": 1,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 3
+      }
+    ],
+    "syntheticStrictConcurrent": [
+      {
+        "case": "cold",
+        "ms": 1507,
+        "cpuMs": 3845,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "seed",
+        "ms": 1857,
+        "cpuMs": 5617,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "exact",
+        "ms": 1455,
+        "cpuMs": 5408,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "renamed",
+        "ms": 1162,
+        "cpuMs": 3952,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "mixed",
+        "ms": 1541,
+        "cpuMs": 4659,
+        "calls": 1,
+        "requests": 1,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 3
+      }
+    ],
+    "model": "Ollama gemma4:e2b",
+    "live": [
+      {
+        "case": "cold",
+        "ms": 3169,
+        "cpuMs": 1209,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          270,
+          168
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "seed",
+        "ms": 3471,
+        "cpuMs": 1327,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          270,
+          168
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "exact",
+        "ms": 404,
+        "cpuMs": 1235,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "renamed",
+        "ms": 417,
+        "cpuMs": 1246,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "mixed",
+        "ms": 1207,
+        "cpuMs": 1250,
+        "calls": 1,
+        "requests": 1,
+        "tokens": [
+          68,
+          42
+        ],
+        "citations": 3,
+        "hits": 3
+      }
+    ],
+    "livePeakRSSExcludingOllama": 353878016,
+    "incomplete": [
+      "cold request timeout (2/3 citations)",
+      "concurrent strict run failed the seed zero-failures check after three citations"
+    ],
+    "liveStrict": [
+      {
+        "case": "cold",
+        "ms": 3688,
+        "cpuMs": 1435,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          270,
+          168
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "seed",
+        "ms": 3753,
+        "cpuMs": 1468,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          270,
+          168
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "exact",
+        "ms": 414,
+        "cpuMs": 1428,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "renamed",
+        "ms": 437,
+        "cpuMs": 1394,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "mixed",
+        "ms": 1401,
+        "cpuMs": 1801,
+        "calls": 1,
+        "requests": 1,
+        "tokens": [
+          68,
+          42
+        ],
+        "citations": 3,
+        "hits": 3
+      }
+    ],
+    "latestSyntheticWithCounters": [
+      {
+        "case": "cold",
+        "ms": 1386,
+        "cpuMs": 3964,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "seed",
+        "ms": 1157,
+        "cpuMs": 2813,
+        "calls": 4,
+        "requests": 4,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 0
+      },
+      {
+        "case": "exact",
+        "ms": 749,
+        "cpuMs": 2804,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "renamed",
+        "ms": 751,
+        "cpuMs": 2636,
+        "calls": 0,
+        "requests": 0,
+        "tokens": [],
+        "citations": 3,
+        "hits": 4
+      },
+      {
+        "case": "mixed",
+        "ms": 1059,
+        "cpuMs": 2885,
+        "calls": 1,
+        "requests": 1,
+        "tokens": [
+          0,
+          0
+        ],
+        "citations": 3,
+        "hits": 3
+      }
+    ],
+    "strictPeakRSSExcludingOllama": 356368384,
+    "strictQuality": {
+      "expectedCitationsPerWiki": 3,
+      "correctCitationsPerWiki": 3,
+      "unexpectedAssertions": 0,
+      "mixedNovelFactsExpected": 1,
+      "mixedNovelFactsFound": 1,
+      "liveRejectedCandidatesPerAssistedWiki": 1
+    }
+  },
+  "ordering": {
+    "modes": [
+      "cold",
+      "structural",
+      "playbook",
+      "combined"
+    ],
+    "elapsedMs": [
+      1632,
+      1556,
+      1233,
+      1362
+    ],
+    "approvedCallsPerMode": 2,
+    "observationsPerMode": 2,
+    "repeatElapsedMs": [
+      3555,
+      3307,
+      2380,
+      4382
+    ]
+  },
+  "structures": {
+    "adventure": {
+      "tables": 68,
+      "unique": 42,
+      "top8": 68
+    },
+    "chinook": {
+      "tables": 11,
+      "unique": 7,
+      "top8": 11
+    },
+    "unrelatedCandidates": 0
+  },
+  "advisor": {
+    "seed": 1,
+    "exact": 0,
+    "dream": 0,
+    "changed": 1
+  },
+  "qualityControl": {
+    "evaluationVersion": 3,
+    "mode": "v2",
+    "graphMode": "off",
+    "split": "held-out",
+    "runtime": "20261226",
+    "fixtureSha1": "8928e58077bc8a55073778acb213b17a861909fc",
+    "sourceSha1": {
+      "wiki": "4da6e844d968588f13756036adc24b82c4a4ad74",
+      "knowledge": "f60255ddbc6a7f78d285e649aa1c98c8372a45ba",
+      "retrieval": "93e681ea555b9578a15f11e0f6da2ae5f70a86c6",
+      "harness": "95f3b1a17f40cee287f75001fdd1498b38c15587"
+    },
+    "samples": 6,
+    "answerableSamples": 5,
+    "unanswerableSamples": 1,
+    "passageRecallAtK": 1,
+    "mrr": 1,
+    "unanswerableCorrect": 1
+  },
+  "aggregate": {
+    "passRecords": 680,
+    "failures": [
+      "MiniA Skills Tests::SearchDefaultTypeFilterExcludesOrdinaryPages",
+      "MiniA History VM Tests::RewindBranch"
+    ],
+    "newFailureNames": []
+  },
+  "kubernetesGuidance": {
+    "pin": "0f0e5fbc2d6282f261bc5d9764c3707c991dd64353f2240bdd171360dd2b5490",
+    "creation": 5527,
+    "goals": [
+      "concepts/workloads/controllers/deployment.md",
+      "concepts/workloads/controllers/statefulset.md",
+      "concepts/workloads/controllers/cron-jobs.md"
+    ],
+    "changes": 19,
+    "reads": 1495,
+    "declarationCandidates": 2,
+    "pairs": 8,
+    "bytes": 479286,
+    "arms": {
+      "ordinary": {
+        "planning": 0.01,
+        "total": 4701.48,
+        "cpu": 3945.33,
+        "structure": {
+          "reads": 680.5,
+          "latencyMs": [
+            2490.817,
+            1767.71,
+            2251.477,
+            2759.382,
+            1106.352,
+            1871.561,
+            2703.91,
+            2726.031
+          ],
+          "medianMs": 2371.15,
+          "medianSpeedup": 1.0,
+          "wins": 0
+        },
+        "semantic": {
+          "reads": 697.0,
+          "latencyMs": [
+            1919.032,
+            2310.82,
+            4191.776,
+            1901.189,
+            1242.543,
+            2789.216,
+            1019.931,
+            3274.746
+          ],
+          "medianMs": 2114.93,
+          "medianSpeedup": 1.0,
+          "wins": 0
+        }
+      },
+      "structure": {
+        "planning": 995.17,
+        "total": 5613.71,
+        "cpu": 4805.08,
+        "structure": {
+          "reads": 97.0,
+          "latencyMs": [
+            1369.973,
+            1162.059,
+            1292.014,
+            1091.045,
+            1089.852,
+            1191.388,
+            1163.385,
+            1277.296
+          ],
+          "medianMs": 1177.39,
+          "medianSpeedup": 2.01,
+          "wins": 8
+        },
+        "semantic": {
+          "reads": 811.5,
+          "latencyMs": [
+            3132.159,
+            3749.55,
+            4863.576,
+            2615.306,
+            2661.378,
+            4053.034,
+            2225.069,
+            4582.898
+          ],
+          "medianMs": 3440.85,
+          "medianSpeedup": 0.61,
+          "wins": 0
+        }
+      },
+      "definition": {
+        "planning": 159.05,
+        "total": 4810.1,
+        "cpu": 4056.76,
+        "structure": {
+          "reads": 662.0,
+          "latencyMs": [
+            3505.693,
+            2282.32,
+            2290.349,
+            2383.03,
+            1425.061,
+            2136.109,
+            2701.628,
+            2200.735
+          ],
+          "medianMs": 2286.33,
+          "medianSpeedup": 1.04,
+          "wins": 3
+        },
+        "semantic": {
+          "reads": 32.5,
+          "latencyMs": [
+            510.399,
+            338.442,
+            460.231,
+            279.275,
+            208.877,
+            361.571,
+            198.68,
+            313.574
+          ],
+          "medianMs": 326.01,
+          "medianSpeedup": 6.49,
+          "wins": 8
+        }
+      },
+      "structure+definition": {
+        "planning": 1055.54,
+        "total": 5729.29,
+        "cpu": 4796.22,
+        "structure": {
+          "reads": 92.0,
+          "latencyMs": [
+            1321.403,
+            1355.066,
+            1257.758,
+            1197.053,
+            1183.926,
+            1370.698,
+            1687.992,
+            1197.699
+          ],
+          "medianMs": 1289.58,
+          "medianSpeedup": 1.84,
+          "wins": 7
+        },
+        "semantic": {
+          "reads": 310.0,
+          "latencyMs": [
+            1907.759,
+            2100.366,
+            1931.562,
+            1741.26,
+            1687.407,
+            2031.786,
+            2140.285,
+            1717.495
+          ],
+          "medianMs": 1919.66,
+          "medianSpeedup": 1.1,
+          "wins": 6
+        }
+      }
+    },
+    "scope": "V2 metadata scheduling and full local body review on pinned Kubernetes docs. Milliseconds. Thread CPU. Concurrent JVM suites."
+  },
+  "extendedAcceptance": {
+    "usage": {
+      "turns": 43,
+      "input": 63853,
+      "output": 20353,
+      "usd": 0.09203226,
+      "seconds": 222.2,
+      "writes": 0,
+      "verified": 0,
+      "toolCalls": 33
+    },
+    "database": {
+      "table": {
+        "correct": 24,
+        "returned": 24,
+        "expected": 24
+      },
+      "column": {
+        "correct": 180,
+        "returned": 180,
+        "expected": 180
+      },
+      "fk": {
+        "correct": 18,
+        "returned": 18,
+        "expected": 18
+      }
+    },
+    "queries": {
+      "tier100": {
+        "hits5": {
+          "lucene": 8,
+          "graph": 8,
+          "fusion": 8
+        },
+        "citationExact": [
+          40,
+          40
+        ],
+        "unifiedHits": 8,
+        "ontologyMs": [
+          2306,
+          232,
+          213
+        ]
+      },
+      "tier1000": {
+        "hits5": {
+          "lucene": 8,
+          "graph": 7,
+          "fusion": 8
+        },
+        "citationExact": [
+          40,
+          40
+        ],
+        "unifiedHits": 8,
+        "ontologyMs": [
+          14433,
+          3386,
+          4169
+        ]
+      },
+      "tier1495": {
+        "hits5": {
+          "lucene": 7,
+          "graph": 8,
+          "fusion": 8
+        },
+        "citationExact": [
+          40,
+          40
+        ],
+        "unifiedHits": 6,
+        "ontologyMs": [
+          1523,
+          2948,
+          2316
+        ]
+      },
+      "tier500": {
+        "hits5": {
+          "lucene": 8,
+          "graph": 8,
+          "fusion": 8
+        },
+        "citationExact": [
+          40,
+          40
+        ],
+        "unifiedHits": 8,
+        "ontologyMs": [
+          3964,
+          1424,
+          1383
+        ]
+      }
+    },
+    "initialBrowse": {
+      "tier1495-ontology": [
+        {
+          "ms": 35450,
+          "ok": true,
+          "error": null,
+          "partial": null,
+          "changed": 35,
+          "batchChanges": [
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            35
+          ],
+          "pending": 0
+        },
+        {
+          "ms": 5156,
+          "ok": false,
+          "error": "time_limit",
+          "partial": null,
+          "changed": null,
+          "batchChanges": [],
+          "pending": null
+        },
+        {
+          "ms": 5066,
+          "ok": false,
+          "error": "time_limit",
+          "partial": null,
+          "changed": null,
+          "batchChanges": [],
+          "pending": null
+        }
+      ]
+    },
+    "earthdata": {
+      "trio-lc-directed": {
+        "typed": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 38,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 8
+      },
+      "trio-main-directed": {
+        "typed": {
+          "correct": 0,
+          "returned": 0,
+          "expected": 38,
+          "precision": null,
+          "recall": 0.0
+        },
+        "other": 0
+      }
+    },
+    "standalonePasses": 271,
+    "aggregatePasses": 679,
+    "aggregateFailures": [
+      "MiniA Skills Tests::SearchDefaultTypeFilterExcludesOrdinaryPages",
+      "MiniA History VM Tests::RewindBranch",
+      "MiniA Wiki V2::CanonicalManifestRestart"
+    ],
+    "liveReplayFailures": [
+      "test_public_models"
+    ],
+    "autonomous": {
+      "before": {
+        "requests": 14,
+        "seconds": 573.737,
+        "input": 63854,
+        "output": 1489,
+        "incomplete": [
+          8
+        ],
+        "malformedReferences": [
+          1
+        ],
+        "matchingNumericReference": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      "after": {
+        "requests": 15,
+        "seconds": 486.383,
+        "input": 76214,
+        "output": 1628,
+        "incomplete": [
+          0,
+          8
+        ],
+        "malformedReferences": [
+          1
+        ],
+        "matchingNumericReference": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    }
+  }
+}

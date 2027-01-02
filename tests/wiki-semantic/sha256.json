@@ -1,0 +1,22 @@
+{
+  "air/countries.csv": "2a9dbee691125b0cdb8ceb5fe227c48c903f99c488963b8e53e2ab366521c639",
+  "air/regions.csv": "bc2847233583793e987545674407e44bf898d7b1baaeea798cb07dd37da4a503",
+  "rfc/rfc9110.md": "21c1cdce6ab0e5509b04d84a28000836c7a087cf786efe6f04877ebfff47232a",
+  "rfc/rfc9111.md": "aeb52adb3279d5f23dae34f68af11bd5cef0a0aff7ffcd014c9ca93c5302cf3e",
+  "rfc/rfc9112.md": "e4f426bac6206b67fdf9e0da826154f70588db2133a0a86b15cde4ff725d8937",
+  "rfc/rfc9113.md": "a00ef91b64e111a282e77ec66980f5242e77c0bb5e33e0927e3b6757080506de",
+  "rfc/rfc9114.md": "6b84555c88eeebcf5d2b2e1d9d7b58630abc97ab877b2cf62dee4cd635db34e4",
+  "pet/petstore.json": "00441c05add60f28da55eb4563d3fb6bbda364ba8eb7b381e2e2c98613005c82",
+  "kube/_index.md": "58b0afb101283ceb6b1c2979780d36efa06dee2df1ec140df6000731188008f8",
+  "kube/cron-jobs.md": "ad4041ca07f8497ba71cea1edc92ce9d1370d7898bc530917daa04e0cd44d7e0",
+  "kube/daemonset.md": "6b7dc755b05b36c998b494e857eff0ab53cb5d8c2c50aaaa6ccb7d88e43ca18c",
+  "kube/deployment.md": "d705cd25282658481bf4ae85f8d67cb7fb08e8d48a08ff02dfc1e13f3d0988c1",
+  "kube/job.md": "4d25271da0e50ca694891f03016af4e7e79483ef8417e9254e7a6aa8cf12ff17",
+  "kube/replicaset.md": "d588319ac4d0212048f3e40f75ee7f8ad3dc31f0656c2a94fee4cbb67c396c60",
+  "kube/replicationcontroller.md": "cfa6347ddbd66bacb98ff9d05ffbca768e38a0adfcb8054ce2c08e2e5dade514",
+  "kube/statefulset.md": "47b453e949780370358861d5d962b7e72302520a577f15d4f75faf8fcb72db0c",
+  "kube/ttlafterfinished.md": "ce1f476bd9bc596535efed8e57b292ae475931baa14d2496112dee1717b19c41",
+  "python/collections.md": "aff29d802f59d857dcd5a56ccd35e6c552b4f276f34a2cf34023247658041bf5",
+  "python/functools.md": "17e13f58611ad90c6aac266eaddcf61f33f468831c42c1811deacb6518607972",
+  "python/pathlib.md": "ef79ce3541ae12a3919ca60e3a8bbd879958876c30e155aa2234112e8b6cca28"
+}

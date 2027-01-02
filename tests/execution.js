@@ -14,6 +14,132 @@
     m._startWatchdog = function() {}; m._startLocalSubtask = function() {}
     try { fn(a, m) } finally { m.destroy() }
   }
+  // The proxy can return a wiki read as an object or JSON inside an MCP text block.
+  exports.testWikiReviewPreservesLineRanges = function() {
+    fixture(function(a) {
+      var path = "@personal/architecture.md"
+      var lines = Array(574).fill("An unrelated observation about planning and control.")
+      lines[415] = "Helpers share the original budget."
+      lines[478] = "Keep one writer for changes."
+      lines[502] = "Score each component separately."
+      var answer = "Helpers share the original budget. Keep one writer for changes. Score each component separately. " + path
+      var ranges = [[1, 160], [161, 280], [281, 400], [401, 500], [501, 574], [80, 145], [195, 275], [280, 320], [450, 490]]
+      ranges.forEach(function(range, index) {
+        var body = lines.slice(range[0] - 1, range[1]).join("\n")
+        var result = { path: path, body: body, raw: body, lineStart: range[0], lineEnd: range[1], linesTotal: lines.length }
+        a._rememberExecutionRead("proxy:mini-a-utils", "wiki", { operation: "read", path: path },
+          { content: [{ type: "text", text: index % 2 ? result : stringify(result, __, "") }] })
+      })
+      var passages = a._executionSourcePassages(answer, []).map(entry => jsonParse(entry))
+      assert(passages.length <= 8, true, "Review stays bounded")
+      ;[416, 479, 503].forEach(function(line) {
+        assert(passages.some(function(p) {
+          return p.locator.lineStart <= line && p.locator.lineEnd >= line && p.excerpt.indexOf(lines[line - 1]) >= 0
+        }), true, "Missing source line " + line)
+      })
+      assert(passages.some(p => p.excerpt.indexOf("[object Object]") >= 0 || p.excerpt.indexOf('"raw"') >= 0), false, "Only page text is ranked")
+    })
+  }
+
+  // A cited passage can have more than one relevant section even after later reads.
+  exports.testCitedReviewKeepsSupportingLines = function() {
+    fixture(function(a) {
+      a._citations = new MiniACitations("auto")
+      var path = "@personal/architecture.md"
+      var lines = Array(100).fill("Background information about planning, reflection, control, and memory.")
+      lines[15] = "Helpers share their budget."
+      lines[50] = "Independent research, parallel tasks, coordination and delegated actions."
+      lines[78] = "Third, evaluation."
+      lines[80] = "Score each part."
+      var read = { path: path, lineStart: 401, lineEnd: 500, body: lines.join("\n") }
+      a._citations.add(read, true)
+      a._rememberExecutionRead("built-in", "wiki", { operation: "read", path: path }, read)
+      for (var i = 1; i <= 9; i++) {
+        a._rememberExecutionRead("built-in", "wiki", { operation: "read", path: path },
+          { body: lines[0], lineStart: i, lineEnd: i })
+      }
+
+      var answer = "Independent research, parallel tasks, coordination and delegated actions. Helpers share a budget. Evaluate each component. [1] " + path
+      var entries = a._executionSourcePassages(answer, [])
+      var first = jsonParse(entries[0])
+      assert(entries.length <= 8 && entries.join("").length <= 24000, true, "Review budget remains bounded")
+      assert(first.complete, false, "Partial excerpt does not claim full coverage")
+      assert(first.supportingLines.some(item => item.line === 416 && item.text === lines[15]), true, "Original budget line survives later reads")
+      assert(first.supportingLines.some(item => item.line === 481 && item.text === lines[80]), true, "Evaluation retains its explanation")
+      assert(a._executionCitedRanges("~~~\nExample [1]\n~~~").size, 0, "Code blocks cannot prioritize a source")
+    })
+  }
+
+  // The parent's answer can unblock a queue only through the failed research contract.
+  exports.testParentReadRepairsFailedPrerequisite = function() {
+    fixture(function(a, m) {
+      var locate = task("locate")
+      locate.mode = "research"
+      var ids = m.submitExecutionBatch([locate, task("summarize", ["locate"])], a._execution.state.revision)
+      var child = ids[1]
+      m._processQueue()
+      var t = a._execution.state.tasks.locate
+      m._claimTerminal(m.subtasks[ids[0]], "failed", Date.now(), "Required skill unavailable")
+      var propose = function(answer) {
+        return a._considerFinalCandidate(answer, a._lastStartArgs, a._runtime)
+      }
+      assert(propose("ready"), false, "No parent evidence yet")
+      a._rememberExecutionRead("built-in", "wiki", { operation: "read", path: "guide.md" }, { body: "ready" })
+      assert(propose("wrong"), false, "The original assertion remains mandatory")
+      assert(m.subtasks[child].status, "pending", "Rejected evidence keeps dependent queued")
+      assert(propose("ready"), false, "The new child must still finish")
+      assert(t.acceptance, "accepted", "Parent satisfied the prerequisite")
+      assert(t.completedBy, "parent", "Completion is attributed to the parent")
+      assert(t.answer, "ready", "The dependent receives the checked deliverable")
+      assert(m.subtasks[child].status, "running", "Dependency release starts the queued worker")
+      m._completeSubtask(m.subtasks[child], "fixture", "ready", {}, { execution: { outcome: "succeeded" } })
+      assert(propose("ready"), true, "Normal final review resumes")
+    })
+  }
+
+  // A cosmetic rewrite must not buy another four idle turns on the same dependency.
+  exports.testRepeatedDependencyRejectionRecoversEarly = function() {
+    fixture(function(a) {
+      a._execution.put(task("locate", [], ["output.md"]))
+      a._execution.finish("locate", "failed", [])
+      a._execution.put(task("summarize", ["locate"]))
+      a._execution.state.tasks.summarize.owner = "queued"
+      a._rememberExecutionRead("built-in", "wiki", { operation: "read" }, { body: "ready" })
+      var attempt = function(answer, step) {
+        assert(a._considerFinalCandidate(answer, a._lastStartArgs, a._runtime), false, "Queued child blocks completion")
+        a._executionStep(a._runtime, step)
+      }
+      attempt("first", 1)
+      a._rememberExecutionRead("built-in", "wiki", { operation: "read" }, { body: "more" })
+      attempt("second", 2)
+      assert(a._execution.state.recoveries, 0, "New evidence breaks the rejection streak")
+      attempt("ready", 3)
+      assert(a._execution.state.recoveries, 1, "Second unchanged rejection requests a new strategy")
+      assert(a._execution.state.tasks.locate.acceptance, "pending", "Parent read cannot satisfy a failed write task")
+      assert(a._runtime.context.join("\n").indexOf("[OBS RECOVERY]") >= 0, true, "Recovery guidance reaches the executor")
+      attempt("unchanged", 4)
+      attempt("unchanged again", 5)
+      assert(a._execution.state.outcome, "blocked", "Repeated failures exhaust the same recovery budget")
+    })
+  }
+
+  // Distinct check failures should each receive a chance to change the answer.
+  exports.testRejectionStreakTracksReason = function() {
+    fixture(function(a) {
+      var reason = "Missing first requirement"
+      a._executionFinal = function() {
+        a._autoFinalCheck = { reason: reason, checks: [{ outcome: "unmet", reason: reason }] }
+        return false
+      }
+      a._considerFinalCandidate("Draft", a._lastStartArgs, a._runtime)
+      reason = "Missing second requirement"
+      a._considerFinalCandidate("Improved draft", a._lastStartArgs, a._runtime)
+      assert(a._runtime.repeatedFinalBlocker, false, "The reason changed")
+      a._considerFinalCandidate("Reworded draft", a._lastStartArgs, a._runtime)
+      assert(a._runtime.repeatedFinalBlocker, true, "Unchanged rejection triggers recovery")
+    })
+  }
+
   // Acceptance keeps original passages through unrelated status traffic.
   exports.testSourcePassagesSurvivePolling = function() { fixture(function(a) {
     var proof = "Lean checked the formal proof steps marked by the agents."

@@ -105,6 +105,16 @@ MiniA.prototype._hitlApprovalToken = function(id, toolName, params) {
   })
 }
 
+// Attach the authorization only to the actual HTTP dispatch.
+MiniA.prototype._mcpApprovalMeta = function(grant, name, params, meta) {
+  if (!isString(grant.id)) return meta
+  var call = Object.assign({}, isMap(meta) ? meta : {})
+  call.requestHeaders = Object.assign({}, isMap(call.requestHeaders) ? call.requestHeaders : {}, {
+    "hitl-approval-id": this._hitlApprovalToken(grant.id, name, params)
+  })
+  return call
+}
+
 // Bind a restart to the original authority and take an exclusive execution lease.
 MiniA.prototype._bindHitl = function(run, args) {
   var h = this._hitl

@@ -84,7 +84,7 @@ class Element {
   querySelector(selector) { return this.querySelectorAll(selector)[0] }
   closest(selector) { return this.matches(selector) ? this : this.parentElement && this.parentElement.closest(selector) }
   addEventListener(type, handler) { (this.listeners[type] ||= []).push(handler) }
-  emit(type, event) { (this.listeners[type] || []).forEach(handler => handler(event)) }
+  emit(type, event) { return (this.listeners[type] || []).map(handler => handler(event))[0] }
   focus() { document.activeElement = this }
   showModal() { this.open = true }
   close() {
@@ -96,11 +96,18 @@ var document = { body: new Element('body'), createElement: tag => new Element(ta
 var resultsDiv = new Element('div')
 document.body.appendChild(resultsDiv)
 var downloads = []
+var copied = []
 var context = isolated.create({
   document, resultsDiv, Map, Math, console, window: { devicePixelRatio: 2 },
   diagramActionIcon: () => '', bindDiagramMenu: () => { },
-  downloadDiagramBlob: (blob, name) => downloads.push({ blob, name })
+  downloadDiagramBlob: (blob, name) => downloads.push({ blob, name }),
+  copyPngToClipboard: async (createPng, filename, status) => {
+    copied.push(await createPng())
+    status.textContent = 'PNG copied to the clipboard.'
+  }
 })
+var diagrams = readFixture('public/diagram-preview.js')
+isolated.run(diagrams.slice(diagrams.indexOf('    function canvasPngBlob(')), context)
 var start = page.indexOf('    function destroyChartContainer(')
 isolated.run(page.slice(start, page.indexOf('    function layoutChartContainer(', start)), context)
 start = page.indexOf('    function replaceResultsPreservingMermaid(')
@@ -126,55 +133,64 @@ function makeChart(source) {
 // Dispatch only toolbar clicks; the canvas has no interception overlay or handlers.
 function action(item, name, fullscreen) {
   var menu = fullscreen ? item.container.__chartFullscreenMenu : item.container.__chartMenu
-  menu.emit('click', { target: menu.querySelector('[data-action="' + name + '"]') })
+  return menu.emit('click', { target: menu.querySelector('[data-action="' + name + '"]') })
 }
-var first = makeChart('{"type":"bar"}')
-var originalOptions = JSON.stringify(first.chart.options)
-action(first, 'zoom-in')
-assert.equal(first.container.__chartZoom, 1.25)
-assert.equal(first.container.__chartInstance, first.chart)
-assert.equal(first.container.__chartStage.childNodes[0], first.canvas)
-assert.deepEqual(first.canvas.listeners, {})
-assert.equal(JSON.stringify(first.chart.options), originalOptions)
-context.resizeChartView(first.container, 100)
-var size = first.chart.sizes.at(-1)
-assert.ok(size[0] * 2 <= 8192 && size[1] * 2 <= 8192 && size[0] * size[1] * 4 <= 16777216)
-action(first, 'reset')
-assert.equal(first.container.__chartZoom, 1)
-assert.equal(first.container.__chartViewport.scrollLeft, 0)
-action(first, 'download-png')
-assert.equal(downloads[0].name, 'chart.png')
-first.canvas.toBlob = callback => callback(null)
-action(first, 'download-png')
-assert.match(first.container.__chartStatus.textContent, /failed/)
-first.canvas.toBlob = () => { throw Error('tainted canvas') }
-action(first, 'download-png')
-assert.match(first.container.__chartStatus.textContent, /failed/)
-// Full-screen mode moves the original canvas and closes cleanly on removal.
-action(first, 'fullscreen')
-var dialog = first.container.__chartDialog
-assert.equal(dialog.open, true)
-assert.equal(first.container.__chartViewport.parentElement, dialog)
-action(first, 'zoom-in', true)
-action(first, 'close', true)
-assert.equal(first.container.__chartDialog, undefined)
-assert.equal(first.container.__chartViewport.parentElement, first.container)
-assert.equal(first.container.__chartInstance, first.chart)
-assert.equal(document.body.style.overflow, undefined)
-// Repeated identical sources retain separate live instances and their state.
-var duplicate = makeChart('{"type":"bar"}')
-var source = '<pre><code class="language-chart">{"type":"bar"}</code></pre>'
-action(first, 'fullscreen')
-var activeDialog = first.container.__chartDialog
-context.replaceResultsPreservingMermaid(source + source)
-assert.equal(resultsDiv.childNodes[0], first.container)
-assert.equal(resultsDiv.childNodes[1], duplicate.container)
-assert.equal(first.chart.destroyed, 0)
-assert.equal(first.container.__chartDialog.open, true)
-context.replaceResultsPreservingMermaid(source)
-assert.equal(duplicate.chart.destroyed, 1)
-context.replaceResultsPreservingMermaid('<pre><code class="language-chart">{"type":"line"}</code></pre>')
-assert.equal(first.chart.destroyed, 1)
-assert.equal(first.container.__chartDialog, undefined)
-assert.equal(activeDialog.parentElement, null)
-print('Chart controls: live canvas/options, bounded zoom, reset, PNG success/failure, modal restoration and streaming cleanup passed.')
+;(async function() {
+  var first = makeChart('{"type":"bar"}')
+  var originalOptions = JSON.stringify(first.chart.options)
+  action(first, 'zoom-in')
+  assert.equal(first.container.__chartZoom, 1.25)
+  assert.equal(first.container.__chartInstance, first.chart)
+  assert.equal(first.container.__chartStage.childNodes[0], first.canvas)
+  assert.deepEqual(first.canvas.listeners, {})
+  assert.equal(JSON.stringify(first.chart.options), originalOptions)
+  context.resizeChartView(first.container, 100)
+  var size = first.chart.sizes.at(-1)
+  assert.ok(size[0] * 2 <= 8192 && size[1] * 2 <= 8192 && size[0] * size[1] * 4 <= 16777216)
+  action(first, 'reset')
+  assert.equal(first.container.__chartZoom, 1)
+  assert.equal(first.container.__chartViewport.scrollLeft, 0)
+  await action(first, 'download-png')
+  assert.equal(downloads[0].name, 'chart.png')
+  await action(first, 'copy-png')
+  assert.deepEqual(copied, [{ png: true }])
+  assert.equal(downloads.length, 1)
+  assert.match(first.container.__chartStatus.textContent, /PNG copied/)
+  first.canvas.toBlob = callback => callback(null)
+  await action(first, 'download-png')
+  assert.match(first.container.__chartStatus.textContent, /failed/)
+  first.canvas.toBlob = () => { throw Error('tainted canvas') }
+  await action(first, 'download-png')
+  assert.match(first.container.__chartStatus.textContent, /failed/)
+  // Full-screen mode moves the original canvas and closes cleanly on removal.
+  action(first, 'fullscreen')
+  var dialog = first.container.__chartDialog
+  assert.equal(dialog.open, true)
+  assert.equal(first.container.__chartViewport.parentElement, dialog)
+  first.canvas.toBlob = callback => callback({ png: 'fullscreen' })
+  await action(first, 'copy-png', true)
+  assert.deepEqual(copied[1], { png: 'fullscreen' })
+  action(first, 'zoom-in', true)
+  action(first, 'close', true)
+  assert.equal(first.container.__chartDialog, undefined)
+  assert.equal(first.container.__chartViewport.parentElement, first.container)
+  assert.equal(first.container.__chartInstance, first.chart)
+  assert.equal(document.body.style.overflow, undefined)
+  // Repeated identical sources retain separate live instances and their state.
+  var duplicate = makeChart('{"type":"bar"}')
+  var source = '<pre><code class="language-chart">{"type":"bar"}</code></pre>'
+  action(first, 'fullscreen')
+  var activeDialog = first.container.__chartDialog
+  context.replaceResultsPreservingMermaid(source + source)
+  assert.equal(resultsDiv.childNodes[0], first.container)
+  assert.equal(resultsDiv.childNodes[1], duplicate.container)
+  assert.equal(first.chart.destroyed, 0)
+  assert.equal(first.container.__chartDialog.open, true)
+  context.replaceResultsPreservingMermaid(source)
+  assert.equal(duplicate.chart.destroyed, 1)
+  context.replaceResultsPreservingMermaid('<pre><code class="language-chart">{"type":"line"}</code></pre>')
+  assert.equal(first.chart.destroyed, 1)
+  assert.equal(first.container.__chartDialog, undefined)
+  assert.equal(activeDialog.parentElement, null)
+  print('Chart controls: live canvas/options, bounded zoom, reset, PNG success/failure, modal restoration and streaming cleanup passed.')
+})()

@@ -17,6 +17,10 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wiki.js").testConsoleWikiOperations
 
+- name: MiniA Wiki Tests::WikiUsage
+  to: oJob Test
+  exec: args.func = require("tests/wiki.js").testWikiUsage
+
 - name: MiniA Wiki Tests::WikiConfigSharedMapping
   to: oJob Test
   exec: args.func = require("tests/wiki.js").testWikiConfigSharedMapping
@@ -85,6 +89,10 @@ jobs:
   to: oJob Test
   exec: args.func = require("tests/wikiFederationParity.js").testFederatedSynonyms
 
+- name: MiniA Wiki Federation Parity::AgentComparison
+  to: oJob Test
+  exec: args.func = require("tests/wikiFederationParity.js").testAgentComparison
+
 - name: MiniA Wiki Federation Parity::LateMount
   to: oJob Test
   exec: args.func = require("tests/wikiFederationParity.js").testLateMount
@@ -100,6 +108,14 @@ jobs:
 - name: MiniA Wiki Federation Parity::MixedCoverage
   to: oJob Test
   exec: args.func = require("tests/wikiFederationParity.js").testMixedCoverage
+
+- name: MiniA Wiki Catalog Tests::OntologyMounts
+  to: oJob Test
+  exec: args.func = require("tests/wikiCatalog.js").testOntologyMounts
+
+- name: MiniA Wiki Catalog Tests::OntologyGoalStart
+  to: oJob Test
+  exec: args.func = require("tests/wikiCatalog.js").testOntologyGoalStart
 
 - name: MiniA Wiki Catalog Tests::GraphStats
   to: oJob Test
@@ -802,6 +818,7 @@ todo:
 - MiniA Wiki Tests::MemoryOwnership
 - MiniA Wiki Tests::ConsoleSearchPreservesV2Status
 - MiniA Wiki Tests::ConsoleWikiOperations
+- MiniA Wiki Tests::WikiUsage
 - MiniA Wiki Tests::WikiConfigSharedMapping
 - MiniA Wiki Tests::ContextAvoidsRedundantReads
 - MiniA Wiki Tests::S3ExistsUsesMetadata
@@ -819,10 +836,13 @@ todo:
 - MiniA Wiki Tests::LuceneIncrementalCompatibilityFailureTriggersResetRebuild
 - MiniA Wiki Tests::LuceneIncrementalGenericFailureDoesNotReset
 - MiniA Wiki Federation Parity::FederatedSynonyms
+- MiniA Wiki Federation Parity::AgentComparison
 - MiniA Wiki Federation Parity::LateMount
 - MiniA Wiki Federation Parity::SearchOptions
 - MiniA Wiki Federation Parity::DerivedConnections
 - MiniA Wiki Federation Parity::MixedCoverage
+- MiniA Wiki Catalog Tests::OntologyMounts
+- MiniA Wiki Catalog Tests::OntologyGoalStart
 - MiniA Wiki Catalog Tests::GraphStats
 - MiniA Wiki Catalog Tests::Catalog
 - MiniA Wiki Catalog Tests::Selection

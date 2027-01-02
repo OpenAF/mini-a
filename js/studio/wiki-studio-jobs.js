@@ -2,6 +2,7 @@
 if (typeof __miniAPath !== "function") loadLib(String(new java.io.File(String(__loadedfrom)).getCanonicalFile().getParentFile().getParent()) + "/mini-a-paths.js")
 
 loadLib(__miniAPath("js/studio/wiki-studio-common.js"))
+loadLib(__miniAPath("js/wiki/mini-a-discovery-profile.js"))
 var WikiStudioJobs = function(config) { this.config = config }
 WikiStudioJobs.terminal = ["completed", "failed", "partial", "recovery-required", "cancelled", "interrupted"]
 WikiStudioJobs.prototype.dir = function(id) { WikiStudio.assert(/^[a-f0-9-]{36}$/.test(id), 400, "invalid_job", "Invalid job ID"); return this.config.home + "/jobs/" + id }
@@ -44,7 +45,7 @@ WikiStudioJobs.prototype.event = function(id, phase, message, severity) {
   WikiStudio.atomic(dir + "/cursor.json", { seq: seq })
   })
 }
-WikiStudioJobs.prototype.submit = function(w, operation, params, key, role) {
+WikiStudioJobs.prototype.submit = function(w, operation, params, key, role, inline) {
   WikiStudio.assert(isString(key) && /^[a-zA-Z0-9_-]{8,120}$/.test(key), 400, "idempotency_required", "Use an Idempotency-Key header (8–120 letters/digits/_/-)")
   var self = this, digest = WikiStudio.hash(JSON.stringify({ operation: operation, params: params })), scope = WikiStudio.hash(role + ":" + w.id + ":" + operation + ":" + key)
   return WikiStudio.lock(this.config.home, "queue", function() {
@@ -64,14 +65,135 @@ WikiStudioJobs.prototype.submit = function(w, operation, params, key, role) {
     WikiStudio.assert(self.list().length < 1000, 507, "job_retention_limit", "Job inventory is full; delete eligible history in Activity")
     var id = WikiStudio.id(), dir = self.dir(id)
     WikiStudio.privateDir(dir)
-    var j = { version: 1, id: id, wikiId: w.id, operation: operation, params: params, root: w.root, rootIdentity: w.identity, status: "queued", phase: "queued", createdAt: WikiStudio.now(), updatedAt: WikiStudio.now(), idempotency: scope, payloadHash: digest, role: role, cancelRequested: false }
-    WikiStudio.atomic(dir + "/job.json", j); self.event(id, "queued", "Job persisted; waiting for an exclusive Studio lock")
+    // A local wikiOps invocation owns its worker immediately. A live Studio
+    // scheduler must never see the same import as available for dispatch.
+    var status = inline === true ? "acquiring-lock" : "queued"
+    var j = {
+      version: 1, id: id, wikiId: w.id, operation: operation, params: params, root: w.root, rootIdentity: w.identity,
+      status: status, phase: status, createdAt: WikiStudio.now(), updatedAt: WikiStudio.now(),
+      idempotency: scope, payloadHash: digest, role: role, cancelRequested: false
+    }
+    WikiStudio.atomic(dir + "/job.json", j)
+    self.event(id, status, inline === true ? "Started locally by wikiOps" : "Job persisted; waiting for an exclusive Studio lock")
     return j
   })
 }
-WikiStudioServer.prototype.assertIdle = function(wikiId, read) {
+// Discovery coordinates its own writes, so only changes to the registration wait for it.
+WikiStudioServer.prototype.assertIdle = function(wikiId, read, registration) {
   if (!this.jobs) return
-  WikiStudio.assert(!this.jobs.list().some(function(j) { return j.wikiId === wikiId && !(read && j.operation === "graph.export") && WikiStudioJobs.terminal.indexOf(j.status) < 0 }), 423, "wiki_maintenance", "Wiki has queued or running maintenance; wait for it to finish")
+  WikiStudio.assert(!this.jobs.list().some(function(j) {
+    return j.wikiId === wikiId && !(read && j.operation === "graph.export") && (registration || !WikiStudioJobs.isDiscovery(j)) &&
+      WikiStudioJobs.terminal.indexOf(j.status) < 0
+  }), 423, "wiki_maintenance", "Wiki has queued or running maintenance; wait for it to finish")
+}
+
+WikiStudioJobs.isDiscovery = function(job) {
+  return job.operation.indexOf("discovery.") === 0
+}
+
+// Run Discovery in this process, because it can need headers that must never be stored.
+// The job keeps counts only. Goals, evidence and approvals stay in the Discovery store.
+WikiStudioServer.prototype.startDiscovery = function(w, runner, spec, key, role) {
+  var self = this
+  var jobs = this.jobs
+  var authorization = runner.discoveryAuthorization
+  WikiStudio.assert(jobs, 503, "jobs_unavailable", "Background jobs are not available")
+  if (!this._discoveryJobs) this._discoveryJobs = new java.util.concurrent.ConcurrentHashMap()
+  WikiStudio.assert(this._discoveryJobs.size() < 8, 429, "too_many_runs", "Wait for a running Discovery to finish")
+
+  // Run names belong to one forwarded identity. Do not show them to other sessions.
+  var job = jobs.submit(w, spec.operation, authorization ? {} : { runId: spec.params.runId }, key, role, true)
+  if (!jobs.transition(job.id, ["acquiring-lock"], { status: "running", phase: "checking-sources" })) {
+    return WikiStudioJobs.publicJob(jobs.get(job.id))
+  }
+
+  var entry = { generation: __, cancelled: false, scope: authorization ? String(authorization.scope()) : __ }
+  this._discoveryJobs.put(job.id, entry)
+  var phases = { reading: "reading-sources", planning: "planning-search", exploring: "exploring-sources",
+    reviewing: "reviewing-evidence", approval: "awaiting-approval", finishing: "saving-findings" }
+  var last
+  var logged = ""
+  var updated = 0
+
+  // Interrupt through the engine, which settles its reservation and keeps the checkpoint.
+  entry.cancel = function() {
+    if (entry.sent || isUnDef(entry.generation)) return
+    entry.sent = true
+    $doV(function() {
+      try {
+        runner.execute(runner.spec("discovery.cancel", { runId: spec.params.runId, generation: entry.generation }), { confirm: true })
+      } catch (e) {
+        entry.sent = false
+      }
+    })
+  }
+
+  // A short lock conflict must not lose the outcome.
+  function settle(values) {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return jobs.update(job.id, values)
+      } catch (e) {
+        if (e.lockBusy !== true || attempt >= 40) throw e
+        sleep(50, true)
+      }
+    }
+  }
+
+  // Local reads can save many checkpoints per second. Write one sample per second,
+  // and always write before an external call because no other checkpoint follows until it returns.
+  runner.discoveryProgress = function(progress) {
+    var changed = !last || last.stage !== progress.stage || last.status !== progress.status || last.calls !== progress.calls
+    last = progress
+    entry.generation = progress.generation
+    if (entry.cancelled) entry.cancel()
+    if (!changed && Date.now() - updated < 1000) return
+    updated = Date.now()
+    jobs.update(job.id, { phase: phases[progress.stage], progress: progress })
+    var text = human(phases[progress.stage]) + " · " + progress.explored + "/" + progress.eligible + " reads · " + progress.calls + "/" +
+      progress.limit + " calls · " + progress.observations + " observations"
+    if (progress.excerpts) text += " · " + progress.excerpts.reviewed + "/" + progress.excerpts.total + " excerpts"
+    if (progress.failures) text += " · " + progress.failures + " failures"
+    if (text !== logged) jobs.event(job.id, phases[progress.stage], text)
+    logged = text
+  }
+
+  function human(value) {
+    return value.charAt(0).toUpperCase() + value.slice(1).replace(/-/g, " ")
+  }
+
+  $doV(function() {
+    var status = "failed"
+    var warning
+    var receipt
+    try {
+      var result = runner.execute(spec, { confirm: true })
+      receipt = { ok: result.ok === true }
+      ;["error", "status", "reason", "calls", "limit", "explored", "eligible", "reused", "failures", "observations"].forEach(function(k) {
+        if (isDef(result[k])) receipt[k] = result[k]
+      })
+      if (receipt.ok) status = result.status === "cancelled" ? "cancelled" : "completed"
+      else warning = "Discovery stopped: " + WikiStudio.redact(result.error || "discovery_failed")
+      if (result.contextLimit) warning = "Context limit reached. Open the run for the next steps."
+      else if (result.incompleteReason === "unread_items") warning = "Some listed items were not read. Open the run for its coverage."
+      if (result.status === "paused") warning = "Run paused: " + String(result.reason || "operator").replace(/_/g, " ")
+    } catch (e) {
+      receipt = { ok: false, error: "discovery_failed" }
+      warning = "Discovery stopped unexpectedly. Check the saved run before retrying."
+    }
+    try {
+      WikiStudio.atomic(jobs.dir(job.id) + "/result.json", receipt)
+      var values = { status: status, phase: status, warning: warning, completedAt: WikiStudio.now() }
+      if (last) values.progress = last
+      settle(values)
+      jobs.event(job.id, status, warning || "Discovery " + status)
+    } catch (e) {
+      logErr("Could not record the outcome of Discovery job " + job.id)
+    } finally {
+      self._discoveryJobs.remove(job.id)
+    }
+  })
+  return WikiStudioJobs.publicJob(jobs.get(job.id))
 }
 WikiStudioServer.prototype.startJobs = function() {
   var self = this, c = this.config
@@ -86,6 +208,11 @@ WikiStudioServer.prototype.startJobs = function() {
   this.tokenUsage.reset()
   this.tokenUsage.install()
   if (this.migrateSources) this.migrateSources()
+  // An interrupted Discovery keeps its own checkpoint and has no wiki journal to recover.
+  this.jobs.list().filter(j => WikiStudioJobs.isDiscovery(j) && WikiStudioJobs.terminal.indexOf(j.status) < 0).forEach(function(j) {
+    self.jobs.update(j.id, { status: "failed", phase: "failed", completedAt: WikiStudio.now(),
+      warning: "Server restarted. The run keeps its last checkpoint. Open it in Discovery to resume." })
+  })
   this.jobs.list().forEach(function(j) { if (WikiStudioJobs.terminal.indexOf(j.status) < 0) self.jobs.update(j.id, { status: "interrupted", phase: "interrupted", warning: "Server restarted. No automatic retry. A worker may still hold the OS lock; inspect engine recovery before a new submission." }) })
   this._running = new java.util.concurrent.atomic.AtomicInteger(0)
   $doV(function() {
@@ -95,7 +222,7 @@ WikiStudioServer.prototype.startJobs = function() {
         var queued = self.jobs.list().filter(function(j) { return j.status === "queued" }).reverse(), selected = {}
         queued.forEach(function(j) {
           if (self._running.get() >= c.workers || selected[j.wikiId]) return
-          var busy = self.jobs.list().some(function(x) { return x.wikiId === j.wikiId && x.id !== j.id && WikiStudioJobs.terminal.indexOf(x.status) < 0 && x.status !== "queued" })
+          var busy = self.jobs.list().some(function(x) { return x.wikiId === j.wikiId && x.id !== j.id && !WikiStudioJobs.isDiscovery(x) && WikiStudioJobs.terminal.indexOf(x.status) < 0 && x.status !== "queued" })
           if (busy) return
           if(!self.jobs.transition(j.id,["queued"],{status:"acquiring-lock",phase:"acquiring-lock"}))return
           selected[j.wikiId] = true; self._running.incrementAndGet()
@@ -104,7 +231,14 @@ WikiStudioServer.prototype.startJobs = function() {
             try {
               var args = new java.util.ArrayList(); args.add(String(getOpenAFPath()) + "/ojob"); args.add(c.base + "/mini-a-wiki-studio-worker.yaml"); args.add("studiohome=" + c.home); args.add("jobid=" + j.id)
               var builder = new java.lang.ProcessBuilder(args).directory(new java.io.File(c.base)).redirectOutput(java.lang.ProcessBuilder.Redirect.DISCARD).redirectError(java.lang.ProcessBuilder.Redirect.DISCARD)
+              // The worker must recheck the listener's allowlist, including parameter overrides.
+              if (["wiki.folderMove", "wiki.selectionMove"].includes(j.operation) && j.params.updateGitDestinations?.length) {
+                builder.environment().put("STUDIO_GIT_REPOSITORIES", JSON.stringify(WikiStudio.gitRepositories(c)))
+              }
               self.tokenUsage.attach(builder)
+              MiniADiscoveryProfile.exportTo(builder)
+              // Keep the private path out of job records and persisted Studio settings.
+              if (c.familyGrants) builder.environment().put("MINIA_FAMILY_GRANTS", c.familyGrants)
               child = builder.start()
               var code = Number(child.waitFor()), final = WikiStudio.json(self.jobs.dir(j.id) + "/job.json")
               if (!final) return // Terminal history may have been removed after worker finalization.
@@ -160,8 +294,23 @@ WikiStudioServer.prototype.extraRoute = function(req, parts, role) {
       WikiStudio.authorize(role, "admin"); WikiStudio.fields(body, [])
       if (j.status === "queued") { var cancelled=jobs.transition(j.id,["queued"],{status:"cancelled",phase:"cancelled",cancelRequested:true}); if(cancelled)return WikiStudioJobs.publicJob(cancelled);j=jobs.get(j.id) }
       WikiStudio.assert(WikiStudioJobs.terminal.indexOf(j.status) < 0, 409, "job_finished", "Job is already terminal")
+      if (WikiStudioJobs.isDiscovery(j)) {
+        var entry = this._discoveryJobs && this._discoveryJobs.get(j.id)
+        WikiStudio.assert(entry, 409, "job_finished", "This run is already finishing")
+        if (entry.scope) {
+          var identity = this.discoveryRunner(this.registry.get(j.wikiId), req).discoveryAuthorization
+          WikiStudio.assert(identity && String(identity.scope()) === entry.scope, 403, "mcp_auth_required", "Only the session that started this run can cancel it")
+        }
+        entry.cancelled = true
+        entry.cancel()
+        var stopping = jobs.transition(j.id, ["running"], { cancelRequested: true, warning: "Cancellation requested. A call already sent may finish. Saved evidence is kept." })
+        return WikiStudioJobs.publicJob(stopping || jobs.get(j.id))
+      }
       if (j.operation === "graph.export") {
         return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: "Cancellation requested. An export already generating its HTML will finish." }))
+      }
+      if (j.operation === "dream.ontology") {
+        return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: "Cancellation requested. The refresh stops after the current pass and keeps its progress. A proposal update already running will finish." }))
       }
       return WikiStudioJobs.publicJob(jobs.update(j.id, { cancelRequested: true, warning: (j.operation.indexOf("graph.") === 0 || j.operation === "dream.rebuild") ? "Cancellation requested. Completed graph work is checkpointed; no further model calls will be scheduled. In-flight calls use their request timeout." : "Cancellation requested. Active engines have no safe abort checkpoint; the job may finish with writes. No rollback is implied." }))
     }

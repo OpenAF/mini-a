@@ -1,0 +1,84 @@
+{
+  "statementAdditions": [
+    ["kube", "cron-jobs.md", "CronJob", "usedFor", "performing regular scheduled actions", 465, 569, "7a0f76f2285362a89f5ce46f3a3735a53177bd77"],
+    ["kube", "deployment.md", "Each new ReplicaSet", "updates", "revision of the Deployment", 1910, 1969, "9fee70e82bb0ccc45456bbffa77edc0c36c96a14"],
+    ["kube", "deployment.md", "Each rollback", "updates", "revision of the Deployment", 2099, 2152, "52f9fa46bbc6d6d78015654bedd29305e6589981"],
+    ["python", "collections.md", "underlying mappings", "storedIn", "list", 2220, 2265, "d056ab8104f8dcb7587a57d36fd0c3a29bdcd61b"],
+    ["snapshot", "rfc9110.md", "field value", "consistsOf", "single URI-reference", 224985, 225036, "a0dc5fe879907c81b45888b25eef053d9eebeb81"],
+    ["snapshot", "rfc9110.md", "header section of a message", "consistsOf", "sequence of header field lines", 95636, 95718, "08bf813f2c842f63224be7afd565bf9594aa4bc5"],
+    ["snapshot", "rfc9111.md", "HTTP caching", "hasSecurityConsiderationsIn", "HTTP Semantics", 70950, 71229, "d2974640f43c923359f0fb8dfc8220865b2d2265"],
+    ["snapshot", "rfc9111.md", "HTTP caching", "hasSecurityConsiderationsIn", "HTTP/1.1", 70950, 71229, "d2974640f43c923359f0fb8dfc8220865b2d2265"],
+    ["snapshot", "rfc9112.md", "CONNECT", "requiresRequestTarget", "host and port", 23512, 23689, "ae094c0c9eb81e15a39952eae5c6740602986739"],
+    ["snapshot", "rfc9113.md", "WINDOW_UPDATE", "hasIncrementWidth", "31-bit", 94642, 94962, "023fae7781300d32865a69324d9eab3250493b32"],
+    ["snapshot", "rfc9114.md", "REFUSED_STREAM", "mapsTo", "H3_REQUEST_REJECTED", 140883, 141261, "c7efca5df140d9724c636f3097e75ebfa8880720"],
+    ["snapshot", "rfc9114.md", "push stream", "shouldReadBeforeAborting", "push stream header", 64605, 64809, "b9579deb719cdaff598cb2182050cc4504f97724"]
+  ],
+  "before-main": [
+    ["confirmation", "rfc9110.md", "HTTP", "provides", "uniform interface", 17233, 18102, "b2e0b2d37835d41f202b77e0de2ab093b13c87ed"],
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "\"charset\" names", 139806, 140492, "ad0636ff8d8201eb247c46654daefb1a5691ef7b"],
+    ["new", "rfc9110.md", "GET method", "requests", "transfer of a current selected representation for the target resource", 184431, 184528, "4c6b0ef116b9c5feca6842d8a4a167cfe2ed1787"]
+  ],
+  "before-lc": [
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "\"fields\"", 67784, 68273, "7bcac0701061403117ccf5b5735905afeb2627f1"],
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "\"charset\" names", 139806, 140492, "ad0636ff8d8201eb247c46654daefb1a5691ef7b"]
+  ],
+  "pilot-main": [
+    ["new", "rfc9110.md", "GET method", "requests", "transfer of a current selected representation for the target resource", 184431, 184528, "4c6b0ef116b9c5feca6842d8a4a167cfe2ed1787"]
+  ],
+  "pilot-lc": [],
+  "check-main": [],
+  "check-lc": [],
+  "selected-main": [
+    ["confirmation", "rfc9110.md", "HTTP", "provides", "uniform interface", 17233, 18102, "b2e0b2d37835d41f202b77e0de2ab093b13c87ed"],
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "\"charset\" names", 139806, 140492, "ad0636ff8d8201eb247c46654daefb1a5691ef7b"],
+    ["new", "rfc9110.md", "GET method", "requests", "transfer of a current selected representation for the target resource", 184431, 184528, "4c6b0ef116b9c5feca6842d8a4a167cfe2ed1787"]
+  ],
+  "selected-lc": [
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "\"fields\"", 67784, 68273, "7bcac0701061403117ccf5b5735905afeb2627f1"],
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "media types", 138074, 138854, "e92c86d1b6dddc71fc10e852938ebd6e7730515a"],
+    ["confirmation", "rfc9110.md", "HTTP", "uses", "\"charset\" names", 139806, 140492, "ad0636ff8d8201eb247c46654daefb1a5691ef7b"]
+  ],
+  "full-lc": [
+    ["new", "rfc9110.md", "HTTP-date value", "represents", "time as an instance of Coordinated Universal Time", 85611, 85700, "f4f6e703441a95c1b889ebb6ab3a3d4b33c97b80"],
+    ["new", "rfc9110.md", "first digit of the status code", "defines", "class of response", 318319, 318384, "dc0f87b13b471c32180255a44836ea259c3e7f45"],
+    ["refinement", "rfc9112.md", "method token", "indicates", "request method to be performed on the target resource", 18144, 18232, "36f52b104603164a515a34770e38034c7a3c828d"],
+    ["confirmation", "rfc9113.md", "HTTP/2", "provides", "optimized transport for HTTP semantics", 7834, 7892, "19b05849817ceef56050beb885a8db795123781e"],
+    ["refinement", "rfc9113.md", "HTTP/2", "uses", "DATA frames to carry message content", 107739, 107788, "a6b2427a69c6673667c431b280f895730b88d36c"],
+    ["new", "rfc9114.md", "CANCEL_PUSH frame", "carries", "push ID encoded as a variable-length integer", 72932, 73012, "a8083148dadb75dc9f24c9e2e7d9e99662a6fcfc"],
+    ["new", "rfc9114.md", "server", "uses", "HTTP/3 settings values in determining whether to accept 0-RTT data", 79239, 79327, "959185b768d0fa3c28f97f1671a17d675eae45e1"],
+    ["confirmation", "rfc9114.md", "HTTP/3", "reliesOn", "HTTP definition of authority", 93932, 93982, "009a2ce4a466531a08be8a1efbdbb2b4dc6ece79"]
+  ],
+  "full-main": [
+    ["new", "rfc9110.md", "HTTP", "enables", "use of intermediaries to satisfy requests through a chain of connections", 38684, 38777, "65f8e311a2d9734523f8055626efafcb97e98595"],
+    ["confirmation", "rfc9110.md", "reference identity of IP-ID", "contains", "decoded bytes of the IP address", 67175, 67253, "105e12af4bc2d974ac2a7f9f81f47fd91e09e194"],
+    ["new", "rfc9110.md", "HTTP-date value", "represents", "time as an instance of Coordinated Universal Time", 85611, 85700, "f4f6e703441a95c1b889ebb6ab3a3d4b33c97b80"],
+    ["new", "rfc9110.md", "GET method", "requests", "transfer of a current selected representation for the target resource", 184431, 184528, "4c6b0ef116b9c5feca6842d8a4a167cfe2ed1787"],
+    ["new", "rfc9110.md", "required boundary parameter", "specifies", "boundary string used to separate each body part", 315646, 315746, "e42d94d5515306add09a010f817538f8584d8657"],
+    ["new", "rfc9110.md", "first digit of the status code", "defines", "class of response", 318319, 318384, "dc0f87b13b471c32180255a44836ea259c3e7f45"],
+    ["refinement", "rfc9112.md", "method token", "indicates", "request method to be performed on the target resource", 18144, 18232, "36f52b104603164a515a34770e38034c7a3c828d"],
+    ["confirmation", "rfc9113.md", "HTTP/2", "provides", "optimized transport for HTTP semantics", 7834, 7892, "19b05849817ceef56050beb885a8db795123781e"],
+    ["new", "rfc9113.md", "Each field block", "carries", "all of the compressed field lines of a single field section", 22603, 22691, "19e0dc2ba183221ecc287bfffac4d2076329a708"],
+    ["confirmation", "rfc9113.md", "RST_STREAM frame", "includes", "error code", 55171, 55251, "e456ec709f098be651ffe19daa7119d7f6f961c7"],
+    ["new", "rfc9113.md", "frame payload of a HEADERS frame", "contains", "field block fragment", 66229, 66315, "000e2285012f6376ac23a00eadb3b97a29f1ba47"],
+    ["new", "rfc9113.md", "CONTINUATION frame payload", "contains", "field block fragment", 102614, 102694, "2bcf69de0a4504173e3d3b82638a045ba433ad1f"],
+    ["refinement", "rfc9113.md", "HTTP/2", "uses", "DATA frames to carry message content", 107739, 107788, "a6b2427a69c6673667c431b280f895730b88d36c"],
+    ["new", "rfc9114.md", "CANCEL_PUSH frame", "carries", "push ID encoded as a variable-length integer", 72932, 73012, "a8083148dadb75dc9f24c9e2e7d9e99662a6fcfc"],
+    ["new", "rfc9114.md", "server", "uses", "HTTP/3 settings values in determining whether to accept 0-RTT data", 79239, 79327, "959185b768d0fa3c28f97f1671a17d675eae45e1"],
+    ["new", "rfc9114.md", "HTTP/2", "specifies", "stream flow-control mechanism", 132083, 132132, "d6eca0e7bcaf75cd64cd832538daf5f82d582d72"]
+  ],
+  "adaptive-main": [
+    ["new", "rfc9110.md", "HTTP", "enables", "use of intermediaries to satisfy requests through a chain of connections", 38684, 38777, "65f8e311a2d9734523f8055626efafcb97e98595"],
+    ["confirmation", "rfc9110.md", "reference identity of IP-ID", "contains", "decoded bytes of the IP address", 67175, 67253, "105e12af4bc2d974ac2a7f9f81f47fd91e09e194"],
+    ["new", "rfc9110.md", "GET method", "requests", "transfer of a current selected representation for the target resource", 184431, 184528, "4c6b0ef116b9c5feca6842d8a4a167cfe2ed1787"],
+    ["new", "rfc9110.md", "first digit of the status code", "defines", "class of response", 318319, 318384, "dc0f87b13b471c32180255a44836ea259c3e7f45"],
+    ["confirmation", "rfc9113.md", "HTTP/2", "provides", "optimized transport for HTTP semantics", 7834, 7892, "19b05849817ceef56050beb885a8db795123781e"],
+    ["new", "rfc9113.md", "Each field block", "carries", "all of the compressed field lines of a single field section", 22603, 22691, "19e0dc2ba183221ecc287bfffac4d2076329a708"],
+    ["confirmation", "rfc9113.md", "RST_STREAM frame", "includes", "error code", 55171, 55251, "e456ec709f098be651ffe19daa7119d7f6f961c7"],
+    ["new", "rfc9113.md", "frame payload of a HEADERS frame", "contains", "field block fragment", 66229, 66315, "000e2285012f6376ac23a00eadb3b97a29f1ba47"],
+    ["new", "rfc9113.md", "CONTINUATION frame payload", "contains", "field block fragment", 102614, 102694, "2bcf69de0a4504173e3d3b82638a045ba433ad1f"],
+    ["refinement", "rfc9113.md", "HTTP/2", "uses", "DATA frames to carry message content", 107739, 107788, "a6b2427a69c6673667c431b280f895730b88d36c"],
+    ["confirmation", "rfc9113.md", "ALPN", "provides", "positive indication", 154097, 154240, "875c6fda0bbc3b514b2ccded25bd0cd44a0232d5"],
+    ["new", "rfc9114.md", "CANCEL_PUSH frame", "carries", "push ID encoded as a variable-length integer", 72932, 73012, "a8083148dadb75dc9f24c9e2e7d9e99662a6fcfc"],
+    ["new", "rfc9114.md", "HTTP/2", "specifies", "stream flow-control mechanism", 132083, 132132, "d6eca0e7bcaf75cd64cd832538daf5f82d582d72"]
+  ]
+}

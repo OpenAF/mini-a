@@ -183,6 +183,8 @@
       var result = ing.run()
       ow.test.assert(result.ok, true, stringify(result))
       ow.test.assert(result.discovered, Object.keys(data).length, "oafp-supported inputs discovered; unknown format skipped")
+      var csv = io.readFileString(wiki + "/" + ing._wikiPathFor(result.section, { rel: "rows.csv" }))
+      ow.test.assert(csv.includes('"name": "Ada"') && csv.includes('"age": "42"'), true, "CSV values retained as strings")
       var ndjson = io.readFileString(wiki + "/" + ing._wikiPathFor(result.section, { rel: "events.ndjson" }))
       ow.test.assert(ndjson.indexOf("# events") >= 0 && ndjson.indexOf("```json") >= 0, true, "oafp content stored as Markdown")
       ow.test.assert(ndjson.indexOf('"id": 1') >= 0 && ndjson.indexOf('"id": 2') >= 0, true, "all NDJSON records retained")

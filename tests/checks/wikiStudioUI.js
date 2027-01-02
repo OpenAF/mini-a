@@ -4,6 +4,7 @@ class Element {
   get textContent() { return this._text + this.children.map(n => n.textContent).join('') }
   set textContent(v) { this._text = String(v); this.children = [] }
   get options() { return this.tagName === 'SELECT' ? this.children : undefined }
+  get selectedOptions() { return this.options.filter(option => option.value === this.value) }
   get isConnected() { return this.tagName === 'BODY' || !!this.parentElement?.isConnected }
   append(...nodes) {
     for (const n of nodes) {
@@ -72,7 +73,7 @@ for (const id of ['login', 'workspace', 'message', 'background-jobs', 'studio-ac
     n.append(new Element('button'))
 }
 const history = { entries: [], pushState(state) { this.entries.push(state); this.state = state }, replaceState() { } }
-const context = isolated.create({ document, history, location: { hash: '', pathname: '/' }, window: { addEventListener() { }, Chart: undefined }, URL: { revokeObjectURL() { } }, URLSearchParams, Intl, Date, Map, Set, Promise, crypto: { randomUUID: () => 'test-request' }, matchMedia: () => ({ matches: false }), setTimeout, console })
+const context = isolated.create({ document, history, location: { hash: '', pathname: '/' }, window: { addEventListener() { }, MiniADataEditor: { parse: text => ({ value: JSON.parse(text) }), bind(node, options) { node.editorOptions = options } }, Chart: undefined }, URL: { revokeObjectURL() { } }, URLSearchParams, Intl, Date, Map, Set, Promise, crypto: { randomUUID: () => 'test-request' }, matchMedia: () => ({ matches: false }), setTimeout, console })
 isolated.run(readFixture('public/workspace-views.js'), context)
 isolated.run(readFixture('public/studio/studio.js'), context)
 const run = code => isolated.run(code, context)
@@ -100,6 +101,10 @@ context.api = async (path, method = 'GET', body) => {
   }
   if (path === 'session')
     return { canTestWiki: false, adapters: { directory: [] } }
+  if (path.includes("/discovery/sample?")) {
+    var format = new URLSearchParams(path.split("?")[1]).get("format")
+    return { content: format + " sample", commands: ["start"] }
+  }
   if (path.includes('/children')) {
     const q = new URLSearchParams(path.split('?')[1])
     return q.get('path') === 'Guides' ? { items: [{ name: 'intro.md', path: 'Guides/intro.md', kind: 'page' }] } : { items: [{ name: 'Guides', path: 'Guides', kind: 'folder' }, { name: 'index.md', path: 'index.md', kind: 'page' }] }
@@ -149,6 +154,26 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   assert.equal(run('jobTitle({operation:"ingest.run",status:"completed",params:{dryrun:true,sourceId:"old-source"}})'), 'Previewed old-source')
   assert.equal(run('jobTitle({operation:"ingest.run",status:"completed",params:{dryrun:false,sourceName:"Team notes"}})'), 'Imported Team notes')
   const view = document.getElementById('view')
+
+  // Changing the requested format or storage path invalidates the displayed profile.
+  var samplePanel = context.samplePanel = new Element("div")
+  document.body.append(samplePanel)
+  await run("discoverySettings(currentWiki, samplePanel)")
+  var sample = samplePanel.querySelector(".discovery-sample")
+  var format = field(samplePanel, "Format")
+  var sampleForm = format.closest(".row")
+  await click(samplePanel, "Preview sample profile")
+  assert.equal(sample.textContent, "yaml sample")
+  format.value = "json"
+  await sampleForm.fire("input")
+  assert(sample.hidden && !sample.textContent)
+  await click(samplePanel, "Preview sample profile")
+  assert.equal(sample.textContent, "json sample")
+  field(samplePanel, "Store directory (server path, optional)").value = "/new-store"
+  await sampleForm.fire("input")
+  assert(sample.hidden && !sample.textContent)
+  samplePanel.remove()
+
   // Returning to Pages after typing, without first submitting, restores a valid mode and scope.
   const searchMode = field(view, 'Search mode')
   assert(!searchMode.closest('.studio-disclosure'), 'Search mode stays visible with Advanced options collapsed')
@@ -287,6 +312,14 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   await run('navigate("Import")')
   await click(view, 'Add your first source')
   const method = field(view, 'Source method')
+  // Google sign-in is opt-in. Denial must never fall back to the public adapter.
+  method.value = 'YouTube captions'
+  await method.fire('change')
+  const signIn = 'Sign in with Google and download'
+  assert(!find(view, 'button', signIn))
+  run('location.origin = "https://studio.example"')
+  run('studioSession.adapters.youtubeOAuth = { clientId: "test", redirect: location.origin + "/oauth/youtube" }')
+  run('youtubeGrant = async function() { throw new Error("Consent denied") }')
   method.value = 'YouTube captions'
   await method.fire('change')
   const video = field(view, 'YouTube URL or video ID'), language = field(view, 'Caption language'), download = find(view, 'button', 'Download captions')
@@ -296,11 +329,33 @@ run('StudioApi.request=api;StudioApi.background=api;studioSession={canTestWiki:f
   sourceName.value = 'Team notes'
   await sourceName.fire('input')
   assert.equal(field(view, 'Stable source ID').value, 'team-notes')
+  video.value = 'abcdefghijk'
+  // A blocked public fetch offers a direct, user-initiated retry without losing the form.
+  const normalApi = run("StudioApi.request")
+  context.publicFailure = async function(path, method, body) {
+    if (method === "POST" && path.endsWith("/sources")) {
+      assert(!body.google)
+      throw Object.assign(new Error("Public request blocked"), { details: { youtubeOAuth: true } })
+    }
+    return normalApi(path, method, body)
+  }
+  run("StudioApi.request = publicFailure")
+  await click(view, 'Download captions')
+  assert(view.textContent.includes("try signing in with Google"))
+  assert.equal(document.activeElement, find(view, 'button', signIn))
+  context.normalApi = normalApi
+  run("StudioApi.request = normalApi")
+  const beforeApproval = calls.filter(c => c.method === 'POST' && c.path.endsWith('/sources')).length
+  await click(view, signIn)
+  assert(view.textContent.includes('Consent denied'))
+  assert.equal(calls.filter(c => c.method === 'POST' && c.path.endsWith('/sources')).length, beforeApproval)
+  assert.equal(video.value, 'abcdefghijk')
+  assert(!download.disabled && !find(view, 'button', signIn).disabled)
   await run('navigate("Activity")')
   await run('navigate("Import")')
   assert.equal(field(view, 'Source name').value, 'Team notes', 'Import draft survives navigation')
   // A prepared source requires a preview. Changing options invalidates approval.
-  video.value = 'sample-video'
+  field(view, 'YouTube URL or video ID').value = 'sample-video'
   let resolvePreview, previewBody
   context.queueFixture = async (path, body) => {
     previewBody = body

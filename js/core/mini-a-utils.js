@@ -1699,7 +1699,7 @@ MiniUtilsTool.prototype.skills = function(params) {
  * <key>MiniUtilsTool.wiki(params) : Object|String</key>
  * Interact with the wiki knowledge base configured in the agent.
  * The `params` object supports:
- * - `operation` (string): search, open, navigate, read, grep, related, plus legacy wiki operations.
+ * - `operation` (string): search, answer, open, navigate, read, grep, related, plus legacy wiki operations.
  * - `path` (string): Page path for read/write operations.
  * - `to` (string): Target page path for operation=move.
  * - `query` (string): Search query for operation=search.
@@ -1724,6 +1724,14 @@ MiniUtilsTool.prototype.wiki = function(params) {
 
     if (op === "context") {
       return wm.context({ wiki: params.wiki, path: params.path })
+    }
+
+    // Keep follow-up answers within the configured wiki and its existing grants.
+    if (op === "answer") {
+      if (!isString(params.query) || !params.query.trim()) return { ok: false, error: "invalid_question" }
+      if (!isFunction(wm.answer)) return { ok: false, error: "disabled" }
+      return wm.answer(params.query.trim(), { wiki: params.wiki, reasoning: params.reasoning,
+        ontologyLookup: params.ontologyLookup, applicability: params.applicability })
     }
 
     if (op === "mounts") {
@@ -1898,6 +1906,20 @@ MiniUtilsTool.prototype.wiki = function(params) {
       }
       var hits = wm.searchSelected(params.query.trim(), searchOpts)
       if (!isArray(hits)) return hits
+
+      // Session telemetry requires process consent and an exact local topic.
+      // Keep errors and private review state out of the agent response.
+      if (getEnv("MINIA_DISCOVERY_CAPTURE") === "true" && wm._backendType === "fs" &&
+          wm._access === "rw" && params.wiki === "primary" && !params.path &&
+          !searchOpts.regex && !hits.truncated && !wm._catalog && !wm._archiveRoot) {
+        try {
+          loadLib(__miniAPath("js/wiki/mini-a-discovery.js"))
+          var cfg = { root: wm._backend.root, access: "rw", fileallow: wm._config.fileallow }
+          MiniADiscovery.maintain(cfg, "capture", { topic: params.query.trim(), found: hits.length > 0 })
+        } catch (ignored) {
+          // A busy writer or an unavailable profile must never fail search.
+        }
+      }
       return { count: hits.length, results: hits, outcome:hits.outcome, sources:hits.sources, stopReasons:hits.stopReasons, truncated:hits.truncated }
     }
 
@@ -1948,7 +1970,7 @@ MiniUtilsTool.prototype.wiki = function(params) {
       return wm.reindex()
     }
 
-    return "[ERROR] Unknown wiki operation: " + op + ". Use search, open, navigate, read, grep, related, context, list, tree, browse, backlinks, write, move, delete, lint, init, mounts, attach, detach, reindex."
+    return "[ERROR] Unknown wiki operation: " + op + ". Use search, answer, open, navigate, read, grep, related, context, list, tree, browse, backlinks, write, move, delete, lint, init, mounts, attach, detach, reindex."
   } catch (e) {
     return "[ERROR] " + __miniAErrMsg(e)
   }
@@ -2074,6 +2096,22 @@ MiniUtilsTool.prototype.graph = function(params) {
     var op = isString(params.operation) ? params.operation.toLowerCase().trim()
       : (isString(params.op) ? params.op.toLowerCase().trim() : "stats")
     return wm.graph(op, params)
+  } catch (e) {
+    return "[ERROR] " + __miniAErrMsg(e)
+  }
+}
+
+/**
+ * <odoc>
+ * <key>MiniUtilsTool.wiki_ontology(params) : Object|String</key>
+ * Look up named things in the wiki ontology, or propose an edit that the user must approve.
+ * Requires usewiki=true and wikiontology=true. The agent supplies the access and approval rules.
+ * </odoc>
+ */
+MiniUtilsTool.prototype.wiki_ontology = function(params) {
+  try {
+    if (!isFunction(this._ontologyFn)) return "[ERROR] The wiki ontology is not configured. Enable usewiki=true and wikiontology=true."
+    return this._ontologyFn(params || {})
   } catch (e) {
     return "[ERROR] " + __miniAErrMsg(e)
   }
@@ -5088,19 +5126,25 @@ MiniUtilsTool._metadataByFn = (function() {
     },
     wiki: {
       name       : "wiki",
-      description: "Interact with the wiki knowledge base. Start with operation='search'; an omitted wiki selector searches all mounted wikis. Partial coverage cannot establish absence. Use context only for navigation. Use 'search' to find pages (returns path+title+description by default; add contextLines>0 for snippets), 'read' to get a page (use section= to read one heading only), 'list' with withMeta=true for metadata, 'tree'/'browse' for structure including mounts, 'mounts'/'attach'/'detach' for federated read-only wikis (@name/path.md), 'write'/'move'/'delete' to update (requires wikiaccess=rw), 'lint' to validate health, 'init' for section index creation.",
+      description: "Interact with the wiki knowledge base. Start with operation='search'; an omitted wiki selector searches all mounted wikis. Partial coverage cannot establish absence. With unified retrieval, use operation='answer' with query and one wiki for a scoped cited answer. For an exact name, ontologyLookup retrieves original excerpts. Use context only for navigation. Use 'search' to find pages (returns path+title+description by default; add contextLines>0 for snippets), 'read' to get a page (use section= to read one heading only), 'list' with withMeta=true for metadata, 'tree'/'browse' for structure including mounts, 'mounts'/'attach'/'detach' for federated read-only wikis (@name/path.md), 'write'/'move'/'delete' to update (requires wikiaccess=rw), 'lint' to validate health, 'init' for section index creation.",
       inputSchema: {
         type      : "object",
         properties: {
           operation: {
             type       : "string",
             description: "Operation to perform (see enum for canonical and alias values).",
-            enum       : ["context", "mounts", "open", "navigate", "grep", "related", "retrieve", "list", "tree", "browse", "read", "search", "backlinks", "write", "move", "delete", "lint", "init", "get", "view", "cat", "find", "refs", "references", "validate", "check", "save", "put", "create", "update", "mv", "rename", "remove", "rm"],
+            enum       : ["context", "mounts", "open", "navigate", "grep", "related", "retrieve", "list", "tree", "browse", "read", "search", "answer", "backlinks", "write", "move", "delete", "lint", "init", "get", "view", "cat", "find", "refs", "references", "validate", "check", "save", "put", "create", "update", "mv", "rename", "remove", "rm"],
             default    : "list"
           },
           path     : { type: "string", description: "Page path for read/write/delete/backlinks/move operations, path prefix for list/tree, or folder path for browse/init." },
           to       : { type: "string", description: "Target page path for operation=move." },
-          query    : { type: "string", description: "Search query for operation=search." },
+          query    : { type: "string", description: "Search query or question for operation=answer." },
+          reasoning: { type: "string", enum: ["off", "documented", "curated", "both"] },
+          ontologyLookup: { type: "object", description: "For answer, select one wiki and supply a known name to locate original excerpts.",
+            properties: { name: { type: "string", maxLength: 100 }, kind: { type: "string", maxLength: 100 },
+              owner: { type: "string", maxLength: 100 }, page: { type: "string", maxLength: 512 },
+              property: { type: "string", enum: ["definition", "default", "owner", "alias"] } },
+            required: ["name"], additionalProperties: false },
           wiki: {oneOf:[{type:"string"},{type:"array",items:{type:"string"}}],description:"Omitted or '*' searches all; primary or mount names select sources."},
           expandGraph: {type:"boolean",description:"Override configured bounded graph hints; false disables expansion."},
           maxGraphExpansion: {type:"integer",minimum:0,maximum:10},
@@ -5180,6 +5224,7 @@ MiniUtilsTool._metadataByFn = (function() {
           ref          : { type: "string", description: "Skill reference returned by search/recommend/open/related. Required for open/read/related/compose/resolve." },
           args         : { type: "string", description: "Invocation arguments for operation=resolve; rendered guidance counts toward skillsmaxchars." },
           argv         : { type: "array", items: { type: "string" }, description: "Tokenized invocation arguments for operation=resolve; takes precedence over args." },
+          match        : { type: "string", enum: ["exact"], description: "Resolve one exact virtual skill name or alias." },
           query        : { type: "string", description: "Lexical keyword query for operation=search." },
           task         : { type: "string", description: "Natural-language task description for operation=recommend." },
           environment  : { type: "object", description: "Optional free-form environment hints for operation=recommend, e.g. {language: 'java', platform: 'kubernetes'}." },
@@ -5209,6 +5254,37 @@ MiniUtilsTool._metadataByFn = (function() {
             then: { required: ["task"] }
           }
         ]
+      }
+    },
+    wiki_ontology: {
+      name       : "wiki_ontology",
+      description: "Look up named things in the wiki ontology and their typed facts. For pages and topics use graph.",
+      inputSchema: {
+        type      : "object",
+        properties: {
+          operation  : { type: "string", enum: ["describe", "links", "connect", "facts", "edit", "refresh"], default: "describe" },
+          name       : { type: "string", maxLength: 200, description: "Exact name of an entry, not a page path." },
+          id         : { type: "string", maxLength: 200, description: "Entry id for describe, links and connect. Fact, suggestion or identity id for facts and edit." },
+          page       : { type: "string", maxLength: 512, description: "Page that describes the entry, when names repeat." },
+          to         : { type: "string", maxLength: 200, description: "For connect: exact name of the other entry." },
+          toId       : { type: "string", maxLength: 200 },
+          toPage     : { type: "string", maxLength: 512 },
+          depth      : { type: "integer", minimum: 1, maximum: 6, description: "For connect: most links to follow." },
+          subject    : { type: "string", maxLength: 100 },
+          predicate  : { type: "string", maxLength: 100 },
+          object     : { type: "string", maxLength: 100 },
+          view       : { type: "string", enum: ["suggestions", "dismissed", "identities"], description: "For facts: list items to review." },
+          decision   : { type: "string", enum: ["add", "correct", "reject", "restore", "approve", "dismiss", "reopen", "merge", "separate"] },
+          snapshot   : { type: "string", description: "For edit: the snapshot that facts returned." },
+          anchor     : { type: "string" },
+          subjectPage: { type: "string", maxLength: 512 },
+          objectPage : { type: "string", maxLength: 512 },
+          note       : { type: "string", maxLength: 500, description: "For edit: the reason." },
+          limit      : { type: "integer", minimum: 1, maximum: 100 },
+          offset     : { type: "integer", minimum: 0 },
+          wiki       : { type: "string", description: "Optional: primary or a mount name." }
+        },
+        required: ["operation"]
       }
     },
     graph: {

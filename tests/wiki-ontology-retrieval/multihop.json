@@ -1,0 +1,385 @@
+{
+  "pages": {
+    "Services.md": "# Services\n\nThe platform team keeps this list current.\n\n| Service | Description | Database | Depends on |\n| --- | --- | --- | --- |\n| Checkout | Takes payment for a cart. | orders-db | Pricing |\n| Pricing | Calculates discounts and taxes. | catalog-db | Rates |\n| Rates | Serves exchange rates. | rates-db | |\n| Shipment | Books carriers and prints labels. | parcels-db | Geocoder |\n| Geocoder | Turns addresses into coordinates. | places-db | |\n| Notifier | Sends mail and text messages. | outbox-db | |\n",
+    "Databases.md": "# Databases\n\nEvery database lives on one cluster. Restore order follows this table.\n\n| Database | Engine | Cluster |\n| --- | --- | --- |\n| orders-db | PostgreSQL | cluster-amber |\n| catalog-db | PostgreSQL | cluster-birch |\n| rates-db | Redis | cluster-cedar |\n| parcels-db | PostgreSQL | cluster-amber |\n| places-db | MongoDB | cluster-birch |\n| outbox-db | Redis | cluster-cedar |\n",
+    "Clusters.md": "# Clusters\n\n| Cluster | Region | Purpose |\n| --- | --- | --- |\n| cluster-amber | Lisbon | Transactional data |\n| cluster-birch | Madrid | Reference data |\n| cluster-cedar | Porto | Short-lived data |\n\nMaintenance windows are agreed with the region leads each quarter.\n",
+    "Teams.md": "# Teams\n\n| Team | Lead | Channel |\n| --- | --- | --- |\n| Basket | Ines | basket-help |\n| Freight | Tomas | freight-help |\n| Outreach | Marta | outreach-help |\n\nBasket owns Checkout and Pricing. Freight looks after Shipment and Geocoder.\nThe Notifier was handed to Outreach last spring.\n",
+    "Runbook-Failover.md": "# Failover\n\nWhen Lisbon is unavailable, traffic for cluster-amber moves to cluster-birch.\nThe move takes about ten minutes. Writes are rejected until it completes.\n\ncluster-cedar has no standby. Its contents are rebuilt from the services that write to it.\n",
+    "Batch-Jobs.md": "# Batch jobs\n\nNightly jobs run after midnight.\n\nThe reconcile-ledger job reads orders-db and writes the totals to finance-lake.\nThe refresh-rates job calls an external provider and fills rates-db.\nThe purge-outbox job removes delivered messages from outbox-db after thirty days.\n",
+    "Data-Retention.md": "# Data retention\n\nFinance keeps everything in finance-lake for ten years.\nRows in orders-db are archived after eighteen months.\nMessages leave outbox-db after thirty days.\n",
+    "Incident-2041.md": "# Incident 2041\n\nCustomers saw old exchange rates for two hours. The refresh-rates job had stopped because the\nprovider changed its certificate. Pricing kept using the last value it had received from Rates.\n\nThe certificate is now watched by the monitor named cert-watch.\n",
+    "Monitors.md": "# Monitors\n\n| Monitor | Watches | Notifies |\n| --- | --- | --- |\n| cert-watch | refresh-rates | basket-help |\n| queue-depth | Notifier | outreach-help |\n| label-errors | Shipment | freight-help |\n"
+  },
+  "questions": [
+    {
+      "id": "h01",
+      "kind": "table",
+      "query": "Which cluster holds the data of Checkout?",
+      "names": [
+        "Checkout"
+      ],
+      "hops": [
+        {
+          "page": "Services.md",
+          "line": "| Checkout | Takes payment for a cart. | orders-db | Pricing |",
+          "ends": [
+            "Checkout",
+            "orders-db"
+          ]
+        },
+        {
+          "page": "Databases.md",
+          "line": "| orders-db | PostgreSQL | cluster-amber |",
+          "ends": [
+            "orders-db",
+            "cluster-amber"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h02",
+      "kind": "table",
+      "query": "How is Shipment connected to cluster-amber?",
+      "names": [
+        "Shipment",
+        "cluster-amber"
+      ],
+      "hops": [
+        {
+          "page": "Services.md",
+          "line": "| Shipment | Books carriers and prints labels. | parcels-db | Geocoder |",
+          "ends": [
+            "Shipment",
+            "parcels-db"
+          ]
+        },
+        {
+          "page": "Databases.md",
+          "line": "| parcels-db | PostgreSQL | cluster-amber |",
+          "ends": [
+            "parcels-db",
+            "cluster-amber"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h03",
+      "kind": "table",
+      "query": "How does Checkout come to rely on rates-db?",
+      "names": [
+        "Checkout",
+        "rates-db"
+      ],
+      "hops": [
+        {
+          "page": "Services.md",
+          "line": "| Checkout | Takes payment for a cart. | orders-db | Pricing |",
+          "ends": [
+            "Checkout",
+            "Pricing"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Checkout | Takes payment for a cart. | orders-db | Pricing |",
+          "ends": [
+            "Pricing",
+            "Rates"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Pricing | Calculates discounts and taxes. | catalog-db | Rates |",
+          "ends": [
+            "Rates",
+            "rates-db"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h04",
+      "kind": "table",
+      "query": "Which services store data on cluster-cedar?",
+      "names": [
+        "cluster-cedar"
+      ],
+      "hops": [
+        {
+          "page": "Databases.md",
+          "line": "| rates-db | Redis | cluster-cedar |",
+          "ends": [
+            "rates-db",
+            "cluster-cedar"
+          ]
+        },
+        {
+          "page": "Databases.md",
+          "line": "| outbox-db | Redis | cluster-cedar |",
+          "ends": [
+            "outbox-db",
+            "cluster-cedar"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Pricing | Calculates discounts and taxes. | catalog-db | Rates |",
+          "ends": [
+            "Rates",
+            "rates-db"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Notifier | Sends mail and text messages. | outbox-db | |",
+          "ends": [
+            "Notifier",
+            "outbox-db"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h05",
+      "kind": "table",
+      "query": "What connects Shipment to places-db?",
+      "names": [
+        "Shipment",
+        "places-db"
+      ],
+      "hops": [
+        {
+          "page": "Services.md",
+          "line": "| Shipment | Books carriers and prints labels. | parcels-db | Geocoder |",
+          "ends": [
+            "Shipment",
+            "Geocoder"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Shipment | Books carriers and prints labels. | parcels-db | Geocoder |",
+          "ends": [
+            "Geocoder",
+            "places-db"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h06",
+      "kind": "mixed",
+      "query": "Which team owns the services that store data in orders-db?",
+      "names": [
+        "orders-db"
+      ],
+      "hops": [
+        {
+          "page": "Services.md",
+          "line": "| Checkout | Takes payment for a cart. | orders-db | Pricing |",
+          "ends": [
+            "Checkout",
+            "orders-db"
+          ]
+        },
+        {
+          "page": "Teams.md",
+          "line": "Basket owns Checkout and Pricing. Freight looks after Shipment and Geocoder.",
+          "ends": [
+            "Basket",
+            "Checkout"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h07",
+      "kind": "mixed",
+      "query": "How is the Freight team connected to parcels-db?",
+      "names": [
+        "Freight",
+        "parcels-db"
+      ],
+      "hops": [
+        {
+          "page": "Teams.md",
+          "line": "Basket owns Checkout and Pricing. Freight looks after Shipment and Geocoder.",
+          "ends": [
+            "Freight",
+            "Shipment"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Shipment | Books carriers and prints labels. | parcels-db | Geocoder |",
+          "ends": [
+            "Shipment",
+            "parcels-db"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h08",
+      "kind": "mixed",
+      "query": "Which service is affected when the refresh-rates job stops?",
+      "names": [
+        "refresh-rates"
+      ],
+      "hops": [
+        {
+          "page": "Batch-Jobs.md",
+          "line": "The refresh-rates job calls an external provider and fills rates-db.",
+          "ends": [
+            "refresh-rates",
+            "rates-db"
+          ]
+        },
+        {
+          "page": "Services.md",
+          "line": "| Pricing | Calculates discounts and taxes. | catalog-db | Rates |",
+          "ends": [
+            "Rates",
+            "rates-db"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h09",
+      "kind": "mixed",
+      "query": "Where does traffic for the cluster behind orders-db go when Lisbon is unavailable?",
+      "names": [
+        "orders-db"
+      ],
+      "hops": [
+        {
+          "page": "Databases.md",
+          "line": "| orders-db | PostgreSQL | cluster-amber |",
+          "ends": [
+            "orders-db",
+            "cluster-amber"
+          ]
+        },
+        {
+          "page": "Runbook-Failover.md",
+          "line": "When Lisbon is unavailable, traffic for cluster-amber moves to cluster-birch.",
+          "ends": [
+            "cluster-amber",
+            "cluster-birch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h10",
+      "kind": "mixed",
+      "query": "How long is data kept in the store that reconcile-ledger writes to?",
+      "names": [
+        "reconcile-ledger"
+      ],
+      "hops": [
+        {
+          "page": "Batch-Jobs.md",
+          "line": "The reconcile-ledger job reads orders-db and writes the totals to finance-lake.",
+          "ends": [
+            "reconcile-ledger",
+            "finance-lake"
+          ]
+        },
+        {
+          "page": "Data-Retention.md",
+          "line": "Finance keeps everything in finance-lake for ten years.",
+          "ends": [
+            "finance-lake",
+            "ten years"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h11",
+      "kind": "prose",
+      "query": "How is cert-watch related to rates-db?",
+      "names": [
+        "cert-watch",
+        "rates-db"
+      ],
+      "hops": [
+        {
+          "page": "Monitors.md",
+          "line": "| cert-watch | refresh-rates | basket-help |",
+          "ends": [
+            "cert-watch",
+            "refresh-rates"
+          ]
+        },
+        {
+          "page": "Batch-Jobs.md",
+          "line": "The refresh-rates job calls an external provider and fills rates-db.",
+          "ends": [
+            "refresh-rates",
+            "rates-db"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "h12",
+      "kind": "mixed",
+      "query": "Which team hears about it when the queue-depth monitor fires?",
+      "names": [
+        "queue-depth"
+      ],
+      "hops": [
+        {
+          "page": "Monitors.md",
+          "line": "| queue-depth | Notifier | outreach-help |",
+          "ends": [
+            "queue-depth",
+            "outreach-help"
+          ]
+        },
+        {
+          "page": "Teams.md",
+          "line": "| Outreach | Marta | outreach-help |",
+          "ends": [
+            "Outreach",
+            "outreach-help"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "kind": "none",
+      "query": "How is Geocoder connected to rates-db?",
+      "names": [
+        "Geocoder",
+        "rates-db"
+      ],
+      "hops": []
+    },
+    {
+      "id": "n02",
+      "kind": "none",
+      "query": "How is Notifier connected to orders-db?",
+      "names": [
+        "Notifier",
+        "orders-db"
+      ],
+      "hops": []
+    },
+    {
+      "id": "n03",
+      "kind": "none",
+      "query": "Which cluster holds the data of Loyalty?",
+      "names": [
+        "Loyalty"
+      ],
+      "hops": []
+    }
+  ]
+}

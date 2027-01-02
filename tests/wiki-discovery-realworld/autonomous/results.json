@@ -1,0 +1,467 @@
+{
+  "after": {
+    "agents": {
+      "cited": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8
+      ],
+      "errors": [],
+      "incomplete": [],
+      "input": 60498,
+      "malformedReferences": [
+        6
+      ],
+      "matches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "matchingNumericReference": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "negative": "I could not find any information regarding what 'nonexistentWidget' maps to within the available documentation or knowledge base. The provided context focuses on Kubernetes concepts like NetworkPolicies, PersistentVolumes, and Deployments.",
+      "output": 1465,
+      "requests": 11,
+      "seconds": 323.607,
+      "steps": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "summary": {
+        "external": "supported",
+        "firstMs": 27488,
+        "medianMs": 27590.5,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          1,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    },
+    "direct": {
+      "both": {
+        "external": "unknown",
+        "firstMs": 978,
+        "medianMs": 122.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          1,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      "graph": {
+        "external": "unknown",
+        "firstMs": 790,
+        "medianMs": 88.5,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          1,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      "linked": {
+        "external": "supported",
+        "firstMs": 1424,
+        "medianMs": 153.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          1,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      "ontology": {
+        "external": "unknown",
+        "firstMs": 956,
+        "medianMs": 126.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          1,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      },
+      "wiki": {
+        "external": "unknown",
+        "firstMs": 1027,
+        "medianMs": 94.5,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          1,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    }
+  },
+  "before": {
+    "agents": {
+      "cited": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "errors": [],
+      "incomplete": [
+        8
+      ],
+      "input": 73124,
+      "malformedReferences": [],
+      "matches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "matchingNumericReference": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "negative": "I could not find any information regarding what 'nonexistentWidget' maps to within the available documentation. The provided wiki content focuses on Kubernetes concepts like NetworkPolicies, PersistentVolumes, and Deployments, and does not contain a reference to 'nonexistentWidget'.",
+      "output": 1717,
+      "requests": 14,
+      "seconds": 498.435,
+      "steps": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        3,
+        2
+      ],
+      "summary": {
+        "external": "supported",
+        "firstMs": 33669,
+        "medianMs": 37606.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          2,
+          5,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      }
+    },
+    "direct": {
+      "both": {
+        "external": "unknown",
+        "firstMs": 520,
+        "medianMs": 58.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          2,
+          5,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      },
+      "graph": {
+        "external": "unknown",
+        "firstMs": 582,
+        "medianMs": 51.5,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          2,
+          5,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      },
+      "linked": {
+        "external": "supported",
+        "firstMs": 1329,
+        "medianMs": 392.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          2,
+          5,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      },
+      "ontology": {
+        "external": "unknown",
+        "firstMs": 499,
+        "medianMs": 46.5,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          null,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      },
+      "wiki": {
+        "external": "unknown",
+        "firstMs": 465,
+        "medianMs": 37.0,
+        "negative": "unknown",
+        "packets": 10,
+        "ranks": [
+          2,
+          4,
+          3,
+          1,
+          3,
+          1,
+          null,
+          3
+        ],
+        "summaries": [
+          0,
+          2,
+          3,
+          4,
+          5,
+          7
+        ]
+      }
+    }
+  },
+  "combined": {
+    "calls": 1,
+    "counts": {
+      "candidate": 442,
+      "documented": 1
+    },
+    "failures": 0,
+    "observations": 464,
+    "ok": true,
+    "status": "completed",
+    "verified": 1
+  },
+  "discover": {
+    "calls": 0,
+    "counts": {
+      "candidate": 442
+    },
+    "failures": 0,
+    "observations": 463,
+    "ok": true,
+    "status": "completed",
+    "verified": 0
+  },
+  "graph": {
+    "danglingLinks": 104,
+    "edges": 1844,
+    "nodes": 851
+  },
+  "ingest": {
+    "discovered": 8,
+    "ok": true,
+    "skipped_unchanged": 0,
+    "status": "complete"
+  },
+  "reconcile": {
+    "ok": true,
+    "statements": 0
+  },
+  "repeat": {
+    "discovered": 8,
+    "ok": true,
+    "skipped_unchanged": 8,
+    "status": "noop"
+  }
+}

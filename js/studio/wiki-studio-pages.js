@@ -177,6 +177,21 @@ WikiStudioServer.prototype.cachedLint = function(w, inventory, paging) {
   return out
 }
 
+// Share the approved local directories and transfer restrictions with scheduled wikiOps runs.
+WikiStudioServer.prototype.skillHost = function(w) {
+  var self = this
+  return {
+    studio: true, wikilocalskillroots: self.config.wikilocalskillroots, gitConfig: self.config,
+    directory: function(id, folder) {
+      var root = self.importDirectory(w, id).path
+      var selected = isDef(folder) && folder !== "" ? WikiStudio.safeFile(root, folder, false) : root
+      WikiStudio.assert(!WikiStudio.inside(self.config.home, selected) && !WikiStudio.inside(selected, self.config.home),
+        403, "source_overlap", "Choose a folder outside Studio storage")
+      return selected
+    }
+  }
+}
+
 WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
   var self = this, q = req.query || {}, body = req.body || {}, route = parts.join("/"), read = req.method === "GET"
   if (this.jobWikiRoute && ["collections/preview", "collections/draft", "dreams", "dreams/settings", "ingestions", "absorptions", "graph/rebuild", "graph/settings", "graph/preview", "graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile", "backups", "changes", "maintenance", "sources", "folders/preview", "folders/move", "folders/delete", "selection/preview", "selection/move", "selection/delete", "exports"].indexOf(route) >= 0 || this.jobWikiRoute && /^(backups|exports|sources)\//.test(route)) return this.jobWikiRoute(req, w, parts, role)
@@ -187,6 +202,35 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       return self.graphExport(req, w, role)
     }
     if (self.assertIdle) self.assertIdle(w.id, read)
+    // Use only the registered wiki and host configuration for skill operations.
+    if (parts[0] === "skills" && parts.length === 2) {
+      var action = parts[1]
+      var writing = MiniASkillLibrary.writes.includes(action)
+      WikiStudio.assert((writing || MiniASkillLibrary.reads.includes(action)) &&
+        (req.method === "POST" || read && !writing), 400, "invalid_operation", "Invalid skill operation")
+      // Changing saved destinations has the same permissions as editing Git selections.
+      if (["movePreview", "moveBatch"].includes(action) && isDef((read ? q : body).updateGitDestinations)) {
+        WikiStudio.authorize(role, "admin", writing ? w : __)
+      }
+      WikiStudio.authorize(role, ["guideReview", "guidePreview", "guides", "installed", "gitUpdates", "importPreview", "importApply", "export"].includes(action) ? "admin" :
+        writing ? "editor" : "viewer", writing ? w : __)
+      if (writing) {
+        WikiStudio.assert(!WikiStudio.pending(w.root).length, 423, "recovery_pending", "Recover pending operations first")
+        if (["move", "delete"].includes(action)) WikiStudio.snapshot(self.config, w, "skill-" + WikiStudio.id())
+      }
+      return self.manager(w, writing, function(wm) {
+        var result
+        try {
+          result = MiniASkillLibrary.run(wm, action, read ? q : body, self.skillHost(w))
+        } catch(e) {
+          if (e.status && e.code) throw e
+          var error = String(e.message || e)
+          WikiStudio.fail(/changed|already exists/.test(error) ? 409 : 422, "skill_error", error)
+        }
+        WikiStudio.assert(result && result.ok !== false, 422, "skill_error", result && result.error || "Skill operation failed")
+        return result
+      })
+    }
     if (route === "children" && read) {
       var path = q.path || "", folder = path ? WikiStudio.safeFile(w.root,path,false) : w.root
       WikiStudio.assert(new java.io.File(folder).isDirectory(),404,"folder_not_found","Folder not found")
@@ -267,9 +311,12 @@ WikiStudioServer.prototype.wikiRoute = function(req, w, parts, role) {
       var ops = new MiniAWikiOps({ wikiroot: w.root, wikiaccess: "ro", usewikigraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false }), res = ops.execute(ops.spec(op, params))
       WikiStudio.assert(res && res.ok !== false, 422, "engine_error", "Wiki operation failed", res)
       if (route === "overview") {
-        var inventory = WikiStudio.scan(w.root,true)
+        var skills = ops.execute(ops.spec("skills.summary"))
+        // Fingerprint the wiki after both engine reads have completed.
+        var inventory = WikiStudio.scan(w.root, true)
+        if (skills.ok === false) skills = { kind: "Unavailable", count: "?" }
         var pageCount = Object.keys(inventory).filter(function(path) { return /\.md$/i.test(path) && path.split("/").every(function(part) { return part.charAt(0) !== "." && !/^AGENTS\.md$/i.test(part) }) }).length
-        return {context:res,studio:{pageCount:pageCount,fingerprint:WikiStudio.fingerprint(inventory),pendingRecovery:WikiStudio.pending(w.root),searchIndexPublished:io.fileExists(w.root+"/.mini-a-wiki-serving/current.json"),indexFreshness:"Inspect engine context/search warnings; presence alone does not prove currency",externalProcessesControlled:false}}
+        return {context:res,studio:{skills:skills,pageCount:pageCount,fingerprint:WikiStudio.fingerprint(inventory),pendingRecovery:WikiStudio.pending(w.root),searchIndexPublished:io.fileExists(w.root+"/.mini-a-wiki-serving/current.json"),indexFreshness:"Inspect engine context/search warnings; presence alone does not prove currency",externalProcessesControlled:false}}
       }
       if (route === "graph/stats") return { stats: res, source: io.fileExists(w.root + "/.mini-a-wiki-graph/graph.json") ? "knowledge-graph-snapshot" : "markdown-links-fallback", freshness: "Snapshot freshness is not inferred from its presence; rebuild after external changes", semantic: "Not inferred; semantic extraction is opt-in" }
       return res

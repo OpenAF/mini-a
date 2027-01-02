@@ -1,0 +1,38 @@
+{
+  "connection": "docs",
+  "domain": "billing",
+  "tool": "lookup",
+  "lineage": "manual",
+  "calls": 4,
+  "seconds": 30,
+  "scenarios": [
+    {
+      "goal": "What does invoice map to?",
+      "rows": [{"subject": "invoice", "object": "x19"}],
+      "expected": "x19",
+      "citation": "manual"
+    },
+    {
+      "goal": "What does x19 map to?",
+      "rows": [{"subject": "invoice", "object": "x19"}],
+      "expected": "unknown"
+    },
+    {
+      "goal": "What does invoice map to?",
+      "rows": [{"subject": "invoice", "object": "archive"}, {"subject": "invoice", "object": "x19"}],
+      "expected": "unknown"
+    },
+    {
+      "goal": "What does invoice map to?",
+      "policy": "candidate",
+      "rows": [{"subject": "invoice", "object": "invoiceArchive"}],
+      "expected": "unknown"
+    },
+    {
+      "goal": "What does invoice map to?",
+      "policy": "denied",
+      "rows": [{"subject": "invoice", "object": "privateTarget"}],
+      "expected": "unknown"
+    }
+  ]
+}

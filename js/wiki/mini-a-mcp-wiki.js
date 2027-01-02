@@ -349,7 +349,7 @@ function __miniAMcpWikiPageCooldownHash(path) {
   return sha1(manager._getBackendIdentity() + "|" + local)
 }
 
-MiniAMcpWikiRestriction.prototype.issue = function(path, passage) {
+MiniAMcpWikiRestriction.prototype.issue = function(path, passage, consumed) {
   this._purge()
   var hash = __miniAMcpWikiPageCooldownHash(path), pinnedRevision = isMap(passage) ? passage.revision : __
   if (global.__wikiManager && global.__wikiManager._retrievalV2 && !global.__wikiManager._retrievalV2.closed && !isMap(passage)) {
@@ -357,7 +357,11 @@ MiniAMcpWikiRestriction.prototype.issue = function(path, passage) {
     if (!revisionDescriptor || revisionDescriptor.error) return __
     pinnedRevision = revisionDescriptor.revision
   }
-  if (this._cooldownActive(hash)) return __
+  // Only a consumed grant can rotate within its existing cooldown and revision.
+  if (isDef(consumed)) {
+    if (consumed.wiki !== this.wikiId || consumed.path !== path || consumed.pageIdentity !== hash ||
+        consumed.revision !== pinnedRevision || !(consumed.expires > Date.now())) return __
+  } else if (this._cooldownActive(hash)) return __
   var ref = sha256(this.stateId + "|" + nowNano() + "|" + genUUID()).substring(0, 32)
   var refExpires = Date.now() + this.policy.refTtl * 1000
   var cooldownExpires = Date.now() + this.policy.pageCooldown * 1000
@@ -558,6 +562,8 @@ function __miniAMcpWikiBuildConfig(args, options) {
     indexdir            : isString(args.wikiindexdir) && args.wikiindexdir.trim().length > 0 ? args.wikiindexdir.trim() : __,
     wikilexical         : isDef(args.wikilexical) ? args.wikilexical : __,
     wikiretrievalv2      : args.wikiretrievalv2,
+    wikiontology         : args.wikiontology,
+    wikiunifiedretrieval : args.wikiunifiedretrieval,
     wikitelemetry: args.wikitelemetry,
     wikiretrievalconfig  : args.wikiretrievalconfig,
     s3artifactprefix    : isString(args.wikis3artifactprefix) && args.wikis3artifactprefix.trim().length > 0 ? args.wikis3artifactprefix.trim() : __,
@@ -745,14 +751,22 @@ function __miniAMcpWikiGuideSkill(guide, mcp) {
   return { name: name, files: files }
 }
 
+// Keep legacy transports and older oJob-common installations tools-only.
+function __miniAMcpSkillSupport(args, enabled) {
+  var modern = isDef(args.modern) ? args.modern : getEnv("OJOB_MCP_MODERN")
+  if (toBoolean(modern) !== true || toBoolean(enabled) === false) return
+  ow.loadServer()
+  var mcp = ow.server.mcp
+  if (isMap(mcp) && isFunction(mcp.createSkillCatalog) && isFunction(mcp.withSkills) &&
+      isFunction(mcp.parseSkillFrontmatter) && isDef(ow.oJob) && isFunction(ow.oJob.getJob) &&
+      isMap(ow.oJob.getJob("Prepare MCP Skills"))) return mcp
+}
+
 // Serve the descriptor's own skills only when both MCP layers support publishing.
 function __miniAMcpWikiSkills(args, info, safe) {
   info.skills = []
-  var modern = isDef(args.modern) ? args.modern : getEnv("OJOB_MCP_MODERN")
-  if (toBoolean(modern) !== true || toBoolean(args.wikimcpskills) === false) return
-  ow.loadServer()
-  var mcp = ow.server.mcp
-  if (!isFunction(mcp.createSkillCatalog) || !isMap(ow.oJob.getJob("Prepare MCP Skills"))) return
+  var mcp = __miniAMcpSkillSupport(args, args.wikimcpskills)
+  if (!mcp) return
   if (safe) {
     var name = "mini-a-wiki-safe-retrieval"
     var procedure = info.restriction.enabled
@@ -794,6 +808,139 @@ function __miniAMcpWikiContext(args) {
   return result
 }
 
+// Find the lines below one exact heading. Code fences do not contain headings.
+function __miniAMcpWikiSection(lines, title) {
+  var wanted = String(title).replace(/^#{1,6}\s+/, "").trim().toLowerCase()
+  var fence
+  var headings = []
+  lines.forEach(function(line, index) {
+    var mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)
+    if (mark) {
+      if (isUnDef(fence)) fence = mark[1]
+      else if (mark[1].charAt(0) === fence.charAt(0) && mark[1].length >= fence.length) fence = __
+      return
+    }
+    var heading = isUnDef(fence) ? /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line) : null
+    if (heading) headings.push({ line: index, level: heading[1].length, title: heading[2].toLowerCase() })
+  })
+  var found = headings.filter(function(heading) { return heading.title === wanted })
+  if (found.length !== 1) return { error: found.length ? "ambiguous-section" : "section-not-found", matches: found.length }
+  var next = headings.filter(function(heading) { return heading.line > found[0].line && heading.level <= found[0].level })[0]
+  return { start: found[0].line + 1, end: next ? next.line : lines.length }
+}
+
+// Build the new page text for exactly one way of editing.
+function __miniAMcpWikiChange(raw, args) {
+  var modes = [isString(args.oldText), isString(args.section), isString(args.append)].filter(function(used) { return used })
+  if (modes.length !== 1) return { error: "invalid-edit", message: "Use oldText with newText, section with content, or append." }
+  if (isString(args.append)) return { text: raw.replace(/\n*$/, "\n") + "\n" + args.append.replace(/\n*$/, "\n") }
+  if (isString(args.section)) {
+    if (!isString(args.content)) return { error: "invalid-edit", message: "section needs content." }
+    var lines = raw.split("\n")
+    var range = __miniAMcpWikiSection(lines, args.section)
+    if (range.error) return range
+    var body = args.content.replace(/^\n+|\n+$/g, "")
+    return { text: lines.slice(0, range.start).concat("", body.length ? [body, ""] : [], lines.slice(range.end)).join("\n") }
+  }
+  if (!isString(args.newText) || args.oldText.length === 0) return { error: "invalid-edit", message: "oldText needs text, and newText is required (it can be empty)." }
+  var count = raw.split(args.oldText).length - 1
+  if (count === 0) return { error: "text-not-found", message: "oldText must match the page exactly. Read the page again." }
+  if (count > 1 && args.replaceAll !== true) return { error: "text-not-unique", matches: count, message: "Add surrounding text, or set replaceAll." }
+  return { text: raw.split(args.oldText).join(args.newText), replaced: count }
+}
+
+// Run a change of the maintenance server. Its revision is optional, so existing callers keep working.
+function __miniAMcpWikiGuarded(path, revision, change) {
+  var wm = global.__wikiManager
+  if (!isString(revision) || revision.length === 0 || wm._access !== "rw" || String(path).trim().charAt(0) === "@") return change()
+  var lock
+  try {
+    var page = __miniAWikiNormalizePath(path, { requireMarkdown: true })
+    if (wm._backendType === "fs") lock = __miniAWikiWriterLock(wm._backend.root)
+    var current = wm.read(page)
+    if (!isObject(current)) return { ok: false, error: "page-not-found", path: page }
+    if (revision !== sha1(String(current.raw || ""))) return { ok: false, error: "stale-revision", path: page, message: "The page changed. Read it again before changing it." }
+    return change()
+  } catch(e) {
+    return { ok: false, error: __miniAErrMsg(e) }
+  } finally {
+    if (lock) lock.release()
+  }
+}
+
+// Replace the text below one exact heading of an existing page.
+function __miniAMcpWikiWriteSection(path, section, content) {
+  var wm = global.__wikiManager
+  if (wm._access !== "rw" || String(path).trim().charAt(0) === "@") return wm.write(path, content, __, { section: section })
+  var current = wm.read(path)
+  if (!isObject(current)) return { ok: false, error: "page-not-found", path: path }
+  var change = __miniAMcpWikiChange(String(current.raw || ""), { section: section, content: content })
+  return change.error ? Object.assign({ ok: false, path: path }, change) : wm.write(path, change.text)
+}
+
+// Change one page of the primary wiki. Existing pages need the revision that read returned, so a
+// change made by someone else is never overwritten. The check and the write share one lock.
+function __miniAMcpWikiEdit(action, args) {
+  var wm = global.__wikiManager
+  if (wm._access !== "rw" || wm._catalog) return { ok: false, error: "wiki-read-only" }
+  var page = function(value) {
+    var path = __miniAWikiNormalizePath(value, { requireMarkdown: true })
+    if (wm._isHiddenPath(path) || path.split("/").some(function(part) { return part.charAt(0) === "." })) throw new Error("hidden path: " + path)
+    return path
+  }
+  var lock
+  try {
+    if (String(args.path).trim().charAt(0) === "@") return { ok: false, error: "wiki-read-only", message: "Mounted wikis cannot be changed." }
+    var path = action === "create_section" ? String(args.path) : page(args.path)
+    if (wm._backendType === "fs") lock = __miniAWikiWriterLock(wm._backend.root)
+    if (action === "create_section") return wm.init(path)
+
+    var current = wm.read(path)
+    var raw = isObject(current) ? String(current.raw || "") : __
+    if (action === "create") {
+      if (isDef(raw)) return { ok: false, error: "page-exists", path: path, message: "Use edit or replace." }
+    } else {
+      if (isUnDef(raw)) return { ok: false, error: "page-not-found", path: path }
+      if (!isString(args.revision) || args.revision.length === 0) return { ok: false, error: "revision-required", path: path, message: "Read the page first and send its revision." }
+      if (args.revision !== sha1(raw)) return { ok: false, error: "stale-revision", path: path, message: "The page changed. Read it again before editing." }
+    }
+
+    if (action === "delete") {
+      var links = wm.backlinks(path)
+      var deleted = wm.delete(path)
+      if (deleted.ok === true && isMap(links) && links.count > 0) {
+        deleted.brokenLinks = links.backlinks.slice(0, 50).map(function(link) { return link.path })
+        deleted.brokenLinksTotal = links.count
+      }
+      return deleted
+    }
+    if (action === "move") {
+      var to = page(args.to)
+      if (isObject(wm.read(to))) return { ok: false, error: "page-exists", path: to }
+      return wm.move(path, to, { leaveRedirect: args.leaveRedirect === true, overwrite: false })
+    }
+
+    var text = args.content
+    var change = {}
+    if (action === "edit") {
+      change = __miniAMcpWikiChange(raw, args)
+      if (change.error) return Object.assign({ ok: false, path: path }, change)
+      text = change.text
+    }
+    if (!isString(text) || text.trim().length === 0) return { ok: false, error: "content-required", path: path }
+    var saved = wm.write(path, text)
+    if (!isObject(saved) || saved.ok !== true) return saved
+    // Return the next revision, so several edits do not need a read in between.
+    var out = { ok: true, path: path, revision: sha1(String(wm.read(path).raw || "")) }
+    if (isDef(change.replaced)) out.replaced = change.replaced
+    return out
+  } catch(e) {
+    return { ok: false, error: __miniAErrMsg(e) }
+  } finally {
+    if (lock) lock.release()
+  }
+}
+
 // Initialize the selected wiki manager, tool and retrieval profile.
 function __miniAMcpWikiInit(args, options) {
   args = isMap(args) ? args : {}
@@ -806,6 +953,11 @@ function __miniAMcpWikiInit(args, options) {
   }
   var cfg = __miniAWikiPrimaryConfig(__miniAMcpWikiBuildConfig(args, options), args.wikiroot, args.wikimounts)
   cfg.agenticRetrieval = options.agenticRetrieval === true
+  // Modern skill discovery never needs an empty-library scan or mount counts.
+  if (options.boundedStartup === true && cfg.access === "ro") {
+    cfg.skipBootstrap = true
+    cfg.deferMountCounts = true
+  }
   if (restricted) {
     cfg.access = "ro"
     // Restricted retrieval never enables graph traversal implicitly. The safe
@@ -859,7 +1011,7 @@ function __miniAMcpWikiInit(args, options) {
   if (isDef(localRoot) && !missingRoot) {
     if (global.__wikiTool._initialized !== true) {
       printErrnl("[" + logPrefix + "] Could not open wiki path: " + localRoot + ". Check that it is readable and is a wiki directory or a supported ZIP/OKT archive." + rootHint)
-    } else {
+    } else if (!cfg.deferMountCounts) {
       try {
         if (global.__wikiManager._safeListPages("").length === 0) {
           printErrnl("[" + logPrefix + "] No wiki Markdown pages found at: " + localRoot + "." + rootHint)

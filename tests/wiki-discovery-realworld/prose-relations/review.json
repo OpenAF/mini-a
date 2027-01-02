@@ -1,0 +1,641 @@
+[
+  {
+    "fact": [
+      "concepts/architecture/controller.md",
+      "Job",
+      "type",
+      "Kubernetes resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/cri.md",
+      "CRI",
+      "type",
+      "plugin interface"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/architecture/garbage-collection.md",
+      "Kubernetes",
+      "manages",
+      "lifecycle"
+    ],
+    "judgment": "unspecified lifecycle"
+  },
+  {
+    "fact": [
+      "concepts/architecture/leases.md",
+      "Kubernetes",
+      "uses",
+      "Lease API"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/configuration/secret.md",
+      "Secret",
+      "type",
+      "object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/containers/runtime-class.md",
+      "RuntimeClass",
+      "type",
+      "feature"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/extend-kubernetes/compute-storage-net/device-plugins.md",
+      "Kubernetes",
+      "provides",
+      "device plugin framework"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/policy/limit-range.md",
+      "LimitRange",
+      "type",
+      "policy"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/pod-priority-preemption.md",
+      "PriorityClass",
+      "type",
+      "non-namespaced object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/scheduling-eviction/scheduling-framework.md",
+      "QueueingHint",
+      "type",
+      "callback function"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/cloud-native-security.md",
+      "Kubernetes",
+      "uses",
+      "TLS"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/security/hardening-guide/authentication-mechanisms.md",
+      "Kubernetes",
+      "supports",
+      "integrating external authentication services"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/services-networking/service.md",
+      "Service",
+      "type",
+      "top-level resource"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/storage/persistent-volumes.md",
+      "Kubernetes",
+      "supports",
+      "custom volume populators"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/windows/intro.md",
+      "Kubernetes",
+      "uses",
+      "pause containers"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "concepts/workloads/pods/pod-lifecycle.md",
+      "Kubernetes",
+      "uses",
+      "higher-level abstraction"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/style/content-guide.md",
+      "Kubernetes",
+      "requires",
+      "some third party content"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "contribute/style/diagram-guide.md",
+      "Mermaid",
+      "provides",
+      "simple"
+    ],
+    "judgment": "adjective without a noun"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/admission-controllers.md",
+      "ImagePolicyWebhook",
+      "uses",
+      "configuration file"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/authentication.md",
+      "Kubernetes",
+      "uses",
+      "client certificates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/access-authn-authz/certificate-signing-requests.md",
+      "ClusterTrustBundles",
+      "type",
+      "cluster-scoped object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/cncf.md",
+      "Kubernetes",
+      "type",
+      "CNCF project"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/cncf.md",
+      "CNCF",
+      "type",
+      "sub-foundation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/cri-o.md",
+      "CRI-O",
+      "type",
+      "implementation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/docker.md",
+      "Docker",
+      "uses",
+      "resource isolation features"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/garbage-collection.md",
+      "Kubernetes",
+      "uses",
+      "garbage collection"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/glossary/priority-class.md",
+      "PriorityClass",
+      "type",
+      "named class"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+      "CertificateSigningRequestSpec",
+      "contains",
+      "certificate request"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/certificate-signing-request-v1.md",
+      "CertificateSigningRequestStatus",
+      "contains",
+      "conditions used"
+    ],
+    "judgment": "dangling participle"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/cluster-trust-bundle-v1beta1.md",
+      "ClusterTrustBundle",
+      "type",
+      "cluster-scoped container"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/self-subject-review-v1.md",
+      "SelfSubjectReview",
+      "contains",
+      "user information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/token-request-v1.md",
+      "TokenRequestSpec",
+      "contains",
+      "client provided parameters"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authentication-resources/token-review-v1.md",
+      "TokenReviewSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/cluster-role-v1.md",
+      "ClusterRole",
+      "type",
+      "cluster level"
+    ],
+    "judgment": "incomplete modifier"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/role-v1.md",
+      "Role",
+      "type",
+      "namespaced"
+    ],
+    "judgment": "adjective without a noun"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+      "Self",
+      "type",
+      "special case"
+    ],
+    "judgment": "unresolved subject"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/self-subject-access-review-v1.md",
+      "SelfSubjectAccessReviewSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/authorization-resources/subject-access-review-v1.md",
+      "SubjectAccessReviewSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/api-service-v1.md",
+      "APIServiceSpec",
+      "contains",
+      "information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/event-v1.md",
+      "Event",
+      "type",
+      "report"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/lease-candidate-v1beta1.md",
+      "LeaseCandidateSpec",
+      "type",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/lease-v1.md",
+      "LeaseSpec",
+      "type",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/namespace-v1.md",
+      "Namespace",
+      "provides",
+      "scope"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/cluster-resources/node-v1.md",
+      "Node",
+      "type",
+      "worker node"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/local-object-reference.md",
+      "LocalObjectReference",
+      "contains",
+      "enough information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/object-reference.md",
+      "ObjectReference",
+      "contains",
+      "enough information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/quantity.md",
+      "Quantity",
+      "type",
+      "fixed-point representation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/status.md",
+      "Status",
+      "type",
+      "return value"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/common-definitions/typed-local-object-reference.md",
+      "TypedLocalObjectReference",
+      "contains",
+      "enough information"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/network-policy-v1.md",
+      "NetworkPolicySpec",
+      "provides",
+      "specification"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/pod-disruption-budget-v1.md",
+      "PodDisruptionBudget",
+      "type",
+      "object"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/policy-resources/pod-disruption-budget-v1.md",
+      "PodDisruptionBudgetSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/service-resources/service-v1.md",
+      "Service",
+      "type",
+      "named abstraction"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/pod-v1.md",
+      "PodSpec",
+      "type",
+      "description"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/pod-v1.md",
+      "EphemeralContainer",
+      "type",
+      "temporary container"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "reference/kubernetes-api/workload-resources/resource-slice-v1beta2.md",
+      "ResourceSliceSpec",
+      "contains",
+      "information published"
+    ],
+    "judgment": "dangling participle"
+  },
+  {
+    "fact": [
+      "reference/using-api/api-concepts.md",
+      "Kubernetes",
+      "uses",
+      "envelope wrapper"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "setup/best-practices/certificates.md",
+      "Kubernetes",
+      "requires",
+      "PKI certificates"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "setup/best-practices/certificates.md",
+      "Kubernetes",
+      "requires",
+      "PKI"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/access-application-cluster/web-ui-dashboard.md",
+      "Dashboard",
+      "type",
+      "web-based Kubernetes user interface"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/access-application-cluster/web-ui-dashboard.md",
+      "Kubernetes",
+      "supports",
+      "declarative configuration"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/configure-upgrade-etcd.md",
+      "Defragmentation",
+      "type",
+      "expensive operation"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/dns-custom-nameservers.md",
+      "CoreDNS",
+      "type",
+      "general-purpose authoritative DNS server"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/dns-custom-nameservers.md",
+      "CoreDNS",
+      "type",
+      "DNS server"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/administer-cluster/use-cascading-deletion.md",
+      "Kubernetes",
+      "uses",
+      "background cascading deletion"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "Kubernetes",
+      "provides",
+      "liveness probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+      "Kubernetes",
+      "provides",
+      "readiness probes"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/configure-pod-container/translate-compose-kubernetes.md",
+      "Kompose",
+      "supports",
+      "conversion"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "Kustomize",
+      "type",
+      "tool"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tasks/manage-kubernetes-objects/kustomization.md",
+      "Kustomize",
+      "supports",
+      "composition"
+    ],
+    "judgment": "supported"
+  },
+  {
+    "fact": [
+      "tutorials/security/apparmor.md",
+      "Event",
+      "provides",
+      "error message"
+    ],
+    "judgment": "supported"
+  }
+]

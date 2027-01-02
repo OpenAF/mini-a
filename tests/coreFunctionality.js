@@ -170,7 +170,19 @@
     var shim = agent._createJsonToolMcpConfig({ usejsontool: true }).options.fns.json
     ow.test.assert(shim({ action: "wiki", params: { op: "search", query: "fixture" } }).accepted, false, "Native shim cannot acknowledge unexecuted wiki action")
     ow.test.assert(agent._normalizeActionBatch({ action: '[{"action":"wiki","params":{"op":"search"}},{"action":"final","answer":"done"}]' }).action.length, 2, "Decode JSON-encoded batch")
-    ;['[broken', '[{}]', '[]', '[null]'].forEach(function(action) {
+
+    // A wrapped read follows normal dispatch. Ambiguous requests and writes stay invalid.
+    var lookup = { action: "wiki", params: { op: "mounts" } }
+    var wrapped = agent._normalizeActionBatch({ thought: "inspect", action: lookup })
+    ow.test.assert(wrapped.action, "wiki", "Recover nested wiki lookup")
+    ow.test.assert(wrapped.params.op, "mounts", "Keep lookup parameters")
+    ow.test.assert(wrapped.thought, "inspect", "Keep thought")
+    ow.test.assert(isMap(agent._normalizeActionBatch({ action: lookup, params: {} }).action), true, "Reject competing params")
+    var write = { action: "wiki", params: { op: "delete", path: "page.md" } }
+    ow.test.assert(isMap(agent._normalizeActionBatch({ action: write }).action), true, "Never unwrap writes")
+
+    var malformed = ['[broken', '[{}]', '[]', '[null]']
+    malformed.forEach(function(action) {
       var rejected = false
       try { agent._normalizeActionBatch({ action: action }) } catch(e) { rejected = String(e).indexOf("Invalid action batch") >= 0 }
       ow.test.assert(rejected, true, "Malformed batches have actionable errors")
@@ -232,7 +244,7 @@
       agent=createAgent();agent.fnI=function(){}
       var args={goal:"is there an openaf opack to read parquet files?",usejsontool:true,usewiki:true,wikiretrievalv2:true,wikimounts:[{name:"first",root:root+"/noise"},{name:"opacks",root:root+"/opacks"}],raw:true,maxsteps:4,usememory:false}
       agent.init(args);agent._use_lc=false
-      agent.llm.promptJSONWithStats=agent.llm.promptWithStats=function(prompt) {
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
         requests++
         if(requests===1) {searches++;return {response:{action:"wiki",params:{op:"search",query:"parquet"}},stats:{}}}
         if(requests===2) {
@@ -264,7 +276,7 @@
       var read = agent._wikiManager.agenticRead.bind(agent._wikiManager)
       agent._wikiManager.agenticSearch = function(q, opts) { searches++; return search(q, opts) }
       agent._wikiManager.agenticRead = function(path, opts) { reads++; return read(path, opts) }
-      agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
         requests++
         if (requests === 2) ow.test.assert(prompt.indexOf("fixture-hit") >= 0, true, "Actual fixture search reaches next model request")
         if (requests === 3) ow.test.assert(prompt.indexOf("fixture-evidence-739") >= 0, true, "Actual fixture content reaches next model request")
@@ -275,9 +287,12 @@
       ow.test.assert(agent.start(merge({}, args)), "verified fixture", "Separate-object startup executes JSON actions")
       ow.test.assert(searches, 1, "Search executes exactly once")
       ow.test.assert(reads, 1, "Read executes exactly once")
+      var wikiStats = agent.getMetrics().wiki
+      ow.test.assert(wikiStats.ops_total, 2, "Read and search each count once")
+      ow.test.assert(wikiStats.ops_errors, 0, "Successful dispatches leave errors at zero")
       var errorRequests = 0
       agent._wikiManager.agenticSearch = function() { throw new Error("fixture-backend-unavailable") }
-      agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+      agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
         errorRequests++
         if (errorRequests === 2) {
           ow.test.assert(prompt.indexOf("fixture-backend-unavailable") >= 0, true, "Retrieval error reaches model")
@@ -286,6 +301,14 @@
         return {response: errorRequests === 1 ? {action:"wiki",params:{op:"search",query:"fixture"}} : {action:"final",answer:"retrieval failed"},stats:{}}
       }
       ow.test.assert(agent.start(merge({}, args)), "retrieval failed", "Error remains observable on reused session")
+      wikiStats = agent.getMetrics().wiki
+      ow.test.assert(wikiStats.ops_search, 2, "Failed search still counts as a request")
+      ow.test.assert(wikiStats.ops_errors, 1, "Thrown failure counts once")
+
+      errorRequests = 0
+      agent._wikiManager.agenticSearch = function() { return { ok: false, error: "fixture-backend-unavailable" } }
+      ow.test.assert(agent.start(merge({}, args)), "retrieval failed", "Structured failure remains observable")
+      ow.test.assert(agent.getMetrics().wiki.ops_errors, 2, "Formatted structured failure also counts once")
 
     } finally { agent._stopAgentResources(); io.rm(root) }
   }
@@ -310,13 +333,13 @@
               ow.test.assert(path, "fixture.md", "Dispatch preserves wiki path")
               return read(path, opts)
             }
-            agent._wikiManager.graph = function(op, params) {
+            agent._wikiManager._graphOperation = function(op, params) {
               graphCalls++
               ow.test.assert(op, "retrieve", "Graph must execute requested operation instead of stats")
               ow.test.assert(params.query, "fixture", "Dispatch preserves graph query")
               return { evidence: "graph-evidence-739" }
             }
-            agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
+            agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function(prompt) {
               requests++
               if (requests === 2) ow.test.assert(prompt.indexOf("fixture-evidence-739") >= 0, true, "Read content reaches model instead of page listing")
               if (requests === 3) ow.test.assert(prompt.indexOf("graph-evidence-739") >= 0, true, "Graph result reaches model")
@@ -335,6 +358,14 @@
             ow.test.assert(agent.start(merge({}, args)), "verified fixture", "Replay completes for " + shape + ", chatbot=" + chatbot)
             ow.test.assert(reads, 1, "Wiki read executes exactly once")
             ow.test.assert(graphCalls, 1, "Graph retrieval executes exactly once")
+            var wikiStats = agent.getMetrics().wiki
+            ow.test.assert(wikiStats.ops_read, 1, "Wiki read counts in both dispatch modes")
+            ow.test.assert(wikiStats.graph.ops_retrieve, 1, "Graph retrieval counts in both dispatch modes")
+            var graphStats = agent.getMetrics().graph
+            ow.test.assert(graphStats.enabled, true, "Graph metrics report the enabled flag")
+            ow.test.assert(graphStats.ops_retrieve, 1, "Graph metrics keep operation counters")
+            ow.test.assert(isUnDef(agent.getMetrics().wiki.graph.enabled), true, "Wiki counters stay unchanged")
+            ow.test.assert(wikiStats.ops_errors, 0, "Successful read creates no error")
           } finally { agent._stopAgentResources() }
         })
       })
@@ -475,7 +506,7 @@
           }, "impossible")
           return prompt
         }
-        agent.llm.promptWithStats = agent.llm.promptJSONWithStats = function() {
+        agent.llm.jsonSchemaPromptWithStats = agent.llm.promptJSONWithStats = agent.llm.promptWithStats = function() {
           dispatches++
           return { response: { action: "think", thought: "Inspecting fixture" }, stats: {} }
         }
@@ -983,6 +1014,18 @@
     var recovered = agent._recoverToolCallPayloadFromConversation(llmStub, ["proxy-dispatch"], { useshell: true })
     ow.test.assert(isArray(recovered) && recovered.length === 1, true, "Should recover tool calls from conversation history when top-level response is empty")
     ow.test.assert(recovered[0].params.tool === "showMessage", true, "Conversation recovery should preserve downstream tool name")
+  }
+
+  // Verify the rendered terminal answer as well as the preserved Markdown.
+  exports.testMarkdownCommandPlaceholders = function() {
+    var agent = createAgent()
+    agent.fnI = function() {}
+    agent._logLcCostSummary = function() {}
+    var command = "opack install <path|name|url>"
+    var text = "Use `" + command + "` or `ojob <file.yaml>`."
+    var display = agent._processFinalAnswer(text, { format: "md" })
+    ow.test.assert(display.includes(command) && display.includes("<file.yaml>"), true, "Keep inline argument placeholders")
+    ow.test.assert(agent.getOrigAnswer().trim(), text, "Preserve the original answer")
   }
 
   exports.testProcessFinalAnswerUnwrapsFencedJson = function() {

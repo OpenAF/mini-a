@@ -2,6 +2,74 @@
   load('js/core/mini-a-common.js'); load('js/wiki/mini-a-wiki.js')
   var temp = function() { return String(io.createTempDir('wiki-federation-parity-')) }
   var catalog = function(mounts) { return __miniAWikiCreatePrimary(__miniAWikiPrimaryConfig({wikiretrievalv2:true,usegraph:true}, __, mounts), function(){}) }
+  // Identical filenames and overlapping examples must retain the requested source.
+  exports.testAgentComparison = function() {
+    var root = temp()
+    var wm
+    var folder
+    var goal = "Compare repositories: Atlas setup command, Comet.io hello world. Cite paths."
+
+    // Publish a real local index before reopening each source as read-only.
+    function publish(name, pages) {
+      var dir = root + "/" + name
+      io.mkdir(dir)
+      Object.keys(pages).forEach(function(path) {
+        if (path.includes("/")) io.mkdir(dir + "/" + path.split("/")[0])
+        io.writeFileString(dir + "/" + path, pages[path])
+      })
+      var writer = new MiniAWikiManager({ root: dir, access: "rw", wikiretrievalv2: true })
+      try {
+        ow.test.assert(writer.reindex().ok, true, "Publish " + name)
+      } finally {
+        writer.close()
+      }
+      return dir
+    }
+
+    // Test the same request against a mounted source and a combined wiki.
+    function verify(reader, prefix, other) {
+      var result = reader.agentAnswer(goal)
+      ow.test.assert(result.routes.includes("comparison"), true, "Recognize named comparison")
+      ow.test.assert(result.missing.length, 0, "Both sources supplied passages")
+      ow.test.assert(result.citations.some(c => c.page === prefix + "readme.md" && c.excerpt.includes("atlas init")), true, "Primary evidence")
+      ow.test.assert(result.citations.some(c => c.page === other + "readme.md" && c.excerpt.includes("comet hello")), true, "Other source evidence")
+      ow.test.assert(result.citations.some(c => c.excerpt.includes("unrelated private example")), false, "Exclude unrelated sources")
+      ow.test.assert(af.fromString2Bytes(JSON.stringify(result)).length <= 16000, true, "Bound comparison packet")
+
+      // A setting name in another operation should not outrank a matching explanation.
+      var settings = reader.agentAnswer("Compare repositories: Atlas offline indexing, Comet.io hello world.")
+      var options = settings.citations.filter(c => c.page === prefix + "readme.md")
+      ow.test.assert(options[0].excerpt.includes("mode=local"), true, "Rank by the operation explained")
+    }
+
+    try {
+      var atlas = "# Atlas\n\nAtlas setup command is \x60atlas init\x60. Hello world is a different task.\n"
+      atlas += "\n## Graph\n\nAtlas uses \x60offlineindexing=lexical\x60 for graph updates.\n"
+      atlas += "\n## Import\n\nFor offline indexing use \x60mode=local\x60.\n"
+      var comet = "# Comet.io\n\nComet.io hello world command is \x60comet hello\x60.\n"
+      var a = publish("atlas", { "readme.md": atlas })
+      var b = publish("comet", { "readme.md": comet })
+      var c = publish("both", { "atlas/readme.md": atlas, "comet-io/readme.md": comet,
+        "decoy/readme.md": "# Comet.io hello world\n\nAtlas setup command is an unrelated private example.\n" })
+      var cfg = { root: a, access: "ro", wikiretrievalv2: true, wikiunifiedretrieval: true, wikiontology: true }
+      wm = __miniAWikiCreatePrimary(__miniAWikiPrimaryConfig(cfg, a, [{ name: "comet-io", root: b }]), function() {})
+      folder = new MiniAWikiManager(Object.assign({}, cfg, { root: c, mounts: [] }))
+      verify(wm, "", "@comet-io/")
+      verify(folder, "atlas/", "comet-io/")
+      ow.test.assert(wm.answer(goal).citations.some(c => c.page.startsWith("@")), false, "Standard answers stay primary-only")
+      ow.test.assert(isUnDef(MiniAWikiOntology.comparison(wm, "Compare repositories: @unknown setup, Comet.io hello")), true, "Never resolve unknown explicit mount to primary")
+      ow.test.assert(isUnDef(MiniAWikiOntology.comparison(wm, "Compare wikis: Comet.io setup, comet-io hello")), true, "Reject duplicate aliases")
+      io.writeFileString(b + "/readme.md", "# Changed source\n")
+      var stale = wm.agentAnswer(goal)
+      ow.test.assert(stale.missing.includes("comet-io"), true, "Changed mount reported missing")
+      ow.test.assert(stale.citations.some(c => c.page.startsWith("@")), false, "Never use stale evidence")
+    } finally {
+      if (wm) wm.close()
+      if (folder) folder.close()
+      io.rm(root)
+    }
+  }
+
   exports.testLateMount = function() {
     var root = temp(), writer, wm, mounts = []
     try {

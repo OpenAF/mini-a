@@ -3,6 +3,8 @@
 <script src="showdown.min.js?raw=true"></script>
 <link rel="stylesheet" href="result-actions.css?raw=true">
 <script src="result-actions.js?raw=true"></script>
+
+<script src="citations.js?raw=true"></script>
 <link rel="stylesheet" href="diagram-preview.css?raw=true">
 <script src="diagram-preview.js?raw=true"></script>
 <!-- Chart.js + adapters/plugins: deterministic, version-aware loader -->
@@ -106,9 +108,8 @@
         }
     }
 
-    // Detect initial theme based on body classes or system preference
-    const initialDark = document.body.classList.contains('markdown-body-dark') || 
-                        (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    // Use the effective page theme for the initial Mermaid palette.
+    const initialDark = document.body.classList.contains('markdown-body-dark');
     mermaidLib.initialize({ 
         startOnLoad: false,
         securityLevel: 'strict',
@@ -154,11 +155,11 @@
         // Track the palette used by existing visuals.
         var previousDarkMode = document.body.classList.contains('markdown-body-dark')
 
-        // Determine current dark mode state
-        if (typeof __isDark === 'undefined') {
-            _isD = document.body.classList.contains('markdown-body-dark');
+        // A browser preference takes precedence over the server's initial theme.
+        if (typeof webThemeMode !== 'undefined') {
+            _isD = webThemeMode === 'dark' || (webThemeMode === 'system' && Boolean(themePreference && themePreference.matches))
         } else {
-            _isD = __isDark;
+            _isD = typeof __isDark === 'undefined' ? previousDarkMode : __isDark
         }
 
         if (_isD) {
@@ -1262,6 +1263,31 @@
         animation: streamFadeIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
+    .citation-panel {
+        font-size: 0.9rem;
+        margin: 0.8rem 0 1.4rem;
+        padding: 0.65rem 0.9rem;
+        border: 1px solid var(--borderColor-default, #8886);
+        border-radius: 0.65rem;
+        overflow-wrap: anywhere;
+    }
+    .citation-panel details { padding: 0.6rem 0 0.2rem; }
+    .citation-panel summary { cursor: pointer; font-weight: normal; }
+    .citation-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 45vh; overflow: auto; }
+    .citation-panel small { display: block; margin: 0.5rem 0; }
+    .citation-panel button, button.citation-link {
+        color: inherit;
+        background: transparent;
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid #8887;
+        border-radius: 0.4rem;
+        margin: 0.3rem;
+        padding: 0.35rem 0.55rem;
+    }
+    button.citation-link { border: none; margin: 0; padding: 0 0.1em; color: var(--color-accent-fg, #1974ce); text-decoration: underline; }
+    .citation-panel :focus-visible, button.citation-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
     .answer-activity {
         margin: 0.75rem 0;
         border: 1px solid var(--border);
@@ -1273,7 +1299,13 @@
         cursor: pointer;
         padding: 0.65rem 0.85rem;
         font-size: 0.9rem;
+    }
+    .citation-panel summary,
+    .answer-activity > summary {
         color: #737373;
+    }
+    .citation-panel > summary,
+    .answer-activity > summary {
         font-style: italic;
     }
     .activity-body {
@@ -2220,7 +2252,8 @@
                 sanitized.message = typeof ev.message === 'string' ? ev.message : JSON.stringify(ev.message);
             }
             if (typeof ev.displayMessage === 'string') sanitized.displayMessage = ev.displayMessage;
-            return sanitized;
+            if (ev.event === "final" && Array.isArray(ev.sources?.citations)) sanitized.sources = ev.sources
+            return sanitized
         }).filter(Boolean);
     }
 
@@ -2545,7 +2578,7 @@
                 throw new Error('No answer available to copy.');
             }
 
-            await copyToClipboard(lastAnswer);
+            await copyToClipboard(lastAnswer + MiniASources.footer(finalEvent?.sources))
 
             miniAConfirmCopy(document.getElementById('copyLastAnswerBtn'))
         } catch (error) {
@@ -2563,7 +2596,7 @@
                 sourceText = extractPlainTextFromHtml(html);
             }
 
-            const plainText = removeEventMarkerLines(sourceText).trim();
+            var plainText = removeEventMarkerLines(MiniASources.exportText(sourceText, getCurrentConversationEvents())).trim()
             if (!plainText) {
                 throw new Error('No conversation available to copy.');
             }
@@ -2618,7 +2651,7 @@
                 sourceText = extractPlainTextFromHtml(html);
             }
 
-            var markdownText = removeEventMarkerLines(sourceText).trim();
+            var markdownText = removeEventMarkerLines(MiniASources.exportText(sourceText, getCurrentConversationEvents())).trim()
             if (!markdownText) {
                 throw new Error('No conversation available to export.');
             }
@@ -2885,7 +2918,10 @@
 
         captureActivityDisclosures();
         lastRenderedHtml = processedHtml;
-        replaceResultsPreservingMermaid(processedHtml);
+        replaceResultsPreservingMermaid(processedHtml)
+        resultsDiv.querySelectorAll("section[data-source-answer]").forEach(function(section) {
+            MiniASources.attach(section, lastKnownHistory[Number(section.dataset.sourceAnswer)]?.sources)
+        })
         renderGeneratedFiles(resultsDiv, currentSessionUuid);
         restoreActivityDisclosures();
 
@@ -3018,6 +3054,12 @@
     }
 
     function renderConversationMarkdown(content) {
+        return MiniASources.conversation(content || "", lastKnownHistory, function(part) {
+            return renderConversationPart(normalizeRenderedConversationText(part))
+        })
+    }
+
+    function renderConversationPart(content) {
         // Activity is already escaped HTML, not Markdown. Showdown hashes its spans
         // and leaves internal tokens visible once its unhashing limit is reached.
         // Keep panels out of both Markdown conversion and diagram preprocessing.
@@ -3033,8 +3075,7 @@
         const nextContent = rawContent || '';
         if (nextContent === lastRenderedRaw) return;
 
-        const normalizedContent = normalizeRenderedConversationText(nextContent);
-        const htmlContent = renderConversationMarkdown(normalizedContent);
+        var htmlContent = renderConversationMarkdown(nextContent)
         await updateResultsContent(htmlContent);
         try { hljs.highlightAll(); } catch (e) { /* ignore */ }
         forceRenderChartBlocks();
@@ -3323,7 +3364,7 @@
 
         // Ensure syntax highlighting matches current theme
         try {
-            const isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark);
+            const isDark = document.body.classList.contains('markdown-body-dark');
             if (isDark) {
                 attachmentModalCode.classList.add('hljs_dark');
             } else {
@@ -3454,24 +3495,20 @@
             return Math.min(maxScale, Math.max(minScale, value));
         }
 
-        function zoomAt(factor, centerX, centerY) {
-            ensureViewBox();
-            if (!viewBox) return;
-            const currentScale = baseViewBox.width / viewBox.width;
-            const nextScale = clampScale(currentScale * factor);
-            if (nextScale === currentScale) return;
+        // Inline zoom is always centered and only invoked by the menu.
+        function zoomBy(factor) {
+            ensureViewBox()
+            var currentScale = baseViewBox.width / viewBox.width
+            var nextScale = clampScale(currentScale * factor)
+            if (nextScale === currentScale) return
 
-            const rect = viewport.getBoundingClientRect();
-            const cxRatio = rect.width ? centerX / rect.width : 0.5;
-            const cyRatio = rect.height ? centerY / rect.height : 0.5;
-            const newWidth = baseViewBox.width / nextScale;
-            const newHeight = baseViewBox.height / nextScale;
-
-            viewBox.x = viewBox.x + (viewBox.width - newWidth) * cxRatio;
-            viewBox.y = viewBox.y + (viewBox.height - newHeight) * cyRatio;
-            viewBox.width = newWidth;
-            viewBox.height = newHeight;
-            applyViewBox();
+            var newWidth = baseViewBox.width / nextScale
+            var newHeight = baseViewBox.height / nextScale
+            viewBox.x += (viewBox.width - newWidth) / 2
+            viewBox.y += (viewBox.height - newHeight) / 2
+            viewBox.width = newWidth
+            viewBox.height = newHeight
+            applyViewBox()
         }
 
         function resetView() {
@@ -3497,35 +3534,24 @@
             controls.open = false;
             controls.querySelector('summary').focus();
 
-            const rect = viewport.getBoundingClientRect();
-            const cx = rect.width / 2;
-            const cy = rect.height / 2;
-            const action = btn.getAttribute('data-action');
+            const action = btn.getAttribute('data-action')
 
-            if (action.startsWith('download-')) {
+            if (action.startsWith('download-') || action.startsWith('copy-')) {
                 exportMermaidDiagram(svg, originalViewBoxAttr, originalPreserveAspectRatio, action, btn, exportStatus, diagramZoom(), svg.getBoundingClientRect().width * diagramZoom());
             } else if (action === 'fullscreen') {
                 openMermaidFullscreen(svg, originalViewBoxAttr, originalPreserveAspectRatio);
             } else if (action === 'zoom-in') {
-                zoomAt(1.2, cx, cy);
+                zoomBy(1.2)
             } else if (action === 'zoom-out') {
-                zoomAt(1 / 1.2, cx, cy);
+                zoomBy(1 / 1.2)
             } else if (action === 'reset') {
                 resetView();
             }
         });
 
-        viewport.addEventListener('wheel', (event) => {
-            event.preventDefault();
-            const rect = viewport.getBoundingClientRect();
-            const cx = event.clientX - rect.left;
-            const cy = event.clientY - rect.top;
-            const factor = event.deltaY < 0 ? 1.12 : (1 / 1.12);
-            zoomAt(factor, cx, cy);
-        }, { passive: false });
-
+        // Leave wheel and touch scrolling to the conversation until full screen.
         viewport.addEventListener('pointerdown', (event) => {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || event.pointerType === 'touch') return
             ensureViewBox();
             if (!viewBox) return;
             dragStart = {
@@ -3617,7 +3643,7 @@
 
       try {
         // Update theme based on current dark mode state
-        var isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark)
+        var isDark = document.body.classList.contains('markdown-body-dark')
         await window.mermaid.initialize({
           startOnLoad: false,
           theme: isDark ? 'dark' : 'default',
@@ -3687,7 +3713,7 @@
 
         try {
             // Update theme based on current dark mode state
-            const isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark);
+            const isDark = document.body.classList.contains('markdown-body-dark');
             await window.mermaid.initialize({
                 startOnLoad: false,
                 theme: isDark ? 'dark' : 'default',
@@ -4026,6 +4052,15 @@
         });
     }
 
+    // Keep scrolling on the page unless the map explicitly enables wheel zoom.
+    function createLeafletMap(id, config) {
+      var options = config.options || {}
+      return L.map(id, {
+        scrollWheelZoom: options.scrollWheelZoom === true,
+        dragging: options.dragging !== false
+      }).setView(config.center, config.zoom || 13)
+    }
+
     function renderLeafletMaps() {
         if (typeof L === 'undefined') return;
 
@@ -4073,10 +4108,7 @@
                     // Wait for container to be rendered before initializing map
                     requestAnimationFrame(() => {
                         requestAnimationFrame(() => {
-                            const zoom = config.zoom || 13;
-
-                            // Simple map initialization
-                            const map = L.map(mapId).setView(config.center, zoom);
+                            var map = createLeafletMap(mapId, config)
 
                             // Add tile layer - simple configuration
                             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -4116,16 +4148,6 @@
                                 });
                             }
 
-                            // Apply options if provided
-                            if (config.options) {
-                                if (config.options.scrollWheelZoom === false) {
-                                    map.scrollWheelZoom.disable();
-                                }
-                                if (config.options.dragging === false) {
-                                    map.dragging.disable();
-                                }
-                            }
-
                             // Store map instance for cleanup
                             mapContainer.__leafletInstance = map;
                             block.dataset.leafletRendered = 'true';
@@ -4163,9 +4185,7 @@
                     // Parse config
                     const mapConfig = JSON.parse(config);
 
-                    // Re-initialize the map - simple configuration
-                    const zoom = mapConfig.zoom || 13;
-                    const map = L.map(container.id).setView(mapConfig.center, zoom);
+                    var map = createLeafletMap(container.id, mapConfig)
 
                     // Add tile layer
                     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -4207,16 +4227,6 @@
                                 L.rectangle(layer.bounds, opts).addTo(map);
                             }
                         });
-                    }
-
-                    // Re-apply options
-                    if (mapConfig.options) {
-                        if (mapConfig.options.scrollWheelZoom === false) {
-                            map.scrollWheelZoom.disable();
-                        }
-                        if (mapConfig.options.dragging === false) {
-                            map.dragging.disable();
-                        }
                     }
 
                     container.__leafletInstance = map;
@@ -4420,23 +4430,24 @@
       })
     }
 
-    // Save the chart's current live canvas, preserving its transparent background.
-    function downloadChartPng(container) {
+    // Export the current live canvas, preserving its transparent background.
+    async function exportChartPng(container, button, copy) {
       var chart = container.__chartInstance
-      if (!chart) return
+      if (!chart || button.disabled) return
       var status = container.__chartStatus
+      button.disabled = true
       status.textContent = ''
-      chart.canvas.toBlob(function(blob) {
-        if (!blob) {
-          status.textContent = 'PNG export failed. Try again.'
-          return
+      try {
+        if (copy) {
+          await copyPngToClipboard(() => canvasPngBlob(chart.canvas), 'chart.png', status)
+        } else {
+          downloadDiagramBlob(await canvasPngBlob(chart.canvas), 'chart.png')
         }
-        try {
-          downloadDiagramBlob(blob, 'chart.png')
-        } catch (error) {
-          status.textContent = 'PNG export failed. Try again.'
-        }
-      }, 'image/png')
+      } catch (error) {
+        status.textContent = 'PNG export failed. Try again.'
+      } finally {
+        button.disabled = false
+      }
     }
 
     // Share the diagram action styling while exposing only supported chart actions.
@@ -4458,7 +4469,7 @@
       group.className = 'mermaid-control-group'
       var actions = [
         ['zoom-out', 'Zoom out'], ['zoom-in', 'Zoom in'], ['reset', 'Reset view'],
-        ['download-png', 'Download PNG'],
+        ['download-png', 'Download PNG'], ['copy-png', 'Copy PNG'],
         fullscreen ? ['close', 'Close full screen'] : ['fullscreen', 'Open full screen']
       ]
       actions.forEach(function(action) {
@@ -4487,13 +4498,7 @@
           container.__chartViewport.scrollLeft = 0
           container.__chartViewport.scrollTop = 0
         }
-        if (action === 'download-png') {
-          try {
-            downloadChartPng(container)
-          } catch (error) {
-            container.__chartStatus.textContent = 'PNG export failed. Try again.'
-          }
-        }
+        if (action === 'download-png' || action === 'copy-png') return exportChartPng(container, button, action === 'copy-png')
         if (action === 'fullscreen') openChartFullscreen(container)
         if (action === 'close' && container.__chartDialog) container.__chartDialog.close()
       })
@@ -4639,7 +4644,7 @@
             chartResizeHandlerBound = true;
         }
 
-        const isDark = document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark);
+        const isDark = document.body.classList.contains('markdown-body-dark');
         configureChartDefaults(isDark);
 
         blocks.forEach((block) => {
@@ -4999,6 +5004,8 @@
             embedSnapshot: captureEmbedContext,
             openComposer,
             composerExpanded,
+            getTheme: getWebTheme,
+            setTheme: setWebTheme,
             renderMarkdown: renderConversationMarkdown,
             renderSvgBlocks,
             renderMermaidPreview,
@@ -5190,17 +5197,7 @@
             ? data.history
             : (Array.isArray(existing.events) ? existing.events : []);
 
-        const sanitizedEvents = sourceEvents
-            .map(ev => {
-                if (!ev || !ev.event) return null;
-                const sanitized = { event: ev.event };
-                if (typeof ev.message !== 'undefined' && ev.message !== null) {
-                    sanitized.message = typeof ev.message === 'string' ? ev.message : JSON.stringify(ev.message);
-                }
-                if (typeof ev.displayMessage === 'string') sanitized.displayMessage = ev.displayMessage;
-                return sanitized;
-            })
-            .filter(Boolean);
+        var sanitizedEvents = sanitizeHistoryEvents(sourceEvents)
 
         const firstPromptFromEvents = extractFirstUserPromptFromEvents(sanitizedEvents);
         const promptValue = firstPromptFromEvents || existing.prompt || prompt || '';
@@ -5244,14 +5241,7 @@
         if (!entry || !entry.uuid) return;
         const payload = {
             uuid: entry.uuid,
-            history: Array.isArray(entry.events) ? entry.events.map(ev => {
-                const sanitized = { event: ev.event };
-                if (typeof ev.message !== 'undefined' && ev.message !== null) {
-                    sanitized.message = typeof ev.message === 'string' ? ev.message : JSON.stringify(ev.message);
-                }
-                if (typeof ev.displayMessage === 'string') sanitized.displayMessage = ev.displayMessage;
-                return sanitized;
-            }) : []
+            history: sanitizeHistoryEvents(entry.events)
         };
 
         if (payload.history.length === 0) {
@@ -5969,7 +5959,7 @@
     }
 
     function collectBrowserContext() {
-        const colorScheme = (document.body.classList.contains('markdown-body-dark') || _isD === true || (typeof __isDark !== 'undefined' && __isDark))
+        const colorScheme = (document.body.classList.contains('markdown-body-dark'))
             ? 'dark'
             : 'light';
         const promptStyles = (typeof window !== 'undefined' && promptInput) ? window.getComputedStyle(promptInput) : null;
@@ -6754,17 +6744,49 @@
 <script src="js/mdcodeclip.js"></script>
 <script>
     /* ========== DARK MODE INTEGRATION ========== */
+    var webThemeKey = 'mini-a-web-theme'
+    var webThemeMode
+    var themePreference
+    try {
+        var savedTheme = window.localStorage.getItem(webThemeKey)
+        if (['light', 'dark', 'system'].includes(savedTheme)) webThemeMode = savedTheme
+    } catch (_) {
+        // The server theme remains the default when browser storage is unavailable.
+    }
+
+    // Report the selected mode or the server's initial mode.
+    function getWebTheme() {
+        if (typeof webThemeMode !== 'undefined') return webThemeMode
+        if (typeof __isDark !== 'undefined') return 'system'
+        return document.body.classList.contains('markdown-body-dark') ? 'dark' : 'light'
+    }
+
+    // Apply the choice for this page even if the browser blocks storage.
+    function setWebTheme(mode) {
+        if (!['light', 'dark', 'system'].includes(mode)) return
+        webThemeMode = mode
+        if (mode === 'system') watchSystemTheme()
+        try {
+            window.localStorage.setItem(webThemeKey, mode)
+        } catch (_) {
+            // The current page can still switch themes.
+        }
+        __refreshDarkMode()
+    }
+
     document.addEventListener('DOMContentLoaded', __refreshDarkMode)
 
-    // OpenAF supplies __isDark only for automatic themes.
-    if (typeof __isDark !== 'undefined' && window.matchMedia) {
-        var themePreference = window.matchMedia('(prefers-color-scheme: dark)')
+    // Listen once for system changes, including when a fixed server theme is overridden.
+    function watchSystemTheme() {
+        if (themePreference || !window.matchMedia) return
+        themePreference = window.matchMedia('(prefers-color-scheme: dark)')
 
         // Safari can resume without delivering a color-scheme change event.
-        var syncSystemTheme = function() {
-            if (document.hidden) return
-            __isDark = themePreference.matches
-            if (_isD !== __isDark || document.body.classList.contains('markdown-body-dark') !== __isDark) {
+        function syncSystemTheme() {
+            if (document.hidden || getWebTheme() !== 'system') return
+            var dark = themePreference.matches
+            if (typeof __isDark !== 'undefined') __isDark = dark
+            if (_isD !== dark || document.body.classList.contains('markdown-body-dark') !== dark) {
                 __refreshDarkMode()
             }
         }
@@ -6777,5 +6799,7 @@
             themePreference.addListener(syncSystemTheme)
         }
     }
+    if (getWebTheme() === 'system') watchSystemTheme()
+    if (typeof webThemeMode !== 'undefined') __refreshDarkMode()
 </script>
 <script src="js/mdtablesort.js"></script>

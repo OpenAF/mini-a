@@ -20,7 +20,9 @@ visual_refs = ['chartjs.md', 'latex-math.md', 'leaflet.md', 'mermaid.md']
 visual_refs += [f'mermaid-{group}.md' for group in ['basics', 'structure', 'planning', 'data', 'analysis', 'grammars']]
 for name in visual_refs:
     assert f'skills/mini-a-visual-output/references/{name}' in bundled, f'Missing visual reference: {name}'
-for name in bundled:
+gateway = ['utils/vskills.yaml', 'js/skills/mini-a-vskills-manager.js', 'js/skills/mini-a-vskills.js',
+           'js/skills/vskills.md', 'js/skills/vskills-opencode.mjs']
+for name in bundled + gateway:
     assert name in files, f'Missing package file: {name}'
     digest = hashlib.sha1((checkout / name).read_bytes()).hexdigest()
     assert f'  {name}: {digest}' in manifest, f'Stale package hash: {name}'
@@ -35,6 +37,10 @@ with tempfile.TemporaryDirectory(prefix='mini-a-bundle-package-') as tmp:
         target = package / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    subprocess.run(['ojob', str(package / 'utils/vskills.yaml'), 'operation=install', 'client=opencode',
+                    'root=' + str(unrelated)], cwd=unrelated, check=True, timeout=60)
+    assert 'Consult a virtual skill' in (unrelated / '.opencode/commands/vskills.md').read_text()
+    assert (unrelated / '.opencode/plugins/vskills.js').is_file()
     for runtime in [checkout, package]:
         code = '''
 java.lang.System.setProperty("user.home", %s)

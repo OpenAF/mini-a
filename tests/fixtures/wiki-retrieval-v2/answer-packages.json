@@ -1,0 +1,627 @@
+{
+  "revision": "6c4516881f9a6896b153f09f5e3248d7ffde357d",
+  "pages": [
+    "Avro/README.md",
+    "Badgen/README.md",
+    "BunnyNet/README.md",
+    "CHManager/README.md",
+    "D3SVG/README.md",
+    "ElasticSearch/README.md",
+    "FalkorDB/README.md",
+    "GCS/README.md",
+    "GIST/README.md",
+    "GPU/README.md",
+    "GenData/README.md",
+    "Kafka/README.md",
+    "Kube/README.md",
+    "Lean/README.md",
+    "MCPAuthd/README.md",
+    "Maven/README.md",
+    "Notifications/README.md",
+    "OpenAFLambda/README.md",
+    "OpenAFLambdaLayers/README.md",
+    "OpenAPI/README.md",
+    "OpenTelemetry/README.md",
+    "PEG/README.md",
+    "Parquet/README.md",
+    "Redis/README.md",
+    "Robot/README.md",
+    "Rust/README.md",
+    "S3/README.md",
+    "SocksServer/README.md",
+    "Tika/README.md",
+    "TimeLive/README.md",
+    "XChart/README.md",
+    "etcd3/README.md",
+    "ghcopilot/README.md",
+    "grpc/README.md",
+    "inBrowser/README.md",
+    "jsoup/README.md",
+    "lucene/README.md",
+    "m365copilot/README.md",
+    "md2email/README.md",
+    "mdconvert/README.md",
+    "oJobIO/README.md",
+    "oPackServer/README.md",
+    "oafproc/README.md",
+    "playwright/README.md",
+    "plugin-DesktopJavaFX/README.md",
+    "plugin-Ignite/README.md",
+    "qr/README.md"
+  ],
+  "questions": [
+    {
+      "id": "b01",
+      "split": "packages",
+      "category": "named",
+      "query": "How can I iterate through the Avro records a second time?",
+      "support": [
+        {
+          "path": "Avro/README.md",
+          "anchor": "call `loadFile` again"
+        }
+      ]
+    },
+    {
+      "id": "b02",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "Which compression method is chosen if I give no codec for the serialized records?",
+      "support": [
+        {
+          "path": "Avro/README.md",
+          "anchor": "`snappy` (default)"
+        }
+      ]
+    },
+    {
+      "id": "b03",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How do I display just the status on a badge without the left caption?",
+      "support": [
+        {
+          "path": "Badgen/README.md",
+          "anchor": "omit to render status-only"
+        }
+      ]
+    },
+    {
+      "id": "b04",
+      "split": "packages",
+      "category": "named",
+      "query": "Does Badgen let me override the foreground colour of the label separately?",
+      "support": [
+        {
+          "path": "Badgen/README.md",
+          "anchor": "Override label text color independently"
+        }
+      ]
+    },
+    {
+      "id": "b05",
+      "split": "packages",
+      "category": "named",
+      "query": "What size in pixels is the drawing surface in D3SVG if I omit its horizontal dimension?",
+      "support": [
+        {
+          "path": "D3SVG/README.md",
+          "anchor": "800                         | SVG width"
+        }
+      ]
+    },
+    {
+      "id": "b06",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How is the visible rectangle of a generated SVG derived from its dimensions?",
+      "support": [
+        {
+          "path": "D3SVG/README.md",
+          "anchor": "0 0 {width} {height}"
+        }
+      ]
+    },
+    {
+      "id": "b07",
+      "split": "packages",
+      "category": "named",
+      "query": "Does deleting a folder in GCS include nested items automatically?",
+      "support": [
+        {
+          "path": "GCS/README.md",
+          "anchor": "default remains nonrecursive"
+        }
+      ]
+    },
+    {
+      "id": "b08",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "Can the presence of a longer object key trick the existence test for a shorter prefix?",
+      "support": [
+        {
+          "path": "GCS/README.md",
+          "anchor": "checks for an exact object name"
+        }
+      ]
+    },
+    {
+      "id": "b09",
+      "split": "packages",
+      "category": "named",
+      "query": "Will shutting down the Kafka wrapper acknowledge the batch I just read?",
+      "support": [
+        {
+          "path": "Kafka/README.md",
+          "anchor": "Does not commit"
+        }
+      ]
+    },
+    {
+      "id": "b10",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "What identity must a consumer keep to continue from its last checkpoint?",
+      "support": [
+        {
+          "path": "Kafka/README.md",
+          "anchor": "reuse it to resume committed progress"
+        }
+      ]
+    },
+    {
+      "id": "b11",
+      "split": "packages",
+      "category": "named",
+      "query": "What result should I expect from Kube if the item was gone before I tried to delete it?",
+      "support": [
+        {
+          "path": "Kube/README.md",
+          "anchor": "when the resource is already absent"
+        }
+      ]
+    },
+    {
+      "id": "b12",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How can I verify that an asynchronous resource removal has actually finished?",
+      "support": [
+        {
+          "path": "Kube/README.md",
+          "anchor": "poll the API when you need to confirm"
+        }
+      ]
+    },
+    {
+      "id": "b13",
+      "split": "packages",
+      "category": "named",
+      "query": "How long can Lean run a check before the standard deadline expires?",
+      "support": [
+        {
+          "path": "Lean/README.md",
+          "anchor": "milliseconds (default 30000)"
+        }
+      ]
+    },
+    {
+      "id": "b14",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How do I select the theorem prover as the language of a job?",
+      "support": [
+        {
+          "path": "Lean/README.md",
+          "anchor": "set `lang: lean`"
+        }
+      ]
+    },
+    {
+      "id": "b15",
+      "split": "packages",
+      "category": "named",
+      "query": "What symbol does Notifications put beside a block heading unless I choose another?",
+      "support": [
+        {
+          "path": "Notifications/README.md",
+          "anchor": "default `:bell:`"
+        }
+      ]
+    },
+    {
+      "id": "b16",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How do I send an arbitrary message body with my own overrides?",
+      "support": [
+        {
+          "path": "Notifications/README.md",
+          "anchor": "Send arbitrary raw payload"
+        }
+      ]
+    },
+    {
+      "id": "b17",
+      "split": "packages",
+      "category": "named",
+      "query": "Does installing OpenTelemetry by itself start sending observations?",
+      "support": [
+        {
+          "path": "OpenTelemetry/README.md",
+          "anchor": "does not enable telemetry"
+        }
+      ]
+    },
+    {
+      "id": "b18",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "What extra wiring is needed to export the existing metrics collectors?",
+      "support": [
+        {
+          "path": "OpenTelemetry/README.md",
+          "anchor": "collectors require explicit mappings"
+        }
+      ]
+    },
+    {
+      "id": "b19",
+      "split": "packages",
+      "category": "named",
+      "query": "How can a Parquet field mapper exclude a column from each returned record?",
+      "support": [
+        {
+          "path": "Parquet/README.md",
+          "anchor": "`null`/`__` to skip"
+        }
+      ]
+    },
+    {
+      "id": "b20",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "What will I get back for a missing key in a row when the file schema was inferred?",
+      "support": [
+        {
+          "path": "Parquet/README.md",
+          "anchor": "they read back as `null`"
+        }
+      ]
+    },
+    {
+      "id": "b21",
+      "split": "packages",
+      "category": "named",
+      "query": "What collection type does Redis use when I save an array?",
+      "support": [
+        {
+          "path": "Redis/README.md",
+          "anchor": "Arrays are stored as lists"
+        }
+      ]
+    },
+    {
+      "id": "b22",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How can I get the underlying Java client to perform advanced Jedis operations?",
+      "support": [
+        {
+          "path": "Redis/README.md",
+          "anchor": "redis.getObj()` to access"
+        }
+      ]
+    },
+    {
+      "id": "b23",
+      "split": "packages",
+      "category": "named",
+      "query": "How can I cut an S3 bucket walk short from inside my visitor?",
+      "support": [
+        {
+          "path": "S3/README.md",
+          "anchor": "stops when the callback returns false"
+        }
+      ]
+    },
+    {
+      "id": "b24",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "Does typing more characters in the object browser cause another scan from scratch?",
+      "support": [
+        {
+          "path": "S3/README.md",
+          "anchor": "Typing reuses the same scan"
+        }
+      ]
+    },
+    {
+      "id": "b25",
+      "split": "packages",
+      "category": "named",
+      "query": "Who is responsible for closing a stream after Tika extracts its contents?",
+      "support": [
+        {
+          "path": "Tika/README.md",
+          "anchor": "caller must close it"
+        }
+      ]
+    },
+    {
+      "id": "b26",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How can I preserve document structure instead of getting plain text from the parser?",
+      "support": [
+        {
+          "path": "Tika/README.md",
+          "anchor": "to render parser structure as Markdown"
+        }
+      ]
+    },
+    {
+      "id": "b27",
+      "split": "packages",
+      "category": "named",
+      "query": "How wide is an XChart image if no horizontal size is specified?",
+      "support": [
+        {
+          "path": "XChart/README.md",
+          "anchor": "640` | Width of the chart"
+        }
+      ]
+    },
+    {
+      "id": "b28",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "Which plot style draws dots without joining them by lines?",
+      "support": [
+        {
+          "path": "XChart/README.md",
+          "anchor": "Scatter plot (points only)"
+        }
+      ]
+    },
+    {
+      "id": "b29",
+      "split": "packages",
+      "category": "named",
+      "query": "How many components does Lucene expect per embedding out of the box?",
+      "support": [
+        {
+          "path": "lucene/README.md",
+          "anchor": "default `384`"
+        }
+      ]
+    },
+    {
+      "id": "b30",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "How does the name of the stored JSON vector field relate to the searchable one?",
+      "support": [
+        {
+          "path": "lucene/README.md",
+          "anchor": "<vectorField>_stored"
+        }
+      ]
+    },
+    {
+      "id": "b31",
+      "split": "packages",
+      "category": "named",
+      "query": "How can md2email produce an HTML snippet instead of a whole document?",
+      "support": [
+        {
+          "path": "md2email/README.md",
+          "anchor": "false → styled fragment only"
+        }
+      ]
+    },
+    {
+      "id": "b32",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "Where do converted PNG files land if I omit the destination folder for SVG conversion?",
+      "support": [
+        {
+          "path": "md2email/README.md",
+          "anchor": "`svgPngOutDir` | String | `\".\"`"
+        }
+      ]
+    },
+    {
+      "id": "b33",
+      "split": "packages",
+      "category": "named",
+      "query": "How do I install the Playwright wrapper from the command line?",
+      "support": [
+        {
+          "path": "playwright/README.md",
+          "anchor": "opack install playwright"
+        }
+      ]
+    },
+    {
+      "id": "b34",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "Which alternatives to Chromium are listed in the sample for automated browsing?",
+      "support": [
+        {
+          "path": "playwright/README.md",
+          "anchor": "chromium | firefox | webkit"
+        }
+      ]
+    },
+    {
+      "id": "b35",
+      "split": "packages",
+      "category": "named",
+      "query": "How can I create a QR code that lets a phone join a wireless network?",
+      "support": [
+        {
+          "path": "qr/README.md",
+          "anchor": "qr.genWifiString(ssid, pass, type, hidden)"
+        }
+      ]
+    },
+    {
+      "id": "b36",
+      "split": "packages",
+      "category": "unnamed",
+      "query": "What helper encodes an appointment for a phone calendar?",
+      "support": [
+        {
+          "path": "qr/README.md",
+          "anchor": "qr.genCalString(name, start, end, loc, desc)"
+        }
+      ]
+    },
+    {
+      "id": "pair1",
+      "query": "How can I iterate through the Avro records a second time? What will I get back for a missing key in a row when the file schema was inferred?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "Avro/README.md",
+          "anchor": "call `loadFile` again"
+        },
+        {
+          "path": "Parquet/README.md",
+          "anchor": "they read back as `null`"
+        }
+      ]
+    },
+    {
+      "id": "pair2",
+      "query": "Does deleting a folder in GCS include nested items automatically? How can I cut an S3 bucket walk short from inside my visitor?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "GCS/README.md",
+          "anchor": "default remains nonrecursive"
+        },
+        {
+          "path": "S3/README.md",
+          "anchor": "stops when the callback returns false"
+        }
+      ]
+    },
+    {
+      "id": "pair3",
+      "query": "What result should I expect from Kube if the item was gone before I tried to delete it? How long can Lean run a check before the standard deadline expires?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "Kube/README.md",
+          "anchor": "when the resource is already absent"
+        },
+        {
+          "path": "Lean/README.md",
+          "anchor": "milliseconds (default 30000)"
+        }
+      ]
+    },
+    {
+      "id": "pair4",
+      "query": "Will shutting down the Kafka wrapper acknowledge the batch I just read? Does installing OpenTelemetry by itself start sending observations?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "Kafka/README.md",
+          "anchor": "Does not commit"
+        },
+        {
+          "path": "OpenTelemetry/README.md",
+          "anchor": "does not enable telemetry"
+        }
+      ]
+    },
+    {
+      "id": "pair5",
+      "query": "What size in pixels is the drawing surface in D3SVG if I omit its horizontal dimension? How wide is an XChart image if no horizontal size is specified?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "D3SVG/README.md",
+          "anchor": "800                         | SVG width"
+        },
+        {
+          "path": "XChart/README.md",
+          "anchor": "640` | Width of the chart"
+        }
+      ]
+    },
+    {
+      "id": "pair6",
+      "query": "Who is responsible for closing a stream after Tika extracts its contents? How can md2email produce an HTML snippet instead of a whole document?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "Tika/README.md",
+          "anchor": "caller must close it"
+        },
+        {
+          "path": "md2email/README.md",
+          "anchor": "false → styled fragment only"
+        }
+      ]
+    },
+    {
+      "id": "pair7",
+      "query": "How do I install the Playwright wrapper from the command line? How can I create a QR code that lets a phone join a wireless network?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "playwright/README.md",
+          "anchor": "opack install playwright"
+        },
+        {
+          "path": "qr/README.md",
+          "anchor": "qr.genWifiString(ssid, pass, type, hidden)"
+        }
+      ]
+    },
+    {
+      "id": "pair8",
+      "query": "How can I get the underlying Java client to perform advanced Jedis operations? How many components does Lucene expect per embedding out of the box?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "Redis/README.md",
+          "anchor": "redis.getObj()` to access"
+        },
+        {
+          "path": "lucene/README.md",
+          "anchor": "default `384`"
+        }
+      ]
+    },
+    {
+      "id": "negative1",
+      "query": "What is the annual licensing fee for the badge renderer?",
+      "absent": "annual licensing fee",
+      "split": "negative",
+      "support": []
+    },
+    {
+      "id": "negative2",
+      "query": "What is the mailing address of the Kafka wrapper author?",
+      "absent": "mailing address",
+      "split": "negative",
+      "support": []
+    },
+    {
+      "id": "negative3",
+      "query": "Which airline sponsors the chart library?",
+      "absent": "airline",
+      "split": "negative",
+      "support": []
+    }
+  ]
+}

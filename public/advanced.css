@@ -164,6 +164,7 @@ body.advanced-resizing[data-advanced-dock=top],body.advanced-resizing[data-advan
 /* Console palette: pink accents (218), green prompts (41), lime values (155). */
 .advanced-shell {color-scheme:var(--advanced-scheme);box-shadow:-8px 0 30px #0002}
 .advanced-pane-header {display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;padding:1rem;background:linear-gradient(120deg,var(--advanced-header-start),var(--advanced-header-end));border-bottom:1px solid var(--advanced-border)}
+.advanced-pane-view-controls {display:flex;align-items:center;gap:.4rem}
 .advanced-logo {display:block;white-space:pre;font:700 14px/1.1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--advanced-text);letter-spacing:0}
 .advanced-logo-dot {color:var(--advanced-green)}
 .advanced-subtitle {display:block;color:var(--advanced-accent);font-size:11px;letter-spacing:.07em;margin-top:.2rem}

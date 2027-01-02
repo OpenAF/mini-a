@@ -56,7 +56,18 @@ async function renderMcpSource(host, existing, name, id, adhoc, review) {
         el("p", selected.description, form)
         var args = el("fieldset", undefined, form)
         el("legend", "Tool arguments", args)
-        var read = mcpArguments(args, selected.inputSchema)
+        var read = mcpArguments(args, selected.inputSchema, {
+          // Keep structured examples beside their argument without expanding the form.
+          preview: function(parent, title, value) {
+            if (value !== null && typeof value === "object") {
+              var details = el("disclosure", undefined, parent)
+              el("disclosure-toggle", title, details)
+              structuredResult(value, details)
+            } else {
+              el("small", title + " · " + JSON.stringify(value), parent)
+            }
+          }
+        })
         el("p", "Calling this tool runs it immediately. It can change the connected system before you import anything.", form)
         var call = button(form, "Call tool", async function() {
           if (call.disabled) return

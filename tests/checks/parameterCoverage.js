@@ -16,7 +16,7 @@ const primarySource = section(session, '  var cliPrimaryOptionKeys = {', '\n  }'
 const primaryNames = new Set(Object.keys(isolated.evaluate(primarySource + ';cliPrimaryOptionKeys')).filter(name => !name.startsWith('-')))
 const unique = (names, label) => assert.equal(new Set(names).size, names.length, label + ' has duplicate parameter names')
 unique([...definitionSource.matchAll(/^    ([\w-]+|"[\w-]+")\s*:/gm)].map(m => m[1].replaceAll('"', '')), 'interactive definitions')
-const helpFiles = ['mini-a.yaml', 'mini-a-web.yaml', 'mini-a-worker.yaml', 'mini-a-ingest.yaml', 'mini-a-absorb.yaml', 'mini-a-eval.yaml']
+const helpFiles = ['mini-a.yaml', 'mini-a-web.yaml', 'mini-a-worker.yaml', 'mini-a-ingest.yaml', 'mini-a-absorb.yaml', 'mini-a-wiki-studio.yaml', 'mini-a-eval.yaml']
 function helpNames(file) {
   const source = read(file)
   // The eval adapter owns job-local help; all other launchers own top-level help.

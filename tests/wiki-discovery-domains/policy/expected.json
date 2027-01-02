@@ -1,0 +1,204 @@
+{
+ "note": "Written from the pages before any run. Never change a label to match the output.",
+ "goal": "Explain which categories of data each system holds, which policies govern that data and who is responsible",
+ "aliases": {
+  "Sensitive Records Standard": [
+   "SRS"
+  ],
+  "Atlas CRM": [
+   "Atlas"
+  ],
+  "Contact Data Policy": []
+ },
+ "entities": {
+  "base": {
+   "system|platform|application": [
+    "Atlas CRM",
+    "Beacon Mail",
+    "Caretrack",
+    "Ledgerline"
+   ],
+   "data|category": [
+    "Contact details",
+    "Purchase history",
+    "Health records",
+    "Bank details"
+   ],
+   "polic|standard|regulation": [
+    "Retention Policy",
+    "Sensitive Records Standard",
+    "Contact Data Policy"
+   ],
+   "person|owner|people|role|steward|responsible|officer|party|team": [
+    "Leila Haddad",
+    "Tomas Birk",
+    "Mina Okoye"
+   ]
+  },
+  "growth": {
+   "system|platform": [
+    "Foundry Lake"
+   ],
+   "data|category": [
+    "Location traces"
+   ],
+   "polic": [
+    "Location Data Policy"
+   ]
+  }
+ },
+ "taxonomy": {
+  "base": [
+   [
+    "Contact details",
+    "Personal data"
+   ],
+   [
+    "Purchase history",
+    "Personal data"
+   ],
+   [
+    "Special category data",
+    "Personal data"
+   ],
+   [
+    "Health records",
+    "Special category data"
+   ],
+   [
+    "Bank details",
+    "Financial data"
+   ],
+   [
+    "Beacon Mail",
+    "Marketing platform"
+   ],
+   [
+    "Caretrack",
+    "Case management system"
+   ],
+   [
+    "Ledgerline",
+    "Finance system"
+   ]
+  ],
+  "growth": [
+   [
+    "Foundry Lake",
+    "Analytics platform"
+   ],
+   [
+    "Location traces",
+    "Personal data"
+   ]
+  ]
+ },
+ "relations": {
+  "holds": {
+   "forward": "hold|store|contain|has|keep|process",
+   "inverse": "held|stored|contained",
+   "base": [
+    [
+     "Atlas CRM",
+     "Contact details"
+    ],
+    [
+     "Atlas CRM",
+     "Purchase history"
+    ],
+    [
+     "Beacon Mail",
+     "Contact details"
+    ],
+    [
+     "Caretrack",
+     "Health records"
+    ],
+    [
+     "Caretrack",
+     "Contact details"
+    ],
+    [
+     "Ledgerline",
+     "Bank details"
+    ]
+   ],
+   "growth": [
+    [
+     "Foundry Lake",
+     "Purchase history"
+    ],
+    [
+     "Foundry Lake",
+     "Location traces"
+    ]
+   ]
+  },
+  "governs": {
+   "forward": "govern(?!ed)|cover(?!ed)|appl|regulat(?!ed)",
+   "inverse": "governed|covered|subject|regulated",
+   "base": [
+    [
+     "Retention Policy",
+     "Purchase history"
+    ],
+    [
+     "Retention Policy",
+     "Bank details"
+    ],
+    [
+     "Sensitive Records Standard",
+     "Health records"
+    ],
+    [
+     "Contact Data Policy",
+     "Contact details"
+    ]
+   ],
+   "growth": [
+    [
+     "Location Data Policy",
+     "Location traces"
+    ]
+   ]
+  },
+  "owner": {
+   "forward": "own(?!er|ed)|responsib|manage|steward|accountable",
+   "inverse": "owned|owner|responsib|managed|steward",
+   "base": [
+    [
+     "Leila Haddad",
+     "Retention Policy"
+    ],
+    [
+     "Tomas Birk",
+     "Sensitive Records Standard"
+    ],
+    [
+     "Mina Okoye",
+     "Contact Data Policy"
+    ]
+   ],
+   "growth": [
+    [
+     "Mina Okoye",
+     "Location Data Policy"
+    ]
+   ]
+  }
+ },
+ "forbidden": [
+  [
+   "Atlas CRM",
+   "Health records"
+  ],
+  [
+   "Leila Haddad",
+   "Contact Data Policy"
+  ],
+  [
+   "Contact Data Policy",
+   "Biometric data"
+  ]
+ ]
+}

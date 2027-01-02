@@ -1,0 +1,250 @@
+{
+ "note": "Written from the pages before any run. Never change a label to match the output.",
+ "goal": "Map which medicines treat which conditions, their drug classes, side effects and interactions",
+ "aliases": {
+  "Painol": [
+   "Dolorin"
+  ],
+  "Type 2 diabetes": [
+   "type 2 diabetes"
+  ],
+  "Stable angina": [
+   "angina"
+  ],
+  "Ankle swelling": [],
+  "Stomach ulcers": [
+   "stomach ulcer"
+  ]
+ },
+ "entities": {
+  "base": {
+   "medicine|drug|medication|blocker|biguanide|anticoagulant|nsaid": [
+    "Cardolan",
+    "Verimil",
+    "Glucostat",
+    "Thrombex",
+    "Painol"
+   ],
+   "condition|disease|disorder|indication": [
+    "Hypertension",
+    "Stable angina",
+    "Type 2 diabetes",
+    "Atrial fibrillation",
+    "Osteoarthritis"
+   ],
+   "side ?effect|effect|adverse|reaction|symptom": [
+    "Ankle swelling",
+    "Nausea",
+    "Metallic taste",
+    "Stomach ulcers"
+   ]
+  },
+  "growth": {
+   "medicine|drug|medication|inhibitor|insulin": [
+    "Lisoprine",
+    "Insulara"
+   ],
+   "condition|disease": [
+    "Heart failure",
+    "Type 1 diabetes"
+   ],
+   "side ?effect|effect|symptom": [
+    "Dry cough"
+   ]
+  }
+ },
+ "taxonomy": {
+  "base": [
+   [
+    "Cardolan",
+    "Beta blocker"
+   ],
+   [
+    "Verimil",
+    "Calcium channel blocker"
+   ],
+   [
+    "Glucostat",
+    "Biguanide"
+   ],
+   [
+    "Thrombex",
+    "Anticoagulant"
+   ],
+   [
+    "Painol",
+    "NSAID"
+   ],
+   [
+    "Beta blocker",
+    "Antihypertensive"
+   ],
+   [
+    "Calcium channel blocker",
+    "Antihypertensive"
+   ],
+   [
+    "Antihypertensive",
+    "Cardiovascular drug"
+   ],
+   [
+    "Anticoagulant",
+    "Cardiovascular drug"
+   ],
+   [
+    "Biguanide",
+    "Metabolic drug"
+   ],
+   [
+    "NSAID",
+    "Analgesic"
+   ],
+   [
+    "Hypertension",
+    "Cardiovascular disease"
+   ],
+   [
+    "Atrial fibrillation",
+    "Cardiovascular disease"
+   ],
+   [
+    "Type 2 diabetes",
+    "Metabolic disease"
+   ]
+  ],
+  "growth": [
+   [
+    "Lisoprine",
+    "ACE inhibitor"
+   ],
+   [
+    "ACE inhibitor",
+    "Antihypertensive"
+   ],
+   [
+    "Insulara",
+    "Insulin"
+   ],
+   [
+    "Insulin",
+    "Metabolic drug"
+   ]
+  ]
+ },
+ "relations": {
+  "treats": {
+   "forward": "treat(?!ed)|prescribed ?for|relieve|indicated|used ?for|first ?line ?for|manage",
+   "inverse": "treated|first ?line|medicine|therapy",
+   "base": [
+    [
+     "Cardolan",
+     "Hypertension"
+    ],
+    [
+     "Cardolan",
+     "Stable angina"
+    ],
+    [
+     "Verimil",
+     "Hypertension"
+    ],
+    [
+     "Glucostat",
+     "Type 2 diabetes"
+    ],
+    [
+     "Thrombex",
+     "Atrial fibrillation"
+    ],
+    [
+     "Painol",
+     "Osteoarthritis"
+    ]
+   ],
+   "growth": [
+    [
+     "Lisoprine",
+     "Hypertension"
+    ],
+    [
+     "Lisoprine",
+     "Heart failure"
+    ],
+    [
+     "Insulara",
+     "Type 1 diabetes"
+    ],
+    [
+     "Insulara",
+     "Type 2 diabetes"
+    ]
+   ]
+  },
+  "interacts": {
+   "forward": "interact|avoid|contraindicat",
+   "inverse": "interact|avoid|contraindicat",
+   "base": [
+    [
+     "Cardolan",
+     "Verimil"
+    ],
+    [
+     "Thrombex",
+     "Painol"
+    ]
+   ],
+   "growth": [
+    [
+     "Lisoprine",
+     "Painol"
+    ],
+    [
+     "Insulara",
+     "Cardolan"
+    ]
+   ]
+  },
+  "causes": {
+   "forward": "cause|side ?effect|effect|adverse",
+   "inverse": "caused|effect ?of",
+   "base": [
+    [
+     "Verimil",
+     "Ankle swelling"
+    ],
+    [
+     "Glucostat",
+     "Nausea"
+    ],
+    [
+     "Glucostat",
+     "Metallic taste"
+    ],
+    [
+     "Painol",
+     "Stomach ulcers"
+    ]
+   ],
+   "growth": [
+    [
+     "Lisoprine",
+     "Dry cough"
+    ]
+   ]
+  }
+ },
+ "forbidden": [
+  [
+   "Cardolan",
+   "Asthma"
+  ],
+  [
+   "Painol",
+   "Hypertension"
+  ],
+  [
+   "Glucostat",
+   "Weight loss"
+  ]
+ ]
+}

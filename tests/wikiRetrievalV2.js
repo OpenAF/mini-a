@@ -3127,7 +3127,7 @@
     } finally { if (wm) wm.close(); io.rm(dir) }
   }
   exports.testStandaloneMcpRuntimeCompilation = function() {
-    ["mcp-wiki.yaml", "mcp-wiki-safe.yaml", "mcp-wiki-ops.yaml", "mcp-skills.yaml", "mcp-skills-safe.yaml"].forEach(function(name) {
+    ["mcp-wiki.yaml", "mcp-wiki-safe.yaml", "mcp-wiki-edit.yaml", "mcp-wiki-ops.yaml", "mcp-skills.yaml", "mcp-skills-safe.yaml"].forEach(function(name) {
       var job = io.readFileYAML("mcps/" + name), compiled = 0
       job.jobs.forEach(function(entry) {
         if (isString(entry.exec)) { new Function("args", entry.exec); compiled++ }

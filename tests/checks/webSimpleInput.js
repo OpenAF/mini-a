@@ -10,7 +10,7 @@ const requests = []
 let session = 'simple-a', fail = false
 let data = { uuid: session, busy: true, kind: 'prompt', events: [], pending: null }
 const context = isolated.create({
-  enabled: false, snapshot: null, polling: false, after: 0, busy: false, dialogId: null,
+  contextRefresh: null, enabled: false, snapshot: null, polling: false, after: 0, busy: false, dialogId: null,
   el, button: (text, onclick) => Object.assign(el('button', text), { onclick }), asText: String,
   bridge: { uuid: () => session, trackRun() { }, refresh() { } },
   api: async (request) => {

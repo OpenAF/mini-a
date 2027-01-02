@@ -3,10 +3,17 @@ const source = readFixture('public/advanced.js')
 const all = node => [node, ...node.children.flatMap(all)]
 function el(tag, text = '') {
   return {
-    tag, textContent: text, children: [], hidden: false,
+    tag, _text: text, className: '', children: [], hidden: false,
+    get lastElementChild() { return this.children.at(-1) },
+    get firstChild() { return this._text ? { textContent: this._text } : this.children[0] },
+    after(node) { const p = this.parentNode; node.parentElement = node.parentNode = p; p.children.splice(p.children.indexOf(this) + 1, 0, node) },
+    replaceWith(...nodes) { const p = this.parentNode; nodes.forEach(n => n.parentElement = n.parentNode = p); p.children.splice(p.children.indexOf(this), 1, ...nodes) },
+    get classList() { return { add: name => this.className = (this.className + ' ' + name).trim() } },
+    get textContent() { return this._text + this.children.map(child => child.textContent).join('') },
+    set textContent(value) { this._text = value; this.children = [] },
     get value() { return this._value ?? (tag === 'select' ? this.children[0]?.value || '' : '') },
     set value(value) { this._value = value },
-    append(...children) { children.forEach(child => { child.parentNode = this; this.children.push(child) }) },
+    append(...children) { children.forEach(child => { child.parentElement = child.parentNode = this; this.children.push(child) }) },
     replaceChildren(...children) { this.children = []; this.append(...children) },
     addEventListener() {},
     remove() { this.parentNode.children.splice(this.parentNode.children.indexOf(this), 1) },
@@ -21,15 +28,20 @@ function el(tag, text = '') {
 }
 let uuid = 'first', submitted = []
 const ctx = isolated.create({
+  tabIcon: icon => el('svg'), document: { createTextNode: text => el('text', text) },
   el, input: text => el('input'), button: (text, onclick) => Object.assign(el('button', text), { onclick }),
   bridge: { uuid: () => uuid }, resultGeneration: 1, activeScreen: 'decide', busy: false, snapshot: { closed: false, settings: [{ name: 'modeldec', value: { model: 'test' } }] },
   submittedView: null, workflowDrafts: {}, resultPanel() {}, window: { confirm: () => true }, viewParams: {},
   navigator: { clipboard: { writeText: text => ctx.copied = text } }, download: text => ctx.saved = text, screen: el('div'),
   TextEncoder, structuredMap: value => el('div', JSON.stringify(value)), command: async (text) => submitted.push(text), settingsRefresh: null
 })
+const editor = readFixture('public/data-editor.js')
+isolated.run(editor.slice(editor.indexOf('  var types ='), editor.indexOf('  function node(')) +
+  editor.slice(editor.indexOf('  function parse('), editor.indexOf('  function parseYaml(')) +
+  'window.MiniADataEditor = { parse: parse }', ctx)
 isolated.run(source.slice(source.indexOf('  function decisionScreen('), source.indexOf('  function actions(')), ctx)
 const field = label => all(ctx.screen).find(n => n['aria-label'] === label)
-const action = text => all(ctx.screen).find(n => n.tag === 'button' && n.textContent === text)
+const action = text => all(ctx.screen).find(n => n.tag === 'button' && (n.textContent === text || n['aria-label'] === text))
 function click(text) {
   assert.ok(action(text), 'Missing button ' + text)
   return action(text).onclick()
@@ -84,7 +96,8 @@ draw()
   edit('Evidence', 'é'.repeat(25000))
   await click('Run')
   assert.equal(submitted.length, 2, 'byte limit')
-  edit('Request containing state and questions', '(state: Evidence, questions: ())')
+  edit('Request containing state and questions', '(state: Evidence, questions: (urgent: (type: boolean, instructions: "Urgent?")))')
+  assert.equal(field('Request format').value, 'slon')
   ctx.busy = true
   ctx.settingsRefresh()
   await click('Run structured request')
@@ -92,7 +105,9 @@ draw()
   ctx.busy = false
   ctx.settingsRefresh()
   await click('Run structured request')
-  assert.match(submitted.at(-1), /^\/decide \(state:/)
+  const parsed = JSON.parse(submitted.at(-1).slice(8))
+  assert.equal(parsed.state, 'Evidence')
+  assert.equal(parsed.questions.urgent.instructions, 'Urgent?')
   uuid = 'second'
   await click('Run structured request')
   assert.equal(submitted.length, 3, 'stale form cannot submit to another session')

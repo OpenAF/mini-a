@@ -1,0 +1,301 @@
+{
+ "note": "Written from the pages before any run. Never change a label to match the output.",
+ "goal": "Understand which components go into each product, who supplies them and where products are assembled",
+ "aliases": {
+  "Kestrel Metals": [
+   "KM"
+  ]
+ },
+ "entities": {
+  "base": {
+   "product|bicycle|bike|pannier": [
+    "Fjord Tourer",
+    "City Sprint"
+   ],
+   "component|part|frame|wheel|brake|motor|hub": [
+    "Aspen Frame",
+    "Birch Frame",
+    "Torrent Brake",
+    "Ridge Wheel",
+    "Metro Wheel",
+    "Volt Motor",
+    "Orbit Hub"
+   ],
+   "supplier|company|foundry|organi[sz]ation|manufacturer": [
+    "Kestrel Metals",
+    "Brekke Hydraulics",
+    "Lindqvist Cycles",
+    "Amptec"
+   ],
+   "plant|site|location|facility|factory": [
+    "Halden Plant",
+    "Moss Plant"
+   ]
+  },
+  "growth": {
+   "product|bicycle|bike|pannier": [
+    "Loft Pannier",
+    "Trail Hauler"
+   ],
+   "component|part|controller": [
+    "Pulse Controller"
+   ]
+  }
+ },
+ "taxonomy": {
+  "base": [
+   [
+    "Fjord Tourer",
+    "Touring bicycle"
+   ],
+   [
+    "City Sprint",
+    "Electric bicycle"
+   ],
+   [
+    "Touring bicycle",
+    "Bicycle"
+   ],
+   [
+    "Electric bicycle",
+    "Bicycle"
+   ],
+   [
+    "Pannier",
+    "Accessory"
+   ],
+   [
+    "Aspen Frame",
+    "Frame"
+   ],
+   [
+    "Birch Frame",
+    "Frame"
+   ],
+   [
+    "Torrent Brake",
+    "Brake"
+   ]
+  ],
+  "growth": [
+   [
+    "Trail Hauler",
+    "Cargo bicycle"
+   ],
+   [
+    "Cargo bicycle",
+    "Electric bicycle"
+   ],
+   [
+    "Loft Pannier",
+    "Pannier"
+   ],
+   [
+    "Volt Motor",
+    "Hub motor"
+   ]
+  ]
+ },
+ "relations": {
+  "composition": {
+   "forward": "contain|use|has|have|includ|compos|consist|built|compris|made ?of|component",
+   "inverse": "part ?of|used ?in|used ?by|goes ?into|component|belongs|contained|included|installed",
+   "base": [
+    [
+     "Fjord Tourer",
+     "Aspen Frame"
+    ],
+    [
+     "Fjord Tourer",
+     "Torrent Brake"
+    ],
+    [
+     "Fjord Tourer",
+     "Ridge Wheel"
+    ],
+    [
+     "City Sprint",
+     "Birch Frame"
+    ],
+    [
+     "City Sprint",
+     "Torrent Brake"
+    ],
+    [
+     "City Sprint",
+     "Volt Motor"
+    ],
+    [
+     "City Sprint",
+     "Metro Wheel"
+    ],
+    [
+     "Ridge Wheel",
+     "Orbit Hub"
+    ],
+    [
+     "Metro Wheel",
+     "Orbit Hub"
+    ]
+   ],
+   "growth": [
+    [
+     "Trail Hauler",
+     "Birch Frame"
+    ],
+    [
+     "Trail Hauler",
+     "Ridge Wheel"
+    ],
+    [
+     "Trail Hauler",
+     "Volt Motor"
+    ],
+    [
+     "Volt Motor",
+     "Pulse Controller"
+    ]
+   ]
+  },
+  "supply": {
+   "forward": "suppl(?!ied)|makes|produc|manufactures|provid(?!ed)|deliver",
+   "inverse": "supplied|supplier|made ?by|manufactured|provided|sourced|produced|comes",
+   "base": [
+    [
+     "Kestrel Metals",
+     "Orbit Hub"
+    ],
+    [
+     "Lindqvist Cycles",
+     "Ridge Wheel"
+    ],
+    [
+     "Lindqvist Cycles",
+     "Metro Wheel"
+    ],
+    [
+     "Kestrel Metals",
+     "Aspen Frame"
+    ],
+    [
+     "Kestrel Metals",
+     "Birch Frame"
+    ],
+    [
+     "Brekke Hydraulics",
+     "Torrent Brake"
+    ],
+    [
+     "Amptec",
+     "Volt Motor"
+    ]
+   ],
+   "growth": [
+    [
+     "Lindqvist Cycles",
+     "Loft Pannier"
+    ],
+    [
+     "Amptec",
+     "Pulse Controller"
+    ]
+   ]
+  },
+  "assembly": {
+   "forward": "assembled|assembly|made ?at|built ?at|produced ?at",
+   "inverse": "assembles|assembl|builds|produces",
+   "base": [
+    [
+     "Fjord Tourer",
+     "Halden Plant"
+    ],
+    [
+     "City Sprint",
+     "Moss Plant"
+    ]
+   ],
+   "growth": [
+    [
+     "Trail Hauler",
+     "Moss Plant"
+    ]
+   ]
+  }
+ },
+ "forbidden": [
+  [
+   "City Sprint",
+   "Ridge Wheel"
+  ],
+  [
+   "Solberg Alloys",
+   "Aspen Frame"
+  ],
+  [
+   "Brekke Hydraulics",
+   "Volt Motor"
+  ]
+ ],
+ "mcp": {
+  "records": {
+   "part": {
+    "PRT-1": {
+     "name": "Orbit Hub",
+     "category": "Hub",
+     "contains": [
+      "Glide Bearing"
+     ]
+    },
+    "PRT-2": {
+     "name": "Glide Bearing",
+     "category": "Bearing",
+     "supplier": "Norrbearing"
+    },
+    "PRT-3": {
+     "name": "Metro Wheel",
+     "category": "Wheel",
+     "contains": [
+      "Orbit Hub",
+      "Slick Tyre"
+     ]
+    },
+    "PRT-4": {
+     "name": "Slick Tyre",
+     "category": "Tyre",
+     "supplier": "Lindqvist Cycles"
+    }
+   }
+  },
+  "entities": {
+   "component|part|bearing|tyre": [
+    "Glide Bearing",
+    "Slick Tyre"
+   ],
+   "supplier|company": [
+    "Norrbearing"
+   ]
+  },
+  "relations": {
+   "composition": [
+    [
+     "Orbit Hub",
+     "Glide Bearing"
+    ],
+    [
+     "Metro Wheel",
+     "Slick Tyre"
+    ]
+   ],
+   "supply": [
+    [
+     "Norrbearing",
+     "Glide Bearing"
+    ],
+    [
+     "Lindqvist Cycles",
+     "Slick Tyre"
+    ]
+   ]
+  }
+ }
+}

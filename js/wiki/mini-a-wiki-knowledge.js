@@ -262,7 +262,41 @@ MiniAWikiManager.prototype.knowledgeChunks = function(source, text, options) {
     paras.forEach(function(p) { if (b && b.length + p.length + 2 > max) { add(b, String(++ix)); b = p } else b += (b ? "\n\n" : "") + p })
     if (b) { if (b.length <= max) add(b, String(++ix)); else for (var i = 0; i < b.length; i += max) add(b.substring(i, i + max), String(++ix)) }
   }
-  lines.forEach(function(line) { var m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/); if (m && cur.length) { emit(cur); cur = [] }; if (m) { var lvl = m[1].length, heading = m[2].trim(); while (stack.length && stack[stack.length - 1].level >= lvl) stack.pop(); stack.push({ level: lvl, text: heading, anchor: self._headingAnchor(heading) }) }; cur.push(line) }); emit(cur)
+  // Reuse only source-independent heading boundaries. Recompute ancestry, anchors,
+  // chunk hashes, namespaces and local fallback section names from destination text.
+  var family = options.family
+  var headingPattern = /^(#{1,6})\s+(.+?)\s*#*\s*$/
+  var positions = []
+  var key
+  var saved
+  if (family) {
+    key = family.key("sections", [MINI_A_WIKI_KNOWLEDGE.chunker, sha256(body)])
+    saved = family.lookup(key)
+    if (!isArray(saved) || !saved.every(function(index, n) {
+      return Number.isInteger(index) && index >= 0 && index < lines.length &&
+        (!n || index > saved[n - 1]) && headingPattern.test(lines[index])
+    })) saved = __
+  }
+  var cursor = 0
+  lines.forEach(function(line, index) {
+    var m
+    if (!saved || saved[cursor] === index || line.startsWith("#")) m = line.match(headingPattern)
+    if (m) {
+      positions.push(index)
+      cursor++
+      if (cur.length) {
+        emit(cur)
+        cur = []
+      }
+      var lvl = m[1].length
+      var heading = m[2].trim()
+      while (stack.length && stack[stack.length - 1].level >= lvl) stack.pop()
+      stack.push({ level: lvl, text: heading, anchor: self._headingAnchor(heading) })
+    }
+    cur.push(line)
+  })
+  emit(cur)
+  if (family && !saved) family.record(key, positions, String(source))
   return out
 }
 MiniAWikiManager.prototype.knowledgeNeedsDistillation = function(chunk) {

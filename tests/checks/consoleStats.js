@@ -62,3 +62,19 @@ metrics.embeddings.usage_reports = 0
 run()
 embeddingRows = Object.fromEntries(rows.filter(row => row.category === 'Embeddings').map(row => [row.metric, row.value]))
 assert.equal(embeddingRows['Total tokens'], 'Unavailable')
+
+// Session totals must keep the graph flag next to the shared wiki counters.
+const metricsStart = source.indexOf('  function sessionMetrics(')
+const metricsEnd = source.indexOf('\n  }\n', metricsStart) + 5
+const graphFlag = options => {
+  const session = isolated.create({
+    activeAgent: undefined, directDecisionMetrics: undefined, sessionOptions: options,
+    wikiUsage: { wikiSnapshot: () => ({ ops_total: 2, graph: { ops_retrieve: 1 } }) },
+    isObject: x => x !== null && typeof x === 'object', isFunction: x => typeof x === 'function',
+    isMap: x => x !== null && typeof x === 'object' && !Array.isArray(x),
+    isString: x => typeof x === 'string', toBoolean: x => x === true || x === 'true', __: undefined
+  })
+  return JSON.parse(isolated.run(source.slice(metricsStart, metricsEnd) + '\nJSON.stringify(sessionMetrics().graph)', session))
+}
+assert.deepEqual(graphFlag({ usewiki: true, usewikigraph: true }), { ops_retrieve: 1, enabled: true })
+assert.deepEqual(graphFlag({ usewiki: true }), { ops_retrieve: 1, enabled: false })

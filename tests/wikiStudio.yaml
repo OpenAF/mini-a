@@ -3,6 +3,9 @@ include:
 ojob:
   logToConsole: false
 jobs:
+- name: Studio Git repository configuration
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testGitRepositoryConfiguration
 - name: Studio token usage
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testTokenUsage
@@ -87,6 +90,9 @@ jobs:
 - name: Studio durable jobs
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testJobs
+- name: Studio YouTube OAuth
+  to: oJob Test
+  exec: args.func = require("tests/wikiStudio.js").testYoutubeOAuth
 - name: Studio source boundaries
   to: oJob Test
   exec: args.func = require("tests/wikiStudio.js").testSources
@@ -110,6 +116,7 @@ jobs:
   exec: args.func = require("tests/wikiStudio.js").testAbsorption
 todo:
 - Studio full rebuild
+- Studio Git repository configuration
 - Studio token usage
 - Studio MCP captures
 - Studio workflow settings
@@ -128,6 +135,7 @@ todo:
 - Studio wiki exports
 - Studio dream safety
 - Studio hydration
+- Studio YouTube OAuth
 - Studio source boundaries
 - Studio durable jobs
 - Studio graph

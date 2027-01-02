@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["worker","loads","images"],["worker","inspects","manifests"],["scheduler","dispatches","collector"],["watcher","filters","events"]],
+    "negative": [["collector","dispatches","scheduler"],["worker","loads","credentials"]]
+  },
+  "python": {
+    "positive": [["adapter","exports","objects"],["iterator","yields","elements"],["parser","accepts","tokens"],["parser","records","errors"]],
+    "negative": [["decoder","accepts","data"],["tokens","accepts","parser"]]
+  },
+  "pet": {
+    "positive": [["intact returned orders","couldBeProcessedBy","shop"],["driver","transports","pets"],["dispatcher","publishes","route"]],
+    "negative": [["intact returned orders","mayBeProcessedBy","shop"],["transporter","delivers","crates"]]
+  },
+  "air": {
+    "positive": [["registry","lists","territories"],["station","collects","reports"],["station","monitors","weather"],["officer","inspects","Traffic"]],
+    "negative": [["station","imports","records"],["Traffic","inspects","officer"]]
+  },
+  "rfc": {
+    "positive": [["format selection","canUse","flag"],["noise before last marker","requiresRejectionOrRemovalOf","damaged segments"],["multiple open relays","requiresOrderingBy","order received"]],
+    "negative": [["format selection","mayUse","flag"],["noise before next marker","requiresRejectionOrRemovalOf","damaged segments"]]
+  }
+}

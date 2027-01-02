@@ -202,6 +202,22 @@ try {
   confirmationAgent._shellBatch = true
   confirmationAgent._runCommand({command:'echo fixture',checkall:true})
   check(confirmationCount === 1, 'batch mode remains noninteractive and denies')
+  // Restore two uses of the same number from the disk journal without sharing a lookup.
+  var cited = advanced.get("cited")
+  ;["first.md", "second.md"].forEach(function(page) {
+    advanced.emit(cited, "answer", "Read [2]", {
+      mode: "auto", turn: genUUID(), citations: [{ number: 2, cited: true, page: page, excerpt: "Saved " + page }]
+    })
+  })
+  advanced.persist(cited, true)
+  cited.runtime.dispose()
+  delete global.__res.cited
+  var replay = new MiniAAdvanced({ homedir: testRoot, webadvancedpath: testRoot, usehistory: false }).get("cited")
+  check(global.__res.cited.length === 2, "Both cited answers restored")
+  check(global.__res.cited[0].sources.citations[0].page === "first.md", "First reference restored")
+  check(global.__res.cited[1].sources.citations[0].excerpt === "Saved second.md", "Second excerpt restored")
+  replay.runtime.dispose()
+
   global.__res.first = [{event:'final',message:'old'}]
   advanced.request({uuid:'first',action:'command',command:'/clear',requestId:'clear-history'});jobs.shift()()
   check(global.__res.first.length === 0, 'clear updates the shared web transcript')
@@ -229,6 +245,32 @@ try {
   var restoredStats = new MiniAAdvanced({homedir:testRoot,webadvancedpath:testRoot,usehistory:false}).get('statistics')
   check(advanced.snapshot(restoredStats, 0).events.length > 0, 'existing journals with blank outputs remain readable')
   statsState.runtime.dispose(); restoredStats.runtime.dispose()
+  // Wiki commands should update Advanced statistics before a model goal runs.
+  var statsWikiRoot = testRoot + "/stats-wiki"
+  io.mkdir(statsWikiRoot)
+  io.writeFileString(statsWikiRoot + "/guide.md", "# Guide\nquartzmarker")
+  var statsWriter = new MiniAWikiManager({ root: statsWikiRoot, access: "rw", wikiretrievalv2: true, usegraph: true })
+  try { check(statsWriter.reindex().ok, "publish the Advanced statistics fixture") }
+  finally { statsWriter.close() }
+  var wikiAdvanced = new MiniAAdvanced({ homedir: testRoot, webadvancedpath: testRoot, usehistory: false,
+    fileallow: [testRoot], usewiki: true, wikiroot: statsWikiRoot, wikiaccess: "rw",
+    wikiretrievalv2: true, usewikigraph: true, wikiontology: true })
+  var wikiStatsState = wikiAdvanced.get("wiki-statistics")
+  wikiStatsState.runtime.execute("/wiki search quartzmarker")
+  wikiStatsState.runtime.execute("/wiki read missing.md")
+  wikiStatsState.runtime.execute("/graph stats")
+  wikiStatsState.runtime.execute("/wiki ontology")
+  var wikiStats = wikiAdvanced.request({ uuid: "wiki-statistics", action: "stats" })
+  check(wikiStats.metrics.wiki.ops_total === 3 && wikiStats.metrics.wiki.ops_errors === 1, "Advanced wiki counts before a goal " + stringify(wikiStats.metrics.wiki))
+  check(wikiStats.metrics.wiki.index.passage_queries > 0, "Advanced exposes live Lucene counts")
+  check(wikiStats.metrics.wiki.graph.ops_stats === 1, "Advanced exposes graph operations")
+  check(wikiStats.metrics.wiki.ontology.ops_query === 1 && wikiStats.metrics.wiki.ontology.ops_errors === 0, "Advanced exposes ontology queries")
+  check(wikiAdvanced.request({ uuid: "wiki-statistics-other", action: "stats" }).metrics === null, "another Advanced session has no wiki usage")
+  wikiStatsState.runtime.attach(new MiniA())
+  check(wikiAdvanced.request({ uuid: "wiki-statistics", action: "stats" }).metrics.wiki.ops_total === 3, "attaching a goal agent preserves command counters")
+  wikiStatsState.runtime.dispose()
+  wikiAdvanced.get("wiki-statistics-other").runtime.dispose()
+
   var historyDir = testRoot + '/.openaf-mini-a/history'
   var oldStamp = new Date(Date.now() - 120000)
   io.writeFileJSON(historyDir + '/c-expired.json', {c:[],updated_at:oldStamp,u:oldStamp})

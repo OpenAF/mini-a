@@ -17,7 +17,7 @@ This is an illustrative map with supplied sample coordinates, not a verified rou
 - Required `center`: `[latitude, longitude]`. Optional `zoom`: typically 1–18; omitted means 13. The current renderer treats zero as the default, so do not use zero to request a world view.
 - Optional `markers`: `{lat, lon, popup?, icon?}` objects. Icons: default, red, green, blue, orange, yellow, violet, grey, black. Unknown/omitted icons use blue. Prefer plain-text popup labels.
 - Optional `layers`: `circle` with center/radius (meters); `polyline` or `polygon` with points; `rectangle` with two bounds corners. Use only the color/fill/weight options described by the system prompt.
-- Optional `options`: only `scrollWheelZoom` and `dragging` are applied; `false` disables that interaction. GeoJSON and arbitrary Leaflet options are not supported by this wrapper.
+- Optional `options`: only `scrollWheelZoom` (default `false`) and `dragging` (default `true`) are applied. Leave wheel zoom off unless requested so readers can scroll past the map. GeoJSON and arbitrary Leaflet options are not supported by this wrapper.
 
 ## Checks and fallback
 

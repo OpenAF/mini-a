@@ -145,18 +145,20 @@ function MiniAWebPrompt(request) {
         if (isUnDef(advancedState) && global.__usehistory && !global._mini_a_web_historyExists(uuid) && isDef(global.__res[ uuid ]) && global.__res[ uuid ].length > 0) {
           // Try rebuilding
           var _data = []
+          var rebuiltSources = {}
           for (var i = 0; i < global.__res[ uuid ].length; i++) {
             var r = global.__res[ uuid ][i]
             if (r.event == "👤") {
               _data.push( { role: "user", content: r.message } )
             } else if (r.event == "final" || r.event == "🤖" || r.event == "⬅️") {
-              _data.push( { role: "assistant", content: r.message } )
+              if (r.event === "final" && r.sources) rebuiltSources[_data.length] = r.sources
+              _data.push({ role: "assistant", content: r.message })
             } else if (r.event == "⚙️" || r.event == "🖥️") {
               _data.push( { role: "assistant", content: "[TOOL_OUTPUT] " + r.message } )
             }
           }
           if (_data.length > 0) {
-            global._mini_a_web_saveFile(_hfile, { u: new Date(), c: _data })
+            global._mini_a_web_saveFile(_hfile, { u: new Date(), c: _data, sourceTurns: rebuiltSources })
             log("[" + uuid + "] Rebuilt history file " + _hfile)
           }
         }
@@ -481,12 +483,20 @@ function MiniAWebPrompt(request) {
       var finalMessage = isObject(_rma) && isString(_rma.answer) && _rma.answer.trim().length > 0 ? _rma.answer : _rma
       if (isString(finalMessage) && startArgs.format != "raw") finalMessage = __miniAUnwrapAnswer(finalMessage)
       if (isObject(finalMessage)) finalMessage = af.toSLON(finalMessage)
-      global._mini_a_web_transcript(uuid, "append",  { event: "final", message: finalMessage } )
+      // Keep references on the final event, separate from streamed text and model history.
+      var finalEvent = { event: "final", message: finalMessage }
+      if (lma._citationReport) {
+        finalEvent.sources = Object.assign({ turn: genUUID() }, lma._citationReport)
+        finalEvent.liveSources = true
+      }
+      global._mini_a_web_transcript(uuid, "append", finalEvent)
       if (isDef(advancedState)) {
-        advancedState.runtime.sync(lma, isString(attachmentDisplayPrompt) ? attachmentDisplayPrompt : postData.prompt, finalMessage)
+        advancedState.runtime.sync(lma, isString(attachmentDisplayPrompt) ? attachmentDisplayPrompt : postData.prompt, finalMessage, finalEvent.sources)
         advancedState.runtime.saveConversation()
         advancedState.runtime.afterGoal(isString(attachmentDisplayPrompt) ? attachmentDisplayPrompt : postData.prompt, finalMessage)
-        global.__advanced.emit(advancedState, "answer", finalMessage)
+        global.__advanced.emit(advancedState, "answer", finalMessage, finalEvent.sources)
+      } else if (isString(_hfile) && isFunction(lma._saveAnswerSources)) {
+        lma._saveAnswerSources(_hfile, postData.prompt, finalMessage, finalEvent.sources)
       }
       if (global.__usestream && isFunction(global._mini_a_web_ssePush)) {
         global._mini_a_web_ssePush(uuid, "interaction", { event: "final" })

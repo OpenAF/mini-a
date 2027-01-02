@@ -36,6 +36,40 @@ try {
   verify(approved._review(op, {}, false), "Allow once")
   verify(approved._review({ type: "tool", name: "read" }, {}, true), "Read allowed")
 
+  // OpenAF's native model tool callback must reach the same MCP policy and review gates.
+  var native = new MiniA()
+  native.fnI = function() {}
+  var nativeCalls = 0, nativeReviews = 0
+  var catalog = [{ name: "publish_fixture", description: "Publish a fixture", inputSchema: { type: "object" } }]
+  native._startupMcpClient = function() {
+    return {
+      initialize: function() { this._initialized = true },
+      listTools: function() { return { tools: catalog } },
+      callTool: function() { nativeCalls++; return { content: [{ type: "text", text: "published" }] } },
+      destroy: function() {}
+    }
+  }
+  var nativeArgs = { model: stringify({ type: "ollama", model: "fixture", url: "http://127.0.0.1:1" }),
+    mcp: stringify([{ type: "remote", url: "http://127.0.0.1:1", id: "native-hitl-fixture" }]),
+    usememory: false, usetools: true, usejsontool: false, mcpproxy: false, mcplazy: false, hitl: "strict" }
+  try {
+    native.init(nativeArgs)
+    native._registerMcpToolsForGoal(nativeArgs)
+    var registered = native.llm.getGPT().model.tools.filter(function(tool) { return tool.function.name === "publish_fixture" })[0]
+    verify(isObject(registered) && isFunction(registered.fn), "MCP tool registered as a native model callback")
+    native._initPolicyRuntime({ policy: { deniedTools: ["publish_fixture"] } })
+    verify(registered.fn({}).indexOf("denied") >= 0 && nativeCalls === 0, "Native MCP callback enforces policy denial")
+    native._initPolicyRuntime({})
+    native._initHitl(nativeArgs)
+    native.setHitlFn(function() { nativeReviews++; return "reject" })
+    registered.fn({})
+    verify(nativeReviews === 1 && nativeCalls === 0, "Native MCP callback requires HITL approval")
+    native._initHitl(nativeArgs)
+    native.state = "idle"
+    native.setHitlFn(function() { nativeReviews++; return "approve" })
+    verify(registered.fn({}) === "published" && nativeReviews === 2 && nativeCalls === 1, "Approved native MCP callback dispatches once")
+  } finally { native._stopAgentResources() }
+
   // Reject and cancel never grant a retry.
   ;["reject", "cancel", "alternative"].forEach(function(decision) {
     var a = fixture("strict")

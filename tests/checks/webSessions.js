@@ -362,7 +362,8 @@ print('Restored attachment history preserves presentation and model content.')
 // Both recovery paths must retain the answer, not just completion notifications.
 delete g.__advanced
 g.__usehistory = true
-g.__res.recovery = [{ event: '👤', message: 'Question' }, { event: 'final', message: 'Important answer' }]
+const recoveredSources = { mode: "auto", citations: [{ number: 2, cited: true, page: "saved.md", excerpt: "saved excerpt" }] }
+g.__res.recovery = [{ event: "👤", message: "Question" }, { event: "final", message: "Important answer", sources: recoveredSources }]
 g._mini_a_web_historyExists = () => false
 let rebuilt
 g._mini_a_web_saveFile = (_path, value) => { rebuilt = value }
@@ -370,13 +371,17 @@ call('prompt', { uuid: 'recovery', prompt: 'Follow up' })
 pending.shift()()
 assert.equal(rebuilt.c.at(-1).role, 'assistant')
 assert.equal(rebuilt.c.at(-1).content, 'Important answer')
+assert.equal(rebuilt.sourceTurns[1].citations[0].page, "saved.md")
+assert.equal(rebuilt.c.at(-1).sources, undefined)
 const payloadHelper = yaml.slice(yaml.indexOf('    global._mini_a_web_buildHistoryPayload ='), yaml.indexOf('    global._mini_a_web_storeHistory =')).replace(/^    /gm, '')
 c.io = { fileExists: () => false }
 isolated.run(payloadHelper, c)
-g.__res.recovery = [{ event: '👤', message: 'Question' }, { event: 'final', message: 'Important answer' }]
+g.__res.recovery = [{ event: "👤", message: "Question" }, { event: "final", message: "Important answer", sources: recoveredSources }]
 const recovered = JSON.parse(g._mini_a_web_buildHistoryPayload('recovery'))
 assert.equal(recovered.c.at(-1).role, 'assistant')
 assert.equal(recovered.c.at(-1).content, 'Important answer')
+assert.equal(recovered.sourceTurns[1].citations[0].excerpt, "saved excerpt")
+assert.equal(recovered.c.at(-1).sources, undefined)
 print('Final answers survive local recovery and remote history payload rebuilding.')
 // New-session preparation uses the same reservation, auth and disposal boundaries.
 const core = readFixture('js/core/mini-a.js')

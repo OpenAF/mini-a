@@ -12,7 +12,10 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   }
   if (route === "sources") {
     if (req.method === "GET") return WikiStudioServer.paginate(this.sourceList(w).map(WikiStudioServer.publicSource), req.query || {})
-    if (req.method === "POST") { WikiStudio.authorize(role, "admin", w); return this.sourceAdd(w, body) }
+    if (req.method === "POST") {
+      WikiStudio.authorize(role, "admin", w)
+      return this.sourceAdd(w, body, __, (req.headers || {}).origin)
+    }
   }
   if (parts.length === 2 && parts[0] === "sources") {
     WikiStudio.assert(req.method === "DELETE", 405, "method_not_allowed", "Use DELETE to remove a source")
@@ -60,6 +63,11 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   WikiStudio.assert(req.method === "POST", 405, "method_not_allowed", "Use POST to submit jobs")
   WikiStudio.authorize(role, "admin", w)
   var operation, params = {}
+  var moveOptions = { updateGitDestinations: body.updateGitDestinations, gitConfig: self.config }
+  if (/^(folders|selection)\//.test(route) && isDef(body.updateGitDestinations)) {
+    WikiStudio.assert(!route.endsWith("/delete") && isArray(body.updateGitDestinations) &&
+      body.updateGitDestinations.every(name => isString(name) && name.trim().length), 400, "invalid_selection", "Choose saved Git selections for a move")
+  }
   if (route === "collections/preview" || route === "collections/draft") {
     var input = WikiStudio.collectionInputs(w, body)
     if (route === "collections/preview") return input
@@ -67,22 +75,22 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     params = body
     operation = "collection.draft"
   } else if (/^folders\/(preview|move|delete)$/.test(route)) {
-    WikiStudio.fields(body, ["source", "destination", "expectedRevision", "confirmation"])
+    WikiStudio.fields(body, ["source", "destination", "expectedRevision", "confirmation", "updateGitDestinations"])
     WikiStudio.safeFile(w.root, body.source, false)
     if (body.destination) WikiStudio.safeFile(w.root, body.destination, false)
     if (route === "folders/preview") return WikiStudio.wikiLock(this.config.home, w.id, function() {
       self.assertIdle(w.id)
-      var preview = self.manager(w, false, function(wm) { return wm.previewFolder(body.source, body.destination || null) }, {skipBootstrap:true})
+      var preview = self.manager(w, false, function(wm) { return wm.previewFolder(body.source, body.destination || null, moveOptions) }, {skipBootstrap:true})
       WikiStudio.assert(preview.ok, 409, "folder_preflight", preview.error || "Folder preview failed")
       return preview
     })
-    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}$/.test(body.expectedRevision), 400, "preview_required", "Preview the folder operation first")
+    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(body.expectedRevision), 400, "preview_required", "Preview the folder operation first")
     if (route === "folders/delete") WikiStudio.assert(body.confirmation === body.source && !body.destination, 400, "confirmation_required", "Confirm deletion by exact source folder path")
     else WikiStudio.assert(isString(body.destination) && body.destination.length > 0, 400, "destination_required", "Choose a destination folder")
-    params = {from:body.source,to:route === "folders/move" ? body.destination : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
+    params = {from:body.source,to:route === "folders/move" ? body.destination : null,expectedRevision:body.expectedRevision,updateGitDestinations:body.updateGitDestinations,confirmation:body.confirmation || ""}
     operation = route === "folders/move" ? "wiki.folderMove" : "wiki.folderDelete"
   } else if (/^selection\/(preview|move|delete)$/.test(route)) {
-    WikiStudio.fields(body, ["items", "destination", "expectedRevision", "confirmation", "collection"])
+    WikiStudio.fields(body, ["items", "destination", "expectedRevision", "confirmation", "collection", "updateGitDestinations"])
     WikiStudio.assert(isArray(body.items) && body.items.length > 0 && body.items.length <= 500, 400, "invalid_items", "Select between 1 and 500 items")
     body.items.forEach(function(i) { WikiStudio.assert(isString(i), 400, "invalid_items", "Items must be paths"); WikiStudio.safeFile(w.root, i, false) })
     if (isDef(body.collection)) WikiStudio.verifyCollectionCleanup(w, body.items, body.collection)
@@ -90,14 +98,14 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     if (dest) WikiStudio.safeFile(w.root, dest, false)
     if (route === "selection/preview") return WikiStudio.wikiLock(this.config.home, w.id, function() {
       self.assertIdle(w.id)
-      var preview = self.manager(w, false, function(wm) { return wm.previewSelection(body.items, dest) }, {skipBootstrap:true})
+      var preview = self.manager(w, false, function(wm) { return wm.previewSelection(body.items, dest, moveOptions) }, {skipBootstrap:true})
       WikiStudio.assert(preview.ok, 409, "selection_preflight", preview.error || "Selection preview failed")
       return preview
     })
-    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}$/.test(body.expectedRevision), 400, "preview_required", "Preview the selection first")
+    WikiStudio.assert(isString(body.expectedRevision) && /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(body.expectedRevision), 400, "preview_required", "Preview the selection first")
     if (route === "selection/delete") WikiStudio.assert(body.confirmation === "delete " + body.items.length + (body.items.length === 1 ? " item" : " items") && dest === null, 400, "confirmation_required", "Confirm deletion by typing: delete " + body.items.length + (body.items.length === 1 ? " item" : " items"))
     else WikiStudio.assert(dest !== null, 400, "destination_required", "Choose a destination folder (empty for the wiki root)")
-    params = {items:body.items,collection:body.collection,to:route === "selection/move" ? dest : null,expectedRevision:body.expectedRevision,confirmation:body.confirmation || ""}
+    params = {items:body.items,collection:body.collection,to:route === "selection/move" ? dest : null,expectedRevision:body.expectedRevision,updateGitDestinations:body.updateGitDestinations,confirmation:body.confirmation || ""}
     operation = route === "selection/move" ? "wiki.selectionMove" : "wiki.selectionDelete"
   } else if (["graph/upgrade", "graph/resume", "graph/embeddings", "graph/reconcile"].indexOf(route) >= 0) {
     WikiStudio.fields(body, MiniAGraphBuild.fields.concat(["confirmExpensive"]))
@@ -127,9 +135,9 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
     operation = "graph.build"
   } else if (route === "dreams") {
     WikiStudio.fields(body, ["mode", "options", "confirmation"])
-    WikiStudio.assert(["plan", "apply", "repair", "reindex", "rebuild", "graph", "indexes", "reorg", "auto"].indexOf(body.mode) >= 0, 400, "invalid_mode", "Unsupported dream mode")
+    WikiStudio.assert(["plan", "apply", "repair", "reindex", "rebuild", "graph", "indexes", "reorg", "auto", "ontology"].indexOf(body.mode) >= 0, 400, "invalid_mode", "Unsupported dream mode")
     var o = body.options || {}
-    WikiStudio.fields(o, ["dreamwikipolicy", "semantic", "organize", "instructions", "dreammaxsteps", "backup", "compact", "dryrun", "tuning", "rebuild"])
+    WikiStudio.fields(o, ["dreamwikipolicy", "semantic", "organize", "instructions", "dreammaxsteps", "backup", "compact", "dryrun", "tuning", "rebuild", "ontology"])
     WikiStudio.assert(isUnDef(o.dreamwikipolicy) || ["manage", "preserve"].indexOf(o.dreamwikipolicy) >= 0, 400, "invalid_options", "Choose preserve or manage")
     WikiStudio.assert(body.mode!=="plan"||o.semantic!==true,400,"plan_model_free","Plan is model-free maintenance diagnostics; semantic extraction is unavailable in plan mode")
     ;["semantic", "backup", "compact", "dryrun"].forEach(function(k) { if (isDef(o[k])) WikiStudio.assert(isBoolean(o[k]), 400, "invalid_options", "Expected boolean: " + k) })
@@ -151,6 +159,8 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
       catch(e) { WikiStudio.fail(400, "invalid_options", String(e.message || e)) }
     }
     if (body.mode === "rebuild") WikiStudio.assert(body.confirmation && body.confirmation.externalProcessesStopped === true, 400, "offline_required", "Stop external writers before a full rebuild")
+    WikiStudio.assert(isUnDef(o.ontology) || body.mode === "ontology", 400, "invalid_options", "Ontology options need the ontology mode")
+    if (body.mode === "ontology") params = this.ontologyDreamParams(w, o, body.confirmation || {}, params.dreamwikipolicy)
     operation = "dream." + body.mode
   } else if (this.sourceOperation && ["ingestions", "absorptions", "maintenance"].indexOf(route) >= 0) {
     var spec = this.sourceOperation(w, route, body); operation = spec.operation; params = spec.params
@@ -163,6 +173,28 @@ WikiStudioServer.prototype.jobWikiRoute = function(req, w, parts, role) {
   // Reject a new submission while a synchronous Studio page mutation holds the
   // same lock. Queued jobs then block subsequent page reads/writes.
   return WikiStudio.wikiLock(this.config.home, w.id, function() { self.registry.verify(w); return WikiStudioJobs.publicJob(jobs.submit(w, operation, params, req.headers["idempotency-key"], role)) })
+}
+// Validate an ontology refresh. Model proposals need the launch switch and consent for this job.
+WikiStudioServer.prototype.ontologyDreamParams = function(w, options, confirmation, policy) {
+  WikiStudio.assert(MiniAWikiManager.integrationSettings({}, w.root).wikiontology === true, 403, "ontology_disabled",
+    "Start Studio with wikiontology=true")
+  var o = options.ontology || {}
+  WikiStudio.fields(options, ["dreamwikipolicy", "ontology", "dryrun"])
+  WikiStudio.fields(o, ["proposals", "maxCalls", "maxTokens", "maxSeconds"])
+  WikiStudio.assert(isUnDef(o.proposals) || isBoolean(o.proposals), 400, "invalid_options", "Expected boolean: proposals")
+  var params = { dreamwikipolicy: policy, dryrun: options.dryrun === true, proposals: o.proposals === true }
+  var maximums = { maxCalls: 32, maxTokens: 655360, maxSeconds: 1800 }
+  Object.keys(maximums).forEach(function(k) {
+    if (isUnDef(o[k])) return
+    WikiStudio.assert(params.proposals && isNumber(o[k]) && Math.floor(o[k]) === o[k] && o[k] >= 1 && o[k] <= maximums[k],
+      400, "invalid_options", "Expected a whole number from 1 to " + maximums[k] + ": " + k)
+    params[k] = o[k]
+  })
+  if (params.proposals) {
+    WikiStudio.assert(this.config.ontologyAdvisor === true && confirmation.modelAccess === true, 403, "advisor_disabled",
+      "Confirm model access")
+  }
+  return params
 }
 WikiStudio.diffManifests = function(before, after) {
   var changes = [], deleted = [], created = []
@@ -246,7 +278,7 @@ var wikiStudioRunWorker = function(config, id) {
       var failed = outcomes.some(function(r) { return r.ok === false || r.status === "failed" })
       var partial = outcomes.some(function(r) { return r.partial === true || ["partial", "blocked"].indexOf(r.status) >= 0 || r.sync_complete === false && !params.dryrun })
       var indexApprovalBlocked = operation === "ingest.run" && ["index-replacement-required", "stale-index-preview"].indexOf(result.reason) >= 0
-      var status = cancelled ? "cancelled" : failed ? (indexApprovalBlocked || /^wiki\.(folder|selection)/.test(operation) && result.recovery_pending === false ? "failed" : "recovery-required") : partial ? "partial" : "completed"
+      var status = cancelled ? "cancelled" : failed ? (operation === "dream.ontology" || indexApprovalBlocked || /^wiki\.(folder|selection)/.test(operation) && result.recovery_pending === false ? "failed" : "recovery-required") : partial ? "partial" : "completed"
       var serialized = JSON.stringify(result)
       if (serialized.length > 1048576) {
         var summary = {warning:"Engine result exceeded retention limit; inspect local engine artifacts", truncated:true, terminalStatus:status}
@@ -277,7 +309,7 @@ var wikiStudioRunWorker = function(config, id) {
   } catch(e) {
     jobs.event(id,"failed",e.status ? e.message : "Engine failed; inspect recovery artifacts", "error")
     // A manual snapshot rejected by its quota never changes the wiki.
-    var recoveryRequired = started && j.operation !== "collection.draft" && !(j.operation === "backup.snapshot" && e.code === "backup_limit")
+    var recoveryRequired = started && !["collection.draft", "dream.ontology"].includes(j.operation) && !(j.operation === "backup.snapshot" && e.code === "backup_limit")
     jobs.update(id, {status: recoveryRequired ? "recovery-required" : "failed",phase:"failed",completedAt:WikiStudio.now(),error: e.code || "engine_error",warning: e.status ? WikiStudio.redact(e.message) : "Worker failed. Inspect engine recovery; partial writes may remain."})
   }
 }
@@ -298,16 +330,24 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
     var supportedGraph = WikiStudio.availableGraphOptions(configuredGraph)
     ;["reconcile", "reconcileLlm"].forEach(function(key) { a["wikigraph" + key.toLowerCase()] = supportedGraph[key] })
   }
+  // The listener checked the advisor switch and the confirmation before saving this job.
+  if (operation === "dream.ontology" && p.proposals === true) a.wikiontologyadvisor = true
   if (operation === "dream.reorg") { a.dreamwikireorg = true; a.dreamwikiapproval = "auto" }
   var params = operation.indexOf("graph.") === 0 ? clone(p) : operation.indexOf("dream.") === 0 ? {dryrun:p.dryrun === true} : {}
   if (operation === "graph.build") delete params.compact
   if (operation === "dream.rebuild") params.rebuild = p.rebuild
+  if (operation === "dream.ontology") {
+    ;["proposals", "maxCalls", "maxTokens", "maxSeconds"].forEach(function(k) {
+      if (isDef(p[k])) params[k] = p[k]
+    })
+  }
   if (operation === "dream.reorg") { params.instructions = p.instructions; params.organize = p.organize }
   if (operation === "wiki.folderMove" || operation === "wiki.folderDelete") {
     var wm = new MiniAWikiManager({ root: w.root, backend: "fs", access: "rw", skipBootstrap: true,
       usegraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false, wikilexical: WikiStudio.writerLexicalConfig(w) })
     try {
-      var folderOptions = {expectedRevision:p.expectedRevision,confirmation:p.confirmation,onProgress:logFn,snapshot:function() {
+      var folderOptions = { expectedRevision: p.expectedRevision, confirmation: p.confirmation, onProgress: logFn,
+        gitConfig: config, updateGitDestinations: p.updateGitDestinations, snapshot: function() {
         var info = WikiStudio.snapshot(config,w,job.id)
         new WikiStudioJobs(config).update(job.id,{backupId:info.id})
         return info
@@ -320,7 +360,8 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
     var sm = new MiniAWikiManager({ root: w.root, backend: "fs", access: "rw", skipBootstrap: true,
       usegraph: w.graph.enabled, wikiretrievalv2: w.retrieval.v2 !== false, wikilexical: WikiStudio.writerLexicalConfig(w) })
     try {
-      var selectionOptions = {expectedRevision:p.expectedRevision,confirmation:p.confirmation,onProgress:logFn,snapshot:function() {
+      var selectionOptions = { expectedRevision: p.expectedRevision, confirmation: p.confirmation, onProgress: logFn,
+        gitConfig: config, updateGitDestinations: p.updateGitDestinations, snapshot: function() {
         var info = WikiStudio.snapshot(config,w,job.id)
         new WikiStudioJobs(config).update(job.id,{backupId:info.id})
         return info
@@ -332,9 +373,14 @@ var wikiStudioExecute = function(config, w, job, logFn, backup) {
     var sourceJobs = new WikiStudioJobs(config)
     return WikiStudio.executeSource(config, w, job, logFn, backup, function() { return sourceJobs.get(job.id).cancelRequested === true })
   }
-  WikiStudio.assert(/^graph\.(build|reconcile|upgrade|resume|embeddings)$/.test(operation) || /^dream\.(plan|apply|repair|reindex|rebuild|graph|indexes|auto|reorg)$/.test(operation), 400, "invalid_operation", "Worker operation is not allowlisted")
+  WikiStudio.assert(/^graph\.(build|reconcile|upgrade|resume|embeddings)$/.test(operation) || /^dream\.(plan|apply|repair|reindex|rebuild|graph|indexes|auto|reorg|ontology)$/.test(operation), 400, "invalid_operation", "Worker operation is not allowlisted")
   if (a.wikiaccess === "rw" && isUnDef(a.wikilexical)) a.wikilexical = WikiStudio.writerLexicalConfig(w)
   var runner = new MiniAWikiOps(a,logFn)
+  // Each refresh pass is saved, so a cancelled job stops between passes and can be repeated.
+  if (operation === "dream.ontology") {
+    var ontologyJobs = new WikiStudioJobs(config)
+    runner.isCancelled = function() { return ontologyJobs.get(job.id).cancelRequested === true }
+  }
   if (operation.indexOf("graph.") === 0 || operation === "dream.rebuild" || operation === "dream.graph") {
     var jobs = new WikiStudioJobs(config)
     // Reuse Studio's credential redaction before retaining a bounded exception sample.

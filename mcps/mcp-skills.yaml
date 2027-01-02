@@ -2,6 +2,41 @@
 help:
   text   : A standalone STDIO/HTTP MCP virtual skill-library server (read-only). Backed by the same wiki engine as mcp-wiki.yaml -- see docs/VIRTUAL-SKILLS.md.
   expects:
+  - name     : skillsmcpvskills
+    desc     : Offer vskills in place of the default native guide (standard modern only)
+    mandatory: false
+  - name     : skillsmcppins
+    desc     : Permit persistent identities on exact results for client shortcuts (default false)
+    mandatory: false
+  - name     : skillsmcpskills
+    desc     : Enable trusted retrieval guidance on supported modern MCP servers (default true)
+    mandatory: false
+  - name     : skillsmcpguide
+    desc     : Optional visible wiki-relative Markdown retrieval guide with Agent Skills frontmatter (single file only)
+    mandatory: false
+  - name     : skillsmcppublish
+    desc     : JSON array of exact wiki refs to publish as native packages on modern MCP
+    example  : '["wiki:skills/check/skill.md","wiki:@ops/review.md"]'
+    mandatory: false
+  - name     : skillsmcpmaxpublished
+    desc     : Maximum explicitly selected virtual skills (default 50, hard ceiling 50)
+    mandatory: false
+  - name     : skillsmcpdomains
+    desc     : Enable explicitly approved domain guides (default false)
+    mandatory: false
+  - name     : skillsmcpdomainlist
+    desc     : JSON array of approved wiki selectors with domain or ontology and optional search terms
+    example  : '[{"wiki":"ops","domain":"Devices","terms":["quartz"]}]'
+    mandatory: false
+  - name     : wikiguide
+    desc     : Primary wiki-relative guide for domain entries with guide=true (reads skill_terms only)
+    mandatory: false
+  - name     : skillsmcpdirect
+    desc     : Opt into revision-bound skillUri results on supported modern STDIO or OAuth HTTP with verified tenant and sid claims (default false).
+    mandatory: false
+  - name     : skillsmcpdirectttl
+    desc     : Direct grant lifetime in seconds (1 to 900, default 300, capped by authentication expiry).
+    mandatory: false
   - name     : onport
     desc     : If defined starts an HTTP MCP server on this port; otherwise uses STDIO
     example  : "8890"
@@ -114,7 +149,7 @@ todo:
   - (httpdStart   ): "${onport:-8890}"
   - (httpdHealthz ): "${onport:-8890}"
   - (httpdMetrics ): "${onport:-8890}"
-  - (httpdMCP     ): "${onport:-8890}"
+  - (virtualHttpMCP): "${onport:-8890}"
     ((toolPrefix )): "${toolPrefix:-}"
     ((tplDesc    )): true
     ((description)): &MCPSERVER
@@ -140,6 +175,13 @@ todo:
         inputSchema:
           type      : object
           properties:
+            pin:
+              type       : string
+              description: "Require the same persistentId on exact lookup. Never authorizes access."
+            match:
+              type       : string
+              enum       : [exact]
+              description: "Exact name or declared alias. Returns one verified hit with revision, [] or an ambiguity/unavailable error. Never rank."
             query:
               type       : string
               description: "Lexical keyword query (terms, names, aliases). Omit to browse by tags/appliesTo/compatibility alone."
@@ -214,6 +256,7 @@ todo:
             ref:
               type       : string
               description: "Skill reference returned by search/recommend/related."
+            revision: { type: string, description: "Required revision from exact search." }
             maxHeadings:
               type       : integer
               default    : 40
@@ -303,7 +346,7 @@ todo:
       related  : Skills related
       compose  : Skills compose
   ((else)):
-  - (stdioMCP  ): *MCPSERVER
+  - (virtualStdioMCP): *MCPSERVER
     ((toolPrefix)): "${toolPrefix:-}"
     ((tplDesc   )): true
     ((fnsMeta   )): *MCPFNSMETA
@@ -326,6 +369,46 @@ include:
 - oJobMCP.yaml
 
 jobs:
+- name: Start Virtual HTTP MCP
+  typeArgs:
+    shortcut:
+      name  : virtualHttpMCP
+      keyArg: port
+      args  :
+        description: description
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Virtual MCP Skills
+  to  : HTTP MCP Server
+
+- name: Start Virtual STDIO MCP
+  typeArgs:
+    shortcut:
+      name  : virtualStdioMCP
+      keyArg: description
+      args  :
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Virtual MCP Skills
+  to  : STDIO MCP Server
+
+- name: Set Virtual MCP Skills
+  exec: | #js
+    args.skills = global.__miniAMcpWiki.skills
+
+    // Resolve the three static label templates once. The resolver rechecks the effective
+    // tool list on every access, including reads that need no tool descriptions.
+    if (global.__miniAMcpWiki.directResults && toBoolean(args.tplDesc)) {
+      args.description.serverInfo.title = $t(args.description.serverInfo.title, args)
+      args.fnsMeta.context.description = $t(args.fnsMeta.context.description, args)
+      args.fnsMeta.search.description = $t(args.fnsMeta.search.description, args)
+      args.tplDesc = false
+    }
+
 - name : Init
   check:
     in:
@@ -367,6 +450,7 @@ jobs:
     __miniAPackageRoot = __miniAResolvePackageRoot(miniALibraryRoot)
     loadLib(__miniAPath("js/skills/mini-a-mcp-skills.js"))
     __miniAMcpSkillsInit(args, {
+      safe: false,
       access   : "ro",
       readonly : true,
       agenticRetrieval: true,
@@ -382,6 +466,8 @@ jobs:
 - name : Skills search
   check:
     in:
+      pin          : isString.default(__)
+      match        : isString.default(__)
       query        : isString.default("")
       limit        : toNumber.isNumber.default(10)
       wiki         : default(__)
@@ -408,6 +494,7 @@ jobs:
   check:
     in:
       ref        : isString
+      revision   : isString.default(__)
       maxHeadings: toNumber.isNumber.default(40)
   exec : | #js
     return __miniAMcpSkillsOpen(args)

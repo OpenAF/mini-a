@@ -143,8 +143,9 @@ MiniA.prototype._policyToolOperation = function(toolName, params) {
     /^(write|delete|create|update|modify|send|deploy|upload|remove|patch|append|edit|move|rename|publish|destroy|truncate|reindex|put|post)/i.test(op) ||
     /^(POST|PUT|PATCH|DELETE)$/i.test(String(input.method || ""))
   var aliases = { apply_patch: ["filesystemModify", "writeFile"], read: ["filesystemQuery", "readFile"], bash: ["shell"], shell: ["bash"], question: ["userInput"] }
-  var wiki = /^(wiki|skillwiki)$/.test(name)
-  if (wiki && !MiniA._wikiReadOperation(op || input.action)) write = true
+  var wiki = /^(wiki|skillwiki|wiki_ontology)$/.test(name)
+  if (name === "wiki_ontology") write = !MiniA._ontologyReadOperation(op)
+  else if (wiki && !MiniA._wikiReadOperation(op || input.action)) write = true
   if (name === "filesystemBatch") {
     var batch = { read: "readFile", readfile: "readFile", list: "listDirectory", listdirectory: "listDirectory",
       search: "searchContent", searchcontent: "searchContent", glob: "globFiles", info: "getFileInfo", getfileinfo: "getFileInfo" }

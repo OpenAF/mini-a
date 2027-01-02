@@ -28,6 +28,7 @@ function MiniAMcpWeb(args, base) {
   c.allowRemoteMcp = true
   c.openBrowser = String(args.openbrowser) !== "false"
   c.mcpOptions = args
+  this.mcpJobLock = MiniAIngestAdapter.mcpJobLock
   this.config = c
   __miniALoadLibraries(MiniALauncher.applyLibEnvDefault(args).libs)
   var assets = {

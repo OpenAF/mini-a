@@ -1,0 +1,104 @@
+{
+  "probe0": {
+    "main": [
+      {"start": 32, "count": 17, "trial": 0, "hash": "11e3e6b43a62ac610ef09010a629d950bfa1ba13e0324633f9ec8697ff493785", "proposed": 1, "accepted": 1, "reasons": {}, "input": 4621, "output": 495, "ms": 3350},
+      {"start": 160, "count": 19, "trial": 0, "hash": "bf69732df8107b7c8f49a7755f077f49a535313e6dc1fbafd0a8c9121f03dfda", "proposed": 1, "accepted": 1, "reasons": {}, "input": 4224, "output": 1156, "ms": 4479},
+      {"start": 288, "count": 18, "trial": 0, "hash": "0f54f036b9c0b8f0828c3cf97f7d21348b52a7b53ea1d739903a534c6c3763ce", "error": "output_limit", "input": 3794, "output": 2048, "ms": 6331},
+      {"start": 384, "count": 21, "trial": 0, "hash": "e66fabeeb927c90d0ec9e68309c22f97f500abe5ae3fe774114793b250256191", "proposed": 1, "accepted": 1, "reasons": {}, "input": 3761, "output": 661, "ms": 3492},
+      {"start": 755, "count": 24, "trial": 0, "hash": "c29c0edac09d30dbf7a545541f3eba6b5d8ca86d1f633c0226178ba6656c9b58", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 3722, "output": 992, "ms": 3982},
+      {"start": 1000, "count": 29, "trial": 0, "hash": "840195548914012417b1c1010778fd0ff5d5a3183e7eb9068af30d466e95cda5", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 4048, "output": 1958, "ms": 6855},
+      {"start": 1640, "count": 32, "trial": 0, "hash": "1230fe8aa3cfc98462a94c945482be1d0fd81619708d3cedd7c3fd6d9acd793a", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2464, "output": 434, "ms": 2734},
+      {"start": 2180, "count": 32, "trial": 0, "hash": "602d353c729a6c2d8dd05c78b7c75378dde1a11d665d77ac927e907bcbafc718", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2427, "output": 1012, "ms": 4260}
+    ],
+    "lc": [
+      {"start": 32, "count": 17, "trial": 0, "hash": "11e3e6b43a62ac610ef09010a629d950bfa1ba13e0324633f9ec8697ff493785", "proposed": 1, "accepted": 1, "reasons": {}, "input": 4672, "output": 28, "ms": 850},
+      {"start": 160, "count": 19, "trial": 0, "hash": "bf69732df8107b7c8f49a7755f077f49a535313e6dc1fbafd0a8c9121f03dfda", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 4309, "output": 46, "ms": 610},
+      {"start": 288, "count": 18, "trial": 0, "hash": "0f54f036b9c0b8f0828c3cf97f7d21348b52a7b53ea1d739903a534c6c3763ce", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 3817, "output": 33, "ms": 608},
+      {"start": 384, "count": 21, "trial": 0, "hash": "e66fabeeb927c90d0ec9e68309c22f97f500abe5ae3fe774114793b250256191", "proposed": 1, "accepted": 1, "reasons": {}, "input": 3820, "output": 36, "ms": 564},
+      {"start": 755, "count": 24, "trial": 0, "hash": "c29c0edac09d30dbf7a545541f3eba6b5d8ca86d1f633c0226178ba6656c9b58", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 3751, "output": 36, "ms": 563},
+      {"start": 1000, "count": 29, "trial": 0, "hash": "840195548914012417b1c1010778fd0ff5d5a3183e7eb9068af30d466e95cda5", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 4068, "output": 25, "ms": 541},
+      {"start": 1640, "count": 32, "trial": 0, "hash": "1230fe8aa3cfc98462a94c945482be1d0fd81619708d3cedd7c3fd6d9acd793a", "proposed": 1, "accepted": 0, "reasons": {"invalid_fields": 1}, "input": 2501, "output": 57, "ms": 549},
+      {"start": 2180, "count": 32, "trial": 0, "hash": "602d353c729a6c2d8dd05c78b7c75378dde1a11d665d77ac927e907bcbafc718", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2444, "output": 39, "ms": 515}
+    ]
+  },
+  "probe1": {
+    "main": [
+      {"start": 32, "count": 17, "trial": 1, "hash": "66e9cd756bd188ed68bb87e8740849b34fb964611b7425beb76d5ef20619aa43", "proposed": 1, "accepted": 1, "reasons": {}, "input": 4631, "output": 433, "ms": 2675},
+      {"start": 160, "count": 19, "trial": 1, "hash": "c144258d76a9f0e6dc85960d283d3a93ceff28c5779910bcc8484c1ec6c6f81e", "proposed": 1, "accepted": 1, "reasons": {}, "input": 4234, "output": 686, "ms": 3308},
+      {"start": 288, "count": 18, "trial": 1, "hash": "58ccb1903c466d464fa5a383dee187957e1dfe9b30cb37f887077c4109b5ba80", "error": "output_limit", "input": 3804, "output": 2048, "ms": 6426},
+      {"start": 384, "count": 21, "trial": 1, "hash": "a6f8b5de50f5340e005c6473049f2e30cf49b4a1d7e9641e5466241c324f02e6", "error": "output_limit", "input": 3771, "output": 2048, "ms": 6275},
+      {"start": 755, "count": 24, "trial": 1, "hash": "6cca26abb5cc1be257950d7f75b6fbee9481c409950b418fc7605f2d47c6a0d5", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 3732, "output": 433, "ms": 2713},
+      {"start": 1000, "count": 29, "trial": 1, "hash": "681b7fce4ff9d731a8ba2894e8c317fc575dde9fbbcaf5c43223a0ae3de7767e", "proposed": 1, "accepted": 0, "reasons": {"invalid_fields": 1}, "input": 4058, "output": 600, "ms": 2975},
+      {"start": 1640, "count": 32, "trial": 1, "hash": "065da0d588fa42101ecd0e8ce358acc0810d2d10f7656309e57e36ee17dda9a1", "proposed": 1, "accepted": 0, "reasons": {"invalid_fields": 1}, "input": 2474, "output": 1923, "ms": 5924},
+      {"start": 2180, "count": 32, "trial": 1, "hash": "83e5e5a9565350ae81dfa1d85abc463ae5c1c800c887d3d64dcfbfc0de8d33f0", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2437, "output": 651, "ms": 3010}
+    ],
+    "lc": [
+      {"start": 32, "count": 17, "trial": 1, "hash": "66e9cd756bd188ed68bb87e8740849b34fb964611b7425beb76d5ef20619aa43", "proposed": 1, "accepted": 1, "reasons": {}, "input": 4682, "output": 28, "ms": 577},
+      {"start": 160, "count": 19, "trial": 1, "hash": "c144258d76a9f0e6dc85960d283d3a93ceff28c5779910bcc8484c1ec6c6f81e", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 4319, "output": 46, "ms": 571},
+      {"start": 288, "count": 18, "trial": 1, "hash": "58ccb1903c466d464fa5a383dee187957e1dfe9b30cb37f887077c4109b5ba80", "proposed": 1, "accepted": 1, "reasons": {}, "input": 3827, "output": 34, "ms": 557},
+      {"start": 384, "count": 21, "trial": 1, "hash": "a6f8b5de50f5340e005c6473049f2e30cf49b4a1d7e9641e5466241c324f02e6", "proposed": 1, "accepted": 1, "reasons": {}, "input": 3830, "output": 36, "ms": 827},
+      {"start": 755, "count": 24, "trial": 1, "hash": "6cca26abb5cc1be257950d7f75b6fbee9481c409950b418fc7605f2d47c6a0d5", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 3761, "output": 39, "ms": 562},
+      {"start": 1000, "count": 29, "trial": 1, "hash": "681b7fce4ff9d731a8ba2894e8c317fc575dde9fbbcaf5c43223a0ae3de7767e", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 4078, "output": 25, "ms": 807},
+      {"start": 1640, "count": 32, "trial": 1, "hash": "065da0d588fa42101ecd0e8ce358acc0810d2d10f7656309e57e36ee17dda9a1", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2511, "output": 39, "ms": 522},
+      {"start": 2180, "count": 32, "trial": 1, "hash": "83e5e5a9565350ae81dfa1d85abc463ae5c1c800c887d3d64dcfbfc0de8d33f0", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2454, "output": 39, "ms": 501}
+    ]
+  },
+  "probe2": {
+    "main": [
+      {"start": 32, "count": 17, "trial": 2, "hash": "5eed164a38f6b93c8a9869d60bb59a6789c37a326224211e8f8828422fe53b18", "error": "output_limit", "input": 4628, "output": 2048, "ms": 6981},
+      {"start": 160, "count": 19, "trial": 2, "hash": "b1fba8a3444f82652a4fd43d9e3ed56ccb6336b871a82d3a3c07be2566326d9a", "proposed": 3, "accepted": 1, "reasons": {"statement_mismatch": 2}, "input": 4231, "output": 1316, "ms": 4752},
+      {"start": 288, "count": 18, "trial": 2, "hash": "f06a1ae61f2bf8baa246ec1c60427226e1ebc05f864996a0772810bd488aeaf4", "error": "output_limit", "input": 3801, "output": 2048, "ms": 6420},
+      {"start": 384, "count": 21, "trial": 2, "hash": "8e73240c4a4440cb3c4ee1c196751619fe914541a55f4c8acba639e50caa5198", "error": "output_limit", "input": 3768, "output": 2048, "ms": 6353},
+      {"start": 755, "count": 24, "trial": 2, "hash": "0057220293e1385d7f0a87ea220ad22a6b0a16ec36e7009d50d7799b33c7ab4c", "error": "output_limit", "input": 3729, "output": 2048, "ms": 6382},
+      {"start": 1000, "count": 29, "trial": 2, "hash": "4e059e2c5f6a3080f6cdaca0b4a0fb5a0f9aa8f6c8ccb84eec7ec49faac933d6", "error": "output_limit", "input": 4055, "output": 2048, "ms": 6384},
+      {"start": 1640, "count": 32, "trial": 2, "hash": "cbf4986d6f4121ddae425c20f0cec95a1bb2922ede95f284a6901c77630e94b7", "error": "output_limit", "input": 2471, "output": 2048, "ms": 7176},
+      {"start": 2180, "count": 32, "trial": 2, "hash": "7cbd9c8c41d2e04690ef89b51b523caf714d7c76ad4fbd662f63fd3ac8f6c10b", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 2434, "output": 2023, "ms": 6284}
+    ],
+    "lc": [
+      {"start": 32, "count": 17, "trial": 2, "hash": "5eed164a38f6b93c8a9869d60bb59a6789c37a326224211e8f8828422fe53b18", "proposed": 2, "accepted": 1, "reasons": {"statement_mismatch": 1}, "input": 4679, "output": 47, "ms": 627},
+      {"start": 160, "count": 19, "trial": 2, "hash": "b1fba8a3444f82652a4fd43d9e3ed56ccb6336b871a82d3a3c07be2566326d9a", "proposed": 3, "accepted": 0, "reasons": {"statement_mismatch": 3}, "input": 4316, "output": 125, "ms": 772},
+      {"start": 288, "count": 18, "trial": 2, "hash": "f06a1ae61f2bf8baa246ec1c60427226e1ebc05f864996a0772810bd488aeaf4", "proposed": 3, "accepted": 1, "reasons": {"statement_mismatch": 2}, "input": 3824, "output": 171, "ms": 770},
+      {"start": 384, "count": 21, "trial": 2, "hash": "8e73240c4a4440cb3c4ee1c196751619fe914541a55f4c8acba639e50caa5198", "proposed": 3, "accepted": 0, "reasons": {"invalid_shape": 3}, "input": 3827, "output": 186, "ms": 802},
+      {"start": 755, "count": 24, "trial": 2, "hash": "0057220293e1385d7f0a87ea220ad22a6b0a16ec36e7009d50d7799b33c7ab4c", "proposed": 3, "accepted": 0, "reasons": {"statement_mismatch": 3}, "input": 3758, "output": 166, "ms": 1078},
+      {"start": 1000, "count": 29, "trial": 2, "hash": "4e059e2c5f6a3080f6cdaca0b4a0fb5a0f9aa8f6c8ccb84eec7ec49faac933d6", "proposed": 3, "accepted": 0, "reasons": {"invalid_fields": 1, "statement_mismatch": 2}, "input": 4075, "output": 138, "ms": 766},
+      {"start": 1640, "count": 32, "trial": 2, "hash": "cbf4986d6f4121ddae425c20f0cec95a1bb2922ede95f284a6901c77630e94b7", "proposed": 3, "accepted": 0, "reasons": {"statement_mismatch": 3}, "input": 2508, "output": 80, "ms": 585},
+      {"start": 2180, "count": 32, "trial": 2, "hash": "7cbd9c8c41d2e04690ef89b51b523caf714d7c76ad4fbd662f63fd3ac8f6c10b", "proposed": 2, "accepted": 0, "reasons": {"statement_mismatch": 2}, "input": 2451, "output": 62, "ms": 659}
+    ]
+  },
+  "lab0": {
+    "main": [
+      {"start": 64, "count": 1, "trial": 0, "hash": "dd1695af44e8f6ba4dff95b2a3a5a6c8d2028a7327217a773a87c1433bbc8b29", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 498, "output": 464, "ms": 3061},
+      {"start": 160, "count": 1, "trial": 0, "hash": "9c1871b47b83e4326421f8babec3e8ef6c813a8c1cb162af2e52cd2ea2c6591c", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 484, "output": 406, "ms": 2352},
+      {"start": 256, "count": 1, "trial": 0, "hash": "632792be8122b8ab07e8b97a2f59a3b35926eb698dff00619bf2e1f63b85198b", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 433, "output": 411, "ms": 2377},
+      {"start": 448, "count": 1, "trial": 0, "hash": "9634da3af68f0b61eec23fbadd98b27cca7c86da5a919f9b6b1aafd41a490773", "proposed": 1, "accepted": 1, "reasons": {}, "input": 431, "output": 341, "ms": 2449},
+      {"start": 608, "count": 1, "trial": 0, "hash": "9f8fbc3f64e0d5ac041521d225c14fff311bc401e2be01c2b8538ab961311e95", "proposed": 1, "accepted": 1, "reasons": {}, "input": 408, "output": 370, "ms": 2457},
+      {"start": 704, "count": 1, "trial": 0, "hash": "768a4e8388eab438924eb0b88942664331354a677b834bec2f7c523fec3db9d6", "proposed": 1, "accepted": 1, "reasons": {}, "input": 437, "output": 512, "ms": 2683}
+    ],
+    "lc": [
+      {"start": 64, "count": 1, "trial": 0, "hash": "dd1695af44e8f6ba4dff95b2a3a5a6c8d2028a7327217a773a87c1433bbc8b29", "proposed": 1, "accepted": 1, "reasons": {}, "input": 499, "output": 28, "ms": 1072},
+      {"start": 160, "count": 1, "trial": 0, "hash": "9c1871b47b83e4326421f8babec3e8ef6c813a8c1cb162af2e52cd2ea2c6591c", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 490, "output": 26, "ms": 477},
+      {"start": 256, "count": 1, "trial": 0, "hash": "632792be8122b8ab07e8b97a2f59a3b35926eb698dff00619bf2e1f63b85198b", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 434, "output": 35, "ms": 484},
+      {"start": 448, "count": 1, "trial": 0, "hash": "9634da3af68f0b61eec23fbadd98b27cca7c86da5a919f9b6b1aafd41a490773", "proposed": 1, "accepted": 1, "reasons": {}, "input": 438, "output": 36, "ms": 464},
+      {"start": 608, "count": 1, "trial": 0, "hash": "9f8fbc3f64e0d5ac041521d225c14fff311bc401e2be01c2b8538ab961311e95", "proposed": 1, "accepted": 1, "reasons": {}, "input": 409, "output": 37, "ms": 473},
+      {"start": 704, "count": 1, "trial": 0, "hash": "768a4e8388eab438924eb0b88942664331354a677b834bec2f7c523fec3db9d6", "proposed": 1, "accepted": 1, "reasons": {}, "input": 436, "output": 33, "ms": 466}
+    ]
+  },
+  "lab1": {
+    "main": [
+      {"start": 64, "count": 1, "trial": 1, "hash": "69036b39c4d4ac71ac372a80060513c9717e3ac2de863b372cc1046f11d8df8b", "proposed": 1, "accepted": 1, "reasons": {}, "input": 512, "output": 190, "ms": 2095},
+      {"start": 160, "count": 1, "trial": 1, "hash": "04b869630d34474d3d44ab4de5f18c675655587f8201d19bfc2e5a1cdf5f9103", "proposed": 1, "accepted": 1, "reasons": {}, "input": 498, "output": 176, "ms": 1812},
+      {"start": 256, "count": 1, "trial": 1, "hash": "d5e2aeeeaf94638a038f31c042422f2f812fefcf112a46279bed35ea476c24d1", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 447, "output": 695, "ms": 3009},
+      {"start": 448, "count": 1, "trial": 1, "hash": "7ab6ee55539bbf98ff7e9905df78622b671a10cdef147dfd584e23692ae5bf7c", "proposed": 1, "accepted": 1, "reasons": {}, "input": 445, "output": 297, "ms": 2312},
+      {"start": 608, "count": 1, "trial": 1, "hash": "8e44269580d28e679738269efeb8105090b4b96a7aa487ff5b8f495a55daaf6e", "proposed": 1, "accepted": 1, "reasons": {}, "input": 422, "output": 263, "ms": 2259},
+      {"start": 704, "count": 1, "trial": 1, "hash": "2f64f438dade05688d9e9d49165e265bbcb9f9017316d42cc209d90de325dd1e", "proposed": 1, "accepted": 1, "reasons": {}, "input": 451, "output": 460, "ms": 2700}
+    ],
+    "lc": [
+      {"start": 64, "count": 1, "trial": 1, "hash": "69036b39c4d4ac71ac372a80060513c9717e3ac2de863b372cc1046f11d8df8b", "proposed": 1, "accepted": 1, "reasons": {}, "input": 513, "output": 28, "ms": 450},
+      {"start": 160, "count": 1, "trial": 1, "hash": "04b869630d34474d3d44ab4de5f18c675655587f8201d19bfc2e5a1cdf5f9103", "proposed": 1, "accepted": 1, "reasons": {}, "input": 504, "output": 28, "ms": 459},
+      {"start": 256, "count": 1, "trial": 1, "hash": "d5e2aeeeaf94638a038f31c042422f2f812fefcf112a46279bed35ea476c24d1", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 448, "output": 36, "ms": 1023},
+      {"start": 448, "count": 1, "trial": 1, "hash": "7ab6ee55539bbf98ff7e9905df78622b671a10cdef147dfd584e23692ae5bf7c", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 452, "output": 29, "ms": 430},
+      {"start": 608, "count": 1, "trial": 1, "hash": "8e44269580d28e679738269efeb8105090b4b96a7aa487ff5b8f495a55daaf6e", "proposed": 1, "accepted": 1, "reasons": {}, "input": 423, "output": 37, "ms": 470},
+      {"start": 704, "count": 1, "trial": 1, "hash": "2f64f438dade05688d9e9d49165e265bbcb9f9017316d42cc209d90de325dd1e", "proposed": 1, "accepted": 0, "reasons": {"statement_mismatch": 1}, "input": 450, "output": 23, "ms": 423}
+    ]
+  }
+}

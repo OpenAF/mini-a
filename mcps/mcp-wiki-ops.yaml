@@ -80,6 +80,9 @@ help:
     desc     : Wiki access mode (`rw` or `ro`). Reindex requires `rw`.
     example  : "rw"
     mandatory: false
+  - name     : wikiontology
+    desc     : Enable ontology queries and confirmed curation on the local primary wiki (default false)
+    mandatory: false
   - name     : wikiopsreadonly
     desc     : If true, disable write operations in this MCP server.
     example  : "false"
@@ -134,7 +137,7 @@ todo:
   - (httpdStart   ): "${onport:-8080}"
   - (httpdHealthz ): "${onport:-8080}"
   - (httpdMetrics ): "${onport:-8080}"
-  - (httpdMCP     ): "${onport:-8080}"
+  - (wikiHttpMCP  ): "${onport:-8080}"
     ((toolPrefix )): "${toolPrefix:-}"
     ((tplDesc    )): true
     ((description)): &MCPSERVER
@@ -189,7 +192,7 @@ todo:
 
       edit:
         name       : edit
-        description: "Write or partially edit a page in {{label}}. Provide full frontmatter+body for new pages; use section= to replace only one heading's content on existing pages. Rejects writes to @mount/ paths (read-only mounts)."
+        description: "[DEPRECATED: use the edit, create and replace tools of mcp-wiki-edit] Write or partially edit a page in {{label}}. Provide full frontmatter+body for new pages; use section= to replace only one heading's content on existing pages. Rejects writes to @mount/ paths (read-only mounts)."
         inputSchema:
           type      : object
           properties:
@@ -215,20 +218,22 @@ todo:
               description: Replace range end line (1-based).
             section:
               type       : string
-              description: Replace section body under matching heading (efficient for targeted updates).
+              description: "Exact heading. Replaces everything below it, including its subsections, and keeps the heading."
+            revision: { type: string, description: "Optional page revision from mcp-wiki read. A changed page is refused." }
             raw:
               type       : boolean
               description: Content already contains frontmatter/body raw text.
               default    : false
           required  : [ path ]
         annotations:
-          title         : edit
-          readOnlyHint  : false
-          idempotentHint: true
+          title          : edit
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
 
       maintain:
         name       : maintain
-        description: "Run primary-wiki maintenance: init, move, delete, or v2 repair_heading (revision-bound missing-heading proposal; dry-run by default, explicit approval to apply, no model)."
+        description: "Run primary-wiki maintenance. init, move and delete are deprecated here: use mcp-wiki-edit. repair_heading stays (v2, revision-bound missing-heading proposal; dry-run by default, explicit approval to apply, no model)."
         inputSchema:
           type      : object
           properties:
@@ -250,14 +255,15 @@ todo:
               description: Allow move target overwrite.
               default    : false
             wiki: { type: string, description: "Optional explicit target; only primary can be modified." }
-            revision: { type: string, description: "Exact current revision required for repair_heading." }
+            revision: { type: string, description: "Exact current revision. Required for repair_heading, optional for move and delete. A changed page is refused." }
             dryRun: { type: boolean, default: true, description: "repair_heading proposes without writes by default." }
             approved: { type: boolean, default: false, description: "Explicit approval of the revision-bound heading repair." }
           required  : [ op ]
         annotations:
-          title         : maintain
-          readOnlyHint  : false
-          idempotentHint: true
+          title          : maintain
+          readOnlyHint   : false
+          destructiveHint: true
+          idempotentHint : false
 
       reindex:
         name       : reindex
@@ -320,7 +326,7 @@ todo:
       graph_build : Wiki graph build
       graph_falkor: Wiki graph falkor
   ((else)):
-  - (stdioMCP  ): *MCPSERVER
+  - (wikiStdioMCP): *MCPSERVER
     ((toolPrefix)): "${toolPrefix:-}"
     ((tplDesc   )): true
     ((fnsMeta   )): *MCPFNSMETA
@@ -343,6 +349,69 @@ include:
 - oJobMCP.yaml
 
 jobs:
+- name: Start Wiki HTTP MCP
+  typeArgs:
+    shortcut:
+      name  : wikiHttpMCP
+      keyArg: port
+      args  :
+        description: description
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Wiki Ontology Tools
+  to  : HTTP MCP Server
+
+- name: Start Wiki STDIO MCP
+  typeArgs:
+    shortcut:
+      name  : wikiStdioMCP
+      keyArg: description
+      args  :
+        toolPrefix : toolPrefix
+        tplDesc    : tplDesc
+        fnsMeta    : fnsMeta
+        fns        : fns
+  from: Set Wiki Ontology Tools
+  to  : STDIO MCP Server
+
+- name: Set Wiki Ontology Tools
+  exec: | #js
+    var wm = global.__wikiManager
+    if (wm.supportsOntology("query")) {
+      args.fns.ontology_query = "Wiki ontology query"
+      args.fnsMeta.ontology_query = {
+        name: "ontology_query", description: "Browse the current wiki ontology. With mounted wikis, set params.wiki to a mount name for browse and detail views. Use browse identities for same-name wiki entities. Use browse versions for edit history and browse diff with numeric version for rollback preview. Use browse suggestions or dismissed for review options with evidence IDs. Use params {browse:'index'} for predicates and constraints or {browse:'detail', id:claim} for history and violations.",
+        inputSchema: { type: "object", properties: { params: { type: "object" } }, additionalProperties: false },
+        annotations: { readOnlyHint: true }
+      }
+      if (wm._access === "rw") {
+        args.fns.ontology_curate = "Wiki ontology curate"
+        args.fnsMeta.ontology_curate = {
+          name: "ontology_curate", description: "For merge, separate or auto, require human review and use the group id from browse identities. For rollback require explicit approval of the diff and supply version, snapshot, diffToken, author and note. Only after explicit approval, add, correct, reject or restore a relationship. For approve, dismiss or reopen, send only the suggestion id, snapshot, decision, author and note, after human review. Use the ontology_query snapshot. Use declaredAs with object entity, class or predicate for declarations, type for instances and subClassOf for subclasses. Constraints use a predicate name as subject and maxCardinality, domainClass, rangeClass, inverseOf or characteristic (object transitive or symmetric) as predicate. disjointWith pairs two classes. Rules never create relationships.",
+          inputSchema: { type: "object", required: ["params", "confirm"], additionalProperties: false, properties: {
+            confirm: { type: "boolean" }, params: { type: "object", required: ["decision", "snapshot", "author", "note"],
+              properties: { decision: { type: "string", enum: ["add", "correct", "reject", "restore", "approve", "dismiss", "reopen", "rollback", "merge", "separate", "auto"] },
+                version: { type: "integer" }, diffToken: { type: "string" },
+                snapshot: { type: "string" }, author: { type: "string" }, note: { type: "string" },
+                id: { type: "string" }, anchor: { type: "string" }, subject: { type: "string" },
+                predicate: { type: "string" }, object: { type: "string" } } }
+          } },
+          annotations: { readOnlyHint: false, destructiveHint: true }
+        }
+      }
+    }
+
+- name: Wiki ontology query
+  exec: | #js
+    return global.__wikiManager.ontology("query", args.params || {})
+
+- name: Wiki ontology curate
+  exec: | #js
+    if (args.confirm !== true) return { ok: false, error: "confirmation_required" }
+    return global.__wikiManager.ontology("curate", args.params)
+
 - name : Init
   check:
     in:
@@ -442,6 +511,7 @@ jobs:
       lineStart : toNumber.isNumber.default(__)
       lineEnd   : toNumber.isNumber.default(__)
       section   : isString.default("")
+      revision  : isString.default("")
       raw       : toBoolean.isBoolean.default(false)
       wiki      : default(__)
   exec : | #js
@@ -458,14 +528,11 @@ jobs:
     }
     var hasPartial = opts.append === true || isNumber(opts.lineInsert) || isNumber(opts.lineStart) || isNumber(opts.lineEnd) || isString(opts.section)
     if (args.content.length === 0 && !hasPartial) return { ok: false, error: "content is required" }
-    if (args.raw === true && !hasPartial) {
-      return global.__wikiTool.wiki({
-        operation: "write",
-        path     : args.path,
-        content  : args.content
-      })
-    }
-    var res = global.__wikiManager.write(args.path, args.content, __, opts)
+    var res = __miniAMcpWikiGuarded(args.path, args.revision, function() {
+      if (args.raw === true && !hasPartial) return global.__wikiTool.wiki({ operation: "write", path: args.path, content: args.content })
+      if (isString(opts.section) && !opts.append) return __miniAMcpWikiWriteSection(args.path, opts.section, args.content)
+      return global.__wikiManager.write(args.path, args.content, __, opts)
+    })
     if (!isObject(res)) return { ok: false, error: "edit failed" }
     return res
 
@@ -495,15 +562,19 @@ jobs:
       return global.__wikiTool.wiki({ operation: "init", path: args.path })
     }
     if (op === "delete") {
-      return global.__wikiTool.wiki({ operation: "delete", path: args.path })
+      return __miniAMcpWikiGuarded(args.path, args.revision, function() {
+        return global.__wikiTool.wiki({ operation: "delete", path: args.path })
+      })
     }
     if (op === "move") {
-      return global.__wikiTool.wiki({
-        operation    : "move",
-        path         : args.path,
-        to           : args.to,
-        leaveRedirect: args.leaveRedirect,
-        overwrite    : args.overwrite
+      return __miniAMcpWikiGuarded(args.path, args.revision, function() {
+        return global.__wikiTool.wiki({
+          operation    : "move",
+          path         : args.path,
+          to           : args.to,
+          leaveRedirect: args.leaveRedirect,
+          overwrite    : args.overwrite
+        })
       })
     }
     return { ok: false, error: "unknown op: " + op + ". use init|move|delete|repair_heading" }

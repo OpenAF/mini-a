@@ -55,6 +55,7 @@
     var hits = [{path:"guide.md",title:"Guide"}]
     hits.outcome = "partial"; hits.stopReasons = ["deadline"]; hits.sources = [{wiki:"docs",status:"partial"}]
     var manager = {
+      _usage: new MiniAWikiUsage(),
       list: function(path, opts) { calls.push({path:path,options:opts}); return opts.withMeta ? [{path:"guide.md",title:"Guide",description:"Metadata visible"}] : ["guide.md"] },
       search: function() { return hits },
       context: function(opts) { calls.push(opts); return {access:"ro",retrieval:{mode:"legacy",fallbackReason:"v2-build-required",nextAction:"Ask the publisher"}} }
@@ -82,6 +83,59 @@
     ow.test.assert(output.join("\n").indexOf("No matches in the searched portion")>=0,true,"partial zero is not global absence")
     hits=[]; output.length=0; run('search absent')
     ow.test.assert(output.join("\n").indexOf("coverage is incomplete"),-1,"complete zero has no partial warning")
+    run('search')
+    hits = { ok: false, error: "source unavailable" }
+    run('search failure')
+    var metrics = manager._usage.snapshot("wiki")
+    ow.test.assert(metrics.ops_total, 7, "only dispatched wiki commands are counted")
+    ow.test.assert(metrics.ops_list, 3, "list and context share an operation bucket")
+    ow.test.assert(metrics.ops_search, 4, "partial and empty searches count as requests")
+    ow.test.assert(metrics.ops_errors, 1, "structured search failure is counted once")
+
+  }
+
+  // Check real backend activity, including mounted queries and failed operations.
+  exports.testWikiUsage = function() {
+    var root = createTestDir(), child = createTestDir(), wiki, writer
+    try {
+      writePage(root, "first.md", "# First\nquartzmarker\n\n[[second]]")
+      writePage(root, "second.md", "# Second\nsecondary text")
+      writePage(child, "mounted.md", "# Mounted\nquartzmarker")
+      var usage = new MiniAWikiUsage()
+      wiki = new MiniAWikiManager({ root: root, access: "rw", wikiretrievalv2: false, usegraph: true })
+      wiki.reindex()
+      wiki._setUsage(usage)
+      wiki.search("quartzmarker")
+      ow.test.assert(usage.snapshot("index").legacy_queries, 1, "legacy Lucene path counted")
+      ow.test.assert(usage.snapshot("graph").retrieval_lookups > 0, true, "legacy graph hints counted")
+      wiki.search("quartzmarker", { forceScan: true })
+      ow.test.assert(usage.snapshot("index").legacy_queries, 1, "forced scan bypasses Lucene")
+      ow.test.assert(usage.snapshot("index").scan_searches, 1, "forced scan counted")
+
+      writer = new MiniAWikiManager({ root: child, access: "rw", wikiretrievalv2: true })
+      ow.test.assert(writer.reindex().ok, true, "publish the mounted passage index")
+      writer.close()
+      writer = __
+      ow.test.assert(wiki.attach("docs", { root: child, wikiretrievalv2: true }).ok, true, "attach after binding the collector")
+      wiki.search("quartzmarker", { wiki: "docs" })
+      ow.test.assert(usage.snapshot("index").passage_queries > 0, true, "mounted V2 query credited to requesting session")
+      wiki.graph("stats")
+      wiki.graph("invalid")
+      wiki.ontology("query")
+      var metrics = usage.wikiSnapshot(true)
+      ow.test.assert(metrics.graph.ops_stats, 1, "direct graph operation counted")
+      ow.test.assert(metrics.graph.ops_errors, 1, "graph error counted")
+      ow.test.assert(metrics.ontology.ops_query, 1, "ontology query attempt counted")
+      ow.test.assert(metrics.ontology.ops_errors, 1, "disabled ontology request counted as failure")
+      ow.test.assert(new MiniAWikiUsage().snapshot("index").queries_total, 0, "another session starts at zero")
+      usage.reset()
+      ow.test.assert(usage.snapshot("index").queries_total, 0, "reset clears the shared collector")
+    } finally {
+      if (writer) writer.close()
+      if (wiki) wiki.close()
+      cleanupTestDir(root)
+      cleanupTestDir(child)
+    }
   }
 
   exports.testWikiConfigSharedMapping = function() {
@@ -1211,14 +1265,20 @@
         }
         var contextTool = __miniAMcpWikiCreateTool({root:primaryDir,access:"ro",agenticRetrieval:true}, primary)
         ow.test.assert(contextTool.wiki({operation:"context",wiki:"docs"}).retrieval.wiki, "docs", "utility context forwards selector")
+        // The MCP context job also reads the server's optional guide registry.
         var savedContextTool = global.__wikiTool
+        var savedServer = global.__miniAMcpWiki
         try {
+          global.__miniAMcpWiki = { guides: {} }
           global.__wikiTool = contextTool
-          ;["mcps/mcp-wiki.yaml", "mcps/mcp-wiki-ops.yaml"].forEach(function(file) {
+          ;["mcps/mcp-wiki.yaml", "mcps/mcp-wiki-edit.yaml", "mcps/mcp-wiki-ops.yaml"].forEach(function(file) {
             var job = io.readFileYAML(file).jobs.filter(function(j) { return j.name === "Wiki context overview" })[0]
             ow.test.assert(new Function("args", job.exec)({path:"wiki:@docs/"}).retrieval.wiki, "docs", "MCP context job forwards mounted path")
           })
-        } finally { global.__wikiTool = savedContextTool }
+        } finally {
+          global.__wikiTool = savedContextTool
+          global.__miniAMcpWiki = savedServer
+        }
         var tree = primary.tree("@docs/", 2), guides = tree.sections[0]
         ow.test.assert(tree.path, "@docs/", "mounted root retains namespace")
         ow.test.assert(tree.prefix, "@docs/", "tree prefix retains namespace")
@@ -2510,7 +2570,7 @@
     // duplicating managed templates and migration constants in YAML.
     var shared = io.readFileString("js/wiki/mini-a-mcp-wiki.js")
     ow.test.assert(shared.indexOf('loadLib(__miniAPath("js/wiki/mini-a-wiki.js"))') >= 0,true,"shared MCP module loads the authoritative wiki implementation")
-    var launchers = ["mcps/mcp-wiki.yaml","mcps/mcp-wiki-ops.yaml"]
+    var launchers = ["mcps/mcp-wiki.yaml","mcps/mcp-wiki-edit.yaml","mcps/mcp-wiki-ops.yaml"]
     launchers.forEach(function(path){
       var init = io.readFileYAML(path).jobs.filter(function(job){return job.name === "Init"})[0]
       ow.test.assert(init.exec.indexOf('loadLib(__miniAPath("js/wiki/mini-a-mcp-wiki.js"))') >= 0,true,"launcher loads shared MCP module")
@@ -2838,11 +2898,23 @@
     load("js/wiki/mini-a-graph.js")
     var dir = createTestDir()
     try {
-      var g = new MiniAWikiGraph({ graphDir: dir + "/g", readOnly: true, falkor: { host: "localhost", port: 6379 } }, function() {})
+      // Exercise constructor permissions without opening a deployment's graph.
+      function configuredGraph(readOnly) {
+        var graph = Object.create(MiniAWikiGraph.prototype)
+        graph.load = function() {}
+        MiniAWikiGraph.call(graph, {
+          graphDir: dir + (readOnly ? "/g" : "/g2"),
+          readOnly: readOnly,
+          falkor: { host: "localhost", port: 6379 }
+        }, function() {})
+        return graph
+      }
+
+      var g = configuredGraph(true)
       ow.test.assert(g._hasFalkorRead(), true, "read-only graph may query an external FalkorDB")
       ow.test.assert(g._hasFalkor(), false, "read-only graph may not write to an external FalkorDB")
 
-      var gw = new MiniAWikiGraph({ graphDir: dir + "/g2", readOnly: false, falkor: { host: "localhost", port: 6379 } }, function() {})
+      var gw = configuredGraph(false)
       ow.test.assert(gw._hasFalkor(), true, "writable graph may write to an external FalkorDB")
     } finally { cleanupTestDir(dir) }
   }

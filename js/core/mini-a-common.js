@@ -12,6 +12,25 @@ function __miniAIsOfficeDocument(path) {
   return /\.(docx?|xlsx?|pptx?)$/i.test(path)
 }
 
+// Passive structured inputs shared by Studio and the installed oafp reader.
+function __miniASourceFormat(path) {
+  var match = /\.([a-z0-9]+)$/i.exec(String(path))
+  if (!match) return
+  var ext = match[1].toLowerCase()
+  if (ext === "yml") ext = "yaml"
+  if (ext === "prom") ext = "openmetrics"
+  if (["csv", "dsv", "ini", "json", "jsonschema", "jwt", "ndjson", "ndslon", "openmetrics", "slon", "toml", "toon", "xml", "yaml"].includes(ext)) return ext
+}
+
+// Studio also accepts plain source snippets. Token files require explicit local ingestion.
+function __miniASourceFile(path, studio) {
+  var format = __miniASourceFormat(path)
+  if (format) return !studio || format !== "jwt"
+  return __miniAIsTikaDocument(path) || /\.(md|markdown|mdx|txt|rst|adoc|asciidoc|asc|html?|png|jpe?g)$/i.test(path) ||
+    studio && (/\.(inc|sh|bash|zsh|ps1|py|js|ts|java|go|rs|rb|sql|conf|properties|css|diff|patch)$/i.test(path) ||
+      /(?:^|\/)(?:Dockerfile|Makefile|LICENSE)$/i.test(path))
+}
+
 // Per-instance policy: never install a process-global IO hook (web sessions share a JVM).
 function MiniAFileAccess(allowed) {
   this.enabled = isDef(allowed)
@@ -428,6 +447,21 @@ function __miniANormalizeChoiceIndex(value, maxExclusive) {
   return idx
 }
 
+// Template priority shared by local discovery, Git folder browsing and skill transfer.
+var __miniASkillTemplateNames = ["SKILL.yaml", "SKILL.yml", "SKILL.json", "SKILL.md", "skill.md"]
+
+// Saved selections and live imports use the same wiki-relative destination.
+function __miniASkillImportLayout(value) {
+  var destination = isDef(value.destination) ? value.destination : "skills"
+  var preserve = isDef(value.preserveHierarchy) ? value.preserveHierarchy : false
+  if (!isBoolean(preserve)) throw new Error("preserveHierarchy must be a boolean")
+  if (!isString(destination) || destination.length > 480 || /[\\%:\x00-\x1f\x7f?#]/.test(destination) ||
+      destination.split("/").some(part => !part.length || part !== part.trim() || /^[.@]|\.md$|^(?:__proto__|constructor)$/i.test(part))) {
+    throw new Error("Use a relative wiki destination folder such as skills/engineering")
+  }
+  return { destination: destination, preserveHierarchy: preserve }
+}
+
 /**
  * Resolves the canonical path to a SKILL.md template within a folder.
  * Returns the path string if found, or undefined if not found.
@@ -436,7 +470,7 @@ function __miniANormalizeChoiceIndex(value, maxExclusive) {
  * @param {string[]} [candidates] - Filenames to try (default: ["SKILL.md", "skill.md"]).
  */
 function __miniAResolveSkillTemplateFromFolder(folderPath, candidates) {
-  candidates = candidates || ["SKILL.yaml", "SKILL.yml", "SKILL.json", "SKILL.md", "skill.md"]
+  candidates = candidates || __miniASkillTemplateNames
   if (!isString(folderPath) || folderPath.trim().length === 0) return __
   for (var i = 0; i < candidates.length; i++) {
     try {
@@ -590,6 +624,11 @@ function __miniALoadSkillTemplateDocument(templatePath, fileAccess) {
   if (fileAccess) templatePath = fileAccess.assert(templatePath)
   var raw = io.readFileString(templatePath)
   if (!isString(raw)) raw = String(raw || "")
+  return __miniAParseSkillTemplateDocument(templatePath, raw)
+}
+
+// Browser uploads and local files must interpret identical skill documents alike.
+function __miniAParseSkillTemplateDocument(templatePath, raw) {
   var format = __miniASkillTemplateFormatFromPath(templatePath)
 
   if (format === "markdown") {
@@ -845,6 +884,40 @@ function __miniAParseModelConfig(value, bucket) {
   return __
 }
 
+// Keep absent counters distinct from reported zero and honor provider cache semantics.
+function __miniAReportedUsage(stats, requireCompleteTotal) {
+  if (!isMap(stats)) return {}
+  var valid = function(value) { return isNumber(value) && isFinite(value) && value >= 0 }
+  var tokens = isMap(stats.tokens) ? stats.tokens : {}
+  var input = valid(tokens.prompt) ? tokens.prompt : valid(stats.prompt_tokens) ? stats.prompt_tokens : __
+  var output = valid(tokens.completion) ? tokens.completion : valid(stats.completion_tokens) ? stats.completion_tokens : __
+  var total = valid(tokens.total) ? tokens.total : valid(stats.total_tokens) ? stats.total_tokens : __
+  var additional = stats.cacheTokensAdditional === true || isUnDef(stats.cacheTokensAdditional) && stats.vendor === "anthropic"
+  if (additional && isDef(input)) {
+    input += (valid(tokens.cacheRead) ? tokens.cacheRead : 0) + (valid(tokens.cacheCreation) ? tokens.cacheCreation : 0)
+  }
+  if (valid(tokens.thoughts) && stats.vendor === "gemini" && isDef(output) &&
+      (!isMap(stats.usage) || isDef(stats.usage.candidatesTokenCount))) output += tokens.thoughts
+  if (isUnDef(total) && (isDef(input) && isDef(output) || !requireCompleteTotal && (isDef(input) || isDef(output)))) {
+    total = (input || 0) + (output || 0)
+  }
+  if (additional && isDef(input) && isDef(output)) total = Math.max(total, input + output)
+  if (isArray(stats.rounds) && stats.rounds.length > 0) {
+    var counts = {}
+    // Strict accounting needs a consistent breakdown for every provider round.
+    for (var i = 0; i < stats.rounds.length; i++) {
+      var usage = __miniAReportedUsage(stats.rounds[i], requireCompleteTotal)
+      if (requireCompleteTotal && (!Number.isInteger(usage.input) || !Number.isInteger(usage.output) ||
+          usage.total !== usage.input + usage.output)) return {}
+      Object.keys(usage).forEach(function(key) {
+        if (isDef(usage[key])) counts[key] = (counts[key] || 0) + usage[key]
+      })
+    }
+    return counts
+  }
+  return { input: input, output: output, total: total }
+}
+
 // Reuse registered providers, otherwise load their installed oPack entry point.
 // Type/package name exceptions belong here, not in individual model callers.
 function __miniAEnsureModelProvider(config) {
@@ -863,6 +936,26 @@ function __miniAEnsureModelProvider(config) {
   includeOPack(entry.pack)
   loadLib(getOPackPath(entry.pack) + "/" + entry.lib)
   if (isUnDef(ow.ai.__gpttypes[type])) throw new Error("Library '" + entry.lib + "' did not register model provider '" + type + "'. Use libs=@oPack/library.js for a custom entry point.")
+}
+
+// Copy model settings before removing provider-level tools from an image request.
+function __miniAImageModelOptions(model) {
+  var config = clone(model)
+  var options = isMap(config.options) ? config.options : {}
+  var toolKeys = ["tools", "tool_choice", "toolChoice", "toolConfig", "functions", "function_call", "parallel_tool_calls"]
+  var settings = [config, config.params, options, options.params]
+  settings.filter(isMap).forEach(function(params) {
+    toolKeys.forEach(function(key) { delete params[key] })
+  })
+  if (String(config.type || "").toLowerCase() === "ghcopilot") {
+    config.options = options
+    options.excludeAllExistingTools = true
+    delete options.availableTools
+    delete options.agentMode
+    delete options.mode
+    options.skillDirectories = []
+  }
+  return config
 }
 
 function __miniACleanCodeBlocks(text) {

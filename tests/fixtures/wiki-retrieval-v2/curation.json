@@ -1,0 +1,87 @@
+{
+  "factors": ["reject", "correct", "taxonomy", "assisted"],
+  "pages": {
+    "Workshop.md": [
+      "# Bench setup",
+      "Drill requires OldFuse",
+      "Spindle maps to LegacyPort",
+      "Lathe requires Guard",
+      "Lathe requires WornBelt",
+      "Cooler requires Water",
+      "M3 is a Mill",
+      "Mill is a subtype of Machine",
+      "Cutter is an alias of M3",
+      "Rig maps to West",
+      "Rig does not map to West"
+    ],
+    "Harbour.md": [
+      "# Port operations ⚓",
+      "Arrival precedes Fax",
+      "Transfer requires PaperSeal",
+      "Beacon is a Signal",
+      "Signal is a subtype of Equipment",
+      "Lamp is an alias of Beacon",
+      "Unloading requires Permit",
+      "Cargo maps to Quay",
+      "Trial maps to Pier",
+      "Trial does not map to Pier",
+      "Launch requires VHF",
+      "Launch requires OutdatedChart",
+      "Launch requires Pilot"
+    ]
+  },
+  "reviews": {
+    "reject": [
+      ["reject", "Drill", "requires", "OldFuse"],
+      ["reject", "Arrival", "nextStep", "Fax"]
+    ],
+    "correct": [
+      ["correct", "Spindle", "mapsTo", "LegacyPort", "NewPort"],
+      ["correct", "Transfer", "requires", "PaperSeal", "DigitalSeal"]
+    ],
+    "taxonomy": [
+      ["add", "Press", "declaredAs", "class"],
+      ["add", "P7", "type", "Press"],
+      ["add", "Press", "subClassOf", "Machine"],
+      ["add", "Stamp", "aliasOf", "P7"],
+      ["add", "signals", "declaredAs", "predicate"],
+      ["add", "Bell", "signals", "Ship"],
+      ["add", "signals", "rangeClass", "Vessel"],
+      ["add", "Buoy", "type", "Marker"],
+      ["add", "Marker", "subClassOf", "Equipment"],
+      ["add", "Float", "aliasOf", "Buoy"]
+    ],
+    "assisted": [
+      ["anchor", "Lathe", "requires", "Guard", "1"],
+      ["approve", "Lathe", "requires", "WornBelt"],
+      ["anchor", "Launch", "requires", "VHF", "2"],
+      ["approve", "Launch", "requires", "OutdatedChart"]
+    ]
+  },
+  "questions": [
+    ["dev","retired","What does Drill require?","unknown","Workshop.md",[2]],
+    ["dev","corrected","What does Spindle map to?","unknown","Workshop.md",[3]],
+    ["dev","mixed","What does Lathe require?","supported","Workshop.md",[4]],
+    ["dev","retired","What requires WornBelt?","unknown","Workshop.md",[5]],
+    ["dev","clean","What does Cooler require?","supported","Workshop.md",[6]],
+    ["dev","chain","Is Cutter a Machine?","supported","Workshop.md",[7,8,9]],
+    ["dev","conflict","What does Rig map to?","disputed","Workshop.md",[10,11]],
+    ["dev","manual","Is Stamp a Machine?","unknown","Workshop.md",[]],
+    ["dev","manual","What type is P7?","unknown","Workshop.md",[]],
+    ["holdout","retired","What follows Arrival?","unknown","Harbour.md",[2]],
+    ["holdout","corrected","What does Transfer depend on?","unknown","Harbour.md",[3]],
+    ["holdout","chain","Is Lamp an Equipment?","supported","Harbour.md",[4,5,6]],
+    ["holdout","clean","What depends on Permit?","supported","Harbour.md",[7]],
+    ["holdout","clean","What does Cargo map to?","supported","Harbour.md",[8]],
+    ["holdout","conflict","What does Trial map to?","disputed","Harbour.md",[9,10]],
+    ["holdout","mixed","What does Launch require?","supported","Harbour.md",[11,13]],
+    ["holdout","retired","What requires OutdatedChart?","unknown","Harbour.md",[12]],
+    ["holdout","clean","What requires VHF?","supported","Harbour.md",[11]],
+    ["holdout","clean","What requires Pilot?","supported","Harbour.md",[13]],
+    ["holdout","manual","Is Float an Equipment?","unknown","Harbour.md",[]],
+    ["holdout","manual","Is Ship a Vessel?","unknown","Harbour.md",[]],
+    ["holdout","manual","What requires DigitalSeal?","unknown","Harbour.md",[]],
+    ["holdout","absent","What does Dockside require?","unknown","Harbour.md",[]]
+  ],
+  "documentation": ["new1a", "new1b", "related1", "new2a", "new2b", "related2"]
+}

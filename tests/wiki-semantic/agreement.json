@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["Workers","subClassOf","Processes"],["Workers","watches","resources"],["controller","creates","Snapshots"],["controller","publishes","Snapshots"]],
+    "negative": [["scheduler","watches","Resources"],["Processes","watches","resources"]]
+  },
+  "python": {
+    "positive": [["decoder","parses","tokens"],["Adapters","implements","protocols"]],
+    "negative": [["decoder","parses","messages"],["decoder automatically","parses","tokens"]]
+  },
+  "pet": {
+    "positive": [["service","sendsAfter","receipt"],["Tags","hasProperty","case-insensitive"]],
+    "negative": [["service","sends","receipt"],["service","sendsAfter","notification"]]
+  },
+  "air": {
+    "positive": [["airport code","mapsTo","station"],["Registries","exports","regions"],["local directory","mirrors","registry"]],
+    "negative": [["region","mapsTo","country"],["region","mapsTo","territory"]]
+  },
+  "rfc": {
+    "positive": [["sender","encodes","frames"],["client","receives","Frames"],["client","decodes","Frames"]],
+    "negative": [["sender","encodes","fields"],["Frames","receives","client"]]
+  }
+}

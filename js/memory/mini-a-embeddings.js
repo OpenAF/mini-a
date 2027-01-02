@@ -11,6 +11,7 @@ var MiniAEmbeddings = function(path, options) {
   if (isDef(opts.dimensions) && (!isNumber(opts.dimensions) || opts.dimensions < 1 || Math.floor(opts.dimensions) !== opts.dimensions)) throw new Error("Invalid embedding dimensions")
   this.dimensions = opts.dimensions
   this.request = opts.request
+  this.family = opts.family
   this.identity = sha256(MiniAEmbeddings.canonical(this.config) + "|" + String(this.dimensions))
   this.stats = { hits: 0, calls: 0, failures: 0 }
   this.path = String(new java.io.File(String(path)).getCanonicalPath())
@@ -101,6 +102,19 @@ MiniAEmbeddings.prototype.get = function(text) {
       MiniAEmbeddings.metrics({ hit: true })
       return reused
     }
+    // Validate imported vectors against the same local MVS shape as provider responses.
+    var portable = this.family && isNumber(this.dimensions)
+    var familyKey = portable && this.family.key("vector", key.id)
+    var imported = portable ? this.family.lookup(familyKey) : __
+    if (!isUnDef(imported)) {
+      var reusedVector = MiniAEmbeddings.vector(imported)
+      if (reusedVector.length !== this.dimensions) throw new Error("embedding-dimension-mismatch")
+      var existingShape = $ch(this.name).get({ identity: this.identity })
+      if (existingShape && existingShape.dimensions !== this.dimensions) throw new Error("embedding-dimension-mismatch")
+      this.stats.hits++
+      MiniAEmbeddings.metrics({ hit: true })
+      return reusedVector
+    }
     this.stats.calls++
     called = true
     started = Date.now()
@@ -121,6 +135,7 @@ MiniAEmbeddings.prototype.get = function(text) {
     var shape = $ch(this.name).get(dimensionKey)
     if (isMap(shape) && shape.dimensions !== vector.length) throw new Error("embedding-dimension-mismatch")
     if (!isMap(shape)) $ch(this.name).set(dimensionKey, { dimensions: vector.length })
+    if (portable) this.family.record(familyKey, vector)
     $ch(this.name).set(key, { vector: vector })
     return vector
   } catch(e) {

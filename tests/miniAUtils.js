@@ -40,6 +40,26 @@
     } finally {if(writer)writer.close();if(wm)wm.close();cleanupTestDir(dir)}
   }
 
+  // Check that the CLI tool forwards exact requests without ranked substitution.
+  exports.testWikiSkillExactSearch = function() {
+    var dir = createTestDir()
+    var wm
+    try {
+      io.writeFileString(dir + "/review.md", "---\ntype: skill\nname: review\naliases: [inspect]\n---\n# Check\nReview safely.")
+      wm = new MiniAWikiManager({ backend: "fs", root: String(dir), access: "ro" })
+      var tool = new MiniUtilsTool({})
+      tool._skillWikiManager = wm
+      var metadata = MiniUtilsTool.getMetadataByFn().skillwiki.inputSchema
+      ow.test.assert(metadata.properties.match.enum, ["exact"], "Advertise the optional selector")
+      var hits = tool.skillwiki({ operation: "search", match: "exact", query: "inspect" })
+      ow.test.assert(hits[0].name, "review", "Find a declared alias")
+      ow.test.assert(tool.skillwiki({ operation: "search", match: "exact", query: "safely" }), [], "Reject a body term")
+    } finally {
+      if (wm) wm.close()
+      cleanupTestDir(dir)
+    }
+  }
+
   exports.testWikiSkillRenderedBudget = function() {
     load("js/skills/mini-a-skill-runtime.js")
     load("js/skills/mini-a-skills.js")

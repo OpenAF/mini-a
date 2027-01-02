@@ -285,6 +285,7 @@ WikiStudio.requireOperationModels = function(operation, params) {
   var graph = params.rebuild || params.graphOverrides || params
   var requirements = []
   if (operation === "dream.reorg" && params.dreamwikipolicy !== "preserve" || operation === "absorb.plan" || operation === "ingest.run" && params.mode === "distill") requirements.push([models.distill, "OAF_MODEL"])
+  if (operation === "dream.ontology" && params.proposals === true) requirements.push([models.test, "OAF_MODEL"])
   if (operation === "graph.embeddings" || graph.reconcile === "hybrid") requirements.push([models.embeddings, "OAF_EMBED_MODEL"])
   if (graph.reconcileLlm === "auto") requirements.push([models.relationshipValidation, "OAF_LC_MODEL or OAF_MODEL"])
   if (graph.extraction === "semantic" && graph.modelHelp === "auto" || params.semantic === true) requirements.push([models.graphEnrichment, "OAF_LC_MODEL, OAF_MODEL or OAF_DECIDE_MODEL"])
@@ -306,4 +307,11 @@ WikiStudio.availableGraphOptions = function(options) {
   }
   if (!actions.embeddings && out.reconcile === "hybrid") out.reconcile = "lexical"
   return out
+}
+
+// Apply the same per-file policy to every snapshot and to worker revalidation.
+WikiStudio.sourceByteLimit = function(config, path, allowZip) {
+  if (allowZip && /\.zip$/i.test(path)) return 20971520
+  if (__miniAIsOfficeDocument(path)) return config.maxOfficeSourceBytes || config.maxSourceBytes || 134217728
+  return config.maxSourceBytes || 8388608
 }

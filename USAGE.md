@@ -109,7 +109,14 @@ mini-a extraskills=/path/to/shared-skills,/path/to/project-skills
 
 ### Virtual skills
 
-For a wiki-backed library, enable **virtual skills** separately:
+Manage wiki skills in **Wiki Studio → Skills** or run
+`mini-a wikiman=true wikiroot=/path/to/wiki wikiaccess=rw` and select **Skills**.
+Both interfaces support editing, validation, model-free task previews and
+[batch import and export](docs/VIRTUAL-SKILLS.md#manage-skills-in-wiki-studio-and-wikiman).
+For command-line imports, follow the [oJob guide to skill ingestion and batch Git update checks](docs/VIRTUAL-SKILLS.md#ingest-skills-and-check-for-updates-with-ojobs).
+Studio's automatic Web test enables both wiki tools when it detects skills.
+
+To consult a wiki-backed library in a regular Mini-A session, enable **virtual skills** separately.
 
 ```bash
 opack exec mini-a useskillswiki=true skillwikiroot=/absolute/path/to/team-skills
@@ -364,6 +371,7 @@ To view conversation token usage:
 - `/context details` — Shows estimated tool definitions and results for the latest request when available, plus the conversation's per-role estimates, message counts, and history file. Open **Tool context details** under the web chart to see the same tool split.
 - `/context llm` or `/context analyze` — Asks an isolated model to estimate the breakdown by message role. It prefers the configured low-cost model and requires an active session.
 - `/stats memory` — Displays working-memory statistics for the current console session when `usememory=true`, including resolved/session/global entry totals, activity counters, and per-section counts across `facts`, `evidence`, `openQuestions`, `hypotheses`, `decisions`, `artifacts`, `risks`, and `summaries`.
+- `/stats wiki` shows session wiki operations and errors, Lucene query attempts by index type, scan searches, graph operations and retrieval lookups, and ontology operations. A single wiki request can query multiple indexes or look up multiple graph seeds. Use `out=<file.json>` for the full breakdown, or open **Advanced → Statistics → Wiki** in the web interface. These counters are collected in memory.
 - `/stats detailed memory` — Prints the regular detailed metrics tree plus the focused memory tables. Add `out=<file.json>` to save the exported data.
 
 Ask a decision model directly with `/decide`: compose scope/evidence and typed questions in the console or Advanced web **Decisions** screen, or pass `/decide <JSON/SLON>` with `state` and `questions`. `/decide interactive` asks for each input individually, including choice/score criteria, using console prompts or web dialogs. `/decide help` shows an example. It uses `modeldec` or `OAF_DECIDE_MODEL`, requires no agent goal or utility tools, and respects `usedecide=false`. Calls appear in session statistics; see [Direct decision requests](docs/DECISIONS.md#direct-console-and-advanced-web-requests).
@@ -398,6 +406,33 @@ Comma-separated directory options still use commas as separators, not spaces.
 
 
 Need to inspect available skills quickly? `/skills` prints all discovered skills (name, type, description, and source file), and `/skills <prefix>` filters the list.
+
+### Checking numbered citations
+
+Each answer has its own source list. In an answer ending in `[2][3]`, select **[2]** to see the second source for that answer. Another answer can assign **[2]** to a different passage. Mini-A records available wiki paths, line ranges, revisions, observation IDs, public URLs and bounded excerpts from the evidence supplied for the goal.
+
+- **Web, Simple and Advanced** — Click a number or expand **Sources**. **Copy reference** copies the locator. **Open original** appears for a supplied HTTP(S) link. **Open page** reads the current page through the active wiki session and warns if the saved revision differs. The preview is limited to 1,000 lines and 100,000 characters. After a session expires or when importing history, use the saved excerpt if the page is unavailable.
+- **Console, TUI and Advanced commands** — Use `/sources` for the latest list, `/sources 2` for its saved passage, `/sources 2 open` for the current wiki page, or `/sources all` for all recorded evidence, including uncited entries. `/last md` and `/save answer.md` include the list. The explicit `/wiki answer` and WikiMan answer operations also display their own numbered evidence.
+- **Batch** — Ordinary Markdown output includes the list once after the final answer, including when streaming. Raw and structured formats keep their payload intact. Request a separate report or a JSON envelope when a program needs the sources.
+
+| Setting | Effect on generated answers |
+|---|---|
+| `citations=auto` (default) | List cited records with their original numbers. Flag unmatched references when wiki retrieval was attempted or sources were recorded. Ordinary answers without retrieval stay unchanged. |
+| `citations=always` | Include uncited entries, or indicate that no sources were recorded. |
+| `citations=strict` | Buffer the answer. Require at least one resolved citation and reject any unmatched marker. A failed batch check exits with status 1 before writing the answer. |
+| `citations=off` | Disable automatic source collection and display. The model may still include literal bracketed numbers. |
+
+This setting controls source handling. Enable retrieval separately, for example with `usewiki=true wikiroot=./wiki wikiunifiedretrieval=true` on an indexed wiki. Mini-A can also number supported wiki tool results and structured MCP citation records. It cannot reconstruct arbitrary model references or recover mappings from older transcripts that contain only numbers. A matching number confirms the record exists. Read the passage to check whether it supports the claim.
+
+```sh
+mini-a goal="How do I enable ontology?" usewiki=true wikiroot=./wiki wikiunifiedretrieval=true
+mini-a goal="How do I enable ontology?" usewiki=true wikiroot=./wiki wikiunifiedretrieval=true citationsenvelope=true > result.json
+mini-a goal="List the options as JSON" usewiki=true wikiroot=./wiki wikiunifiedretrieval=true format=json outfile=options.json citationsfile=sources.json
+```
+
+`citationsenvelope=true` buffers stdout as a single JSON object with `answer`, `citations` and `unresolvedCitations`. Use stdout redirection with this option. `citationsfile` writes just the report to a separate JSON path and omits the inline list. Each record includes `number`, `type`, `cited` and the available source fields. For example, `jq '.citations[] | select(.number == 2)'` works on either file. Check `truncated` on the report and `clipped` on excerpts. Each goal retains up to 128 entries and 96,000 excerpt characters, with up to 16,000 per entry.
+
+Saved conversation metadata and JSON reports can contain **uncited excerpts** even in auto mode. Protect them like the underlying wiki. Web history and console resume retain recorded excerpts separately from the answer text. Markdown copies and exports include locators. A new search can produce different rankings, so use the original saved list to verify a past answer.
 
 ### Attaching Files in the Console
 
@@ -630,7 +665,9 @@ Web Markdown responses encourage relevant photographs and images using `![alt te
 
 Mini‑A includes a simple web UI you can use from your browser. The static page lives in `public/index.md` and is served by a small HTTP server defined in `mini-a-web.yaml`.
 
-Mermaid diagrams include an **Open full screen** (⛶) control. This opens a viewer that fills the browser area: pinch with two fingers to zoom, drag with one finger to pan, or use the zoom and recenter buttons. Desktop users can also drag and zoom with the mouse wheel. Close with **×** or **Escape** to return to the conversation with the inline diagram's view preserved.
+Scrolling over an inline Mermaid diagram moves the conversation. Use the **⋯** menu to zoom or reset the inline view. Choose **Open full screen** (⛶) to zoom with the mouse wheel, trackpad or a two-finger pinch and drag to pan. Close with **×** or **Escape** to return to the conversation with the inline view preserved.
+
+Leaflet maps also let the page scroll by default. Use the map's **+** and **−** buttons to zoom. A map can explicitly enable wheel zoom with `"options": {"scrollWheelZoom": true}`.
 
 Chart.js response charts have a **⋯ Chart actions** menu with zoom in/out, reset, PNG download and full-screen controls. Zoom enlarges the live chart inside a scrollable viewport; it keeps the configured data and axis limits. Tooltips, legend toggles and chart click interactions remain available, including in full screen. Close with **×** or **Escape** to return to the inline chart. Unchanged charts retain their instance and view while the response streams. PNG downloads capture the complete current canvas, including the current legend visibility, with a transparent background unless the chart itself paints one.
 
@@ -1193,6 +1230,8 @@ The following `wikisearch*` options configure direct `MiniAWikiManager` instance
 - **`wikigraphfalkoruser`** / **`wikigraphfalkorpass`** (string, optional): FalkorDB credentials.
 
 A brand-new wiki bootstraps three pages: `AGENTS.md` (contribution rules, schema, ingestion workflow, writing style), `index.md` (catalog with summaries and section links), and `log.md` (append-only journal). Folders become browsable sub-wikis when they contain a local `index.md`.
+
+**Repository retrieval** — Use `ojob mini-a.yaml usewiki=true wikiroot=./knowledge wikirepositoryretrieve=local goal="Where is the server configured?"` for a model-free primary-wiki lookup. See the [complete CLI options and model release workflow](docs/WIKI-DISCOVERY.md#use-repository-retrieval-from-mini-ayaml).
 
 **Recommended trusted wiki ops sequence:** `context` → `search` → `read` (with `section=` for long pages) → `write`/`lint`. `context` supplies a compact overview; use it once to orient before search. `search` returns metadata by default; add `contextLines>0` for snippets. Use `nativeScore` for engine relevance and `rankScore` for final ranking when available. The compatibility `score` is engine relevance on direct lexical adapters and final ranking on knowledge-ranked/v2 results; it is not a probability. Scan fallback never supplies native lexical relevance. `wiki op="retrieve" query="..."` returns a bounded cited evidence packet. `wikiretrievalv2=true` (the default) uses the shared passage engine when V2 artifacts exist; unpublished wikis retain legacy retrieval with a warning until an explicit writable reindex. Published but incompatible or corrupt artifacts remain errors. V2 runs with explicit scope, generation and budget reporting; V2 automatically tries bounded graph hints when `wikigraphsearchhints=true` and lexical coverage is weak; `expandGraph=true` requests expansion explicitly and `expandGraph=false` disables it. Expansion requires a current enabled graph and follows local or cross-wiki links/shared keys within the selected federation using source-revision validation. Cross traversal honours `wikigraphcross*`; `wikigraphcrossdepth=2` adds at most one local hop after an explicit cross link. `maxGraphExpansion` (default 5, maximum 10) and `maxGraphEdges` (default 256, maximum 4096) share the request budgets; zero disables candidate expansion or traversal. Legacy graph expansion remains explicit and bounded. `list withMeta=true` returns page metadata. Mounted reads use `@name/path.md`; writes target the primary wiki. Restricted MCP exposes only bounded search/read with opaque references, not this trusted structural sequence. See [retrieval contracts and limits](docs/WIKI-RETRIEVAL-V2.md).
 
@@ -3858,7 +3897,9 @@ Writes require review and `confirm=true` in noninteractive runs. Reorg asks two 
 
 Compaction previews first and requires confirmation that other readers/writers have stopped (`params='{"dryRun":false,"offline":true}'`). A failed or interrupted mutation may leave partial changes. Ingestion recovery discard and absorption plan delete/cancel do **not** undo written pages. Use their existing recovery actions; reorg has no general rollback.
 
-**Move/rename folder** and **Delete folder** under **Pages & structure** operate on the entire folder: Markdown pages (including `index.md`), attachments, nested folders and empty directories. Select a local writable primary wiki. The preview shows source/destination, page/file/folder counts and incoming links. Rename is a move to another name; the destination's parent must already exist. Existing destinations are rejected: there is no merge, overwrite or redirect stub. Root operations, symlinks, protected engine state, mounted/read-only wikis and non-filesystem backends are rejected.
+Under **Pages & structure**, **Move/rename folder** and marked moves recognize a virtual skill folder by its `skill.md` metadata. They use the [skill move review](docs/VIRTUAL-SKILLS.md#move-skills-between-folders), including declared resources, reference updates, empty-folder cleanup and optional saved Git destination changes. Renaming a folder keeps the skill name and ID. New interactive skill imports default to **Preserve source hierarchy**. Saved selections keep their layouts.
+
+Ordinary folder moves and **Delete folder** include all Markdown pages (including `index.md`), attachments, nested folders and empty directories. Review any affected skills before confirming. Moving a parent folder updates nested skill references. Folder operations that would split a skill from its declared resources are blocked. Select a local writable primary wiki. The preview shows source/destination, page/file/folder counts and incoming links. Rename is a move to another name; the destination's parent must already exist. Existing destinations are rejected: there is no merge, overwrite or redirect stub. Root operations, symlinks, protected engine state, mounted/read-only wikis and non-filesystem backends are rejected.
 
 Moves rewrite page links, relative attachment references and ingestion ownership in one transaction. Other file bytes are preserved. Deletion requires typing the exact source path and leaves incoming links in surviving pages for lint to report. A revision check rejects edits made after the preview; preview again before retrying. All files are preflighted under the shared wiki writer lock before a verified full snapshot is created. Search, navigation and enabled graph data publish once after the changes; valid unchanged semantic evidence is retained.
 
@@ -4085,7 +4126,7 @@ Think of it as REM sleep for your agent: the active session ends, then the dream
 | `wikiroot` / `wikibucket` / `wikibackend` | string | - | Same wiki backend settings as the regular agent |
 | `model` | string | - | SLON/JSON model config used for the memory consolidation LLM call |
 | `dryrun` | boolean | `false` | Preview what would change without writing anything back |
-| `dreamwikimode` | string | `apply` | Wiki dream mode: `auto`, `plan`, `apply`, `reorg`, `repair`, `reindex`, `rebuild`, `graph`, `indexes` |
+| `dreamwikimode` | string | `apply` | Wiki dream mode: `auto`, `plan`, `apply`, `reorg`, `repair`, `reindex`, `rebuild`, `graph`, `indexes`, `ontology` |
 | `dreammemorymode` | string | `apply` | Memory dream mode: `plan` or `apply` |
 | `dreamwikidryrun` | boolean | `false` | Propose wiki changes without writing (opt-out of `apply`) |
 | `dreamwikiapproval` | string | `ask` | Reorg approval mode: `auto`, `ask`, `never` |
@@ -4277,6 +4318,7 @@ The `/dream` slash command is available in interactive console sessions when at 
 | `/dream wiki reindex` | Search-index-only rebuild: no lint, no repair, no graph rebuild |
 | `/dream wiki graph` | Knowledge-graph-only rebuild (requires `usewikigraph=true`): no lint, no repair, no search reindex |
 | `/dream wiki indexes` | Index.md-only regeneration: no lint, no repair, no search/graph rebuild |
+| `/dream wiki ontology` | Ontology-only refresh (requires `wikiontology=true`): processes every changed page and counts what needs review, without editing pages or accepting proposals |
 
 Sub-commands and `dryrun` complete with Tab.
 
@@ -4998,6 +5040,7 @@ in Live activity and in the command’s destination pane. Disable **Auto-follow*
 entries. Combine the text filter with **Activity event type** to narrow the stream.
 While auto-follow is off, **new events · Resume** counts arriving events (including
 filtered events) and resumes following the latest matching entry.
+
 Drag the centered divider handle to resize the Advanced pane; its size is remembered.
 The handle supports touch and mouse dragging, or arrow keys when focused. On narrow
 screens the panes initially stack and the divider moves vertically. The
@@ -5005,6 +5048,9 @@ position button in the pane header opens a menu to dock Advanced on the right, b
 an explicit position is remembered across reloads.
 **Focus pane** expands Advanced to fill the window; **Restore split** returns to
 the previous pane size and docking position without changing the saved layout.
+The **Theme** button beside it offers **Light**, **Dark**, and **System**.
+The choice applies to both panes and is remembered in this browser. **System**
+follows your device’s appearance.
 The expand icon at the top right of the prompt opens a full-screen composer in
 both Simple and Advanced views, including on mobile. The draft and attachments
 stay in place. Enter adds a newline; **Ctrl/Cmd+Enter** or **Send** submits.
@@ -5162,6 +5208,7 @@ The shared dispatcher covers these command families:
 | `/help` | Searchable Help with syntax, examples, aliases, prerequisites, discovered commands and skills; **Insert command** fills the composer without executing |
 | `/show [prefix]`, `/set`, `/unset`, `/toggle`, `/reset` | Settings filtered to the supplied prefix or affected parameter; existing validation, secret masking and server restrictions apply |
 | `/model [main\|lc\|val\|dec]`, `/models` | Models with the requested slot selected, or all slots; invalid slots report an error |
+| `/sources`, `/sources all`, `/sources N [open]` | Inspect numbered evidence for the last answer or read its current wiki page |
 | `/last [md]`, `/save [file]` | Answer reader with previous goal, Markdown/raw mode, Copy and browser Download; `/save` still writes on the server (default `response.md`) |
 | `/history [n]`, `/restore`, `/clear`, `/rewind [n]` | History with recent goals and Insert/Edit actions; saved-conversation Open picker; shared clear and rewind operations update the transcript |
 | `/context [details\|llm\|analyze\|vm]`, `/compact [n]`, `/summarize [n]` | Context measurements, history details, virtual memory and generated summaries |
@@ -5465,6 +5512,17 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
+| `wikigraphreconcile` | string | unset | off\|lexical\|hybrid; relationship reconciliation, default lexical (deterministic, no provider calls) |
+| `wikigraphreconcilellm` | string | unset | off\|auto; optional grounded pair validation, default off |
+| `wikigraphreconcilemaxcandidates` | number | unset | Maximum discovery candidates per page (default 16) |
+| `wikigraphreconcilemaxedges` | number | unset | Maximum added concept memberships per page (default 16) |
+| `wikigraphreconcilemaxcalls` | number | unset | Maximum relationship validation calls per invocation (default 8; 0 disables calls) |
+| `wikigraphreconcilemaxtokens` | number | unset | Maximum estimated relationship validation tokens (default 16000) |
+| `wikigraphreconcilemaxminutes` | number | unset | Maximum reconciliation minutes per invocation (default 1) |
+| `wikigraphreconcilemaxpages` | number | unset | Maximum indexing or reconciliation pages per invocation (default 100) |
+| `wikigraphreconcilemaxdf` | number | unset | Maximum shared-feature document frequency fraction (default 0.2) |
+| `wikigraphembeddingmaxcalls` | number | unset | Maximum graph embedding cache misses per invocation (default 8) |
+| `wikigraphembeddingmaxcomparisons` | number | unset | Maximum vector comparisons per invocation (default 10000) |
 | `wikigraphcross` | boolean | `true` | Join this wiki's graph with mounted wikis' graphs at query time (explicit @-links, shared tags/aliases/concepts). Requires wikigraphmounts. |
 | `wikigraphcrosscap` | number | `5` | Maximum cross-wiki entries appended per query. |
 | `wikigraphcrossdepth` | number | `1` | Cross-wiki traversal depth: 1 resolves explicit links, 2 also pulls the target's in-mount related pages. |
@@ -5481,7 +5539,23 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
+| `dreamwikipolicy` | string | unset | Wiki writes under Dream (preserve or manage, default manage). |
 | `wikilintresultlimit` | number | `0` | Default maximum lint issues returned to an agent (0 returns all; dream reorg defaults to 25). |
+| `wikirepositorysearch` | boolean | unset | Use repository scoring and project filtering (automatic for repository-only V2 passage indexes) |
+| `wikirepositorystructured` | boolean | unset | Score structured options and conditions during repository search (default true) |
+| `wikirepositorylexical` | boolean | unset | Boost source filenames, API members, phrases and definitions during repository search (default true) |
+| `wikirepositoryselection` | boolean | unset | Select additional answer passages within leading repository pages (default true) |
+| `wikirepositorycoverage` | boolean | false | Search additional repository pages and preserve complementary evidence during reranking. Enable with `wikirepositorycoverage=true`. |
+| `wikirepositoryadaptive` | string or boolean | auto | Repository reranking profile: auto (default), true for adaptive or false for fixed |
+| `wikirepositorydecision` | string | hierarchy with `usedecide=true`, otherwise off | One-shot rank assistance using numeric signals. Choose `off`, `flags`, `arbitrate` or `hierarchy`. May contact the decision provider during preview. See [repository decisions](docs/WIKI-DISCOVERY.md#decision-assisted-repository-ranking). |
+| `wikirepositoryblocks` | boolean | unset | Score nearby source lines and use the best block when clipping repository evidence |
+| `wikirepositoryneighbors` | boolean | unset | Include bounded adjacent passages in primary repository retrieval |
+| `wikirepositoryretrieve` | string | unset | One-shot repository retrieval for goal (local, pool, plan or rank). Requires usewiki=true and wikiroot |
+| `wikirepositoryplan` | string | unset | One-shot question-bound repository plan row in JSON |
+| `wikirepositoryranking` | string | unset | One-shot question-bound repository ranking row in JSON for local replay |
+| `wikirepositorymodel` | string | unset | Configured model role for one-shot plan or rank (main or lc) |
+| `wikirepositoryfocus` | boolean | unset | Preview and rank focused windows instead of prefixes (default true) |
+| `wikirepositoryrelease` | string | unset | Approve the exact public preview digest for one-shot plan or rank |
 | `wikiretrievalv2` | boolean | unset | Prefer V2 passage retrieval (default true); unpublished wikis use legacy retrieval with a warning until explicitly reindexed; false forces legacy. |
 | `wikitarget` | string | unset | Initial read-only mount selected by wikiman (otherwise the primary). |
 | `wikitelemetry` | boolean | unset | Record local aggregate wiki retrieval telemetry (off by default); writable managers persist it, read-only managers keep it in memory. |
@@ -5506,6 +5580,24 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 
 | Parameter | Type | Default / fallback | Description |
 | --- | --- | --- | --- |
+| `maxstagebytes` | number | unset | Maximum bytes for one Office extraction stage (default: 268435456) |
+| `officeparts` | string | unset | Office extraction policy (auto, always, or off) |
+| `ingestlang` | string | unset | YouTube caption language (default en). |
+| `ingesttool` | string | unset | Tool on the configured MCP connection. |
+| `ingestargs` | string | unset | MCP tool arguments as JSON or SLON. |
+| `ingestselection` | string | unset | MCP result field paths as JSON or SLON. |
+| `ingestindexpolicy` | string | preserve | Index policy: preserve source indexes or manage navigation. |
+| `ingestexcluderegex` | string | unset | JSON or SLON array of regular expressions matching source-relative paths. |
+| `ingestendpoint` | string | unset | Optional S3 endpoint. Defaults to AWS S3. |
+| `ingestregion` | string | unset | Optional S3 source region. |
+| `ingestbrowsemount` | string | unset | Browse API mount URI. |
+| `ingestbrowseprefix` | string | unset | Directory inside the Browse API mount. |
+| `ingestsourcelinks` | string | unset | JSON or SLON map with browser, prefix and raw source citation settings. |
+| `ingestformat` | string | unset | Set to asciidoc for a document URL without an AsciiDoc extension. |
+| `ingestaccesskey` | string | unset | Optional S3 access key. Also reads MINIA_INGEST_ACCESS_KEY |
+| `ingestsecret` | string | unset | Optional S3 secret key. Also reads MINIA_INGEST_SECRET |
+| `ingestauthorization` | string | unset | Optional Browse API Authorization header. Also reads MINIA_INGEST_AUTHORIZATION |
+| `ingestreplaceindex` | string | unset | Comma-separated replacement IDs from a fresh ingestion preview |
 | `absorbmaxpages` | number | `100` | Maximum selected absorption pages. |
 | `absorbmaxtokens` | number | `100000` | Aggregate absorption model input token estimate limit. |
 | `absorboutput` | string | unset | External absorption plan directory (required for read-only planning). |
@@ -5605,6 +5697,77 @@ Console parameters appear in `mini-a --help` and interactive `/set` completion. 
 | `scenario` | map | unset | One inline scenario. Supply exactly one of scenario, scenarios or file. |
 | `scenarios` | array | unset | An array of inline scenarios using the existing eval schema. |
 
+### Wiki Studio startup
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `openbrowser` | boolean | unset | Open the Studio browser automatically with the access token in the URL fragment (default: true) |
+| `studiohome` | string | unset | Directory for Studio state, registry, jobs, backups and audit logs (default: ~/.openaf-mini-a/wiki-studio) |
+| `studioallowroots` | string | unset | JSON or SLON array of existing dedicated parent directories allowed to contain wiki roots (default: []). Use canonical paths outside Studio home. System and hidden directories are rejected. |
+| `studiosourcedirs` | string | unset | JSON or SLON array of allowlisted local source directories for directory/Git checkout intake, each with id and path (default: []; maximum 50). Use existing dedicated visible directories outside Studio home. |
+| `studiomaxsourcebytes` | number | unset | Per-file source quota in bytes (default: 8388608 for non-Office files). An explicit value also sets the Office quota unless overridden. |
+| `studiomaxofficesourcebytes` | number | unset | Per-file Office quota in bytes (default: 134217728 unless studiomaxsourcebytes is explicitly set) |
+| `studiomaxbatchbytes` | number | unset | Total source bytes per upload, expanded ZIP or local snapshot (default: 268435456) |
+| `studiomaxstagebytes` | number | unset | Maximum staged Office bytes across one import run (default: 268435456) |
+| `studiomaxbackupinternalbytes` | number | unset | Total uncompressed bytes of hidden wiki files allowed when creating, verifying or restoring a snapshot (default: 1073741824) |
+| `studiohost` | string | unset | IPv4 listener address (default: 127.0.0.1). Use 0.0.0.0 for all container interfaces. |
+| `studioorigin` | string | unset | Exact browser origin when the published hostname, scheme or port differs from the listener. |
+| `studiobrowseuri` | string | unset | Same-origin URI for the read-only Wiki Studio browser (default: /browse) |
+
+### Plugin manager
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `pluginquery` | string | unset | Public marketplace search text |
+| `pluginacquisition` | string | unset | Acquired artifact ID for inspect/install/export |
+| `pluginop` | string | unset | Plugin operation: list, create, inspect, convert, export, install, enable, disable, remove |
+| `pluginman` | boolean | unset | Open guided plugin manager |
+| `pluginsource` | string | unset | Local folder/ZIP, public HTTPS archive, github:owner/repo or npm:package@version |
+| `pluginout` | string | unset | Converted plugin destination |
+| `plugintarget` | string | unset | Plugin destination: minia, claude, chatgpt, opencode, copilot, universal, all |
+| `pluginformat` | string | unset | Source format override (default auto) |
+| `pluginspec` | string | unset | Creation specification JSON file |
+| `pluginexclude` | string | unset | Explicit excluded component IDs |
+| `plugindryrun` | boolean | unset | Analyze plugin compatibility without writing output |
+| `pluginid` | string | unset | Installed plugin identity |
+
+### Wiki ontology and discovery
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `discoveryoperation` | string | unset | Wiki Discovery operation. Confirm explicit mutations with confirm=true. |
+| `discoveryparams` | string | unset | Discovery parameters as JSON or SLON. |
+| `discoverypolicy` | boolean | unset | With wikidiscover, inspect policy without connecting to sources. |
+| `discoverycalls` | number | unset | Reduce the Wiki Discovery call ceiling. |
+| `discoveryintro` | string | unset | Local ranking context for Wiki Discovery. |
+| `discoveryinteractive` | boolean | unset | Prompt for queued discovery approvals and questions. |
+| `discoverygoal` | string | unset | Optional Wiki Discovery focus. |
+| `wikiontology` | boolean | unset | Enable local typed Wiki evidence and the `wiki_ontology` action (off by default) |
+| `wikiontologyadvisor` | boolean | unset | Enable explicit ontology model proposals in WikiMan |
+| `wikiontologyadvisordream` | boolean | unset | Run incremental advisor after writing Wiki Dream with advisor and ontology refresh enabled |
+| `wikiontologyadvisorbudget` | number | unset | Dream advisor total token budget per run (default 32768) |
+| `wikiontologyadvisorcalls` | number | unset | Dream advisor maximum model calls per run (default 4) |
+| `wikiontologyadvisorseconds` | number | unset | Dream advisor model time budget in seconds (default 120) |
+| `wikiontologyingest` | boolean | unset | Refresh ontology after verified ingestion |
+| `wikiontologydream` | boolean | unset | Refresh ontology after offline Wiki Dream |
+| `citations` | string | `auto` | [Check numbered citations](#checking-numbered-citations) with `auto`, `always`, `strict` or `off` |
+| `citationsfile` | string | unset | Batch JSON report path, separate from the answer |
+| `citationsenvelope` | boolean | false | Batch stdout JSON containing the answer and source records |
+| `wikiunifiedretrieval` | boolean | unset | Answer from current Wiki evidence and enabled knowledge layers. Without `wikiroot`, reads local mounted wikis |
+| `wikidiscoverygaps` | string | unset | Investigation queue: off (default), review or auto |
+| `wikidiscover` | boolean | false | Run local Wiki Discovery with the administrator profile. Use dryrun=true for inventory only. |
+| `wikidiscoverydir` | string | unset | Startup only, private managed Discovery directory outside wiki roots (MINIA_DISCOVERY_DIR). |
+| `wikidiscoveryprofile` | string | unset | Startup only: absolute path to the Discovery profile (.json, .yaml or .yml); alternative to MINIA_DISCOVERY_PROFILE. Create one with ojob utils/wikiDiscoveryProfile.yaml. |
+| `wikifamilies` | string | unset | Startup only, private Ontology Families grants JSON file (alternative to MINIA_FAMILY_GRANTS). |
+
+### Context, embeddings and delegation
+
+| Parameter | Type | Default / fallback | Description |
+| --- | --- | --- | --- |
+| `historyembeddings` | string | auto | History embeddings: auto or off. |
+| `skillsembeddings` | string | auto | Skill discovery embeddings: auto or off. |
+| `embeddingmaxcalls` | number | 9 | Maximum embedding provider calls per search. |
+
 ### Worker startup
 
 | Parameter | Type | Default / fallback | Description |
@@ -5652,7 +5815,9 @@ See the [wiki guide](docs/WIKI.md), [delegation guide](docs/DELEGATION.md), and 
 
 ### Reliable automatic orchestration
 
-`orchestration=auto` tracks progress from relevant new tool evidence and accepted task results. Repeating a successful call with unchanged output does not reset the progress guard. Four active steps without progress request a changed approach; two unsuccessful recovery attempts leave the goal blocked. Child waiting is excluded, while existing delegation timeouts still apply. Manual orchestration retains its existing execution behavior.
+`orchestration=auto` tracks progress from relevant new tool evidence and accepted task results. Repeating a successful call with unchanged output does not reset the progress guard. Mini-A changes approach after four active steps without progress or when the same acceptance check blocks two consecutive drafts without new evidence. Both paths share a limit of two recovery attempts. Missing source passages use the separate evidence repair budget. Waiting for a child does not count toward the progress limit. Delegation timeouts still apply.
+
+If a failed read-only research task blocks a queued task, Mini-A can check the parent's draft and retrieved evidence against the original research criteria. The queue advances only after those checks pass. For numbered wiki citations, the reviewer receives excerpts and supporting lines from the cited page ranges within the existing evidence budget.
 
 With `usedecide=true` and a configured decision model, automatic execution may
 use bounded decision calls to recommend a recovery, skip a low-value automatic

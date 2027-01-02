@@ -1,0 +1,78 @@
+{
+  "0": {
+    "error": "timeout",
+    "events": [
+      {
+        "packet": {},
+        "action": "wiki",
+        "input": 2958,
+        "output": 50,
+        "reason": "stop"
+      },
+      {
+        "packet": {},
+        "action": "wiki",
+        "input": 3452,
+        "output": 75,
+        "reason": "stop"
+      },
+      {
+        "packet": {}
+      },
+      {
+        "packet": {},
+        "action": "final",
+        "input": 9603,
+        "output": 153,
+        "reason": "stop"
+      }
+    ],
+    "seconds": 222.58
+  },
+  "1": {
+    "answer": "A CronJob uses the standard [Cron](https://en.wikipedia.org/wiki/Cron) syntax for its `.spec.schedule` field. This format is described as having five fields representing minute, hour, day of the month, month, and day of the week, which can also utilize extended 'Vixie cron' step values or predefined macros like `@daily` or `@hourly`.",
+    "steps": 3,
+    "calls": 3,
+    "ms": 137182,
+    "events": [
+      {
+        "packet": {},
+        "action": "wiki",
+        "input": 2957,
+        "output": 47,
+        "reason": "stop"
+      },
+      {
+        "packet": {},
+        "action": "wiki",
+        "input": 3447,
+        "output": 73,
+        "reason": "stop"
+      },
+      {
+        "packet": {},
+        "action": "final",
+        "input": 6877,
+        "output": 146,
+        "reason": "stop"
+      }
+    ],
+    "seconds": 150.543
+  },
+  "coldControl": {
+    "question": "What is a StatefulSet used to manage?",
+    "ms": 2146,
+    "result": {
+      "ok": true,
+      "status": "unknown",
+      "answer": "unknown",
+      "partial": true,
+      "claims": [],
+      "citations": [],
+      "gaps": [
+        "limit"
+      ]
+    }
+  },
+  "concurrentIntegration": "MCP returned time_limit"
+}

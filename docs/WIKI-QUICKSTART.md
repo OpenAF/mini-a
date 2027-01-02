@@ -2,6 +2,8 @@
 
 Build a searchable Mini-A wiki from a folder of documents in three commands, then ask it questions in the terminal or the browser. This page is the short path; [WIKI.md](WIKI.md) is the reference.
 
+For a worked example with GitHub sources, follow [Build a wiki and discover ontologies from OpenAF/mini-a](WIKI-MINI-A-GITHUB.md).
+
 ## Before you start
 
 - Set a model: `export OAF_MODEL="(type: openai, model: gpt-5, key: ...)"` (or pass `model=` / `mode=<your mode>` to any command below). Hydrating with `ingestmode=raw` avoids model calls during ingestion; dreaming and answering questions need one.

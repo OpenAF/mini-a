@@ -10,12 +10,18 @@ Flag-off behavior retains the existing page engine with compatible contract repa
 
 New to wikis? Start with the [quickstart](WIKI-QUICKSTART.md): create, hydrate, dream and query a wiki in a few commands.
 
+For an isolated pilot with reviewed manuals or a read-only local gateway, see [Wiki Discovery](WIKI-DISCOVERY.md). The [ordinary task guide](WIKI-DISCOVERY.md#use-cited-guidance-in-ordinary-tasks) covers optional cited workflow advice and dispatch checks.
+
+For optional cited answers, Wiki-wide ontology, incremental enrichment and
+reviewed investigations, see [Wiki integration](WIKI-INTEGRATION.md).
+
 ## Choose how to use your wiki
 
 | Entry point | Use it for | Access |
 | --- | --- | --- |
 | Mini-A console (`mini-a usewiki=true wikiroot=/path/to/wiki`) | Interactive reading, inspection, editing and maintenance | Read-only by default; add `wikiaccess=rw` for editing |
-| Trusted MCP (`mcp-wiki.yaml`) | Agent retrieval, structure and mounted-wiki discovery | Read-only; use `mcp-wiki-ops.yaml` for authorized writes |
+| Trusted MCP (`mcp-wiki.yaml`) | Agent retrieval, structure and mounted-wiki discovery | Read-only; use `mcp-wiki-edit.yaml` to edit pages or `mcp-wiki-ops.yaml` for maintenance |
+| Editing MCP (`mcp-wiki-edit.yaml`) | Trusted clients that read and edit one wiki | Writes pages, with a revision check on every change. The client has to ask for approval |
 | Restricted MCP (`mcp-wiki-safe.yaml`) | Clients that should receive only small evidence excerpts | Read-only, budgeted search/read with opaque references |
 
 All MCP descriptors live under `mcps/`. The trusted and restricted servers serve
@@ -53,6 +59,25 @@ pages and folders, then move or delete them in one previewed, snapshotted
 transaction that rewrites links once (local filesystem wikis; one page uses the
 ordinary page move). Programmatic API: `createFolder`, `previewSelection`,
 `moveSelection`, `deleteSelection` on `MiniAWikiManager`.
+
+### Investigate current pages in Wiki Manager
+
+```sh
+mini-a wikiman=true wikiroot=/data/wikis/main wikiaccess=rw \
+  wikidiscoverydir=/data/operator/discovery
+```
+
+For model-guided discovery across the wiki and named MCP connections, see
+[Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
+
+Use **Discovery → Manage profile**. Keep **Current wiki**, choose the whole
+wiki or specify page or folder paths under **Sources**, and adjust **Execution**
+if needed. Validate, review the comparison and confirm activation. Use
+**Discovery preview**, then **Discovery start** with a new run ID and optional
+focus. **Discovery query** with a blank question lists findings and citations.
+Use the same run ID to resume, inspect gaps or refresh after reindexing.
+Enter `/back` to cancel a prompt. See the [full workflow](WIKI-DISCOVERY.md#configure-discovery-interactively)
+for optional model consent, approved connections, YAML and JSON, and rollback.
 
 ### Ingest and synchronize
 
@@ -199,7 +224,7 @@ Set **`wikiroot=.` explicitly** to retain a current-directory primary alongside 
 
 Call `context()` once to discover the compact `wikis` catalog. In `mcp-wiki.yaml`, `wiki` is optional: omitted or `"*"` searches primary plus every mount; `"primary"` selects the main wiki; a mount name selects that source; and `["linux", "kubernetes"]` selects a subset. For example, `{query: "OIDC", wiki: "kubernetes"}` routes only to that mounted manager. A selected mount accepts mount-local paths (`{wiki: "reference", path: "guides/setup.md"}`), while legacy `@reference/guides/setup.md` remains supported. Unknown, duplicate, ambiguous, and conflicting selectors are rejected. `mcp-wiki-safe.yaml` intentionally exposes none of this topology. To serve several wikis from one container, see [WIKI-CONTAINERS.md](WIKI-CONTAINERS.md).
 
-All three MCP servers (`mcp-wiki.yaml`, `mcp-wiki-safe.yaml`, `mcp-wiki-ops.yaml`) accept `audit=true` (or `OJOB_MCP_AUDIT`) to log every tool call. For `s3`, `http`, and `es` backends this also logs each page actually fetched — backend, resolved location (`s3://bucket/key`, the joined URL, or `es:index/path`), and byte count — including internal fetches made while serving `search`, `lint`, `list`, or `reindex`, not just the top-level tool call. Local `fs` reads are not covered. `mcp-wiki-safe.yaml` only ever logs the resolved location, never the opaque reference exposed to restricted-mode callers.
+All four MCP servers (`mcp-wiki.yaml`, `mcp-wiki-safe.yaml`, `mcp-wiki-edit.yaml`, `mcp-wiki-ops.yaml`) accept `audit=true` (or `OJOB_MCP_AUDIT`) to log every tool call. For `s3`, `http`, and `es` backends this also logs each page actually fetched — backend, resolved location (`s3://bucket/key`, the joined URL, or `es:index/path`), and byte count — including internal fetches made while serving `search`, `lint`, `list`, or `reindex`, not just the top-level tool call. Local `fs` reads are not covered. `mcp-wiki-safe.yaml` only ever logs the resolved location, never the opaque reference exposed to restricted-mode callers.
 
 ## Agentic retrieval
 
@@ -382,6 +407,322 @@ The following table describes the default `manage` policy.
 
 ## Operational and maintenance modes
 
+### Ontology refresh
+
+`dreamwikimode=ontology` (`dream.ontology` in WikiMan and `utils/wikiOps.yaml`) repeats the
+100-page ontology update until nothing is pending. It stops after 10 minutes by default; set
+`refreshSeconds` (up to 3600) in the operation parameters to change that. Each pass is saved,
+so repeat a partial or cancelled run to continue.
+
+The report counts disputed relationships, suggestions, unsupported pages and documented
+Discovery relationships that were not merged yet. The refresh never accepts proposals, merges
+objects or edits pages, so both Dream write policies allow it. It reads the published search
+index: run `reindex` first after edits made outside Mini-A.
+
+Model proposals need `wikiontologyadvisor=true` plus `proposals: true` in the parameters, or
+`wikiontologyadvisordream=true`. They are cached for review within the advisor budgets.
+A wiki of any size can be processed over several runs. A batch with an unusable reply is
+retried after the others and skipped after three such replies, until its page or the model changes.
+The refresh fails with `claim_limit` or `state_limit` when a wiki exceeds the ontology storage
+limits. Repeating it does not help. Progress saved by earlier passes is kept.
+
+With `wikiontologydream=true`, the refresh after `apply`, `auto`, `reindex`, `rebuild` and
+`reorg` uses the same loop.
+
+### Consolidated ontology
+
+`ontology.query` lists relationships page by page. `ontology.model` combines every current
+page, completed public Discovery runs, merged objects and reviewed edits into one model.
+`ontology.reconcile` and `dream.ontology` keep it current. Neither calls a language model for it.
+
+| Part | Where it comes from |
+| --- | --- |
+| Classes | Section headings, table headers, definitions such as "X is a message broker", JSON and OpenAPI schemas, code declarations, and `type` relationships |
+| Concepts | Glossary terms and defined general ideas that no entry belongs to. They become classes when an entry uses them |
+| Taxonomy | Declared `subClassOf`, plus parents implied by compound names (`storage backend` → `backend`) |
+| Instances | Table rows, definition lists, named records, tools, jobs, parameters and symbols, joined across sources |
+| Relations | Ownership, dependencies, schema references, job order, table columns that name other entries, code mentions and page links |
+| Axioms | Declared constraints and allowed values, plus regularities observed in the data |
+| Annotations | Definitions, data types, defaults, alternative names and source offsets |
+| Issues | Conflicting defaults or types, defaults outside the allowed values, missing usual properties, overlapping, similar or empty classes, names used as both class and entry, entries of classes that should share nothing, cycles and disputed claims |
+
+Each entry has a status. `manual` records a reviewer's assertion. `documented` and
+`structural` entries cite their sources. `imported` entries come from a
+[file that someone imported](#import-an-ontology). A `candidate` needs further verification.
+`derived` entries come from other entries and have no quotation. Structural matches
+consider the project, owner, class, type and default.
+The model uses wiki-wide identity decisions for both ends of a relationship.
+A rejection or correction retires the original structural assertion on its own
+page. A correction stays manual, and independent sources keep their evidence.
+
+Read it with `operation=ontology.model`. Set `view` to `classes`, `concepts`, `taxonomy`, `instances`,
+`relations`, `properties`, `axioms`, `documents`, `issues` or `detail` (with `id`). Without a
+`view` it returns quality figures. `operation=ontology.export` writes Turtle using OWL, SKOS and
+PROV, or JSON. Turtle includes claim status and provenance for relationships.
+The export never states derived parents and regularities as OWL facts. Both formats can be
+[imported](#import-an-ontology) into another wiki.
+
+Each completed refresh is compared with the previous one. `ontology.model` with `view=changes`
+lists the classes, concepts, entries and relations that were added, removed or retyped, newest
+first. Manual edits appear with the next refresh that changes a page. The last 20 comparisons are
+kept in `.mini-a-wiki-state/ontology-history.json`, with up to 200 entries each. Names of removed
+entries stay there until the comparison expires or you delete the ontology. `rulesChanged` marks a
+refresh after an upgrade that reads pages differently.
+
+The comparison builds the whole model, so it adds time to a refresh that changed something: about
+two seconds with 9,000 entries. It stops after ten seconds. The refresh is then still saved, its
+result has `history.error`, and the next comparison covers both refreshes.
+
+`ontology.explore` answers questions about single entries. Agents get it as the read-only
+`ontology` tool of `mcps/mcp-wiki.yaml` when `wikiontology=true`:
+
+| `operation` | Returns |
+| --- | --- |
+| `describe` | Definition, classes, properties, issues, up to three source lines of `name` and its `peers` |
+| `neighbors` | Direct links of `name`. Limit them with `predicate`, `limit` and `offset` |
+| `path` | The shortest route from `name` to `to`, up to `depth` links (default 4, at most 6) |
+
+`peers` lists other entries with the same link to the same thing, such as every service on one
+cluster or everyone with the same manager. They are derived when you ask and never stored.
+
+Names must match exactly. If several entries match, the result is `ambiguous` and lists them, so
+the caller can choose with `id` or `page` (`toId` or `toPage` for the other end). Every link has
+its status and page. `weak: true` marks a route that needs candidate links or page links.
+`sameDirection: false` marks a route whose links do not all point the same way. The two entries may
+then only share something, such as a database. Sharing
+a class is not a connection. These results are leads. Use `wiki.answer` for cited proof.
+
+#### In a Mini-A session: `wiki_ontology` or `graph`
+
+With `usewiki=true wikiontology=true`, the agent has its own `wiki_ontology` action (also a tool with
+`useutils=true`). It needs no MCP server. It differs from `graph` in what it works on:
+
+| | `graph` | `wiki_ontology` |
+| --- | --- | --- |
+| Works on | Pages and topics | Named things and their typed facts |
+| You give it | A page path or a query | A name, or an entry id |
+| Good for | What to read next, how two pages connect | What Billing depends on, who owns it |
+| Operations | `neighbors`, `path`, `query` and others | `describe`, `links`, `connect`, `facts` |
+
+When both are enabled, the prompt tells the agent which one to use. `neighbors` and `path` are still
+accepted by `wiki_ontology`, as `links` and `connect`.
+
+With `wikiaccess=rw` there are two more operations, for the primary wiki only:
+
+- `edit` saves one decision: `add`, `correct`, `reject`, `restore`, `approve`, `dismiss`, `reopen`, `merge` or
+  `separate`. It shows you the change and asks first, every time. With nobody to ask, the edit is refused.
+  Pages are not changed. Use WikiMan or Studio for rollback, imports and the class vocabulary.
+- `refresh` reads changed pages again, for up to a minute.
+
+When no ontology sources are saved or configured, up to eight completed runs are
+included in the model and export. A saved selection always wins. `wiki.answer`
+uses documented claims for proof.
+
+Check `partial` and `coverage` on `ontology.status`, `ontology.model` and
+`ontology.export`, or `review.coverage` on `dream.ontology`. Counts are in pages.
+For `stalePages`, reindex the changed wiki and then run `ontology.reconcile`.
+Typed proofs pause while an authorized page revision is unverifiable or awaiting
+reconciliation. Another refresh can finish `pending` structural pages and repair
+unavailable page files. `declarationTruncated` counts pages that exceeded the
+literal declaration limit. `truncated`, `invalid` and `unreadable` describe
+structural extraction. `trimmed` counts pages with more mentions or links than the
+model keeps. Their statements are complete, so it does not set `partial`. Dream
+stops when no refresh work remains, even if a page still exceeds an extraction
+limit. Such a page no longer postpones model proposals.
+
+Identifiers depend on the wiki, name, owner, project and class of an entry. Adding an
+unrelated page does not change them, and exports of different wikis do not overlap.
+
+A table cell becomes a relation when its column names a class and its value is one known
+entry of that class. With a `Service | Database` table, `Billing | orders-db` gives
+`Billing database orders-db` if `orders-db` is listed as a database elsewhere. Columns such
+as **Depends on**, **Uses** and **Owned by** accept any described entry. A value that
+matches several entries stays unlinked.
+
+"A relay is a network device" below a **Relay** heading suggests a parent class with
+`candidate` status. "The relay is…" and "Kafka is…" describe one entry.
+
+Some structures need no class name. Their entries get the placeholder class `entry` until a page or
+a Discovery run names a better one:
+
+- A table with a column that mostly names other rows, such as `Name | Reports to` or
+  `Part | Mounted on`, links those rows under the column name.
+- A nested list links an indented entry to the one above it as `childOf`, only when both are
+  already entries. Lists under words such as "former", "planned" or "example" are ignored.
+- A plain sentence such as "The Brake Disc sits behind the Main Frame" links two known entries
+  with its verb. Past, denied, conditional and quoted sentences are ignored.
+
+Lists and sentences give `candidate` relations. A proper name of two or more words is one entry in
+every folder, unless two rows of one table share it or an identifying value, class or definition
+differs. A shortened name is reported as a `possible_same_entry` issue and never joined.
+
+Rows of a glossary, such as a `Term | Meaning` table, explain concepts or an entry with the
+same name. They are never entries of a class called "term". Turtle exports write concepts as
+`skos:Concept`, not as OWL classes.
+
+Class names can use any alphabet. Portuguese, Spanish, French, German and Chinese pages
+also get translated column meanings, such as `Descrição` or `类型`. Set `lang` in the page
+header if the language is not detected. Definitions in sentences are read in English only.
+
+Plain English ownership sentences suggest an owner: "Basket owns Checkout and Pricing", "Freight looks
+after Shipment", "Checkout is maintained by the Basket team". Both names must already be described
+entries, and an unclear name stays unlinked. The relation is `ownedBy`, from the thing to its owner, and
+its status is `candidate` until a table states it or a reviewer adds it. Sentences that deny, limit or
+question ownership are skipped. So are sections about past or planned ownership and examples. Verbs
+other than "owns" need an owner such as a team, person or company.
+
+Sentences about jobs, scripts, tasks, workers, pipelines, workflows and processes are read the same way:
+"The refresh-rates job reads the feed and fills rates-db". They suggest `reads`, `writes`, `removesFrom`,
+`calls` and `starts` relations to known entries. An identifier such as `refresh-rates` also becomes a
+candidate entry if nothing else has that name and the sentence links it to a known entry. Descriptions
+such as "the long-running job" are not names. Put an unusual name in backticks to make it clear.
+
+The model leaves out folded or hidden HTML sections, such as `<details>`, and reads the rest
+of the page. `withheld` counts these pages. If the end of a section is uncertain, or the page
+has a script or style sheet, the whole page is left out and counted in `hidden`. Neither count
+sets `partial`. Discovery and documented claims skip any page with such sections.
+
+A manual relationship for the whole wiki names no page, so an equal name is never
+joined automatically. Set `subjectPage` and `objectPage` when adding it to choose the
+described entries. Accepted model proposals keep the pages they cite. An
+`unresolved_endpoint` issue marks a relationship that could mean several entries.
+
+Large projections use per-page files beside the ontology manifests in
+`.mini-a-wiki-state`. Reconciliation migrates existing caches as they grow.
+The 4,096-relationship budget for Discovery overlays is independent of page
+storage. Full claim inventory reads have a 65,536-observation ceiling. Exact
+direct questions on partitioned wikis can select relevant pages and validate
+their passages within the answer budget. Broader reasoning and linked sources
+can require more pages and return a partial answer.
+
+### Class vocabulary
+
+Pages often name one kind of thing in several ways, such as `option`, `CLI setting` and
+`parameter`. A reviewed class vocabulary gives each kind one name:
+
+```yaml
+classes:
+  - name: Configuration parameter
+    definition: A named value that changes behaviour.
+    parent: Setting
+    labels: [option, CLI setting, parameter]
+  - name: Setting
+```
+
+The model then groups entries of all these labels under one class, with the reviewed definition
+and parent. Two entries become one only if their names match and the vocabulary gives them the
+same class. Pages, statements, `wiki.answer` proofs and exact-name lookups do not change.
+
+| Operation | Use |
+| --- | --- |
+| `ontology.vocabulary` | Show the current classes as text, and earlier versions |
+| `ontology.importPreview` | Compare the model before and after. Pass `content`, optional `format` (`yaml`, `json` or `turtle`) and `mode` (`merge` or `replace`) |
+| `ontology.importApply` | Save the preview. Pass the same values with its `token`, an `author` and a `note` |
+| `ontology.importUndo` | Return to the previous version. Pass the `id` and `revision` from `ontology.vocabulary` |
+| `ontology.induce` | Suggest classes with the main model. Optional `guidance` and `maxCalls` (1–8, default 4) |
+
+With `merge`, the imported text wins over the current vocabulary. It can turn a label into a
+class, or a class into a label. The preview lists every added, changed, removed and skipped class.
+
+Turtle can hold OWL or RDFS classes and SKOS concepts. Labels, alternative labels, definitions,
+comments, `subClassOf`, `broader` and `narrower` are read. Everything else is ignored and counted.
+An exported model can be read too, but only for its classes. To import its entries, relations and
+rules, [import the whole ontology](#import-an-ontology). Limits are 500 classes and 1 MB of text.
+
+The last 20 versions are kept in `.mini-a-wiki-state/ontology-vocabulary.json`. Restarting or
+deleting the ontology leaves this file intact. Back it up with your wiki.
+
+`ontology.induce` needs `wikiontologyadvisor=true`. It sends class names, up to five example entries
+per class, short definitions and parents, not whole pages. It returns text to edit and saves nothing.
+Only labels that the wiki uses are kept. `omitted` counts labels that did not fit into the calls.
+Once a vocabulary is saved, the ontology advisor also receives its class names. This changes the
+advisor prompt, so its cached proposals are generated again.
+
+WikiMan offers the same steps in **Ontology → Class vocabulary**, and Studio in
+**Ontology → Class vocabulary**.
+
+### Import an ontology
+
+Both formats that `ontology.export` writes can be imported: JSON and Turtle. OWL, RDFS and SKOS
+Turtle from other tools works too. Use the import operations with `scope=model`:
+
+1. Call `ontology.importPreview` with `scope=model` and the file's text in `content`. It returns
+   what the file adds, which existing entries it joins, new issues and everything it left out.
+2. Call `ontology.importApply` with the same values, its `token`, an `author` and a `note`.
+3. To remove an import, take its `id` and `importRevision` from `ontology.vocabulary`. Pass them to
+   `ontology.importUndo` as `id` and `revision`, with `scope=model`.
+
+| Read | Left out |
+| --- | --- |
+| Classes and concepts, with labels, definitions and declared parents | Wiki pages, page classes and links to pages |
+| Entries, with classes, properties and allowed values | Derived parents and observed regularities, which this wiki works out itself |
+| Relations between entries, including candidates | `owl:sameAs` and links to anything the file does not describe |
+| Domain, range, inverse, transitive, symmetric, disjoint, `maxCardinality` and `notMapsTo` rules | OWL restrictions and other axioms |
+
+An import is added after the wiki's own pages, so it never changes what they mean. Its statements
+have the status `imported`, or stay `candidate`. They appear in the model, `ontology.explore` and later
+exports. They are never proof for `wiki.answer`, and exact-name lookups ignore them.
+
+An imported entry joins an existing one with the same identifier. Otherwise it joins only if exactly
+one entry has the same name and a matching class. Parameters, fields and other owned entries never
+join by name. Entries that stay separate keep the identifier from the file. Predicates and properties
+keep only the last part of their IRI, so `http://example.org/v#runsOn` becomes `runsOn`.
+
+What this wiki's pages and earlier decisions already state is not saved again. Importing a wiki's own
+export therefore adds nothing, and an old copy only adds what has since been removed. Check that part
+of the preview before you save it.
+
+Limits are 16 MB, 2,000 classes, 20,000 entries, 50,000 relations and 10 active imports. JSON is
+smaller and faster than Turtle. Imports are kept in `.mini-a-wiki-state/ontology-imports.json`.
+Restarting or deleting the ontology leaves this file intact. Undo removes the content from it, so
+import the file again to restore it.
+
+#### Use an import as the basis
+
+Add `authority=primary` to `ontology.importPreview` and `ontology.importApply` to make the file the
+basis that pages fit into. Without it, an import only supplements the wiki (`authority=supplement`).
+WikiMan asks **How to use this file**, and Studio offers the same choice in the import preview.
+
+| Order | Source |
+| --- | --- |
+| 1 | Manual edits, including rejections and corrections of the same statement on any page |
+| 2 | The reviewed class vocabulary |
+| 3 | The primary import |
+| 4 | Pages and Discovery runs |
+| 5 | Other imports |
+
+- Labels of its classes work like vocabulary labels: a page's "Service" becomes the file's "Application".
+- A page entry joins the entry with the same name and a matching class, in any folder. If several
+  fit, it stays separate and the model reports `ambiguous_import_match`. Two folders that use one
+  name for different things of one class also join, so check the `joined` list of the preview.
+- Parameters, fields and other owned entries never join by name.
+- Page statements that differ are kept after the file's own, and reported as `differs_from_import`.
+  `unmentioned_import` lists entries that no page mentions.
+- Items carry `authority: primary`. Their `status` still says how each statement is supported.
+- `wiki.answer` proofs and exact-name lookups ignore a primary import as well.
+
+Only one import can be primary. Importing the same file with the other authority replaces the first
+import. The preview shows `folded` labels, `overruled` statements, `conflicts` and `ownEntries`: how
+many items came from this wiki. Importing the wiki's own export this way would treat extracted
+statements as reviewed.
+
+A Discovery merge that contradicts the primary import is blocked until someone accepts it: pass the
+claim in `disputed`, or choose **Merge anyway and keep both** in Studio. Its `contradicts` value
+gives the reason. These checks cover the class hierarchy, disjoint classes, `maxCardinality`,
+`notMapsTo` and aliases of two different entries. A class that is merely different is no
+contradiction, because equal names can mean different things.
+
+Model proposals that repeat or contradict the primary import are filtered out. A reviewer can still
+edit a proposal and accept it. With `wikiontologyadvisor=true`, up to 100 class names from the
+vocabulary and the import are sent to the model with each request. Adding or changing these classes
+makes the next advisor run ask about each page again, within its budget. `ontology.induce` keeps
+the import's class names and never puts them under another name.
+
+WikiMan offers these steps in **Ontology → Import an ontology or vocabulary → Whole ontology**, and
+Studio in **Ontology → Import ontology**.
+
+### Unattended maintenance
+
 Beyond interactive `/wiki` commands, maintenance work can also run unattended via
 `mini-a dream=true usewiki=true dreamwikimode=<mode>`. Dedicated utility jobs also
 provide batch operations, including `utils/wikiCompact.yaml` for local compaction
@@ -393,6 +734,7 @@ and the [graph/inspection utilities](#utility-ojobs-utils). Built-in console com
 | Rebuild search index | `/wiki reindex` | `reindex` | `dreamwikimode=reindex` | No |
 | Rebuild knowledge graph | `/graph build` (if `usewikigraph`) | `graph` op `build` | `dreamwikimode=graph` | No (Yes if `wikigraphsemantic=true`) |
 | Regenerate index.md pages | — | — | `dreamwikimode=indexes` | No |
+| Refresh the ontology | `/dream wiki ontology` | — | `dreamwikimode=ontology` (requires `wikiontology=true`) | No (Yes with `wikiontologyadvisor=true wikiontologyadvisordream=true`) |
 | Fix lint issues (links, indexes, headings) | `/wiki lint` (report only) | `lint` | `dreamwikimode=repair` | No |
 | Full deterministic pass | — | — | `dreamwikimode=apply` (default) | Yes if `usewikigraph=true` (defaults `wikigraphsemantic=true`; pass `wikigraphsemantic=false` to opt out) — otherwise No |
 | Structural reorg (LLM agent) | — | — | `dreamwikimode=reorg` (requires `dreamwikireorg=true`) | Yes |
@@ -658,6 +1000,42 @@ node tests/wikiGraphUI.js /tmp/my-wiki.html
 The first command tests real oJob exports, output locations, graph filtering, safe JSON embedding, Markdown fallback, and empty/invalid input. The second uses DOM/canvas stubs to smoke-test interaction handlers; it is not visual browser verification. For manual QA, open the export, zoom/pan/drag, search and jump between connections, toggle filters and neighborhood focus, use Back, pause/resume, save a PNG, and check a narrow/mobile viewport.
 
 
+### Importing public documentation and datasets
+
+For a site whose controllers directory contains `deployment.md`, map the site
+prefix to the root of the imported source directory.
+
+```sh
+ojob utils/wikiHydrate.yaml wikiroot=./wiki source=./controllers ingestmode=raw 'ingesturlroots={"/docs/controllers/":""}'
+```
+
+Keys are slash-delimited site prefixes. Values are source-relative directories.
+The longest matching prefix wins. A unique file or directory index becomes
+a local Markdown link. Fragments survive. The graph resolves the page once.
+External, ambiguous and unknown destinations stay unchanged. No HTTP request
+is made by the mapping. Authored landing pages remain protected.
+
+CSV ingestion expects comma-separated records with a header row. Blank column
+names become `column_1`, by position, and repeated names gain a suffix such as
+`name_2`. Short rows get empty fields, extra fields get generated columns, and the
+ingest log reports how many rows were uneven.
+Quoted commas, multi-line fields and leading zeroes survive conversion.
+Header-only files produce an empty array. A malformed record fails the source
+and leaves its previous page intact. Rehydrate the original input to repair
+old empty conversions, then reindex and reconcile the ontology. Historical
+sealed Discovery snapshots are immutable. Use a fresh private state directory
+to reacquire previously broken CSV snapshots.
+
+With V2 indexing enabled, ontology reconciliation recognizes intact converted
+JSON pages up to 2 Mi UTF-16 units. OpenAPI 3 operations, response codes and
+local schema references yield at most 192 evidence spans per page. Flat
+records with unique id, code or uid values yield up to 96 field spans per page.
+Record IDs are scoped to the page. A country code alone does not establish a
+cross-dataset identity. JSON pointers and enclosing prose headings are stored
+in passage support. Suggestions remain candidates pending review. Use
+`oaf -f tests/wikiPublicSources.js` and `python3 tests/wikiDiscoveryCoverage.py`
+for the compact regression cases.
+
 ### `utils/wikiHydrate.yaml` and `utils/wikiDream.yaml`
 
 Unlike the read-only utilities above, these two jobs **write** to a local filesystem wiki. They wrap the full ingestion and dream pipelines, followed by an offline compaction of the serving index, so the only required parameters are the wiki root and, for hydration, the source folder. Stop other readers and writers of the wiki before running them.
@@ -675,7 +1053,7 @@ ojob utils/wikiDream.yaml wikiroot=okts/docs dreamwikimode=plan
 
 - **Model**: `mode=` applies a mode preset (default `poweruser`; `mode=none` skips it), resolved exactly as the console does, from `mini-a-modes.yaml` plus `~/.openaf-mini-a_modes.yaml` and `~/.openaf-mini-a/modes.yaml`. An explicit `model=` overrides the preset, and `OAF_MODEL` is the fallback.
 - **Semantic graph**: off unless `semantic=true`. Both jobs always pass an explicit `wikigraphsemantic`, because dream `apply`/`plan` would otherwise enable it implicitly. On hydrate, `semantic` applies to the graph build at ingestion finalization, and `dreamsemantic=` overrides it for a chained `dream=true`.
-- **Dream modes**: `dreamwikimode` defaults to `reorg`, with `dreamwikireorg=true` and `dreamwikiapproval=auto`. `auto`, `plan`, `apply`, `repair`, `reindex`, `graph` and `indexes` are also accepted. `plan` skips compaction.
+- **Dream modes**: `dreamwikimode` defaults to `reorg`, with `dreamwikireorg=true` and `dreamwikiapproval=auto`. `auto`, `plan`, `apply`, `repair`, `reindex`, `graph`, `indexes` and `ontology` are also accepted. `plan` and `ontology` skip compaction.
 - **Backup**: before a mutating dream (`reorg`, `apply`, `repair`, `auto`), the whole wiki, including its hidden index and state folders, is zipped to `<wikiroot>.predream-<timestamp>.zip` beside it. If the backup fails, the dream does not start. Use `backup=false` to skip it.
 - **Defaults**: `usewikigraph=true`, `wikiretrievalv2=true`, `wikitelemetry=true`, and `wikilexical` from `OAF_MINI_A_WIKI_LEXICAL` (otherwise English with ngrams, shingles, query expansion and pseudo-relevance feedback). `wikiretrievalconfig` comes from `OAF_MINI_A_WIKI_RETRIEVAL_CONFIG`. Hydrate also defaults to `ingestmode=auto`, `ingestlayout=source` and `wikimaxprompttokens=200000`.
 - Other `mini-a-ingest` and Mini-A wiki/dream arguments (`ingestinclude`, `dreammaxsteps`, `dreamreport`, ...) pass through. `wikiaccess=rw` and `wikibackend=fs` are enforced. `dryrun=true` previews without writing, backing up or compacting. `compact=false` leaves the serving index as it is.
@@ -713,6 +1091,74 @@ mini-a usewiki=true wikibackend=http wikiurl=https://docs.example/wiki
 mini-a usewiki=true wikiaccess=ro wikibackend=s3 wikibucket=team-wiki \
   wikis3artifactprefix=published/ s3artifactbundle=true
 ```
+## Ingest repository documentation and code
+
+Prepare a directory containing one subdirectory per repository. Use reviewed source
+snapshots, without credentials, private configuration, dependencies or build products.
+For a single repository root, add `ingestreponame=my-project`. Otherwise the first
+component of each relative source path identifies its project. Keep the same root,
+layout and project names across refreshes.
+
+A question that names one configured `ingestreponame` searches only that repository.
+A name taken from a folder favors that folder without excluding others, because
+words such as `docs` or `test` can have their ordinary meaning. To limit searches
+to one repository in a collection, ingest each repository separately with its own
+`ingestreponame`. Reindex an existing wiki once to record its configured names.
+
+```sh
+ojob mini-a-ingest.yaml ingestsource=./snapshots wikiroot=./knowledge \
+  ingestrepository=true ingestsection=repos ingestmode=raw ingestmaxfilekb=4096 \
+  ingestdryrun=true
+```
+
+Check the proposed files and size exclusions. Remove `ingestdryrun=true` to apply.
+For subsequent refreshes, preview with `ingestprune=true ingestdryrun=true` before
+applying deletions. Missing files must represent genuine removals from a complete
+snapshot. Source refresh does not fetch updates to local Git checkouts.
+
+Repository mode is opt-in. It keeps Java, Go, JavaScript, TypeScript, Python,
+Ruby, Rust, C/C++, shell, Dockerfile and YAML sources in literal fences. It also
+accepts extensionless names under `bin/` as shell sources. Files with binary
+content are skipped and logged. YAML is preserved as
+code instead of converted to records. The default 512 KiB per-file limit still
+applies unless overridden. Each page retains its relative source and source hash.
+A new authored `index.md` becomes a searchable `source-index.md`, leaving folder
+navigation to the wiki. Explicit `ingestindexpolicy=preserve` keeps the standard
+navigation-only behavior. Existing owned landing pages stay in place when changing
+policy. Review `retained_managed_indexes` or build a fresh wiki for migration.
+
+```sh
+ojob utils/wikiOps.yaml wikiroot=./knowledge wikiaccess=rw confirm=true \
+  operation=graph.build wikigraphreconcile=lexical
+ojob utils/wikiOps.yaml wikiroot=./knowledge wikiaccess=rw confirm=true \
+  operation=ontology.reconcile
+```
+
+Repeat reconciliation until pending reaches zero. Inspect skipped pages and remaining
+dangling links. Graph reports distinguish processed inventory, cached pages and
+`structuralProcessed` extraction work. Reconciliation checks the complete vocabulary
+for affected neighbors. Search reserves bounded passage candidates for named projects
+and code identifiers. Project hints affect ranking only. They never grant access.
+
+For one-shot [CLI retrieval and optional model reranking](WIKI-DISCOVERY.md#use-repository-retrieval-from-mini-ayaml),
+set `usewiki=true wikirepositoryretrieve=local`.
+For the full local scoring profile, use the [repository retrieval options](WIKI-DISCOVERY.md#enable-repository-scoring)
+on `wiki.retrieve`. Repository-only V2 indexes automatically use repository,
+structured and lexical scoring for primary passage retrieval. Set
+`repositoryBlocks` and `repositoryNeighbors` to `true` for additional context. Use the same options for
+collection and final retrieval. Model planning and excerpt ranking require
+separate calls and authorization.
+
+The page ontology suggests up to five declarations plus one dependency and one
+literal mapping per code page. Recognizers cover Go, Java, JavaScript, C headers
+and sources, shell and YAML. These are syntax-based candidates with passage offsets.
+Review the quoted lines before promotion. Comments, shadowed names, overloads and
+conditional imports can be ambiguous. No source code is executed. LLM-assisted
+Discovery is separate and requires an authorized model and profile. Wiki model
+calls have a 60-second timeout capped by the remaining run budget.
+
+Run `oaf -f tests/wikiRepository.js` to exercise capture, retrieval, edits and deletion.
+
 # Wiki incremental knowledge
 
 Wiki stores its private, content-addressed manifest under the index cache as
@@ -738,6 +1184,12 @@ uses the vision model even in `normalize` and `raw` modes. Images and later
 distillation share one operation budget and actual-call count. A zero budget defers
 uncached images; dry-run never calls a provider or writes extraction caches. Deferral
 preserves the last destination page.
+
+Copilot image inspection and wiki ingestion use a fresh session with built-in tools
+disabled and no registered custom tools. Mini-A strips tool request parameters and
+configured skill directories from nested Copilot `options`. Image requests use the
+default agent mode and preserve the original model configuration and Copilot
+managed-settings preference.
 
 Successful image descriptions are cached privately under
 `.mini-a-wiki-ingest/extractions/<scope>/<sourceKey>.json`, using the raw image digest,

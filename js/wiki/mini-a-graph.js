@@ -307,7 +307,7 @@ MiniAWikiGraph.prototype._markReconciliationDirty = function(path) {
 }
 
 MiniAWikiGraph.prototype._pageHash = function(p) {
-  return sha1(stringify({ discoveryVersion: 1, body: p.body || "", meta: p.meta || {}, links: p.links || [], revision: p.revision || "" }, __, ""))
+  return sha1(stringify({ discoveryVersion: p.meta && p.meta.repository_source ? 2 : 1, body: p.body || "", meta: p.meta || {}, links: p.links || [], revision: p.revision || "" }, __, ""))
 }
 
 MiniAWikiGraph.prototype._indexPageStructural = function(p) {
@@ -364,7 +364,9 @@ MiniAWikiGraph.prototype._indexPageStructural = function(p) {
     this._addEdge(docId, supId, "SUPERSEDES", "EXTRACTED", {})
   }
 
-  var links = isArray(p.links) ? p.links : []
+  // Source literals such as shell tests and array subscripts are not wiki links.
+  var code = isMap(p.meta) && isString(p.meta.source_language) && isString(p.meta.repository_source)
+  var links = !code && isArray(p.links) ? p.links : []
   for (var l = 0; l < links.length; l++) {
     var target = String(links[l] || "").trim()
     if (target.length === 0) continue
@@ -373,7 +375,7 @@ MiniAWikiGraph.prototype._indexPageStructural = function(p) {
     this._addEdge(docId, targetId, "LINKS_TO", "EXTRACTED", {})
   }
 
-  var lines = isString(p.body) ? p.body.split(/\r?\n/) : []
+  var lines = !code && isString(p.body) ? p.body.split(/\r?\n/) : []
   for (var h = 0; h < lines.length; h++) {
     var m = String(lines[h] || "").match(/^(#{1,6})\s+(.+)$/)
     if (!m) continue
@@ -1025,6 +1027,25 @@ MiniAWikiGraph.prototype._currentEvidence = function(edge) {
   return !edge._deleted && supportsCurrent && p.evidenceLayer === "grounded" && isMap(p.evidence) && !!node && node.props.hash === p.sourceHash && (!p.revision || p.revision === node.props.revision)
 }
 
+// Read a bounded set of local relationships and endpoint names under one shared reader lock.
+MiniAWikiGraph.prototype.groundedRelations = function(path, revision, mentions) {
+  var edges = this._semanticByPage[path] || []
+  var nodes = this._state.nodes
+  var current = []
+
+  // Each category has its own limit and shares the current evidence checks.
+  for (var i = 0; i < edges.length && current.length < 128; i++) {
+    var edge = edges[i]
+    var props = edge.props
+    var eligible = mentions === true ? props.method === "deterministic" && edge.type === "MENTIONS" &&
+      edge.from === "doc:" + path : props.method === "model"
+    if (!eligible || props.revision !== revision || props.supports || !this._currentEvidence(edge)) continue
+    current.push({ from: edge.from, to: edge.to, type: edge.type, props: props,
+      left: nodes[edge.from]?.props.name, right: nodes[edge.to]?.props.name })
+  }
+  return current
+}
+
 // _semanticWork: per-build page facts computed once (hash, revision, sections with stable ids).
 // A section id hashes its heading name and text, so it survives edits elsewhere in the page.
 MiniAWikiGraph.prototype._semanticWork = function(page) {
@@ -1184,10 +1205,16 @@ MiniAWikiGraph.prototype.build = function(pages, options) {
     var autosave = this._autosave
     this._autosave = "off"
     try {
-      list.forEach(function(page,index) { self._updatePage(page, true); if((index+1)%25===0)progress(index+1) })
+      // Preserve graph state for current pages and account for actual extraction work.
+      list.forEach(function(page, index) {
+        var update = self._updatePage(page, true)
+        if (update.changed === false) report.cached++
+        if ((index + 1) % 25 === 0) progress(index + 1)
+      })
       Object.keys(this._state.summaries.pages).forEach(function(path) { if (!present[path]) self._removePage(path, true) })
     } finally { this._autosave = autosave }
   }
+  report.structuralProcessed = list.length - report.cached
   // Carried model work of deleted pages can never be re-attached.
   this._dropCarry(present)
   if (opts.extraction === "semantic") return this.buildSemantic(list, opts)
@@ -1294,6 +1321,18 @@ MiniAWikiGraph.prototype.buildSemantic = function(pages, options) {
     var tokens = self._estimateTokens(stringify(payload, __, "")) + 2048
     if (isFunction(opts.isCancelled) && opts.isCancelled()) stopped = "cancelled"
     if (Date.now() - started >= opts.maxMinutes * 60000) stopped = stopped || "time-budget"
+    // Replay the raw proposal only. The destination still checks every quote and endpoint.
+    var family = self._cfg.family
+    if (!stopped && family && isString(model.fingerprint) && model.fingerprint.length) {
+      var key = family.key("graph", [MiniAWikiGraph.PROMPT_VERSION, MiniAGraphBuild.extractionContract.version,
+        fingerprint, model.role, model.fingerprint, plan.inputHash, stringify(payload, __, ""),
+        toBoolean(getEnv(model.role === "lc" ? "OAF_MINI_A_LCNOJSONPROMPT" : "OAF_MINI_A_NOJSONPROMPT")) === true])
+      var saved = family.lookup(key)
+      if (isMap(saved)) {
+        report.familyHits = (report.familyHits || 0) + 1
+        return saved
+      }
+    }
     if (report.calls >= opts.maxCalls) stopped = stopped || "call-budget"
     if (report.estimatedTokens + tokens > opts.maxTokens) stopped = stopped || "token-budget"
     if (stopped) return null
@@ -1303,7 +1342,13 @@ MiniAWikiGraph.prototype.buildSemantic = function(pages, options) {
     report.callsByRole[role] = (report.callsByRole[role] || 0) + 1
     report.estimatedTokens += tokens
     try {
-      return model.extract(payload, Math.max(1, opts.maxMinutes * 60000 - (Date.now() - started)))
+      var response = model.extract(payload, Math.max(1, opts.maxMinutes * 60000 - (Date.now() - started)))
+      if (key && response && response.ok !== false && isArray(response.relationships) && !response.needsContext) {
+        family.record(key, { relationships: response.relationships, summary: response.summary }, payload.path)
+      } else if (key && role === "decision" && response && isArray(response.paths)) {
+        family.record(key, { paths: response.paths.slice(0, 8).filter(path => payload.candidates.some(c => c.path === path)) })
+      }
+      return response
     } catch(e) {
       // Only caller-sanitized exception samples may enter persisted reports.
       if (isFunction(opts.formatModelError)) {
@@ -2290,7 +2335,7 @@ MiniAWikiGraph.prototype._ensureTokenIndex = function() {
 
 // query: nodes matching the words of text, ranked by summed IDF of the matched words, so a
 // rare word outweighs a common one. A word matches every indexed token that contains it.
-MiniAWikiGraph.prototype.query = function(text) {
+MiniAWikiGraph.prototype.query = function(text, options) {
   var q = isString(text) ? text.toLowerCase().trim() : ""
   if (q.length === 0) return []
   var index = this._ensureTokenIndex()
@@ -2314,8 +2359,19 @@ MiniAWikiGraph.prototype.query = function(text) {
     var idf = Math.log(1 + total / df)
     Object.keys(matched).forEach(function(id) { scores[id] = (scores[id] || 0) + idf })
   })
-  return Object.keys(scores)
-               .map(function(id) { var n = self._state.nodes[id]; return { id: id, type: n.type, score: Number(scores[id].toFixed(4)), props: n.props } })
+  // Filter before truncation so link placeholders cannot crowd out indexed pages.
+  var ids = Object.keys(scores)
+  if (options && options.pagesOnly === true) {
+    ids = ids.filter(function(id) {
+      var node = self._state.nodes[id]
+      return node.type === "document" && isMap(node.props) && isString(node.props.hash) &&
+        isMap(self._state.summaries.pages[node.props.path])
+    })
+  }
+  return ids.map(function(id) {
+               var n = self._state.nodes[id]
+               return { id: id, type: n.type, score: Number(scores[id].toFixed(4)), props: n.props }
+             })
                .sort(function(a, b) { return b.score - a.score || a.id.localeCompare(b.id) })
                .slice(0, 20)
 }
@@ -2796,6 +2852,7 @@ MiniAWikiGraph.sharedReader = function(config, loggerFn) {
 // budget is spent. Budgets cover the whole loop, never each run. Counters are summed.
 MiniAWikiGraph.prototype._reconcileUntilSettled = function(pages, opts, effective) {
   var reconciler = new MiniAGraphReconciler(this)
+  reconciler._batchHashes = new Map()
   var started = Date.now()
   var self = this
   var used = { calls: 0, tokens: 0, embeddings: 0 }
@@ -2879,7 +2936,7 @@ MiniAWikiGraph.prototype.build = function(pages, options) {
     }, this)
   var started = Date.now()
   if (sameStructure && isFunction(opts.onProgress)) opts.onProgress({ ok: true, stage: "structural", status: "structural", processed: 0, cached: pages.length, index: 0, total: pages.length, calls: 0, effective: clone(effective) })
-  var result = sameStructure ? { ok: true, stage: "complete", status: "complete", changed: false, processed: pages.length, cached: pages.length, calls: 0, effective: clone(effective) } : __miniAGraphBuildBase.call(this, pages, opts)
+  var result = sameStructure ? { ok: true, stage: "complete", status: "complete", changed: false, structuralProcessed: 0, processed: pages.length, cached: pages.length, calls: 0, effective: clone(effective) } : __miniAGraphBuildBase.call(this, pages, opts)
   if (result.ok !== false && MiniAGraphBuild.resolve(opts).reconcile !== "off") {
     result.reconciliation = this._reconcileUntilSettled(pages, opts, effective)
     if (result.reconciliation.ok === false) result.ok = false

@@ -116,9 +116,12 @@ function functionSource(name) {
   return page.slice(start, end)
 }
 // Use the real browser converter and rendering pipeline for long activity lists.
-const rendering = isolated.create({ showdown })
+const rendering = isolated.create({
+  showdown, MiniASources: browserLibrary("public/citations.js", "MiniASources"),
+  lastKnownHistory: [], normalizeRenderedConversationText: text => text
+})
 for (const name of ['createMarkdownConverter', 'escapeHtml', 'preprocessChartBlocks',
-  'preprocessSvgBlocks', 'postprocessChartBlocks', 'postprocessSvgBlocks', 'renderConversationMarkdown']) {
+  'preprocessSvgBlocks', 'postprocessChartBlocks', 'postprocessSvgBlocks', 'renderConversationPart', 'renderConversationMarkdown']) {
   isolated.run(functionSource(name), rendering)
 }
 let mathOptions
@@ -158,6 +161,16 @@ const renderedFollowup = rendering.renderConversationMarkdown(twoAnswers.content
 assert.equal((renderedFollowup.match(/class="answer-activity"/g) || []).length, 2)
 assert.match(renderedFollowup, /<strong>useful<\/strong>/)
 assert.ok(renderedFollowup.includes('Second answer'))
+// Only final events can carry source records from the server to the rendered answer.
+const cited = result([
+  { event: "💭", message: "Working", sources: { citations: [] } },
+  { event: "final", message: "Read [2]", sources: { citations: [{ number: 2, page: "proof.md" }] } }
+])
+assert.ok(!cited.history[0].sources)
+assert.equal(cited.history[1].sources.citations[0].page, "proof.md")
+rendering.lastKnownHistory = cited.history
+assert.match(rendering.renderConversationMarkdown(cited.content), /data-source-answer="1"/)
+rendering.lastKnownHistory = []
 // A later activity section must not clear diagrams from an earlier answer.
 const firstSvg = '<svg xmlns="http://www.w3.org/2000/svg"><text>First graphic</text></svg>'
 const secondSvg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Second graphic</text></svg>'

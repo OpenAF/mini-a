@@ -1,0 +1,332 @@
+{
+  "discovery": {
+    "beforeDiscovery": {
+      "counts": {},
+      "failures": 8,
+      "observations": 0,
+      "verified": 0
+    },
+    "combined": {
+      "counts": {
+        "candidate": 442,
+        "documented": 1
+      },
+      "failures": 0,
+      "observations": 464,
+      "verified": 1
+    },
+    "discover": {
+      "counts": {
+        "candidate": 442
+      },
+      "failures": 0,
+      "observations": 463,
+      "verified": 0
+    }
+  },
+  "exact": {
+    "bothAnswers": 50,
+    "currentAgent": 45,
+    "graphAnswers": 50,
+    "linkedAnswers": 45,
+    "loadedAgent": 40,
+    "numberedAgent": 45,
+    "ontologyAnswers": 50,
+    "priorAgent": 50,
+    "wikiAnswers": 50
+  },
+  "graphEvidenceSample": 60,
+  "models": {
+    "current": {
+      "cited": [
+        0,
+        3,
+        4,
+        8
+      ],
+      "errors": [],
+      "input": 27503,
+      "malformedReferences": [
+        1,
+        5,
+        6
+      ],
+      "matches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8
+      ],
+      "negative": "The provided evidence does not contain information about what `nonexistentWidget` maps to.",
+      "output": 345,
+      "seconds": 47.074
+    },
+    "numbered": {
+      "cited": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8
+      ],
+      "errors": [],
+      "input": 27779,
+      "malformedReferences": [],
+      "matches": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        8
+      ],
+      "negative": "The provided evidence does not state what `nonexistentWidget` maps to.",
+      "output": 307,
+      "seconds": 60.588
+    },
+    "prior": {
+      "cited": [
+        4,
+        5
+      ],
+      "errors": [],
+      "input": 24726,
+      "malformedReferences": [
+        0,
+        1,
+        2,
+        3,
+        6
+      ],
+      "matches": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        7
+      ],
+      "negative": "The provided evidence does not contain information about what `nonexistentWidget` maps to.",
+      "output": 537,
+      "seconds": 60.077
+    }
+  },
+  "stages": {
+    "bothAnswers": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "unknown",
+      "medianMs": 81.0,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "currentAgent": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "supported",
+      "medianMs": 2528.5,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "graphAnswers": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "unknown",
+      "medianMs": 38.5,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "linkedAnswers": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "supported",
+      "medianMs": 508.5,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "loadedAgent": {
+      "excerpts": [
+        0,
+        2,
+        4,
+        5,
+        7
+      ],
+      "external": "supported",
+      "medianMs": 4118.5,
+      "negative": "unknown",
+      "packets": 9,
+      "pages": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "numberedAgent": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "supported",
+      "medianMs": 2650.5,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "ontologyAnswers": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "unknown",
+      "medianMs": 88.5,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "priorAgent": {
+      "excerpts": [],
+      "external": "unknown",
+      "medianMs": 1746.0,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    "wikiAnswers": {
+      "excerpts": [
+        0,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "external": "unknown",
+      "medianMs": 31.0,
+      "negative": "unknown",
+      "packets": 10,
+      "pages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    }
+  }
+}

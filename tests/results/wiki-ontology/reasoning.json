@@ -1,0 +1,398 @@
+{
+  "dev": {
+    "questions": [
+      "What does Bill require?",
+      "What does ShortBill map to?",
+      "Is ShortBill a Document?",
+      "What does INV12 require?",
+      "Is Bill a Record?",
+      "What does LocalBill require?",
+      "What type is LocalBill?",
+      "What does LocalBill map to?",
+      "What does MissingBill require?",
+      "What does Bill reference?"
+    ],
+    "arms": {
+      "off": {
+        "correct": 6,
+        "partial": [
+          "What does ShortBill map to?",
+          "What does LocalBill map to?"
+        ],
+        "by_question": [
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          false,
+          false,
+          false
+        ],
+        "target_passages": [
+          true,
+          false,
+          true
+        ],
+        "median_ms": 6.781,
+        "mean_bytes": 2412,
+        "vs_off": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        }
+      },
+      "documented": {
+        "correct": 9,
+        "partial": [
+          "What does LocalBill map to?"
+        ],
+        "by_question": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          false,
+          false,
+          false
+        ],
+        "target_passages": [
+          true,
+          false,
+          true
+        ],
+        "median_ms": 3.613,
+        "mean_bytes": 2666,
+        "vs_off": {
+          "wins": 3,
+          "losses": 0,
+          "exact_p": 0.25
+        }
+      },
+      "curated": {
+        "correct": 6,
+        "partial": [
+          "What does ShortBill map to?",
+          "What does LocalBill map to?"
+        ],
+        "by_question": [
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          true,
+          true,
+          true
+        ],
+        "target_passages": [
+          true,
+          true,
+          true
+        ],
+        "median_ms": 7.106,
+        "mean_bytes": 2758,
+        "vs_off": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        }
+      },
+      "both": {
+        "correct": 9,
+        "partial": [
+          "What does LocalBill map to?"
+        ],
+        "by_question": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          true,
+          true,
+          true
+        ],
+        "target_passages": [
+          true,
+          true,
+          true
+        ],
+        "median_ms": 5.27,
+        "mean_bytes": 3012,
+        "vs_off": {
+          "wins": 3,
+          "losses": 0,
+          "exact_p": 0.25
+        }
+      }
+    }
+  },
+  "holdout": {
+    "questions": [
+      "What does Gauge require?",
+      "What does ShortGauge map to?",
+      "Is ShortGauge a Asset?",
+      "What does T100 require?",
+      "Is Gauge a Device?",
+      "What does LocalGauge require?",
+      "What type is LocalGauge?",
+      "What does LocalGauge map to?",
+      "What does MissingGauge require?",
+      "What does Gauge reference?",
+      "What does Case require?",
+      "What does ShortCase map to?",
+      "Is ShortCase a Event?",
+      "What does S12 require?",
+      "Is Case a Incident?",
+      "What does LocalCase require?",
+      "What type is LocalCase?",
+      "What does LocalCase map to?",
+      "What does MissingCase require?",
+      "What does Case reference?"
+    ],
+    "arms": {
+      "off": {
+        "correct": 12,
+        "partial": [
+          "What does ShortGauge map to?",
+          "What does LocalGauge map to?",
+          "What does ShortCase map to?",
+          "What does LocalCase map to?"
+        ],
+        "by_question": [
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "target_passages": [
+          true,
+          false,
+          true,
+          true,
+          false,
+          true
+        ],
+        "median_ms": 6.771,
+        "mean_bytes": 2305,
+        "vs_off": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        }
+      },
+      "documented": {
+        "correct": 18,
+        "partial": [
+          "What does LocalGauge map to?",
+          "What does LocalCase map to?"
+        ],
+        "by_question": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "target_passages": [
+          true,
+          false,
+          true,
+          true,
+          false,
+          true
+        ],
+        "median_ms": 3.658,
+        "mean_bytes": 2612,
+        "vs_off": {
+          "wins": 6,
+          "losses": 0,
+          "exact_p": 0.03125
+        }
+      },
+      "curated": {
+        "correct": 12,
+        "partial": [
+          "What does ShortGauge map to?",
+          "What does LocalGauge map to?",
+          "What does ShortCase map to?",
+          "What does LocalCase map to?"
+        ],
+        "by_question": [
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "target_passages": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "median_ms": 6.78,
+        "mean_bytes": 2649,
+        "vs_off": {
+          "wins": 0,
+          "losses": 0,
+          "exact_p": 1.0
+        }
+      },
+      "both": {
+        "correct": 18,
+        "partial": [
+          "What does LocalGauge map to?",
+          "What does LocalCase map to?"
+        ],
+        "by_question": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ],
+        "leads": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "target_passages": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "median_ms": 4.641,
+        "mean_bytes": 2956,
+        "vs_off": {
+          "wins": 6,
+          "losses": 0,
+          "exact_p": 0.03125
+        }
+      }
+    }
+  }
+}

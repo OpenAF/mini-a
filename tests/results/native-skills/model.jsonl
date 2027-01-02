@@ -1,0 +1,3 @@
+{"model": "ergo:cloud", "choices": [0, null, 0, null], "tokens": {"prompt": 702, "completion": 165, "total": 867}, "duration": 2199, "mode": "baseline", "correct": 2, "falseActivation": 0, "completed": 4, "calls": 8, "invalid": 0}
+{"model": "ergo:cloud", "choices": [0, null, 0, null], "tokens": {"prompt": 1066, "completion": 129, "total": 1195}, "duration": 2508, "mode": "guide", "correct": 2, "falseActivation": 0, "completed": 4, "calls": 8, "invalid": 0}
+{"model": "ergo:cloud", "choices": [0, null, 0, null], "tokens": {"prompt": 1066, "completion": 129, "total": 1195}, "duration": 2023, "mode": "direct", "correct": 2, "falseActivation": 0, "completed": 4, "calls": 10, "invalid": 0}

@@ -230,6 +230,9 @@ window.MiniAAdvancedUI = function(bridge) {
     answer: 'M5 3h14v18H5ZM8 7h8m-8 4h8m-8 4h6',
     editor: 'm4 16 12-12 4 4-12 12H4ZM13 7l4 4',
     chevronDown: 'm8 10 4 4 4-4',
+    light: 'M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+    dark: 'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10Z',
+    system: 'M3 4h18v13H3ZM12 17v4m-4 0h8',
     activity: 'M3 12h4l3-7 4 14 3-7h4',
     flow: 'M4 3v18M20 3v18M6 7h11l-3-3m3 3-3 3M18 16H7l3-3m-3 3 3 3',
     settings: 'M4 7h7m4 0h5M4 17h3m4 0h9M11 4v6M7 14v6',
@@ -272,35 +275,89 @@ window.MiniAAdvancedUI = function(bridge) {
     options.style.maxHeight = Math.max(40, bounds.bottom - anchor.bottom - 14) + 'px';
     options.style.left = Math.max(bounds.left + 8 - anchor.left, Math.min(0, bounds.right - 8 - anchor.left - options.offsetWidth)) + 'px';
   }
-  const screenPicker = el('div', undefined, 'advanced-docking advanced-screen-picker');
-  const screenOptions = el('div', undefined, 'advanced-dock-options'); screenOptions.hidden = true;
-  screenOptions.id = 'advanced-screen-options';
-  screenOptions.setAttribute('role', 'group'); screenOptions.setAttribute('aria-label', 'Advanced views');
-  function closeScreenOptions(restoreFocus = false) {
-    screenOptions.hidden = true; screenTrigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) screenTrigger.focus();
+  // Keep the header and view pickers within the pane and share their dismissal behavior.
+  function panePicker(id, label) {
+    var picker = el('div', undefined, 'advanced-docking')
+    var options = el('div', undefined, 'advanced-dock-options')
+    options.id = id
+    options.hidden = true
+    options.setAttribute('role', 'group')
+    options.setAttribute('aria-label', label)
+
+    // Let native buttons handle activation and Tab navigation.
+    var trigger = button('', function() {
+      options.hidden = !options.hidden
+      trigger.setAttribute('aria-expanded', String(!options.hidden))
+      if (!options.hidden) positionOptions(picker, options)
+    })
+    trigger.className = 'advanced-dock-toggle'
+    trigger.setAttribute('aria-expanded', 'false')
+    trigger.setAttribute('aria-controls', id)
+    picker.append(trigger, options)
+
+    // Restore focus after Escape or a selection, and dismiss when leaving the picker.
+    function close(restoreFocus) {
+      options.hidden = true
+      trigger.setAttribute('aria-expanded', 'false')
+      if (restoreFocus) trigger.focus()
+    }
+    picker.addEventListener('keydown', function(event) {
+      if (event.key === 'Escape' && !options.hidden) {
+        event.preventDefault()
+        event.stopPropagation()
+        close(true)
+      }
+    })
+    picker.addEventListener('focusout', function(event) {
+      if (!picker.contains(event.relatedTarget)) close()
+    })
+    document.addEventListener('pointerdown', function(event) {
+      if (!picker.contains(event.target)) close()
+    })
+    return { picker: picker, trigger: trigger, options: options, close: close }
   }
-  const screenTrigger = button('', () => {
-    const open = screenOptions.hidden;
-    screenOptions.hidden = !open; screenTrigger.setAttribute('aria-expanded', String(open));
-    if (open) positionOptions(screenPicker, screenOptions);
-  });
-  screenTrigger.className = 'advanced-dock-toggle';
-  screenTrigger.setAttribute('aria-expanded', 'false'); screenTrigger.setAttribute('aria-controls', screenOptions.id);
+
+  var viewPicker = panePicker('advanced-screen-options', 'Advanced views')
+  viewPicker.picker.classList.add('advanced-screen-picker')
+  var screenTrigger = viewPicker.trigger
   const screenButtons = screens.map(([name, label, description]) => {
-    const option = button(label, () => { closeScreenOptions(true); activeScreen = name; viewParams = {}; renderScreen(); });
+    const option = button(label, () => { viewPicker.close(true); activeScreen = name; viewParams = {}; renderScreen(); });
     option.prepend(tabIcon(name)); option.title = description;
     option.setAttribute('aria-description', description); option.dataset.screen = name;
-    screenOptions.append(option); return option;
+    viewPicker.options.append(option); return option;
   });
-  screenPicker.append(screenTrigger, screenOptions); nav.append(screenPicker, storageToggle);
-  screenPicker.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !screenOptions.hidden) {
-      event.preventDefault(); event.stopPropagation(); closeScreenOptions(true);
+  nav.append(viewPicker.picker, storageToggle)
+
+  // Show the selected theme mode on the icon and in the choice list.
+  function themePicker() {
+    var choice = panePicker('advanced-theme-options', 'Theme choices')
+    var themes = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']]
+    var options = themes.map(function([mode, label]) {
+      var option = button(label, function() {
+        bridge.setTheme(mode)
+        refresh()
+        choice.close(true)
+      })
+      option.prepend(tabIcon(mode))
+      choice.options.append(option)
+      return option
+    })
+
+    // Reflect the preference without rebuilding the active view or its draft.
+    function refresh() {
+      var current = bridge.getTheme()
+      options.forEach(function(option, index) {
+        option.setAttribute('aria-pressed', String(themes[index][0] === current))
+      })
+      var label = themes.find(([mode]) => mode === current)[1]
+      choice.trigger.replaceChildren(tabIcon(current))
+      choice.trigger.title = 'Theme: ' + label
+      choice.trigger.setAttribute('aria-label', choice.trigger.title)
     }
-  });
-  screenPicker.addEventListener('focusout', event => { if (!screenPicker.contains(event.relatedTarget)) closeScreenOptions(); });
-  document.addEventListener('pointerdown', event => { if (!screenPicker.contains(event.target)) closeScreenOptions(); });
+    refresh()
+    return choice.picker
+  }
+
   // Share the divider and position picker with the standalone tester.
   var dock = MiniAPaneDock({ header: paneHeader, menuBounds: shell, menuId: "advanced-dock-options",
     label: "Advanced pane", key: "mini-a-advanced", wide: "right", narrow: "bottom", onResize: followActivity })
@@ -308,7 +365,10 @@ window.MiniAAdvancedUI = function(bridge) {
   split.hidden = true
   const focusControl = button('Focus pane', () => setPaneFocused(!paneFocused));
   focusControl.setAttribute('aria-pressed', 'false'); focusControl.title = 'Expand the Advanced pane. Restore split returns to the previous size and position.';
-  paneHeader.append(focusControl);
+  var appearance = el('div', undefined, 'advanced-pane-view-controls')
+  appearance.append(focusControl)
+  if (bridge.getTheme) appearance.append(themePicker())
+  paneHeader.append(appearance)
   const controls = el('div', undefined, 'advanced-session-actions');
   function sessionAction(label, icon, action) {
     const control = button('', action);
@@ -1048,7 +1108,7 @@ window.MiniAAdvancedUI = function(bridge) {
       actions([['Preview wiki maintenance','/dream wiki auto dryrun']]); resultPanel();
       workflowForm('dream', 'Plan or run maintenance', [
         {name:'target',label:'Target',options:[['wiki','Wiki'],['memory','Memory']]},
-        {name:'mode',label:'Wiki mode',options:[['plan','Plan'],['auto','Auto'],['apply','Apply'],['reorg','Reorganize'],['repair','Repair'],['reindex','Reindex'],['rebuild','Full rebuild (expensive; resumable)'],['graph','Graph'],['indexes','Indexes']]},
+        {name:'mode',label:'Wiki mode',options:[['plan','Plan'],['auto','Auto'],['apply','Apply'],['reorg','Reorganize'],['repair','Repair'],['reindex','Reindex'],['rebuild','Full rebuild (expensive; resumable)'],['graph','Graph'],['indexes','Indexes'],['ontology','Ontology']]},
         {name:'dryrun',label:'Dry run',check:true,default:true,help:'Memory uses its own maintenance behavior; Wiki mode only applies to the Wiki target.'}
       ], draft => '/dream ' + draft.target + (draft.target === 'wiki' ? ' ' + draft.mode : '') + (draft.dryrun ? ' dryrun' : ''), 'Run maintenance');
     }
@@ -1704,7 +1764,9 @@ window.MiniAAdvancedUI = function(bridge) {
     }
     try {
       if (typeof window.nJSMap !== 'function') throw new Error('nJSMap unavailable');
-      view.innerHTML = window.nJSMap(prepare(value), undefined, document.body.classList.contains('markdown-body-dark'));
+      // Array tables escape the ampersand again. Restore only our five safe entities.
+      view.innerHTML = window.nJSMap(prepare(value), undefined, document.body.classList.contains('markdown-body-dark'))
+        .replace(/&#38;(?=(?:amp|lt|gt|quot|#39);)/g, '&');
     } catch (_) { view.append(el('pre', JSON.stringify(value, null, 2))); }
     return view;
   }
@@ -1756,11 +1818,18 @@ window.MiniAAdvancedUI = function(bridge) {
     var rendered = await window.mermaid.render('advanced-diagram-' + bridge.newRequestId(), source)
     return rendered.svg
   }
-  function reader(text, raw = false, name = 'result.md') {
+  function reader(text, raw = false, name = 'result.md', sources) {
     const container = el('section', undefined, 'advanced-reader-container'), content = el('div');
     const controls = el('div', undefined, 'advanced-actions');
-    const draw = () => content.replaceChildren(raw ? el('pre', text) : markdown(text));
-    controls.append(button('Rendered / Raw', () => { raw = !raw; draw(); }), button('Copy', () => navigator.clipboard.writeText(text)), button('Download', () => download(text, name)));
+    var exported = text + (sources ? MiniASources.footer(sources) : "")
+    function draw() {
+      content.replaceChildren(raw ? el("pre", exported) : markdown(text))
+      if (sources && !raw) MiniASources.attach(content, sources)
+    }
+    controls.append(button("Rendered / Raw", function() {
+      raw = !raw
+      draw()
+    }), button("Copy", () => navigator.clipboard.writeText(exported)), button("Download", () => download(exported, name)))
     container.append(controls, content); draw();
     return container;
   }
@@ -2080,7 +2149,23 @@ window.MiniAAdvancedUI = function(bridge) {
   function renderBlock(block) {
     const value = block.value, meta = block.meta || {}, container = el('section',undefined,'advanced-result-block');
     if (block.type === 'markdown') { if (meta.ref) container.append(el('h4',meta.ref)); if (meta.path) container.append(el('h4',meta.path),breadcrumbs(meta.path)); if (meta.page) container.append(structuredMap(meta.page)); container.append(reader(String(value || ''))); }
-    else if (block.type === 'answer') { container.append(reader(String(value.answer || ''),meta.raw === true)); if (bridge.renderGeneratedFiles) bridge.renderGeneratedFiles(container, bridge.uuid()); const goal = el('details'); goal.append(el('summary','Previous goal'),el('pre',value.goal || '')); container.append(goal); }
+    else if (block.type === "answer" || block.type === "wiki-answer" && value.ok) {
+      var sources = value.sources
+      if (block.type === "wiki-answer") {
+        if (!sources) sources = { mode: "always", citations: (value.citations || []).map((row, i) => ({ ...row, number: i + 1, cited: true })) }
+        container.append(el("p", value.status + (value.partial ? " (partial)" : "")))
+      }
+      container.append(reader(String(value.answer || ""), meta.raw === true, "result.md", sources))
+      if (bridge.renderGeneratedFiles) bridge.renderGeneratedFiles(container, bridge.uuid())
+      if (value.goal) {
+        var goal = el("details")
+        goal.append(el("summary", "Previous goal"), el("pre", value.goal))
+        container.append(goal)
+      }
+      if (block.type === "wiki-answer") container.append(structuredMap(value))
+    } else if (block.type === "sources") {
+      MiniASources.attach(container, value, meta.all)
+    }
     else if (block.type === 'context') container.append(contextResult(value, meta));
     else if (block.type === 'graph') container.append(graphResult(value,meta));
     else if (block.type === 'recoveries') container.append(recoveryResult(value));
@@ -3026,7 +3111,7 @@ window.MiniAAdvancedUI = function(bridge) {
     if (activeScreen === 'help') { helpScreen(); secondarySection('Previous command results', () => resultPanel()); }
     else if (activeScreen === 'decide') decisionScreen()
     else if (activeScreen === 'prompts') { promptWorkspace(); }
-    else if (activeScreen === 'answer') { actions([['Refresh answer','/last'],['Raw answer','/last md']]); secondarySection('Save a copy on the server', () => commandForm('Save on server', file => file ? `/save ${quote(file)}` : '/save', ['Server path (default response.md)'])); }
+    else if (activeScreen === 'answer') { actions([['Refresh answer','/last'],['Raw answer','/last md'], ['All sources', '/sources all']]); secondarySection('Save a copy on the server', () => commandForm('Save on server', file => file ? `/save ${quote(file)}` : '/save', ['Server path (default response.md)'])); }
     else if (activeScreen === 'settings' || activeScreen === 'models') {
       settingsWorkspace();
     } else if (activeScreen==='debug') {

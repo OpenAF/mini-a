@@ -2,6 +2,10 @@ include:
 - oJobTest.yaml
 
 jobs:
+- name: MiniA Skill Runtime::testBorrowedWikiHandoff
+  to: oJob Test
+  exec: args.func = require("tests/skillRuntime.js").testBorrowedWikiHandoff
+
 - name: MiniA Skill Runtime::testWikiSkillMcpRenderedBudget
   to: oJob Test
   exec: args.func = require("tests/skillRuntime.js").testWikiSkillMcpRenderedBudget
@@ -115,6 +119,7 @@ jobs:
   exec: args.func = require("tests/skillRuntime.js").testVisualKnowledgeRendererContracts
 
 todo:
+- MiniA Skill Runtime::testBorrowedWikiHandoff
 - MiniA Skill Runtime::testVisualSkillAvailabilityAndReferences
 - MiniA Skill Runtime::testVisualKnowledgeRendererContracts
 - MiniA Skill Runtime::testWikiSkillMcpRenderedBudget

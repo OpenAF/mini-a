@@ -1,0 +1,638 @@
+{
+  "revision": "4ea53299d4cce39ee72dee75d144714e19d7befe",
+  "pages": [
+    "docs/concepts/OpenAF-cache.md",
+    "docs/concepts/OpenAF-nLinq.md",
+    "docs/concepts/OpenAF-oPromise.md",
+    "docs/concepts/OpenAF-path.md",
+    "docs/concepts/SLON.md",
+    "docs/concepts/container-images.md",
+    "docs/concepts/java.md",
+    "docs/concepts/javascript2oaf.md",
+    "docs/concepts/llm.md",
+    "docs/concepts/oJob.md",
+    "docs/concepts/oJobIO.md",
+    "docs/concepts/oPack.md",
+    "docs/concepts/oafp.md",
+    "docs/concepts/openaf.md",
+    "docs/concepts/plugins.md",
+    "docs/concepts/sBuckets.md",
+    "docs/concepts/shebang.md",
+    "docs/concepts/static-installation.md",
+    "docs/howto/Download-older-versions.md",
+    "docs/howto/Download-without-curl-or-wget.md",
+    "docs/howto/Installation-global-ojobs.md",
+    "docs/howto/Update-JVM-version.md",
+    "docs/howto/Use-ask.md",
+    "docs/howto/Use-files.md",
+    "docs/howto/Use-log.md",
+    "docs/howto/color-formats.md",
+    "docs/reference/afbase.md",
+    "docs/reference/bsdiff.md",
+    "docs/reference/console.md",
+    "docs/reference/csv.md",
+    "docs/reference/db.md",
+    "docs/reference/email.md",
+    "docs/reference/ftp.md",
+    "docs/reference/http.md",
+    "docs/reference/httpd.md",
+    "docs/reference/iocore.md",
+    "docs/reference/jmx.md",
+    "docs/reference/jmxserver.md",
+    "docs/reference/odoc.md",
+    "docs/reference/ow_debug.md",
+    "docs/reference/ow_desktop.md",
+    "docs/reference/ow_java.md",
+    "docs/reference/ow_metrics.md",
+    "docs/reference/ow_net.md",
+    "docs/reference/ow_oJob.md",
+    "docs/reference/ow_obook.md",
+    "docs/reference/ow_python.md",
+    "docs/reference/ow_screen.md",
+    "docs/reference/ow_sec.md",
+    "docs/reference/ow_template.md",
+    "docs/reference/ow_test.md",
+    "docs/reference/scopesigil.md",
+    "docs/reference/snmp.md",
+    "docs/reference/snmpd.md",
+    "docs/reference/ssh.md",
+    "docs/reference/threads.md",
+    "docs/reference/xml.md",
+    "docs/reference/zip.md"
+  ],
+  "questions": [
+    {
+      "id": "g01",
+      "split": "guides",
+      "category": "named",
+      "query": "How can I make a cache survive restarting my script?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-cache.md",
+          "anchor": "persist the cache data into a file"
+        }
+      ]
+    },
+    {
+      "id": "g02",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Which call discards the saved weather lookups?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-cache.md",
+          "anchor": "$cache(\"weather\").destroy()"
+        }
+      ]
+    },
+    {
+      "id": "g03",
+      "split": "guides",
+      "category": "named",
+      "query": "What happens when nLinq gets an object instead of a list of records?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-nLinq.md",
+          "anchor": "If a map is provided it will be converted into an array"
+        }
+      ]
+    },
+    {
+      "id": "g04",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How can I order contacts by given name then surname?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-nLinq.md",
+          "anchor": ".sort(\"firstName\", \"lastName\")"
+        }
+      ]
+    },
+    {
+      "id": "g05",
+      "split": "guides",
+      "category": "named",
+      "query": "What happens to the current thread during a doWait call?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-oPromise.md",
+          "anchor": "pausing the current thread execution"
+        }
+      ]
+    },
+    {
+      "id": "g06",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How does the asynchronous download example block until the result is available?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-oPromise.md",
+          "anchor": "$doWait(anyDownloads)"
+        }
+      ]
+    },
+    {
+      "id": "g07",
+      "split": "guides",
+      "category": "named",
+      "query": "Which query engine does $path use for traversing JavaScript objects?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-path.md",
+          "anchor": "based on [JMESPath library]"
+        }
+      ]
+    },
+    {
+      "id": "g08",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Which array operation extracts a consecutive range of items?",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-path.md",
+          "anchor": "from the third to the fifth"
+        }
+      ]
+    },
+    {
+      "id": "g09",
+      "split": "guides",
+      "category": "named",
+      "query": "What punctuation can I leave out when writing SLON?",
+      "support": [
+        {
+          "path": "docs/concepts/SLON.md",
+          "anchor": "Braces and commas are optional"
+        }
+      ]
+    },
+    {
+      "id": "g10",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How do I turn an array into compact notation with terminal colours?",
+      "support": [
+        {
+          "path": "docs/concepts/SLON.md",
+          "anchor": "AF.toCSLON()` – render"
+        }
+      ]
+    },
+    {
+      "id": "g11",
+      "split": "guides",
+      "category": "named",
+      "query": "Which variable launches oafp instead of the regular shell in a container?",
+      "support": [
+        {
+          "path": "docs/concepts/container-images.md",
+          "anchor": "If defined will run oafp command"
+        }
+      ]
+    },
+    {
+      "id": "g12",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How can I get structured logs from the job container?",
+      "support": [
+        {
+          "path": "docs/concepts/container-images.md",
+          "anchor": "Boolean string value to enable JSON logging"
+        }
+      ]
+    },
+    {
+      "id": "g13",
+      "split": "guides",
+      "category": "named",
+      "query": "Where does the LLM helper look for its model configuration if none is given?",
+      "support": [
+        {
+          "path": "docs/concepts/llm.md",
+          "anchor": "Default key: `OAF_MODEL`"
+        }
+      ]
+    },
+    {
+      "id": "g14",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Which environment variable holds the command line processor’s Gemini settings in the example?",
+      "support": [
+        {
+          "path": "docs/concepts/llm.md",
+          "anchor": "OAFP_MODEL='(type: gemini"
+        }
+      ]
+    },
+    {
+      "id": "g15",
+      "split": "guides",
+      "category": "named",
+      "query": "How can I display the dependency summary for an oJob in my terminal?",
+      "support": [
+        {
+          "path": "docs/concepts/oJob.md",
+          "anchor": "renders a human-friendly overview"
+        }
+      ]
+    },
+    {
+      "id": "g16",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How do I flatten an entire job file with its includes for debugging as JSON?",
+      "support": [
+        {
+          "path": "docs/concepts/oJob.md",
+          "anchor": "-tojson | Processes all includes and the current file"
+        }
+      ]
+    },
+    {
+      "id": "g17",
+      "split": "guides",
+      "category": "named",
+      "query": "Where does a newly installed oPack land if I omit the destination?",
+      "support": [
+        {
+          "path": "docs/concepts/oPack.md",
+          "anchor": "same directory from where OpenAF is installed"
+        }
+      ]
+    },
+    {
+      "id": "g18",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Does declaring a package dependency also load its scripts?",
+      "support": [
+        {
+          "path": "docs/concepts/oPack.md",
+          "anchor": "does not import JavaScript or job definitions"
+        }
+      ]
+    },
+    {
+      "id": "g19",
+      "split": "guides",
+      "category": "named",
+      "query": "How do I open the built-in help for oafp?",
+      "support": [
+        {
+          "path": "docs/concepts/oafp.md",
+          "anchor": "oafp -h"
+        }
+      ]
+    },
+    {
+      "id": "g20",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How can I find command line examples specifically about kubectl?",
+      "support": [
+        {
+          "path": "docs/concepts/oafp.md",
+          "anchor": "examples=kubernetes::kubectl"
+        }
+      ]
+    },
+    {
+      "id": "g21",
+      "split": "guides",
+      "category": "named",
+      "query": "Where does sBuckets keep the first secret in the home folder?",
+      "support": [
+        {
+          "path": "docs/concepts/sBuckets.md",
+          "anchor": "home directory in .openaf-sec.yml"
+        }
+      ]
+    },
+    {
+      "id": "g22",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "What file stores the example using a separate test repository?",
+      "support": [
+        {
+          "path": "docs/concepts/sBuckets.md",
+          "anchor": "home directory in .openaf-sec-testRepo.yml"
+        }
+      ]
+    },
+    {
+      "id": "g23",
+      "split": "guides",
+      "category": "named",
+      "query": "Which operating systems can run the single-file static installation?",
+      "support": [
+        {
+          "path": "docs/concepts/static-installation.md",
+          "anchor": "only in Linux, MacOS and Windows WSL"
+        }
+      ]
+    },
+    {
+      "id": "g24",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "What utilities become available in the working directory after getting the standalone executable?",
+      "support": [
+        {
+          "path": "docs/concepts/static-installation.md",
+          "anchor": "the *oaf*, *oafc*, *ojob* and *opack*"
+        }
+      ]
+    },
+    {
+      "id": "g25",
+      "split": "guides",
+      "category": "named",
+      "query": "Where do I place reusable global oJobs so they can be called by name?",
+      "support": [
+        {
+          "path": "docs/howto/Installation-global-ojobs.md",
+          "anchor": "[OpenAF installation folder]/ojobs"
+        }
+      ]
+    },
+    {
+      "id": "g26",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Which command lists the jobs shared across directories?",
+      "support": [
+        {
+          "path": "docs/howto/Installation-global-ojobs.md",
+          "anchor": "$ ojob -global"
+        }
+      ]
+    },
+    {
+      "id": "g27",
+      "split": "guides",
+      "category": "named",
+      "query": "Does upgrading the JVM through the launcher also migrate active processes?",
+      "support": [
+        {
+          "path": "docs/howto/Update-JVM-version.md",
+          "anchor": "does not switch an already-running JVM"
+        }
+      ]
+    },
+    {
+      "id": "g28",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "How can I verify which Java binary was picked after reinstalling the launchers?",
+      "support": [
+        {
+          "path": "docs/howto/Update-JVM-version.md",
+          "anchor": "Run the inspection command again"
+        }
+      ]
+    },
+    {
+      "id": "g29",
+      "split": "guides",
+      "category": "named",
+      "query": "What value does askChoose return if somebody cancels with the keyboard?",
+      "support": [
+        {
+          "path": "docs/howto/Use-ask.md",
+          "anchor": "returns `undefined` instead of throwing"
+        }
+      ]
+    },
+    {
+      "id": "g30",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Which input function can collect several lines until my stopping condition fires?",
+      "support": [
+        {
+          "path": "docs/howto/Use-ask.md",
+          "anchor": "Asks for multi-line input"
+        }
+      ]
+    },
+    {
+      "id": "g31",
+      "split": "guides",
+      "category": "named",
+      "query": "How do I use readFileString directly on a file inside a ZIP archive?",
+      "support": [
+        {
+          "path": "docs/howto/Use-files.md",
+          "anchor": "io.readFileString(\"aZipFile.zip::abc123.txt\")"
+        }
+      ]
+    },
+    {
+      "id": "g32",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "What does each element contain when I load a text file as an array?",
+      "support": [
+        {
+          "path": "docs/howto/Use-files.md",
+          "anchor": "an entry for each line on the file"
+        }
+      ]
+    },
+    {
+      "id": "g33",
+      "split": "guides",
+      "category": "named",
+      "query": "What supplies the variables to a log message if no data map is provided?",
+      "support": [
+        {
+          "path": "docs/howto/Use-log.md",
+          "anchor": "the current scope will be used"
+        }
+      ]
+    },
+    {
+      "id": "g34",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "Which setting silences both standard output streams for logging?",
+      "support": [
+        {
+          "path": "docs/howto/Use-log.md",
+          "anchor": "no stdout/stderr output attempt"
+        }
+      ]
+    },
+    {
+      "id": "g35",
+      "split": "guides",
+      "category": "named",
+      "query": "How do I restore the original console color formats?",
+      "support": [
+        {
+          "path": "docs/howto/color-formats.md",
+          "anchor": "ojob ojob.io/oaf/colorFormats op=unset"
+        }
+      ]
+    },
+    {
+      "id": "g36",
+      "split": "guides",
+      "category": "unnamed",
+      "query": "What shared variable controls the terminal palette?",
+      "support": [
+        {
+          "path": "docs/howto/color-formats.md",
+          "anchor": "controlled by the internal global variable"
+        }
+      ]
+    },
+    {
+      "id": "duo1",
+      "query": "How can I make a cache survive restarting my script? How can I order contacts by given name then surname?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-cache.md",
+          "anchor": "persist the cache data into a file"
+        },
+        {
+          "path": "docs/concepts/OpenAF-nLinq.md",
+          "anchor": ".sort(\"firstName\", \"lastName\")"
+        }
+      ]
+    },
+    {
+      "id": "duo2",
+      "query": "What happens to the current thread during a doWait call? Which array operation extracts a consecutive range of items?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/concepts/OpenAF-oPromise.md",
+          "anchor": "pausing the current thread execution"
+        },
+        {
+          "path": "docs/concepts/OpenAF-path.md",
+          "anchor": "from the third to the fifth"
+        }
+      ]
+    },
+    {
+      "id": "duo3",
+      "query": "What punctuation can I leave out when writing SLON? How can I find command line examples specifically about kubectl?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/concepts/SLON.md",
+          "anchor": "Braces and commas are optional"
+        },
+        {
+          "path": "docs/concepts/oafp.md",
+          "anchor": "examples=kubernetes::kubectl"
+        }
+      ]
+    },
+    {
+      "id": "duo4",
+      "query": "Which variable launches oafp instead of the regular shell in a container? How do I flatten an entire job file with its includes for debugging as JSON?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/concepts/container-images.md",
+          "anchor": "If defined will run oafp command"
+        },
+        {
+          "path": "docs/concepts/oJob.md",
+          "anchor": "-tojson | Processes all includes and the current file"
+        }
+      ]
+    },
+    {
+      "id": "duo5",
+      "query": "How can I display the dependency summary for an oJob in my terminal? Which command lists the jobs shared across directories?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/concepts/oJob.md",
+          "anchor": "renders a human-friendly overview"
+        },
+        {
+          "path": "docs/howto/Installation-global-ojobs.md",
+          "anchor": "$ ojob -global"
+        }
+      ]
+    },
+    {
+      "id": "duo6",
+      "query": "Where does a newly installed oPack land if I omit the destination? How can I verify which Java binary was picked after reinstalling the launchers?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/concepts/oPack.md",
+          "anchor": "same directory from where OpenAF is installed"
+        },
+        {
+          "path": "docs/howto/Update-JVM-version.md",
+          "anchor": "Run the inspection command again"
+        }
+      ]
+    },
+    {
+      "id": "duo7",
+      "query": "How do I use readFileString directly on a file inside a ZIP archive? Which setting silences both standard output streams for logging?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/howto/Use-files.md",
+          "anchor": "io.readFileString(\"aZipFile.zip::abc123.txt\")"
+        },
+        {
+          "path": "docs/howto/Use-log.md",
+          "anchor": "no stdout/stderr output attempt"
+        }
+      ]
+    },
+    {
+      "id": "duo8",
+      "query": "What value does askChoose return if somebody cancels with the keyboard? What shared variable controls the terminal palette?",
+      "split": "combined",
+      "support": [
+        {
+          "path": "docs/howto/Use-ask.md",
+          "anchor": "returns `undefined` instead of throwing"
+        },
+        {
+          "path": "docs/howto/color-formats.md",
+          "anchor": "controlled by the internal global variable"
+        }
+      ]
+    },
+    {
+      "id": "absent1",
+      "query": "Who is the payroll contact for the cache team?",
+      "absent": "payroll contact",
+      "split": "negative",
+      "support": []
+    },
+    {
+      "id": "absent2",
+      "query": "Which airline sponsors the console project?",
+      "absent": "airline",
+      "split": "negative",
+      "support": []
+    },
+    {
+      "id": "absent3",
+      "query": "How much is a lifetime membership for job authors?",
+      "absent": "lifetime membership",
+      "split": "negative",
+      "support": []
+    }
+  ]
+}

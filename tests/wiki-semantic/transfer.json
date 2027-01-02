@@ -1,0 +1,22 @@
+{
+  "kube": {
+    "positive": [["controller","selects","Pod"],["ReplicaSet","creates","Pods"],["ReplicaSet","updates","counters"],["reconciler","watches","resources"]],
+    "negative": [["scheduler","selects","Pod"],["Pod","selects","controller"]]
+  },
+  "python": {
+    "positive": [["Leaf","subClassOf","Base"],["Branch","subClassOf","Base"],["mappings","storedIn","list"],["callable","receives","arguments"],["callable","returns","value"]],
+    "negative": [["Base","subClassOf","Leaf"],["bindings","storedIn","tuple"]]
+  },
+  "rfc": {
+    "positive": [["PING","requiresCorrelationKey","nonce"],["channel","shouldValidateBeforeStopping","signature"],["envelope","includes","prefix"]],
+    "negative": [["QUERY","requiresCorrelationKey","token"],["channel","forbids","signature"]]
+  },
+  "air": {
+    "positive": [["region","belongsTo","country"],["directory","contains","airports"],["directory","contains","heliports"],["authority","assigns","code"]],
+    "negative": [["region","belongsTo","airport"],["country","belongsTo","region"]]
+  },
+  "pet": {
+    "positive": [["store","validates","orders"],["store","updates","inventory"],["service","generates","receipt"],["customer","cancels","order"]],
+    "negative": [["client","generates","order"],["receipt","generates","service"]]
+  }
+}

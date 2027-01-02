@@ -91,7 +91,7 @@
             const button = event.target.closest('button[data-action]');
             if (!button) return;
             const action = button.getAttribute('data-action');
-            if (action.startsWith('download-')) {
+            if (action.startsWith('download-') || action.startsWith('copy-')) {
                 if (typeof svgText === 'string') exportSvgDiagram(svgText, action, button, exportStatus, kind === 'Mermaid' ? 'mermaid' : 'diagram', scale, displayedWidth());
                 else exportMermaidDiagram(svg, originalViewBoxAttr, originalPreserveAspectRatio, action, button, exportStatus, scale, displayedWidth());
                 return;
@@ -121,10 +121,9 @@
         return status;
     }
 
-    async function exportMermaidDiagram(svg, originalViewBox, originalAspectRatio, action, button, status, zoom = 1, displayWidth = 0) {
-        if (button.disabled) return;
-        button.disabled = true; status.textContent = '';
-        try {
+    // Restore the original viewport and inherited styles before exporting Mermaid.
+    function exportMermaidDiagram(svg, originalViewBox, originalAspectRatio, action, button, status, zoom = 1, displayWidth = 0) {
+        return exportSvgDiagram(function() {
             const copy = svg.cloneNode(true);
             if (originalViewBox) copy.setAttribute('viewBox', originalViewBox);
             else copy.removeAttribute('viewBox');
@@ -141,15 +140,18 @@
             const style = getComputedStyle(svg);
             copy.style.fontFamily = style.fontFamily; copy.style.fontSize = style.fontSize;
             copy.style.color = style.color;
-            const text = new XMLSerializer().serializeToString(copy);
-            if (action.startsWith('download-png')) await downloadSvgAsPng(text, 'mermaid.png', zoom, displayWidth, action === 'download-png-4x' ? 4 : 2)
-            else downloadVectorDiagram(text, 'mermaid')
-        } catch (_) {
-            status.textContent = 'Diagram export failed. Try again or download the SVG.';
-        } finally {
-            button.disabled = false;
-        }
+            return new XMLSerializer().serializeToString(copy)
+        }, action, button, status, 'mermaid', zoom, displayWidth)
     }
+
+    // Offer the same image actions in inline and full-screen previews.
+    var diagramExportActions = [
+        ['download-svg', 'Download SVG'],
+        ['download-png', 'Download PNG (2×)'],
+        ['download-png-4x', 'Download PNG (4×)'],
+        ['copy-svg', 'Copy SVG source'],
+        ['copy-png', 'Copy PNG (2×)']
+    ]
 
     function createMermaidActionMenu(fullscreen, kind = 'Mermaid') {
         const menu = document.createElement(fullscreen ? 'div' : 'details');
@@ -160,14 +162,14 @@
         }
         const actions = [
             ['zoom-out', 'Zoom out'], ['zoom-in', 'Zoom in'], ['reset', 'Reset view'],
-            ['download-svg', 'Download SVG'], ['download-png', 'Download PNG (2×)'], ['download-png-4x', 'Download PNG (4×)'],
+            ...diagramExportActions,
             fullscreen ? ['close', 'Close full screen'] : ['fullscreen', 'Open full screen']
         ];
         menu.innerHTML = (fullscreen ? '' : '<summary aria-label="Mermaid actions" title="Mermaid actions">⋯</summary>') +
             '<div class="mermaid-control-group">' +
             actions.map(([action, label]) => '<button type="button" class="mermaid-control-btn" data-action="' +
                 action + '" aria-label="' + label + '" title="' + label + '">' +
-                diagramActionIcon(action === 'download-png-4x' ? 'download-png' : action) + '<span class="diagram-action-label">' + label + '</span></button>').join('') + '</div>';
+                diagramActionIcon(action) + '<span class="diagram-action-label">' + label + '</span></button>').join('') + '</div>';
         if (!fullscreen) bindDiagramMenu(menu);
         return menu;
     }
@@ -178,13 +180,6 @@
         var getSvgText = typeof source === 'function' ? source : () => source
         const filename = kind === 'Mermaid' ? 'mermaid' : 'diagram';
         if (container.querySelector('.svg-download-button')) return;
-        const control = document.createElement('button');
-        control.type = 'button';
-        control.className = 'svg-download-button';
-        control.title = 'Download SVG';
-        control.setAttribute('aria-label', 'Download SVG');
-        control.innerHTML = diagramActionIcon('download-svg') + '<span>Download SVG</span>';
-        control.addEventListener('click', () => exportSvgDiagram(getSvgText(), 'download-svg', control, status, filename, scale))
         const controls = document.createElement('div');
         controls.className = 'svg-controls';
         controls.setAttribute('role', 'group');
@@ -219,23 +214,24 @@
                 smaller.disabled = false; larger.disabled = false;
             });
         }
-        controls.appendChild(control);
-        const status = document.createElement('span')
+        var status = document.createElement('span')
         status.className = 'svg-export-status'
         status.setAttribute('role', 'status')
-        for (var density of [2, 4]) {
-            const action = density === 4 ? 'download-png-4x' : 'download-png'
-            const png = document.createElement('button')
-            const label = 'Download PNG (' + density + '×)'
-            png.type = 'button'
-            png.className = 'svg-png-button'
-            png.title = label
-            png.dataset.action = action
-            png.setAttribute('aria-label', label)
-            png.innerHTML = diagramActionIcon('download-png') + '<span>' + label + '</span>'
-            png.addEventListener('click', () => exportSvgDiagram(getSvgText(), action, png, status, filename, scale, image?.getBoundingClientRect().width))
-            controls.appendChild(png)
-        }
+
+        // Resolve the current preview and dimensions when each action is triggered.
+        diagramExportActions.forEach(function([action, label]) {
+            var button = document.createElement('button')
+            button.type = 'button'
+            if (action === 'download-svg') button.className = 'svg-download-button'
+            if (action.startsWith('download-png')) button.className = 'svg-png-button'
+            button.title = label
+            button.dataset.action = action
+            button.setAttribute('aria-label', label)
+            button.innerHTML = diagramActionIcon(action) + '<span>' + label + '</span>'
+            button.addEventListener('click', () => exportSvgDiagram(getSvgText, action, button, status, filename, scale, image?.getBoundingClientRect().width))
+            controls.appendChild(button)
+        })
+
         const fullscreen = document.createElement('button');
         fullscreen.type = 'button'; fullscreen.title = 'Open full screen';
         fullscreen.setAttribute('aria-label', 'Open full screen');
@@ -334,22 +330,88 @@
             fullscreen: 'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
             close: 'm6 6 12 12M6 18 18 6',
             'download-svg': 'm8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16',
-            'download-png': 'M3 3h18v18H3zM3 17l6-6 4 4 3-3 5 5M15 7h.01'
+            'download-png': 'M3 3h18v18H3zM3 17l6-6 4 4 3-3 5 5M15 7h.01',
+            'copy-svg': 'M8 3H4v13m12-9h4v14H8V7h4m1 4-2 3 2 3m2-6 2 3-2 3',
+            'copy-png': 'M8 3H4v13m12-9h4v14H8V7h4m-4 12 4-4 3 2 2-3 3 3m-5-7h.01'
         };
-        return '<svg class="diagram-action-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' + paths[action] + '"/></svg>';
+        return '<svg class="diagram-action-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="' + paths[action === 'download-png-4x' ? 'download-png' : action] + '"/></svg>';
     }
 
-    async function exportSvgDiagram(svgText, action, button, status, filename = 'diagram', scale = 1, displayWidth = 0) {
-        if (button.disabled) return;
-        button.disabled = true; status.textContent = '';
+    // Route all diagram exports through the original SVG or its transparent PNG rendering.
+    async function exportSvgDiagram(source, action, button, status, filename = 'diagram', scale = 1, displayWidth = 0) {
+        if (button.disabled) return
+        button.disabled = true
+        status.textContent = ''
         try {
-            if (action.startsWith('download-png')) await downloadSvgAsPng(svgText, filename + '.png', scale, displayWidth, action === 'download-png-4x' ? 4 : 2)
-            else downloadVectorDiagram(svgText, filename)
+            var svgText = typeof source === 'function' ? source() : source
+            if (action === 'copy-svg') {
+                await copyToClipboard(svgText)
+                status.textContent = 'SVG source copied to the clipboard.'
+            } else if (action === 'copy-png') {
+                await copyPngToClipboard(() => rasterizeDiagramPng(svgText, scale, displayWidth), filename + '.png', status)
+            } else if (action.startsWith('download-png')) {
+                await downloadSvgAsPng(svgText, filename + '.png', scale, displayWidth, action === 'download-png-4x' ? 4 : 2)
+            } else {
+                downloadVectorDiagram(svgText, filename)
+            }
         } catch (_) {
-            status.textContent = 'Diagram export failed. Try again or download the SVG.';
+            status.textContent = action === 'copy-svg'
+                ? 'Could not copy the SVG source. Try again or download the SVG.'
+                : 'Diagram export failed. Try again or download the SVG.'
         } finally {
-            button.disabled = false;
+            button.disabled = false
         }
+    }
+
+    // Keep clipboard access in the click and reuse the PNG for the browser's native copy menu if blocked.
+    async function copyPngToClipboard(createPng, filename, status) {
+        var png = Promise.resolve().then(createPng)
+        if (navigator.clipboard?.write && typeof ClipboardItem === 'function') {
+            try {
+                await Promise.all([png, navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])])
+                status.textContent = 'PNG copied to the clipboard.'
+                return
+            } catch (_) {
+                // Safari can deny an otherwise valid write. The PNG can still be opened below.
+            }
+        }
+
+        var blob = await png
+        if (status.isConnected !== false) openImageCopyPreview(blob, filename)
+    }
+
+    // Show an actual image so touch users can invoke Safari's image callout.
+    function openImageCopyPreview(blob, filename) {
+        var dialog = document.createElement('dialog')
+        dialog.className = 'image-copy-preview'
+        dialog.setAttribute('aria-label', 'Copy PNG')
+        var note = document.createElement('p')
+        note.textContent = 'Touch and hold or right-click the image, then choose Copy.'
+        var image = document.createElement('img')
+        image.alt = 'PNG ready to copy'
+        var controls = document.createElement('div')
+        var download = document.createElement('a')
+        download.textContent = 'Download PNG'
+        download.download = filename
+        var close = document.createElement('button')
+        close.type = 'button'
+        close.textContent = 'Close'
+        close.addEventListener('click', () => dialog.close())
+        controls.append(download, close)
+        dialog.append(note, image, controls)
+
+        var previousFocus = document.activeElement
+        var url = URL.createObjectURL(blob)
+        image.src = url
+        download.href = url
+        dialog.addEventListener('close', function() {
+            URL.revokeObjectURL(url)
+            dialog.remove()
+            if (previousFocus?.isConnected) previousFocus.focus()
+        }, { once: true })
+        document.body.appendChild(dialog)
+        dialog.showModal()
+        close.focus()
     }
 
     // Bound raster dimensions while retaining the diagram's aspect ratio.
@@ -386,8 +448,13 @@
         }
     }
 
-    // Give the browser the final viewport before rasterizing the export copy.
+    // Download the same PNG that the clipboard action uses.
     async function downloadSvgAsPng(svgText, filename, zoom = 1, displayWidth = 0, density = 2) {
+        downloadDiagramBlob(await rasterizeDiagramPng(svgText, zoom, displayWidth, density), filename)
+    }
+
+    // Rasterize the full diagram at the requested display density.
+    async function rasterizeDiagramPng(svgText, zoom, displayWidth, density = 2) {
         var source = await loadDiagramImage(svgText)
         var width = source.naturalWidth
         var height = source.naturalHeight
@@ -408,8 +475,16 @@
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Canvas unavailable');
         context.drawImage(raster, 0, 0)
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-        if (!blob) throw new Error('PNG encoding failed');
-        downloadDiagramBlob(blob, filename);
+        return canvasPngBlob(canvas)
+    }
+
+    // Encode the current canvas while retaining its transparency.
+    function canvasPngBlob(canvas) {
+        return new Promise(function(resolve, reject) {
+            canvas.toBlob(function(blob) {
+                if (blob) resolve(blob)
+                else reject(new Error('PNG encoding failed'))
+            }, 'image/png')
+        })
     }
 

@@ -154,6 +154,7 @@ See [USAGE.md](USAGE.md) for full template placeholders, precedence rules, and e
 - `/skills [prefix]` lists discovered skills
 - `/compact [n]` and `/summarize [n]` condense history
 - `/last [md]` reprints the previous final answer
+- `/sources` lists its citations, `/sources 2` shows the saved excerpt and `/sources 2 open` reads the current wiki page. In the web view, select `[2]` or expand **Sources**. See [Checking numbered citations](USAGE.md#checking-numbered-citations) for batch output and the default `citations=auto`.
 - `/save <path>` writes the previous final answer to disk
 - `@path/to/file` inlines file content into goals; use `\@token` for a literal `@token` and `\$token` for a literal `$token`
 

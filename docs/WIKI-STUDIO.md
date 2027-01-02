@@ -1,5 +1,8 @@
 # Mini-A Wiki Studio
 
+See [optional Wiki integration](WIKI-INTEGRATION.md) for the administrator's
+Ask mode, Wiki-wide Ontology and Discovery investigation queue.
+
 Wiki Studio is a separate, local, single-operator application. It does not change
 the chat UI or the oPack's main command. Markdown and Mini-A's engine artifacts
 remain authoritative; Studio keeps its registry, jobs and snapshots outside wikis.
@@ -308,6 +311,68 @@ option. Structured pages preserve the original text and source locations and use
 normalization for the Office parts.
 Run Preview to inspect the proposed index and parts before applying.
 
+### Automate an import
+
+1. In **Import**, preview a source kept in the source library. For skills,
+   open **Skills → Import skills**, preview the selection and choose which
+   changes to include. For a batch, each source has its own command.
+2. Expand **Automate this import** at the bottom. Open **Review command
+   settings**, then copy **Preview**. Run the command as the local account
+   that owns the Studio home and wiki.
+3. Review the terminal output. Choose **Update** to preview and apply in one
+   run, or **Daily crontab · 03:00** for a user crontab entry. Adjust the first
+   five fields for the scheduler's local time. Monitor the exit status.
+   Once you copy the command you can close Studio. Studio does not install
+   a schedule.
+
+The commands run `utils/wikiOps.yaml` directly. They need no Studio listener
+or `STUDIO_TOKEN`. The oJob resolves `wiki` through the registry in
+`studiohome` and uses the source directories, Git allowlist and local skill
+roots saved in the private `config.json` on Studio startup. After upgrading,
+launch Studio once with the approved paths and repositories to populate these
+settings. Keep those same paths accessible to the scheduler. Supply any
+required model configuration, cloud credentials or `MINIA_STUDIO_SOURCE_SECRET`
+through its protected environment.
+
+For a short cron line, select **Use a separate JSON settings file**. Download
+the file and place it at the indicated path. Studio selects this option
+automatically for long commands. For example, with the downloaded files
+renamed to `docs.json` and `skills.json`, run these from the Mini-A directory.
+
+```sh
+ojob utils/wikiOps.yaml operation=ingest.run studiohome=/data/studio wiki=demo source=docs settingsfile="$HOME/docs.json"
+ojob utils/wikiOps.yaml operation=skills.importApply studiohome=/data/studio wiki=demo settingsfile="$HOME/skills.json" wikiaccess=rw confirm=true
+```
+
+Inline `settings` carries the same JSON encoded as base64url. Keep either form
+private. Content preview refreshes the library and leaves wiki pages untouched.
+Content jobs retain Activity records and pre-update backups for review when
+Studio reopens. Skill updates run a fresh `skills.importPreview` before applying.
+
+**Content** follows the registered source ID and keeps the previewed destination,
+filters, layout and tuning. Configured directories read the current files on disk.
+Update a local checkout separately if it needs a pull. Git repositories resolve
+the selected ref on each run. Webpages, public captions and S3 or Browse sources
+with reusable access refresh automatically. For older registrations missing
+acquisition details, use **Update source** once and copy a fresh command.
+Uploads, MCP captures, captions requiring Google sign-in and connections without
+reusable credentials use the latest staged revision. Update those manually.
+Ad-hoc imports have no recurring command.
+
+**Skills** supports installed skills, configured directories and Git selections.
+A named Git selection must still match its saved ref, folder and layout. Each
+run matches the reviewed names, source files and destination paths. It skips
+identical skills, ignores new arrivals and stops for missing or moved entries.
+Review copies and unsupported files manually. Browser uploads are one-time inputs.
+
+**Update** requires `wikiaccess=rw confirm=true`. Pruning content and replacing
+changed skills require separate consent (`prune=true` or `replace=true`). Replacement
+also covers local edits to those skills and their supporting pages. The oJob
+exits nonzero on errors, stale selections, skipped files or index replacements
+that need review. Check Activity and pending recovery before retrying an
+interrupted content job. Review backups and clear old Activity history
+periodically. Each content update creates two jobs and a backup.
+
 ### Import selected Office content
 
 New Office imports in Studio group the whole document by default with the current Tika reader. Existing imports retain their layout until you select dividers. In **Preview and import**, choose **Choose Office content…** to inspect small or large documents. Select worksheets or Word headings by name, or enter slide ranges such as `2–6, 10–12`. Each range, sheet, or selected section gets a folder with a contents page and searchable text parts. Speaker notes stay with their slides. **Preview changes** lists writes and removals, including the conversion of a previously flat import. Divider selection requires the Tika oPack version 20261201 or later.
@@ -384,8 +449,130 @@ preferred, then automatic; no speech-to-text) from fixed YouTube hosts, mirrorin
 the `ytTranscript.yaml` recipe. Both are staged as a normal source revision
 (`type: web|youtube`, with `origin`), and ingested only after Preview/Apply.
 API: `POST /sources {id,name,type:"web",url}` or `{type:"youtube",video,lang}`.
-**Remote Git clones remain disabled**: a `git` subprocess cannot use the pinned
-transport. Upload a reviewed checkout or ZIP, or use `studiosourcedirs`.
+
+### Google sign-in for YouTube captions
+
+In **Import → Add source → YouTube captions**, choose **Download captions** first.
+Mini-A reads public caption tracks from the watch page when available. If no
+usable track matches the language, it can use the existing public player request.
+It skips tracks marked as requiring proof and stops on a sign-in challenge.
+Availability can vary between requests.
+
+When public retrieval fails and Google OAuth is configured, Studio highlights
+**Sign in with Google and download** and keeps the form filled in. Click it
+to start consent in a popup. You can also choose it directly. The authorized
+download uses the YouTube Data API exclusively. Choose a channel with
+[permission to edit the video's captions](https://developers.google.com/youtube/v3/docs/captions/download).
+Being able to watch a video or view its transcript does not grant this permission.
+For other videos, you can import a transcript you have saved as a text file.
+
+1. In [Google Cloud](https://console.cloud.google.com/), enable **YouTube Data API v3**.
+   Configure the OAuth consent screen and add your account as a test user if the app is in testing.
+2. Create a [Web application OAuth client](https://developers.google.com/identity/protocols/oauth2/web-server).
+   Register the exact redirect URI `http://127.0.0.1:8890/oauth/youtube` for the
+   default listener. For a different port or a trusted HTTPS proxy, use the exact
+   Studio browser origin plus `/oauth/youtube`. Set `studioorigin` to that origin
+   and preserve the Host and Origin headers. Plain HTTP is supported only on
+   127.0.0.1 or localhost. Exclude callback query strings from proxy access logs.
+3. Download the web client JSON from Google Cloud after registering the redirect.
+   For the default Studio home, install it with owner-only permissions.
+
+   ```sh
+   mkdir -p "$HOME/.openaf-mini-a/wiki-studio"
+   install -m 600 /path/to/client_secret.json "$HOME/.openaf-mini-a/wiki-studio/youtube-oauth.json"
+   ```
+
+   With a custom `studiohome`, place `youtube-oauth.json` there instead. Studio
+   checks the exact callback against `web.redirect_uris` and ignores linked,
+   oversized or shared files. Alternatively, inject `STUDIO_YOUTUBE_CLIENT_ID`
+   and `STUDIO_YOUTUBE_CLIENT_SECRET` into the server environment and restart.
+   Setting either value disables file lookup to avoid mixing clients. Keep the
+   file outside source control, wiki roots and public directories. Each deployment
+   uses its own credentials. Studio requires OpenAF with `ow.server.oauth.__exchange`
+   (tested with OpenAF 20261225).
+4. Open Studio at the configured origin. Enter a source name, video and language,
+   allow the sign-in popup, and approve the requested permission. Review the
+   staged Markdown before importing. If access is denied, check channel permissions,
+   API enablement and quota. Studio does not retry through the public endpoint.
+
+Google's [caption API](https://developers.google.com/youtube/v3/docs/captions/list)
+requires the broad `https://www.googleapis.com/auth/youtube.force-ssl` scope.
+Studio only reads track listings, video metadata and the selected published
+caption track. Consent uses a one-time authorization code with PKCE. The server
+exchanges it for this download, without storing Google tokens or requesting offline
+access. Each subsequent authorized download starts a new sign-in. Google may
+remember consent, which you can revoke in your Google account. The staged
+transcript remains in the wiki source library unless you use an ad-hoc import
+or delete the source. CLI and scheduled imports do not use browser authorization.
+
+### Git repository revisions
+
+Set `STUDIO_GIT_REPOSITORIES` to a JSON array of exact, trusted HTTPS URLs or pass `studiogitrepositories` when starting either interface. An explicit parameter takes precedence over the environment. Pass `studiogitrepositories='[]'` to disable Git imports for that launch. The parameter also accepts the spelling `STUDIO_GIT_REPOSITORIES`.
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' studiogitrepositories='["https://git.example.org/team/docs.git"]'
+mini-a wikiman=true wikiroot=/data/wikis/team wikiaccess=rw studiogitrepositories='["https://git.example.org/team/docs.git"]'
+```
+
+In Studio, choose **Import → Add source → Git repository** for content or **Skills → Import skills → Git repository** for skills. Browse branches and tags, then browse the folders at that revision. You can also enter a ref and relative folder directly. Leave the folder blank to import from the repository root.
+
+WikiMan offers the same selection under **Ingestion & absorption → Ingest sources** and **Skills → Import skills**. Both interfaces resolve the selected tree to a commit. File paths in the import are relative to the selected folder.
+
+For automation, Studio's source creation API accepts `type: "repository"`, `repository`, `ref`, optional `folder` and optional expected `commit`. Administrators can POST `{ "repository": "…" }` to `/api/v1/wikis/<id>/git/refs`, then POST the repository and ref to `git/folders` to get the folder list and commit.
+Git must be installed. The server fetches one shallow revision into a temporary
+bare repository with redirects, prompts, global credentials and submodule
+checkout disabled. This uses Git's HTTPS transport and DNS settings separately
+from Studio's pinned webpage transport. Only configure destinations trusted
+for direct server access. The feature is off when the list is empty. If the
+value is invalid, administrators can still sign in and see a warning under **Add source**.
+
+Studio copies up to 2,000 supported regular files, applies exclusions and
+records the commit SHA. A transfer has a two-minute deadline and the Studio
+batch limit applies to staged files. Discovery citations include the commit
+and relative path. A later branch update requires another snapshot.
+
+#### Save a selection and check for updates
+
+1. Choose a repository, branch or tag, and folder. Open **Save named selection**, enter a name and choose **Save selection**. In WikiMan choose **Save named selection** in the Git import menu. The name follows the ref on subsequent visits.
+2. Reopen **Git repository** and pick the name under **Saved selections** or **Repository or saved selection**. Studio and WikiMan share names for the same local wiki. The current repository allowlist applies each time.
+3. Choose **Check for updates** to compare the current commit with the last successful import of that repository, ref and folder. Content and skills have separate histories. The report lists added, modified and removed paths. A supporting file change also identifies its skill. For an existing Studio content source, use **Source library → Check for updates** to keep its source ID.
+4. Proceed with **Prepare revision** for content or **Preview import** for skills. In WikiMan choose **Use selection**. If the ref moves, check again. Content uses the usual preview and prune controls, and skills use their existing conflict choices.
+
+**Check all for updates** is available in both Git import pickers and in Studio’s **Source library**. The content picker compares documents and the skills picker compares skills and their supporting files. Each checks all saved names currently allowed for the wiki. Results show which selections changed, are up to date, have no previous import, or failed to load. A failed check leaves the other results available.
+
+In Studio expand any result to inspect the paths, then choose **Review** for the selection you want to import. Matching library sources keep their source IDs and exclusions. If several sources match, choose the destination by ID. In WikiMan choose a result, then **Back to results** to inspect another or **Use selection** to continue. Each re-import uses its own preview and confirmation for the reviewed commit.
+
+#### Review and re-import multiple changes
+
+For skills, set **Wiki destination folder** and **Skill layout** in the Git
+importer before saving the name. New imports default to **Preserve source
+hierarchy**, which keeps grouping folders relative to the selected Git folder.
+Choose **Flatten hierarchy** to omit those groups. **Check all for updates**
+uses each saved layout independently, including older flat selections.
+New skills and copies go under that destination. Existing skills update
+where they are. [Examples and folder filters](VIRTUAL-SKILLS.md#organize-imported-skills-by-folder)
+
+To run skill checks from a terminal or scheduler, see [Ingest skills and check for updates with oJobs](VIRTUAL-SKILLS.md#ingest-skills-and-check-for-updates-with-ojobs). The jobs use the same local wiki and Git import history as Studio and WikiMan.
+
+1. Choose **Check all for updates** in the content or skill importer. In Studio tick the changed names or use **Select all changed**, then choose **Review selected changes**. In WikiMan choose **Review selected changes** and enter comma-separated numbers or `*` for all changed selections.
+2. Review each pinned revision. For content, Studio asks before staging revisions in the source library and runs a preview for each. Check the destination folders and re-run any preview whose settings you edit. WikiMan asks for destination, layout and index policy per selection. For skills choose which additions to include and whether to skip, copy or replace conflicts.
+3. In Studio clear **Re-import** on any selection to leave it out, then choose **Re-import reviewed selections**. In WikiMan review the ready list. Confirm the batch to start sequential imports. Each result is reported separately. A failed or skipped import can be reviewed again without repeating successful imports. Cancelling after staging keeps the prepared Studio source revisions.
+
+**Ignore non-skill folders** limits Git skill browsing, checks and imports to folders with a recognized template (`SKILL.md`, `skill.md`, `SKILL.yaml`, `SKILL.yml` or `SKILL.json`). Collection folders containing those templates remain browsable. Supporting files below a template, including nested examples and scripts, still go through skill validation. Standalone files outside those folders are excluded. In WikiMan choose the filter before checking or browsing. For browser folder uploads, Studio skips unrelated files before uploading. For local checkouts use the same checkbox in Studio or **Local directory / checkout · skill folders only** in WikiMan.
+
+#### Manage saved selections
+
+To manage a name in Studio, choose it under **Saved selections** and open **Manage saved selection**. Edit the repository, ref or folder above and choose **Save selection changes**, or choose **Rename selection** or **Delete selection**. In WikiMan, choose the saved name and then **Edit selection**, **Rename selection** or **Delete selection**. Both interfaces ask for confirmation before deleting. Renaming keeps the same update history. Editing uses the history for the newly selected repository, ref and folder. Deleting a name keeps imported pages, skills and their history.
+
+Under `/api/v1/wikis/<id>/`, use `GET git/selections` to list names and `POST git/selections` with `{ "name": "Team docs", "selection": { "repository": "…", "ref": "refs/heads/main", "folder": "docs" } }` to save one. For update reports, send the selection to `POST git/updates` for content or wrap it in `{ "git": … }` for `POST skills/gitUpdates`. The report includes both commit IDs and the file and skill changes. A null previous commit indicates a first comparison.
+
+For an edit or rename, send `PUT git/selections` with `expected` set to the full saved entry from the list, the desired `name`, and the desired `selection`. To delete, send `DELETE git/selections` with the full `expected` entry and its name as `confirmation`. A stale entry or a name collision returns HTTP 409.
+
+For skill layouts, include `"destination":"skills/engineering","preserveHierarchy":true`
+inside `selection`. Pass the same values inside `git` for skill preview and apply.
+The defaults are `skills` and `false`. Content imports keep their own destination settings.
+
+The first check labels the current inventory when there is no recorded import. Studio can also compare an older retained content source whose current revision is marked ingested. For Git skills that already match the wiki, **Record matching revision** establishes a baseline after verification. Skipped new or changed skills stay pending. Checking alone never removes wiki pages or advances a baseline.
 
 Apply snapshots the destination first and uses a stable namespaced
 `ingestsourceid`. The engine retains conflicts, receipts, journals and incremental
@@ -393,6 +580,13 @@ ownership. A partially blocked import is reported partial. Prune is always opt-i
 empty-source destructive authorization is not exposed. No force-overwrite option
 is exposed. Ingestion recovery list/resume/discard is available through the
 ingestions endpoint with `action` and optional `recoveryId`; discard is not rollback.
+
+### Explore a staged revision
+
+Choose **Explore with Discovery** in the source library or immediately after
+staging. Select files and review the public evidence scope before preparing
+the snapshot. This works before the first import. See [staged Discovery,
+limits and revision history](WIKI-DISCOVERY.md#investigate-staged-files-before-import).
 
 ### Import an MCP tool result
 
@@ -454,6 +648,12 @@ repairs and structural edits during this visit. **Save as wiki default** shares
 the preference with CLI and console Dream runs. Studio records the effective
 policy when queuing a job. See [Dream write policy](WIKI.md#dream-write-policy)
 for index ownership and scope.
+
+With `wikiontology=true`, **Maintenance → Dream tasks → Refresh ontology** updates typed
+relationships from all changed pages and lists what needs review. Studio suggests it when pages
+changed since the last update. It takes no backup because pages are not changed. The option to
+update cached model proposals appears only when Studio starts with `wikiontologyadvisor=true`,
+and each run asks for confirmation. Use **Review in Ontology** in the finished job to decide.
 
 Choose **Maintenance → Dream tasks → Fully rebuild graph and index** for an expensive reconstruction from existing wiki pages. Model enrichment defaults off; select `auto` to permit model calls, with per-run call/time budgets. **Start / resume full rebuild** resumes pending graph work. Keep the same model-enrichment selection when resuming; choosing `off` completes only the deterministic graph. Interrupted index publication restarts atomically. Source edits invalidate the previous index checkpoint. Partial or cancelled runs remain visible in Activity; repeat the task to resume. Each Studio run first creates a verified snapshot. The same engine is available in `wikiman=true` and batch Dream with `dreamwikimode=rebuild`.
 
@@ -608,11 +808,51 @@ restore recovery and full browser/provider absorption/reorg coverage. The in-app
 browser Blob-frame limitation is reported above. CRDT, scheduling, a new database
 and an exact LLM reorg pre-approval plan are intentional non-goals.
 
+### Manage virtual skills
+
+Open **Skills** to search and validate the library, create or edit a skill, or
+try a task without a model. Use **Convert to skill** in Pages for existing
+Markdown. Administrators can import and export batches with supporting files.
+For the installed skill picker, set `wikilocalskillroots` at Studio startup to a
+JSON array of dedicated directories. The default list is empty. See the
+[Studio and WikiMan guide](VIRTUAL-SKILLS.md#manage-skills-in-wiki-studio-and-wikiman)
+for the import review, duplicate handling, recovery and local formats.
+
+To [move skills between folders](VIRTUAL-SKILLS.md#move-skills-between-folders),
+select skills across pages or use **Select all matching → Move selected**.
+Choose an existing wiki folder or enter a new path. Administrators can also
+open **Update saved Git destinations** and check the selections that should
+use this folder for new skills and copies. Unchecked selections retain their
+current destinations. Editors can move skills in a writable local wiki.
+
+Click **Preview move** to review supporting files, references, saved Git
+changes and empty directories before **Apply move → Confirm**. Mini-A removes
+empty subfolders and the old skill folder if empty. The parent collection
+and folders containing files such as `index.md` stay in place. Re-imports
+update matching skills in place and preserve each saved hierarchy setting.
+
 ### Test a wiki in Mini-A Web
+
+**Test mode** defaults to **Automatic** in Overview and **Build web command**.
+A recognized skill in any selected wiki enables **Wiki + Skills**. Other wikis
+default to **Wiki only**. Select either mode explicitly or choose **Skills only**
+to test discovery without the ordinary wiki tool.
+
+| Selection | Utility allowlist | Location |
+| --- | --- | --- |
+| Wiki only | `wiki` | `wikiroot` or `wikimounts` |
+| Wiki + Skills | `wiki,skillwiki` | The same wiki manager serves both tools |
+| Skills only | `skillwiki` | `skillwikiroot` or `skillwikimounts` |
+
+Both skills modes set `useskillswiki=true`. The model decides whether to consult
+the library. For a direct check, copy the explicit `$wiki:` prompt from Skills.
+Administrator requests to `POST /api/v1/wikis/{id}/test` accept `mode` values
+`auto`, `wiki`, `both` and `skills`. The response reports the effective mode.
+Stop a running test before changing tools or tuning.
 
 The wiki Overview enables **Open wiki test in new tab** when Studio can resolve `OAF_MODEL`. **Enable Advanced view** is an explicit, unchecked opt-in for trusted console controls. The child server inherits model configuration and opens the selected wiki with `wikiaccess=ro`, retrieval v2 enabled, and `useshell=false`. Each wiki/view-mode pair reuses its running test server; child servers stop when the Studio process exits normally. Allow browser pop-ups for Studio. Startup reports an error if the server does not listen within 30 seconds.
 
-**Build web command**, available on the wiki dashboard and Overview, opens a command-preview wizard even without a configured model. Select one or more registered wikis, choose a port and mode (`webini` by default), and optionally enable Advanced view. A single wiki uses `wikiroot`; multiple wikis use named read-only `wikimounts`. The copyable `ojob` command uses this installation's `mini-a-web.yaml` and quotes arguments for macOS/Linux shells. Run it in a terminal with `OAF_MODEL` configured. Generating or copying the command does not execute it.
+**Build web command**, available on the wiki dashboard and Overview, opens a command-preview wizard even without a configured model. Select one or more registered wikis, choose a port and mode (`webini` by default), and optionally enable Advanced view. A single wiki uses its root and multiple wikis use named read-only mounts. The copyable `ojob` command uses this installation's `mini-a-web.yaml` and quotes arguments for macOS/Linux shells. Run it in a terminal with `OAF_MODEL` configured. Generating or copying the command does not execute it.
 
 
 ## Task-oriented workspace
@@ -626,11 +866,244 @@ Drag the divider between the tree and the page view to resize the sidebar (or
 focus it and use Left/Right, Shift for larger steps, Home/End for min/max,
 Enter or double-click to reset). The width is remembered per browser.
 
-The main navigation groups existing capabilities into Overview, Pages, Import,
-Maintenance, Activity and Settings. Overview shows counts and current activity;
-Maintenance separates health findings, engine tasks, backups and recovery.
+The main navigation starts with **Overview**, **Pages** and **Import**.
+When enabled, **Discovery**, **Ontology** and **Ontology Families** appear
+before **Maintenance**, **Activity** and **Settings**. Overview shows counts
+and current activity. Maintenance groups health findings, engine tasks,
+backups and recovery.
 Technical records remain available in expandable details. Local Chart.js renders
 category comparisons with equivalent data tables when charts are unavailable.
+
+### Discovery
+
+Administrators can configure each local wiki from Studio. Start with a private
+directory outside the allowroots.
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoverydir=/data/operator/discovery
+```
+
+Under **Discovery → Configure → Add source**, select an **MCP** connection
+from `mcp=` or a **Template catalog** ID from `MINIA_DISCOVERY_CONNECTIONS`.
+Launch connections without an explicit grant have editable **Discovery defaults**.
+[Automatic writes](WIKI-DISCOVERY.md#authorize-automatic-writes-in-studio)
+require separate permission for each tool. When a tool needs generated
+arguments and the server explicitly marks it read-only, Discovery may use
+different inputs on successive calls. Restrict permissions on the server.
+[Review tools and save per-wiki defaults](WIKI-DISCOVERY.md#configure-a-connection-in-studio).
+For model-guided discovery across the wiki and MCP connections, see
+[Autonomous exploration](WIKI-DISCOVERY.md#autonomous-exploration).
+
+Behind an authenticated gateway, set `mcpheaders=X-Gateway-Credential` to
+require that header for Discovery. Configure the gateway to replace any
+client-supplied values for the configured headers and
+`X-Mini-A-Session-Id` with its own credential values and a stable lowercase
+session UUID. The MCP server must accept the configured gateway headers. Studio
+uses its own `Authorization` header for the administrator sign-in.
+
+Gateway mode forwards credentials to explicit HTTP connections from `mcp=`.
+It keeps managed profiles, tool grants, approvals and run evidence in the
+verified session's scope. Use the same session UUID and credentials to resume.
+A changed identity needs its own session and grants. Scoped evidence stays in
+Discovery and carries an opaque `authorizationScope`. Publication, ontology
+merging and remote Discovery workers do not receive that evidence or the
+session's credentials. The existing model recipient consent still applies.
+When the host requires per-action HITL review, that review is required in
+addition to any run approval.
+
+Register the wiki with write access. Open **Discovery → Configure**, keep
+**Current wiki**, select the scope and exclusions, and review execution limits.
+Use **Validate** and **Save and activate**. **Settings → Discovery & ontology**
+opens the same editor. Profile downloads and rollback are under **Advanced options**.
+Choose sources, enter an optional goal, preview the scope, then confirm
+**Start discovery**. Review disputed claims
+and open the cited lines in **Findings**. See the [interactive guide](WIKI-DISCOVERY.md#configure-discovery-interactively)
+for import, rollback, private audiences, reindexing and optional model consent.
+
+An explicit operator-managed profile takes precedence on its bound root.
+For example,
+
+```sh
+ojob mini-a-wiki-studio.yaml studioallowroots='["/data/wikis"]' \
+  wikidiscoveryprofile=/data/operator/discovery-profile.yaml
+```
+
+(`MINIA_DISCOVERY_PROFILE` works too; both must agree.) The **Ontology** tab
+needs `wikiontology=true`. Add `wikidiscoverygaps=review` for investigations.
+`wikiontologyingest`, `wikiontologydream` and `wikiunifiedretrieval` are also
+accepted. Launch flags apply to every registered wiki. Use
+[`MINIA_WIKI_INTEGRATION`](WIKI-INTEGRATION.md#configuration) to bind them to
+one root. **Settings → Discovery & ontology** explains why either tab is off.
+When the profile for this root is rejected, it shows the error code, for example
+`directory_required` or `scope_denied`. Without either startup setting it offers a sample to
+preview, copy or download. See
+[Create a starter profile](WIKI-DISCOVERY.md#create-a-starter-profile).
+
+With a [matching public profile](WIKI-DISCOVERY.md#configure-an-isolated-pilot),
+administrators can open **Discovery** and choose **New run**. Select
+sources and preview the permitted reads. Confirm **Start discovery** to
+collect evidence. Once a run is saved, **Run overview** shows progress and unresolved questions.
+Use **Findings** to inspect citations, **History** to review corrections and
+**Actions** to manage runs or download results. See the
+[operator guide](WIKI-DISCOVERY.md#operator-interfaces) for limits and controls.
+
+For a draft goal, select sources, expand **Goal suggestions**, choose an available `OAF_LC_MODEL` or
+`OAF_MODEL` under **Goal model** and click **Suggest goal**. This sends source
+metadata to the displayed provider in a separate call. **Use goal** copies the
+suggestion into the editable goal field. Review it before previewing, especially
+when the selected sources allow automatic writes.
+
+The **Run** selector opens the newest saved run for this wiki and active profile.
+Links to a specific run and approved imports keep their target. When there are
+no runs, Studio prepares the first draft automatically. **New run** generates
+an ID locally. To name it yourself, use **Advanced options → Custom run ID**.
+Previewing does not save a run. Use **Refresh evidence** to add a snapshot to
+an existing run. To extract relationships from an existing snapshot, open
+**Run overview → Reprocess saved evidence**. Confirm a fresh model budget.
+Studio keeps existing findings and skips MCP inventory and tool calls.
+Review the batch progress and claim rejection reasons in **Run overview**.
+Graph → **Explore discovery evidence** uses the same selector.
+
+**Delete run** permanently removes the selected run's saved findings,
+corrections and snapshots after confirmation. The ID remains reserved.
+Published pages, import approvals and downloads remain. Finish or cancel active
+runs first. Studio protects unresolved reservations, pending publication and
+runs bound to automation or wiki integrations.
+
+### Ontology
+
+When Discovery is enabled, open **Ontology** beside **Discovery**. Choose a saved
+run in **Run**, or use **Open in ontology** on a relationship in
+**Discovery → Findings**. **Snapshot** switches between the current assessment
+and retained generations of the same run. Source, relationship and status filters
+apply to the tree and graph. A source filter includes links in either direction.
+
+#### Merge Discovery objects
+
+With both scopes enabled on a writable wiki, choose a completed public run and
+open **Merge into wiki-wide…**. Choose **All eligible objects**, **Current
+filtered results** or **Selected objects**. To build a selection as you browse,
+click a node or relationship in the tree or graph and use **Select for merge**
+in Evidence. Changing the run or snapshot clears that selection.
+
+In **Selected objects** mode, use **Search objects** and choose **Select matching
+relationships** or **Select matching nodes** to add the matching items as a
+batch. **Deselect matching** removes those explicit selections and any
+mappings for the removed nodes. Picks outside the search stay selected. Clear
+the search to act on the full list.
+
+* Relationships include both endpoints and required proof dependencies.
+  Selecting a node alone creates a manual declaration. Enable connected
+  relationships to include its immediate links. An explicit mapping adds a
+  manual relationship and keeps the original identities distinct.
+* **Preview merge** lists required assertions, duplicates, exclusions and
+  conflicts. Skip competing relationships or explicitly keep both as disputed.
+  Cycles and missing dependencies block the batch. Tentative claims require
+  opt-in and stay tentative. Historical snapshots must still have matching
+  current evidence.
+* **Apply merge** saves the reviewed batch independently of live links in
+  **Ontology sources**. No model or source tool is called. The **Origin**
+  filter and Evidence panel show the contributions in **Wiki-wide**.
+* **Merge history** shows the objects in each batch. **Undo merge** removes
+  that contribution from the active view. Other batches, linked sources and
+  edit history remain. Edits whose anchors disappear become inactive.
+
+Merged assertions and their provenance remain in the wiki after a run is
+deleted, including the audit history of undone batches. Raw source responses
+stay in Discovery. If evidence becomes unavailable, a merged assertion can
+still be inspected as stale but cannot support a cited answer.
+
+#### Browse the consolidated model
+
+With **Wiki-wide** scope, open **Consolidated model** to see one model of all pages,
+completed Discovery runs and reviewed edits. Browse classes, concepts, taxonomy,
+instances, relations, rules and issues, open an entry to read its evidence, or download Turtle
+or JSON. See [Consolidated ontology](WIKI.md#consolidated-ontology).
+**Changes** in the consolidated model lists what the last refreshes added, removed or retyped.
+**Connect to another entry** in an open entry finds the shortest route between the two.
+When adding an independent relationship, **Link to existing entries** selects the
+entries it describes by page. Otherwise the **Issues** view lists equal names to resolve.
+
+#### Give classes one name
+
+**Class vocabulary** needs write access. Enter classes as YAML, JSON or Turtle, or open a file,
+then choose **Preview import**. The preview shows the effect on the model and every skipped row.
+Enter a reviewer and a reason to import. **Undo last import** returns to the previous version.
+When Studio starts with `wikiontologyadvisor=true`, **Suggest classes** asks for confirmation,
+then puts the model's suggestion in the editor for you to correct.
+See [Class vocabulary](WIKI.md#class-vocabulary) for the format and its effects.
+
+#### Import another ontology
+
+**Import ontology** needs write access. Choose **Open ontology file** and pick a JSON or Turtle file from
+**Export**, or OWL or SKOS Turtle from another tool. The preview lists what the file adds, which entries it
+joins and what it leaves out. **How to use this file** decides whether it adds to the ontology or
+becomes [the basis that pages fit into](WIKI.md#use-an-import-as-the-basis). For a basis, the preview
+also lists differences from your pages, renamed labels and statements your edits overrule. Enter a reviewer and a name or reason, then choose **Save import**.
+Each import is listed with its own **Undo import**. Pages stay unchanged.
+See [Import an ontology](WIKI.md#import-an-ontology) for the rules and limits.
+
+#### Maintain the page projection
+
+With **Wiki-wide** scope and write access, **Update from pages** refreshes
+changed pages while keeping investigation decisions. When a local ontology
+exists, expand **Restart or delete** to access two additional actions.
+
+- **Restart ontology** discards the saved projection and investigation decisions,
+  then extracts relationships from current indexed pages. Each pass handles up
+  to 100 pages. Choose **Update from pages** while pages remain pending.
+- **Delete ontology** removes the saved projection and decisions. A later update
+  or configured automatic maintenance can recreate it.
+
+**Warning** — Both actions are irreversible and require confirmation. Previously
+reviewed questions may return. Studio refuses changes during a reserved
+investigation or if the saved revision has changed. Wiki pages, the search
+index, graph data, merged objects and Discovery runs remain intact. Linked runs can still
+supply relationships. A single-run ontology comes from that run's evidence
+and has no separate saved projection to delete.
+
+- **Explorer** groups concepts by domain and source. Expand a class or search for
+  an instance or alias. Only documented parent relationships form branches.
+  A class with two parents appears under both with the same identity. The arrow
+  keys navigate the tree and Enter selects a concept. Expand an owner to see
+  its members. For example, expanding `orders` reveals `customer_id` alongside
+  its other columns.
+- **Semantic graph** centres on the selection. Choose another node to explore its
+  neighbours, or select an arrow label to inspect the claim. Drag nodes or the
+  background, zoom, fit or expand. **Graph key** explains the shapes, source
+  colours and line styles. Nodes grow or wrap to show their full names and
+  sources. Equal names from different sources remain separate.
+- **Evidence** lists the selected concept’s claims. Open a claim for its status,
+  citations, counterevidence, constraints, dependencies and recorded changes.
+  Following a related claim outside the current filters clears the filters.
+  For a current claim, **Review in Discovery** opens the existing History
+  workflow where you can propose or review a correction.
+
+Studio groups members when a documented `partOf`, `memberOf`, `fieldOf`,
+`attributeOf`, `propertyOf`, `componentOf` or `columnOf` relationship identifies
+one owner in the same source and domain. Ambiguous or cyclic relationships
+stay available for inspection without creating branches. When the member's
+identifier starts with the owner's name and a hyphen, the graph and evidence
+use a dotted label such as `orders.customer_id`. Search accepts both this label
+and the original `orders-customer_id`. **Technical details** retains the original
+values and IDs. A hyphen alone never establishes ownership.
+
+On narrow screens use **Explorer**, **Graph** and **Evidence** to switch panels.
+Browsing is read-only and uses [retained evidence](WIKI-DISCOVERY.md#query-the-typed-ontology).
+It does not run source tools or change the Pages tree, graph or Markdown.
+
+### Ontology Families
+
+When the host enables [Ontology Families](WIKI-FAMILIES.md), select one or
+more approved bases or use **Suggest bases** to find a match. Expand
+**Modules and source labels** to narrow the selection. Choose **Preview**
+to compare it with the current selection before applying changes. On a
+phone, the preview appears below the controls.
+
+Changing the inputs clears the preview. Use **Dependencies and revisions**
+to check the impact of a base, restore an earlier revision or detach
+existing bases when your permissions allow it.
 
 ### Import workflow
 
@@ -662,6 +1135,12 @@ options invalidates the preview. Application checks that the source revision is
 still current. Advanced options retain modes, layout, filters, pruning and
 semantic extraction. Import from another wiki retains saved Absorb plans and
 all their lifecycle controls.
+
+With a [Discovery grant for a retained source](WIKI-DISCOVERY.md#review-a-studio-import),
+choose **Review for Discovery** in the source library or completed import.
+Select statements on an unchanged page or propose a tentative relationship
+from a numbered line. Approve the selection, then preview and start the run
+in Discovery. This uses the imported copy without fetching the source again.
 
 Submissions show background progress without replacing the current form. Open
 activity details to inspect results, changed pages and processing logs. Import
@@ -743,12 +1222,21 @@ The Pages explorer works like a file manager:
 
 Select a folder in **Pages** to use **Move/rename folder** or **Delete folder**.
 These administrator actions support registered local writable filesystem wikis.
-The preview lists the source, destination, page/file/folder counts and surviving
-pages with incoming links. Every nested file, attachment and empty directory is
-included. Review the preview, and type the exact source path for deletion.
+Moving or renaming a folder containing a virtual `skill.md` opens the
+[skill move review](VIRTUAL-SKILLS.md#move-skills-between-folders). This also
+works for drag and drop and marked items. The skill and its declared resources
+move together. Unrelated files stay behind. Review the exact paths, updated
+references and empty directories, optionally update saved Git destinations,
+then choose **Apply move**. A rename keeps the skill name and ID.
 
-A move requires an existing destination parent and an unused destination name;
-folders are never merged or overwritten, and no redirect pages are created.
+Moving a parent collection and deleting any folder include all nested files,
+attachments and empty directories. The preview identifies affected skills and
+incoming links. Moves update nested skill metadata. A folder operation that
+would separate a resource from its skill is blocked. Select the whole skill folder.
+To delete, review the entire contents and type the exact source path.
+
+An ordinary folder move requires an existing destination parent and an unused destination name.
+Folders are never merged or overwritten, and no redirect pages are created.
 Moves rewrite internal links, incoming links, relative attachment references and
 ingestion ownership. Deletion preserves links in surviving Markdown so **Lint**
 can report them. Root paths, protected engine state, symlinks, mounts and

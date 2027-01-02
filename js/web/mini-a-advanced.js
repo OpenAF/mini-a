@@ -246,7 +246,7 @@ MiniAAdvanced.prototype._get = function(uuid) {
         if (event.type === "history-clear") global._mini_a_web_transcript(uuid, "replace", [])
         if (event.type === "history-replace") global._mini_a_web_transcript(uuid, "replace", event.value)
         if (event.type === "user") global._mini_a_web_transcript(uuid, "append", { event: "👤", message: String(event.value) })
-        if (event.type === "answer") global._mini_a_web_transcript(uuid, "append", { event: "final", message: String(event.value) })
+        if (event.type === "answer") global._mini_a_web_transcript(uuid, "append", { event: "final", message: String(event.value), sources: event.sources, liveSources: true })
       })
     }
   }
@@ -257,11 +257,12 @@ MiniAAdvanced.prototype._get = function(uuid) {
   return state
 }
 
-MiniAAdvanced.prototype.emit = function(state, type, value) {
+MiniAAdvanced.prototype.emit = function(state, type, value, sources) {
   if (type === "user" && isString(value) && !/^\[subtask:/.test(value)) state.subagentProgress = []
   state.lock.lock()
   try {
     var record = { sequence: state.sequence + 1, timestamp: new Date().toISOString(), runId: state.operation, type: type, value: this.safe(value, __, type === "command-result" || type === "result-part") }
+    if (type === "answer" && sources) record.sources = this.safe(sources, __, true)
     // Keep worker identity separate from presentation and truncated event payloads.
     var childMatch = isString(value) ? value.match(/^\[subtask:([^\]]+)\]/) : __
     if (childMatch) record.subagentId = childMatch[1]

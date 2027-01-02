@@ -1,0 +1,712 @@
+{
+  "mode": "scripted",
+  "fixture_sha256": "e5e95fa8032ebb6e8578d1f48edbfd04a82a00c80145b0ebc8d8aa13050583be",
+  "splits": {
+    "dev": {
+      "automatic": {
+        "model": "scripted",
+        "calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "cost_usd_micros": null,
+        "advisor_ms": null,
+        "raw_count": 6,
+        "malformed_triples": 0,
+        "raw": {
+          "triples": [
+            "Calibration requires Prism",
+            "Ghost requires Mist",
+            "Link aliasOf Relay",
+            "Mirror requires Lens",
+            "Sirius type Star"
+          ],
+          "hits": 3,
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1": 0.75,
+          "contradicted": 1,
+          "contradicted_rate": 0.2,
+          "ungraded": [
+            "Ghost requires Mist"
+          ],
+          "retired": false
+        },
+        "rejected": {
+          "existing_relationship": 1,
+          "invalid_quote": 1
+        },
+        "candidates": {
+          "triples": [
+            "Calibration requires Prism",
+            "Link aliasOf Relay",
+            "Mirror requires Lens",
+            "Sirius type Star"
+          ],
+          "hits": 3,
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571,
+          "contradicted": 1,
+          "contradicted_rate": 0.25,
+          "ungraded": [],
+          "retired": false
+        },
+        "accepted": [
+          "Calibration requires Prism",
+          "Link aliasOf Relay",
+          "Sirius type Star"
+        ],
+        "baseline": {
+          "graph": {
+            "triples": [
+              "Scan mapsTo Atlas",
+              "Survey requires Film",
+              "Survey requires Lens"
+            ],
+            "hits": 2,
+            "precision": 0.6667,
+            "recall": 0.4,
+            "f1": 0.5,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": true
+          },
+          "edit_bytes": 0,
+          "correct": 5,
+          "by_question": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 8,
+          "vs_automatic": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "pending": {
+          "graph": {
+            "triples": [
+              "Scan mapsTo Atlas",
+              "Survey requires Film",
+              "Survey requires Lens"
+            ],
+            "hits": 2,
+            "precision": 0.6667,
+            "recall": 0.4,
+            "f1": 0.5,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": true
+          },
+          "edit_bytes": 0,
+          "correct": 5,
+          "by_question": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 8,
+          "vs_automatic": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "reviewed": {
+          "graph": {
+            "triples": [
+              "Calibration requires Prism",
+              "Link aliasOf Relay",
+              "Scan mapsTo Atlas",
+              "Sirius type Star",
+              "Survey requires Film",
+              "Survey requires Lens"
+            ],
+            "hits": 5,
+            "precision": 0.8333,
+            "recall": 1.0,
+            "f1": 0.9091,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": true
+          },
+          "edit_bytes": 1508,
+          "correct": 5,
+          "by_question": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 8,
+          "vs_automatic": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        }
+      },
+      "manual": {
+        "model": "scripted",
+        "calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "cost_usd_micros": null,
+        "advisor_ms": null,
+        "raw_count": 6,
+        "malformed_triples": 0,
+        "raw": {
+          "triples": [
+            "Calibration requires Prism",
+            "Ghost requires Mist",
+            "Link aliasOf Relay",
+            "Mirror requires Lens",
+            "Sirius type Star"
+          ],
+          "hits": 3,
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1": 0.75,
+          "contradicted": 1,
+          "contradicted_rate": 0.2,
+          "ungraded": [
+            "Ghost requires Mist"
+          ],
+          "retired": false
+        },
+        "rejected": {
+          "existing_relationship": 1,
+          "invalid_quote": 1
+        },
+        "candidates": {
+          "triples": [
+            "Calibration requires Prism",
+            "Link aliasOf Relay",
+            "Mirror requires Lens",
+            "Sirius type Star"
+          ],
+          "hits": 3,
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571,
+          "contradicted": 1,
+          "contradicted_rate": 0.25,
+          "ungraded": [],
+          "retired": false
+        },
+        "accepted": [
+          "Calibration requires Prism",
+          "Link aliasOf Relay",
+          "Sirius type Star"
+        ],
+        "baseline": {
+          "graph": {
+            "triples": [
+              "Scan mapsTo Atlas",
+              "Survey requires Lens"
+            ],
+            "hits": 2,
+            "precision": 1.0,
+            "recall": 0.4,
+            "f1": 0.5714,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": false
+          },
+          "edit_bytes": 259,
+          "correct": 7,
+          "by_question": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 11,
+          "vs_automatic": {
+            "wins": 2,
+            "losses": 0,
+            "exact_p": 0.5
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "pending": {
+          "graph": {
+            "triples": [
+              "Scan mapsTo Atlas",
+              "Survey requires Lens"
+            ],
+            "hits": 2,
+            "precision": 1.0,
+            "recall": 0.4,
+            "f1": 0.5714,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": false
+          },
+          "edit_bytes": 259,
+          "correct": 7,
+          "by_question": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 11,
+          "vs_automatic": {
+            "wins": 2,
+            "losses": 0,
+            "exact_p": 0.5
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "reviewed": {
+          "graph": {
+            "triples": [
+              "Calibration requires Prism",
+              "Link aliasOf Relay",
+              "Scan mapsTo Atlas",
+              "Sirius type Star",
+              "Survey requires Lens"
+            ],
+            "hits": 5,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": false
+          },
+          "edit_bytes": 1693,
+          "correct": 7,
+          "by_question": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 11,
+          "vs_automatic": {
+            "wins": 2,
+            "losses": 0,
+            "exact_p": 0.5
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        }
+      }
+    },
+    "holdout": {
+      "automatic": {
+        "model": "scripted",
+        "calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "cost_usd_micros": null,
+        "advisor_ms": null,
+        "raw_count": 6,
+        "malformed_triples": 0,
+        "raw": {
+          "triples": [
+            "Gala type Apple",
+            "Ghost requires Mist",
+            "Must aliasOf Cider",
+            "Sealing requires Wax",
+            "Sorting requires Gloves"
+          ],
+          "hits": 3,
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1": 0.75,
+          "contradicted": 1,
+          "contradicted_rate": 0.2,
+          "ungraded": [
+            "Ghost requires Mist"
+          ],
+          "retired": false
+        },
+        "rejected": {
+          "existing_relationship": 1,
+          "invalid_quote": 1
+        },
+        "candidates": {
+          "triples": [
+            "Gala type Apple",
+            "Must aliasOf Cider",
+            "Sealing requires Wax",
+            "Sorting requires Gloves"
+          ],
+          "hits": 3,
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571,
+          "contradicted": 1,
+          "contradicted_rate": 0.25,
+          "ungraded": [],
+          "retired": false
+        },
+        "accepted": [
+          "Gala type Apple",
+          "Must aliasOf Cider",
+          "Sealing requires Wax"
+        ],
+        "baseline": {
+          "graph": {
+            "triples": [
+              "Harvest requires Basket",
+              "Harvest requires Ledger",
+              "Packing mapsTo Shed"
+            ],
+            "hits": 2,
+            "precision": 0.6667,
+            "recall": 0.4,
+            "f1": 0.5,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": true
+          },
+          "edit_bytes": 0,
+          "correct": 7,
+          "by_question": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 10,
+          "vs_automatic": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "pending": {
+          "graph": {
+            "triples": [
+              "Harvest requires Basket",
+              "Harvest requires Ledger",
+              "Packing mapsTo Shed"
+            ],
+            "hits": 2,
+            "precision": 0.6667,
+            "recall": 0.4,
+            "f1": 0.5,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": true
+          },
+          "edit_bytes": 0,
+          "correct": 7,
+          "by_question": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 10,
+          "vs_automatic": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "reviewed": {
+          "graph": {
+            "triples": [
+              "Gala type Apple",
+              "Harvest requires Basket",
+              "Harvest requires Ledger",
+              "Must aliasOf Cider",
+              "Packing mapsTo Shed",
+              "Sealing requires Wax"
+            ],
+            "hits": 5,
+            "precision": 0.8333,
+            "recall": 1.0,
+            "f1": 0.9091,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": true
+          },
+          "edit_bytes": 1501,
+          "correct": 7,
+          "by_question": [
+            false,
+            false,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 10,
+          "vs_automatic": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        }
+      },
+      "manual": {
+        "model": "scripted",
+        "calls": 0,
+        "input_tokens": null,
+        "output_tokens": null,
+        "cost_usd_micros": null,
+        "advisor_ms": null,
+        "raw_count": 6,
+        "malformed_triples": 0,
+        "raw": {
+          "triples": [
+            "Gala type Apple",
+            "Ghost requires Mist",
+            "Must aliasOf Cider",
+            "Sealing requires Wax",
+            "Sorting requires Gloves"
+          ],
+          "hits": 3,
+          "precision": 0.6,
+          "recall": 1.0,
+          "f1": 0.75,
+          "contradicted": 1,
+          "contradicted_rate": 0.2,
+          "ungraded": [
+            "Ghost requires Mist"
+          ],
+          "retired": false
+        },
+        "rejected": {
+          "existing_relationship": 1,
+          "invalid_quote": 1
+        },
+        "candidates": {
+          "triples": [
+            "Gala type Apple",
+            "Must aliasOf Cider",
+            "Sealing requires Wax",
+            "Sorting requires Gloves"
+          ],
+          "hits": 3,
+          "precision": 0.75,
+          "recall": 1.0,
+          "f1": 0.8571,
+          "contradicted": 1,
+          "contradicted_rate": 0.25,
+          "ungraded": [],
+          "retired": false
+        },
+        "accepted": [
+          "Gala type Apple",
+          "Must aliasOf Cider",
+          "Sealing requires Wax"
+        ],
+        "baseline": {
+          "graph": {
+            "triples": [
+              "Harvest requires Basket",
+              "Packing mapsTo Shed"
+            ],
+            "hits": 2,
+            "precision": 1.0,
+            "recall": 0.4,
+            "f1": 0.5714,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": false
+          },
+          "edit_bytes": 259,
+          "correct": 9,
+          "by_question": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 15,
+          "vs_automatic": {
+            "wins": 2,
+            "losses": 0,
+            "exact_p": 0.5
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "pending": {
+          "graph": {
+            "triples": [
+              "Harvest requires Basket",
+              "Packing mapsTo Shed"
+            ],
+            "hits": 2,
+            "precision": 1.0,
+            "recall": 0.4,
+            "f1": 0.5714,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": false
+          },
+          "edit_bytes": 259,
+          "correct": 9,
+          "by_question": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 15,
+          "vs_automatic": {
+            "wins": 2,
+            "losses": 0,
+            "exact_p": 0.5
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        },
+        "reviewed": {
+          "graph": {
+            "triples": [
+              "Gala type Apple",
+              "Harvest requires Basket",
+              "Must aliasOf Cider",
+              "Packing mapsTo Shed",
+              "Sealing requires Wax"
+            ],
+            "hits": 5,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "contradicted": 0,
+            "contradicted_rate": 0.0,
+            "ungraded": [],
+            "retired": false
+          },
+          "edit_bytes": 1686,
+          "correct": 9,
+          "by_question": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "citations_verified": 15,
+          "vs_automatic": {
+            "wins": 2,
+            "losses": 0,
+            "exact_p": 0.5
+          },
+          "vs_own_baseline": {
+            "wins": 0,
+            "losses": 0,
+            "exact_p": 1.0
+          }
+        }
+      }
+    }
+  }
+}
