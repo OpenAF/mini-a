@@ -16,7 +16,16 @@ try {
   // Select only the new version, then review what it changes.
   evaluate('document.querySelectorAll(".family-choices")[0] && [...document.querySelectorAll(".family-choices input")].filter(i => /^[0-9a-f]{64}$/.test(i.value) && i.checked !== (i.value === "' + pin + '") && i.closest("fieldset").querySelector("legend").textContent === "Approved base digests").forEach(i => i.click())')
   click("Preview")
-  wait('document.body.innerText.includes("Changes to this wiki\'s ontology")')
+  wait('document.body.innerText.includes("Exceptions to decide")')
+  assert(evaluate('!btn("Apply reviewed rebase") && btn("Preview with these decisions").disabled'), "A stale exception needs a decision")
+  if (shots) {
+    evaluate('[...document.querySelectorAll("h4")].find(h => h.textContent.includes("Exceptions to decide")).scrollIntoView()')
+    writeBrowserScreenshot(joinPath(shots, "ontology-exceptions-" + theme + "-" + width + ".png"), cdp("Page.captureScreenshot").data)
+  }
+  evaluate('[...document.querySelectorAll("select")].filter(s => [...s.options].some(o => o.value === "Keep for the new version")).forEach(s => { s.value = "Keep for the new version"; s.dispatchEvent(new Event("change", { bubbles: true })) })')
+  wait('btn("Preview with these decisions") && !btn("Preview with these decisions").disabled')
+  click("Preview with these decisions")
+  wait('btn("Apply reviewed rebase")')
   assert(evaluate('!!btn("Renamed · 1") && !!btn("Added · 1")'), "Missing grouped changes")
   click("Renamed · 1")
   assert(evaluate('document.body.innerText.includes("Client → Customer · 2 entries, 1 page")'), "Missing use in this wiki")

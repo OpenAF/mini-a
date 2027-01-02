@@ -784,7 +784,7 @@ var MiniAWikiOntology = (function() {
     var pages = eligible.filter(page => currentFacts(state.pages[page.path], page))
     var groups = data.groups ? Array.from(data.groups.values()) : []
     var key = sha256(JSON.stringify([ctx.settings.root, ctx.pin.generation, state.updated, data.snapshot, ctx.settings.runs, groups, vocabulary, imports.map(i => [i.id, i.digest].concat(i.authority || [])),
-      layers.unavailable === true, (layers.layers || []).map(l => l.releaseDigest),
+      layers.unavailable === true, layers.digest || "",
       pages.map(page => page.path + page.revision)]))
     // Separate page files can change on their own, so a cached model also needs unchanged files.
     var stamps = state.version === 2 ? sha256(pages.map(page => shardStamp(ctx.modelFile, state.pages[page.path])).join("\n")) : ""

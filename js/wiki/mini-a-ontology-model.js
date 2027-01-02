@@ -90,21 +90,27 @@ var MiniAOntologyModel = (function() {
       var find = (map, name) => forms(name).map(form => map.get(form)).find(row => row)
       return rows.map(function(c) {
         var target = find(names, c.name)
+        var renamed = !target && find(labels, c.name)
+        var mine = target || renamed
         var out = Object.assign({}, c, { labels: c.labels.filter(function(name) {
           var other = find(names, name)
-          if (!other || other === target) return true
-          exception("The vocabulary puts " + name + " under " + c.name, other)
+          var shared = !other && find(labels, name)
+          if (!other && !shared || (other || shared) === mine) return true
+          // The class itself has to go before its name is free. A label can go alone.
+          exception("The vocabulary puts " + name + " under " + c.name, other || shared,
+            other ? ["item", other.id] : ["label", shared.id, facts.nameKey(shared.labels.find(l => forms(l).some(form => forms(name).includes(form))))])
           return false
         }) })
-        var renamed = !target && find(labels, c.name)
         if (!renamed) return out
-        exception("The vocabulary renames " + renamed.name + " to " + c.name, renamed)
+        exception("The vocabulary renames " + renamed.name + " to " + c.name, renamed, renamed.exception ? renamed.exception.id : ["name", renamed.id, renamed.name])
         return Object.assign(out, { name: renamed.name, labels: out.labels.concat(c.name) })
       })
     }
 
-    function exception(text, row) {
-      issues.push({ kind: "needs_exception", items: [row.id], layer: row.layer,
+    // target: the statement to change, as its parts or as a known identifier.
+    function exception(text, row, target) {
+      var id = isArray(target) ? sha256(JSON.stringify(target)).slice(0, 16) : target
+      issues.push({ kind: "needs_exception", items: [row.id], layer: row.layer, targets: id ? [{ id: id, text: text, layer: row.layer.name + " " + row.layer.version }] : [],
         detail: text + ", but " + row.layer.name + " " + row.layer.version + " defines it. The inherited ontology stays in place", refs: [] })
     }
 
@@ -1164,6 +1170,7 @@ var MiniAOntologyModel = (function() {
       function mark(target, row) {
         target.authority = "primary"
         if (row.layer) target.layer = row.layer
+        if (row.exception) target.exception = row.exception
       }
 
       // Keep the identifier of the file, so the same entry is recognized in a later import.
@@ -1201,7 +1208,7 @@ var MiniAOntologyModel = (function() {
         if (!overruled.has(JSON.stringify([left, predicate, right]))) return false
         // An inherited statement stays until the wiki records an exception. The edit is reported once.
         if (row.layer) {
-          if (!contested.has(label)) exception("An edit changes \"" + label + "\"", row)
+          if (!contested.has(label)) exception("An edit changes \"" + label + "\"", row, row.ref && JSON.parse(row.ref))
           contested.add(label)
           return false
         }
@@ -1253,7 +1260,7 @@ var MiniAOntologyModel = (function() {
           ;(row.parents || []).forEach(function(link) {
             var child = nodes.get(row.id)
             var parent = nodes.get(link.id)
-            if (!child || !parent || first && rejected(child.key, "subClassOf", parent.key, row.name + " subClassOf " + labelOf(parent), Object.assign({ id: child.id }, link.layer ? { layer: link.layer } : {}))) return
+            if (!child || !parent || first && rejected(child.key, "subClassOf", parent.key, row.name + " subClassOf " + labelOf(parent), { id: child.id, layer: link.layer, ref: link.ref })) return
             if (subclass(child, parent, state(link), refOf(link), "import") && first && !link.weak) mark(parents.get(child.key).get(parent.key), link)
           })
         })
@@ -1293,7 +1300,7 @@ var MiniAOntologyModel = (function() {
       function linksOf(row) {
         return !first ? row.classes : row.classes.filter(function(link) {
           var group = nodes.get(link.id)
-          return group && !rejected(facts.nameKey(row.name), "type", group.key, row.name + " type " + labelOf(group), Object.assign({ id: row.id }, link.layer ? { layer: link.layer } : {}))
+          return group && !rejected(facts.nameKey(row.name), "type", group.key, row.name + " type " + labelOf(group), { id: row.id, layer: link.layer, ref: link.ref })
         })
       }
 
@@ -1356,7 +1363,7 @@ var MiniAOntologyModel = (function() {
             report.skipped++
             return
           }
-          if (first && rejected(from.key, row.p, to.key, nameOf(from) + " " + row.p + " " + nameOf(to), Object.assign({ id: from.id }, row.layer ? { layer: row.layer } : {}))) return
+          if (first && rejected(from.key, row.p, to.key, nameOf(from) + " " + row.p + " " + nameOf(to), { id: from.id, layer: row.layer, ref: row.ref })) return
           var ref = refOf(row)
           relate(from, row.p, to, state(row), ref)
           var link = first && !row.weak && relations.get(sha1(JSON.stringify([from.id, row.p, to.id])))
@@ -1761,6 +1768,8 @@ var MiniAOntologyModel = (function() {
         // Status says how a statement is supported. Authority says that a person chose it as the basis.
         if (item.authority) row.authority = item.authority
         if (item.layer) row.layer = item.layer
+        // Both values stay visible: what applies here, and what the inherited ontology says.
+        if (item.exception) row.exception = item.exception
         return row
       }
       classes.forEach(function(item, key) {
@@ -1769,7 +1778,7 @@ var MiniAOntologyModel = (function() {
           parents: Array.from(parents.get(key) || []).map(([p]) => classes.get(p).id) }, common(item)))
         ;(parents.get(key) || new Map()).forEach(function(link, parent) {
           out.taxonomy.push(Object.assign({ id: sha1(wiki + "/" + key + ">" + parent), subject: identity(item), predicate: "subClassOf", object: identity(classes.get(parent)),
-            status: link.status, basis: link.basis, refs: link.refs }, link.authority ? { authority: link.authority } : {}, link.layer ? { layer: link.layer } : {}))
+            status: link.status, basis: link.basis, refs: link.refs }, link.authority ? { authority: link.authority } : {}, link.layer ? { layer: link.layer } : {}, link.exception ? { exception: link.exception } : {}))
         })
       })
       individuals.forEach(function(item) {
@@ -1791,7 +1800,8 @@ var MiniAOntologyModel = (function() {
       ;["relations", "taxonomy", "axioms", "issues"].forEach(k => out[k].sort((a, b) => a.id < b.id ? -1 : 1))
       out.properties.sort((a, b) => a.name < b.name ? -1 : 1)
       if (imports.length) out.imports = imports
-      if (inherited) out.layers = Object.assign({ selected: inherited.layers }, foundation.report)
+      if (inherited) out.layers = Object.assign({ selected: inherited.layers }, foundation.report, inherited.exceptions.length ? { exceptions: inherited.exceptions.map(e => ({ id: e.id, by: e.by, layer: e.layer,
+        version: e.version, action: e.action, was: e.was, now: e.now, state: e.state, due: e.due })) } : {})
       if (input.layersUnavailable) out.layers = { unavailable: true }
       out.quality = quality(out, counts, input.claims, input.groups || [])
       return out

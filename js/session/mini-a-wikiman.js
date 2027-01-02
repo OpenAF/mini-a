@@ -1659,6 +1659,18 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
       var preview = runner.execute(runner.spec("family.preview", params))
       this.show(preview)
       if (!preview.ok) return
+      // An exception whose statement changed needs a decision. Show the effect again afterwards.
+      if (preview.staleExceptions) {
+        params.exceptions = {}
+        preview.staleExceptions.forEach(function(item) {
+          var choice = self.choose("Exception: " + item.was + " (" + item.reason + ")", ["Keep for the new version", "Drop", "Back"])
+          if (choice !== 0 && choice !== 1) throw new Error("cancelled")
+          params.exceptions[item.id] = choice === 0 ? "keep" : "drop"
+        })
+        preview = runner.execute(runner.spec("family.preview", params))
+        this.show(preview)
+        if (!preview.ok) return
+      }
       // The reviewed effect on the ontology is what gets applied.
       if (preview.digest) params.digest = preview.digest
       if (preview.conflicts.length && id === "family.attach") {

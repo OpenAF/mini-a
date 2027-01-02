@@ -1555,6 +1555,22 @@ async function familyView(content) {
     })
   }
 
+  // An exception needs a decision if the new version changed its statement. Preview again with the decisions.
+  function staleExceptions(items, preview) {
+    withIcon(el("h4", "Exceptions to decide", report), "ontology")
+    el("p", "The selected versions changed what these exceptions refer to.", report).className = "muted"
+    var decisions = items.map(item => field(report, item.was + " · " + item.reason, ["Choose", "Keep for the new version", "Drop"]))
+    var again = button(row(report), "Preview with these decisions", function() {
+      var chosen = {}
+      decisions.forEach((input, i) => chosen[items[i].id] = input.selectedIndex === 1 ? "keep" : "drop")
+      return run("preview", { exceptions: JSON.stringify(chosen) })
+    }, "play")
+    again.disabled = true
+    decisions.forEach(function(input) {
+      input.onchange = () => again.disabled = decisions.some(d => d.selectedIndex === 0)
+    })
+  }
+
   // Render each shared parent once, preserving all incoming dependency links.
   function render(result, preview) {
     report.replaceChildren()
@@ -1597,7 +1613,9 @@ async function familyView(content) {
       var changed = Array.from(new Set(Object.keys(state.effective).concat(Object.keys(result.effective))))
         .filter(k => JSON.stringify(state.effective[k]) !== JSON.stringify(result.effective[k]))
       technical(changed.map(key => ({ key, before: state.effective[key], after: result.effective[key] })), report, "Changed entries · " + changed.length)
-      if (state.canSelect && wiki.access === "rw") {
+      if (result.staleExceptions) {
+        staleExceptions(result.staleExceptions, preview)
+      } else if (state.canSelect && wiki.access === "rw") {
         var decisions = result.conflicts.map(key => field(report, key, ["Choose resolution", "local", "incoming"]))
         var apply = button(row(report), "Apply reviewed rebase", function() {
           var resolutions = {}
@@ -1622,6 +1640,11 @@ async function familyView(content) {
     detail("Knowledge status", result.states)
     detail("Publishing revisions", result.origins)
     detail("Mappings, rejections and exceptions", result.reviews)
+    if (result.exceptions && result.exceptions.length) {
+      var list = disclosure(report, "Exceptions to inherited ontologies · " + result.exceptions.length)
+      result.exceptions.forEach(e => el("p", e.by + " · " + e.was + (e.now ? " → " + e.now : " · " + human(e.action)) + " · " + human(e.state) +
+        (e.due ? " · review due" : "") + " · " + e.reason, list))
+    }
     detail("Full digests", result.dependencies)
   }
 

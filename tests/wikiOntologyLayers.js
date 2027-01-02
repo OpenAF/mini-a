@@ -391,6 +391,11 @@ function model() {
   expect(run("ontology.curate", { snapshot: query.snapshot, id: claim.claim, decision: "reject", author: "Ana", note: "No" }).ok, "reject")
   var edited = exported().data
   expect(edited.issues.some(i => i.kind === "needs_exception" && i.detail.includes("Loan")) && edited.taxonomy.some(t => t.subject.label === "Loan" && t.object.label === "Product" && t.layer), "the layer stays")
+  var offered = edited.issues.find(i => i.kind === "needs_exception" && i.detail.includes("Loan")).targets[0].id
+  var settled = run("family.except", { target: offered, decision: "suppress", reason: "Not here", author: "Ana", revision: 1 })
+  expect(settled.ok && !exported().data.taxonomy.some(t => t.subject.label === "Loan" && t.object.label === "Product") &&
+    !exported().data.issues.some(i => i.kind === "needs_exception" && i.detail.includes("Loan")), settled)
+  expect(run("family.rollback", { revision: 2 }).ok, "undo the exception")
   query = run("ontology.query", {})
   expect(run("ontology.curate", { snapshot: query.snapshot, decision: "add", subject: "Party", predicate: "subClassOf", object: "Customer", author: "Ana", note: "Upside down" }).ok, "add")
   edited = exported().data
@@ -414,10 +419,10 @@ function model() {
   expect(!exported().data.layers.unavailable, "restored")
 
   // Detaching returns the wiki to its own model.
-  expect(run("family.detach", { revision: 1 }).ok && !exported().data.layers, "detach")
+  expect(run("family.detach", { revision: 3 }).ok && !exported().data.layers, "detach")
   preview = run("ontology.importPreview", { scope: "model", content: file, authority: "primary" })
   expect(run("ontology.importApply", { scope: "model", content: file, authority: "primary", token: preview.token, author: "Ana", note: "File" }).ok, "primary import")
-  expect(run("family.attach", { pins: [banking.pin], revision: 2 }).error.includes("primary_import_exists"), "not beside a primary import")
+  expect(run("family.attach", { pins: [banking.pin], revision: 4 }).error.includes("primary_import_exists"), "not beside a primary import")
 }
 
 // A new base version reaches a wiki through its children, after a preview and with a way back.
@@ -513,6 +518,186 @@ function upgrading() {
   expect(!manager.ontology("layerPreview", {}).ok && !manager.ontology("layerPreview", { foundation: {} }).ok, "no candidate from a request")
 }
 
+// A wiki or a layer in between can differ from an ancestor, but only with a recorded reason.
+function exceptions() {
+  var store = folder("exceptions-catalog")
+  var catalog = new MiniAFamilies(store, "exceptions", () => true)
+  var node = (name, parents, labels) => kind(local(name), name, { labels: labels || [], parents: (parents || []).map(p => ({ id: local(p) })) })
+  var core = release(catalog, "finance-core", 1, content([node("Party"), node("Client", ["Party"]), node("Product"), node("Loan", ["Product"]), node("Account", [], ["Ledger"])], [], [],
+    [{ kind: "maxCardinality", subject: "hasCustodian", value: "1" }, { kind: "domainClass", subject: "hasCustodian", value: "Account" }]))
+  var investments = release(catalog, "investments", 1, content([node("Fund", ["Product"]), node("Product")]), [core.pin])
+  var make = function(name, pins, more) {
+    var root = folder(name)
+    io.writeFileString(root + "/accounts.md", "# Accounts\n\n| Client | Country |\n| --- | --- |\n| Acme Holdings | Portugal |\n| Borealis Group | Norway |\n")
+    var runner = new MiniAWikiOps({ wikiroot: root, wikiaccess: "rw", wikiretrievalv2: true, wikiontology: true, wikiunifiedretrieval: true })
+    var run = (id, params) => runner.execute(runner.spec(id, params || {}), { confirm: true })
+    expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, name)
+    return { run: run, policy: merge({ root: root, directory: store, scope: "exceptions", contract: "test", pins: pins, select: true }, more || {}),
+      model: () => run("ontology.export", { format: "json" }).data }
+  }
+  var bank = make("bank", [core.pin], { publish: true })
+  var customer = make("client-a", [core.pin, investments.pin])
+  var allow = () => io.writeFileJSON(grants, [bank.policy, customer.policy])
+  allow()
+  var find = function(wiki, text, pins) {
+    var found = wiki.run("family.statements", merge({ query: text }, pins ? { pins: pins } : {}))
+    expect(found.ok && found.statements.length === 1, found)
+    return found.statements[0].id
+  }
+  var ruleOf = (model, name) => model.axioms.filter(a => a.kind === name)
+  var limit = model => ruleOf(model, "maxCardinality").map(a => a.value).join()
+  expect(attach(bank.run, [core.pin], 0).ok && attach(customer.run, [core.pin], 0).ok, "both wikis")
+  var untouched = canonicalOf(customer.model())
+  var plain = canonicalOf(bank.model())
+
+  // What a wiki records applies there only. Both values stay visible, and a reason is required.
+  var custodian = find(bank, "hasCustodian maxCardinality")
+  var change = { target: custodian, decision: "replace", value: "2", reason: "A second custodian", author: "Ana", reviewBy: "2020-01-01", revision: 1 }
+  refusedBy(bank, merge(change, { reason: " " }), "Enter a reason")
+  refusedBy(bank, merge(change, { author: "" }), "Enter an author")
+  refusedBy(bank, merge(change, { value: "many" }), "invalid_exception")
+  refusedBy(bank, merge(change, { value: "1" }), "changes nothing")
+  refusedBy(bank, merge(change, { target: "0000000000000000" }), "unknown_statement")
+  refusedBy(bank, merge(change, { reviewBy: "2027-02-31" }), "YYYY-MM-DD")
+  var seen = bank.run("family.exceptPreview", { target: custodian, decision: "replace", value: "2", reason: "A second custodian", author: "Ana" })
+  expect(seen.ok && seen.ontologyEffect.available && canonicalOf(bank.model()) === plain, seen)
+  var recorded = bank.run("family.except", change)
+  expect(recorded.ok && recorded.revision === 2 && recorded.exceptions[0].state === "applied" && recorded.exceptions[0].due && recorded.exceptions[0].author === "Ana", recorded)
+  expect(!bank.run("family.except", change).ok, "stale revision")
+  var model = bank.model()
+  var axiom = ruleOf(model, "maxCardinality")[0]
+  expect(limit(model) === "2" && axiom.layer.name === "finance-core" && axiom.exception.by === "this wiki" && axiom.exception.was === "hasCustodian maxCardinality 1", axiom)
+  expect(model.issues.some(i => i.kind === "exception_review_due") && model.layers.exceptions[0].now === "hasCustodian maxCardinality 2", model.layers)
+  expect(!JSON.stringify(model).includes("A second custodian") && !JSON.stringify(model).includes("Ana"), "reason and author stay out of the model")
+  expect(canonicalOf(customer.model()) === untouched, "another wiki is not affected")
+
+  // A link, a name and a label. The identifier stays, and pages still find the class by its old name.
+  expect(bank.run("family.except", { target: find(bank, "Loan is a kind of Product"), decision: "suppress", reason: "Loans are services", author: "Ana", revision: 2 }).ok, "suppress a link")
+  expect(bank.run("family.except", { target: find(bank, "Client is called"), decision: "replace", value: "Counterparty", reason: "Our word", author: "Ana", revision: 3 }).ok, "rename")
+  expect(bank.run("family.except", { target: find(bank, "also called Ledger"), decision: "suppress", reason: "Ledger is a book", author: "Ana", revision: 4 }).ok, "drop a label")
+  refusedBy(bank, { target: find(bank, "Client is called"), decision: "replace", value: "Account", reason: "No", author: "Ana", revision: 5 }, "exception_conflict")
+  refusedBy(bank, { target: find(bank, "Client is called"), decision: "suppress", reason: "No", author: "Ana", revision: 5 }, "Replace a name")
+  model = bank.model()
+  var acme = model.instances.find(i => i.label === "Acme Holdings")
+  expect(acme.classes[0].label === "Counterparty" && acme.classes[0].id === byName(core.entry, "Client").id, acme)
+  expect(!model.taxonomy.some(t => t.subject.label === "Loan") && !model.classes.concat(model.concepts).find(c => c.label === "Account").alternatives.includes("Ledger"), "link and label are gone")
+  expect(model.classes.concat(model.concepts).find(c => c.label === "Counterparty").exception.was === "Client", "both names")
+
+  // Publish it as a layer. The exceptions travel without the author, and the base stays the same.
+  var params = { name: "banking", version: 1, parents: core.pin }
+  var proposal = bank.run("family.proposeOntology", params)
+  expect(proposal.ok && !proposal.proposal.unresolved.length && proposal.proposal.entry.exceptions.length === 4, proposal)
+  expect(!JSON.stringify(proposal.proposal.entry).includes("Ana") && !proposal.proposal.entry.content.rules.length, proposal.proposal.entry.content)
+  var banking = bank.run("family.publishOntology", merge(params, { digest: proposal.digest }))
+  expect(banking.ok, banking)
+  customer.policy.pins = customer.policy.pins.concat(banking.pin)
+  allow()
+  expect(attach(customer.run, [banking.pin], 1).ok, "banking")
+  model = customer.model()
+  expect(limit(model) === "2" && ruleOf(model, "maxCardinality")[0].exception.by === "banking 1" && model.taxonomy.every(t => t.subject.label !== "Loan"), "an exception of a parent applies")
+
+  // A sibling without it disagrees. The base stays until the wiki decides, whatever the order.
+  expect(attach(customer.run, [banking.pin, investments.pin], 2).ok, "siblings")
+  model = customer.model()
+  var open = model.issues.filter(i => i.kind === "layer_conflict")
+  expect(limit(model) === "1" && open.length === 4 && open.every(i => i.detail.includes("banking 1 has an exception") && i.targets.length === 1), open)
+  expect(canonicalOf(MiniAOntologyLayers.combine(catalog.layers([banking.pin, investments.pin]))) === canonicalOf(MiniAOntologyLayers.combine(catalog.layers([investments.pin, banking.pin]))), "order")
+  expect(customer.run("family.except", { target: custodian, decision: "restore", reason: "One is enough", author: "Rui", revision: 3 }).ok, "restore")
+  var loan = find(customer, "Loan is a kind of Product")
+  expect(customer.run("family.except", { target: loan, decision: "suppress", reason: "As banking", author: "Rui", revision: 4 }).ok, "follow one parent")
+  model = customer.model()
+  expect(limit(model) === "1" && model.issues.filter(i => i.kind === "layer_conflict").length === 2 && !model.taxonomy.some(t => t.subject.label === "Loan"), "the wiki decides")
+  var status = customer.run("family.status")
+  expect(status.exceptions.some(e => e.id === loan && e.by === "this wiki" && e.state === "applied"), status.exceptions)
+
+  // A release carries the exceptions to another scope.
+  var packed = MiniAOntologyLayers.pack(catalog.layers([banking.pin]), [banking.pin])
+  var other = new MiniAFamilies(folder("exceptions-other"), "other", () => true)
+  var copied = MiniAOntologyLayers.install(packed.text, other, packed.digest)
+  expect(copied.ok && other.layers([copied.roots[0].pin])[1].entry.exceptions.length === 4, copied)
+
+  // An upgrade that changes the target needs a decision. One that changes something else does not.
+  var calm = release(catalog, "finance-core", 2, content([node("Party"), node("Client", ["Party"]), node("Product"), node("Loan", ["Product"]), node("Account", [], ["Ledger"]), node("Branch")], [], [],
+    [{ kind: "maxCardinality", subject: "hasCustodian", value: "1" }, { kind: "domainClass", subject: "hasCustodian", value: "Account" }]))
+  var strict = release(catalog, "finance-core", 3, content([node("Party"), node("Client", ["Party"]), node("Product"), node("Loan", ["Party"]), node("Account", [], ["Ledger"]), node("Branch")], [], [],
+    [{ kind: "maxCardinality", subject: "hasCustodian", value: "3" }, { kind: "domainClass", subject: "hasCustodian", value: "Account" }]))
+  bank.policy.pins = bank.policy.pins.concat(calm.pin, strict.pin, banking.pin)
+  allow()
+  expect(attach(bank.run, [calm.pin], 5).ok && limit(bank.model()) === "2", "still valid")
+  var earlier = canonicalOf(bank.model())
+  var preview = bank.run("family.preview", { pins: [strict.pin] })
+  expect(preview.ok && preview.staleExceptions.length === 2 && preview.staleExceptions.some(e => e.id === custodian), preview.staleExceptions)
+  expect(bank.run("family.attach", { pins: [strict.pin], revision: 6, digest: preview.digest }).error.startsWith("Keep, drop or edit"), "needs a decision")
+  var choices = {}
+  choices[custodian] = "keep"
+  choices[loan] = "drop"
+  preview = bank.run("family.preview", { pins: [strict.pin], exceptions: choices })
+  expect(preview.ok && !preview.staleExceptions, preview)
+  expect(bank.run("family.attach", { pins: [strict.pin], revision: 6, digest: preview.digest, exceptions: choices }).ok, "decided")
+  model = bank.model()
+  expect(limit(model) === "2" && ruleOf(model, "maxCardinality")[0].exception.was === "hasCustodian maxCardinality 3" && model.taxonomy.some(t => t.subject.label === "Loan" && t.object.label === "Party"), "kept and dropped")
+  expect(bank.run("family.rollback", { revision: 7 }).ok && canonicalOf(bank.model()) === earlier, "rollback brings both back")
+
+  // Moving the published layer to the new base needs the same decisions.
+  var republish = { name: "banking", version: 2, parents: strict.pin }
+  var review = bank.run("family.republishPreview", republish)
+  expect(review.proposal.unresolved.filter(u => u.reason === "stale_exception").length === 2, review)
+  expect(bank.run("family.republish", merge(republish, { digest: review.digest })).error.startsWith("Keep, drop or edit"), "open exceptions")
+  republish.exceptions = choices
+  review = bank.run("family.republishPreview", republish)
+  expect(review.ok && !review.proposal.unresolved.length && review.proposal.entry.exceptions.length === 3, review)
+  expect(bank.run("family.republish", merge(republish, { digest: review.digest })).ok, "republished")
+
+  // Removing or detaching never loses a record that a rollback needs.
+  expect(bank.run("family.except", { target: custodian, decision: "remove", revision: 8 }).ok && limit(bank.model()) === "1", "removed")
+  expect(bank.run("family.detach", { revision: 9 }).exceptionsWaiting === 3, "detached exceptions wait")
+  expect(attach(bank.run, [calm.pin], 10).ok && bank.run("family.status").exceptions.length === 3, "attached again")
+
+  // Stricter rules need no exception. Looser ones do, and the issue names what to change.
+  var tight = release(catalog, "tight", 1, content([node("Desk")], [], [], [{ kind: "maxCardinality", subject: "hasCustodian", value: "2" }]), [strict.pin])
+  var loose = release(catalog, "loose", 1, content([node("Desk")], [], [], [{ kind: "maxCardinality", subject: "hasCustodian", value: "4" }]), [strict.pin])
+  expect(!MiniAOntologyLayers.combine(catalog.layers([tight.pin])).issues.length, "stricter")
+  var needed = MiniAOntologyLayers.combine(catalog.layers([loose.pin])).issues
+  expect(needed.length === 1 && needed[0].targets[0].text === "hasCustodian maxCardinality 3", needed)
+
+  // A layer cannot carry an exception for something that no ancestor states.
+  var forged = JSON.parse(JSON.stringify(proposal.proposal.entry))
+  forged.exceptions[0].target.ref = JSON.stringify(["up", "urn:x:a", "urn:x:b"])
+  refuses(() => MiniAOntologyLayers.verify("banking", MiniAOntologyLayers.validate("banking", forged), catalog.layers([core.pin])), "layer_missing_reference")
+  forged.exceptions[0].author = "Ana"
+  refuses(() => MiniAOntologyLayers.validate("banking", forged), "invalid_layer")
+
+  // The limit of one wiki fits into the selection file with a full history.
+  var many = []
+  for (var i = 0; i < 501; i++) many.push(kind("urn:x:many" + i, "Concept number " + i))
+  var large = release(catalog, "large", 1, content(many))
+  customer.policy.pins = customer.policy.pins.concat(large.pin)
+  allow()
+  var all = {}
+  many.forEach(row => all[MiniAOntologyLayers.statementId(JSON.stringify(["name", row.id, row.name]))] = { action: "replace", value: "Renamed " + row.name, reason: new Array(40).join("long reason "), author: "Rui" })
+  refuses(function() {
+    var over = customer.run("family.preview", { pins: [large.pin], exceptions: all })
+    if (!over.ok) throw new Error(over.error)
+  }, "exception_limit")
+  delete all[Object.keys(all)[0]]
+  customer.run("family.status").exceptions.filter(e => e.by === "this wiki").forEach(e => all[e.id] = "drop")
+  var bulk = customer.run("family.preview", { pins: [large.pin], exceptions: all })
+  expect(bulk.ok && bulk.exceptions.length === 500, bulk.error || bulk.exceptions.length)
+  // Record times differ between the preview and the change, but the reviewed digest stays valid.
+  expect(customer.run("family.attach", { pins: [large.pin], revision: 5, exceptions: all, digest: bulk.digest }).ok, "500 exceptions")
+  for (i = 6; i < 40; i++) {
+    var next = customer.run("family.edit", { key: "definition:app/x", decision: "local", value: "v" + i, revision: i })
+    if (!next.ok) throw new Error(next.error)
+  }
+  var file = io.listFiles(store).files.filter(f => f.filename.endsWith(".selection")).map(f => f.size).sort((a, b) => b - a)[0]
+  expect(file < 2097152 && customer.run("family.status").exceptions.length === 500, file)
+}
+
+function refusedBy(wiki, params, reason) {
+  var out = wiki.run("family.except", params)
+  expect(!out.ok && out.error.includes(reason), reason + " got " + (out.error || "ok"))
+}
+
 try {
   var state = diamond()
   combining(state)
@@ -522,6 +707,7 @@ try {
   operations()
   model()
   upgrading()
+  exceptions()
   print("wiki ontology layers: " + checks + " checks passed")
 } catch (error) {
   printErr(String(error.message || JSON.stringify(error)) + "\n" + String(error.stack || ""))

@@ -1,8 +1,8 @@
 # Ontology layers: implementation plan
 
-**Status:** phases 1 to 3 are implemented. Ontologies can be published, versioned and released to
-customer scopes. An attached layer is part of a wiki's model, and upgrades are previewed and can be
-rolled back. Phases 4 to 6 are a proposal. Until then, **exceptions cannot be recorded yet**.
+**Status:** phases 1 to 4 are implemented. Ontologies can be published, versioned and released to
+customer scopes. An attached layer is part of a wiki's model, upgrades are previewed and can be rolled
+back, and a wiki can record exceptions. Phases 5 and 6 are a proposal.
 
 ## Goal
 
@@ -170,7 +170,8 @@ once. Sibling order never decides anything.
 A **contradiction** is what `MiniAOntologyImport.basis` already checks: hierarchy loops, disjoint
 classes, `maxCardinality`, `notMapsTo` and aliases of two different entries. For layers, it also covers
 changing the domain or range of a relation to an unrelated class, and renaming or removing an
-inherited class. An additional definition is not a contradiction.
+inherited class. An additional definition is not a contradiction. An inherited class that a wiki does
+not use needs no exception.
 
 The order for a wiki that uses layers is:
 
@@ -195,29 +196,47 @@ A wiki cannot have both an ontology layer and a primary import. Attaching is ref
 
 ## Exceptions
 
-```json
-{
-  "id": "<uuid>",
-  "target": { "layer": "finance-core", "version": 3, "kind": "rule", "digest": "<sha256 of the statement>" },
-  "action": "replace",
-  "value": { "kind": "maxCardinality", "subject": "hasCustodian", "value": "2" },
-  "reason": "This customer uses a second custodian",
-  "author": "Ana",
-  "recorded": "2027-01-15T10:00:00Z",
-  "reviewBy": "2027-07-01"
-}
+Find the statement, preview the exception and record it with the `revision` from `family.status`:
+
+```sh
+ops="ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json wikiontology=true"
+$ops operation=family.statements params='{"query":"hasCustodian maxCardinality"}'
+$ops operation=family.exceptPreview params='{"target":"STATEMENT_ID","decision":"replace","value":"2","reason":"A second custodian","author":"Ana"}'
+$ops wikiaccess=rw confirm=true operation=family.except \
+  params='{"target":"STATEMENT_ID","decision":"replace","value":"2","reason":"A second custodian","author":"Ana","reviewBy":"2027-07-01","revision":1}'
 ```
 
-- `action` is `replace` or `suppress`. Suppressing a statement does not assert the opposite.
-- An exception applies where it is recorded and below. It never changes a parent or sibling.
-- If one parent has an exception that a sibling does not, the wiki gets a `layer_conflict` and decides.
-- If an upgrade changes the target's digest, the exception becomes `stale`. The upgrade preview lists
-  it and needs a decision: keep, drop or edit.
+A `needs_exception` or `layer_conflict` issue lists the statements that an exception can change in
+`targets`, with their IDs.
+
+| `decision` | Use |
+| --- | --- |
+| `suppress` | Leave out a link, relation, rule, label or whole item. It does not assert the opposite |
+| `replace` | Put another value in its place: a class, a relation target, a rule value or a name. `value` names an inherited item |
+| `restore` | Use the base's statement although a parent has an exception for it |
+| `remove` | Delete this wiki's exception |
+
+To replace a relation's predicate too, pass `value` as `{"p":"usedBy","o":"Account"}`. To link an
+inherited item to a class of this wiki, suppress the inherited link and state the new one on a page.
+
+- An exception applies where it is recorded and below. It never changes a parent or sibling. The one
+  nearest to the wiki wins.
+- If one parent has an exception that a sibling does not, the base's statement stays. The wiki gets a
+  `layer_conflict` and decides with `suppress`, `replace` or `restore`.
+- A renamed item keeps its ID, and its inherited name stays as a label.
+- An exception that contradicts another inherited statement is refused.
+- If an upgrade changes the statement, the preview lists the exception in `staleExceptions`. Attaching
+  then needs `exceptions`, such as `{"ID":"keep","ID2":"drop"}`. `keep` applies it to what now stands in
+  the same place. Pass a new exception instead to edit it. A changed name of an item never makes an
+  exception for its links or rules stale.
 - After `reviewBy`, the exception still applies but is reported as `exception_review_due`.
-- A wiki's exceptions are stored in its family selection, so an upgrade and its exceptions change and
-  roll back together. A published layer's exceptions are part of its artifact.
-- A wiki can have up to 500 exceptions. `save` refuses a selection file over 8 MB, including its
-  history, so phase 4 must test that limit.
+- Exceptions are stored in the family selection, so they roll back with it. After a detach they wait for
+  the next attach.
+- `family.publishOntology` from a wiki includes its exceptions to the new layer's ancestors, with their
+  reasons but without author and time. **Check the reasons for private information.** For a file, pass
+  `exceptions` as `{"ID":{"action":"suppress","reason":"..."}}`.
+- In the model, an affected item has `exception: { by, was }`. `layers.exceptions` shows both values.
+  Turtle exports contain only the value that applies.
 
 ## Operations
 
@@ -231,7 +250,7 @@ Existing operations are extended where possible. They stay available in WikiOps,
 | `family.status` | Shows the layer graph, versions, newer approved versions, and exceptions by state |
 | `family.rollback`, `family.detach` | Same use. Exceptions follow the selection |
 | `family.republishPreview`, `family.republish` | **Done.** Review and publish a child with new parent pins |
-| `family.except` | New. Records, edits or removes one exception, using the current revision |
+| `family.statements`, `family.exceptPreview`, `family.except` | **Done.** Find an inherited statement, then preview, record, edit or remove one exception |
 | `ontology.model`, `ontology.export` | Items carry `layer: { name, version }`. Exceptions show both values |
 
 "Newer version" means a pin that the operator has already approved for this customer, with the same name and a
@@ -298,8 +317,8 @@ ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json 
 - `ontologyIssues` in the preview lists contradictions between the layers. `ontology.model` with
   `view: issues` also lists the ones with this wiki.
 - A manual edit or vocabulary entry that contradicts a layer has no effect on the inherited statement.
-  It is kept and reported as `needs_exception`. **Check wikis that already have many edits** before you
-  attach a layer.
+  It is kept and reported as `needs_exception`. The preview lists these under `contradicted`, so check
+  it before you attach a layer. Then record an exception for each edit that should win.
 - Two parents that use one class name for different things are refused with `layer_homonym`.
 - Start every process that reads the wiki with the same grants, through `wikifamilies` or
   `MINIA_FAMILY_GRANTS`. Without them, the model is marked `partial` and reports `layers_unavailable`.
@@ -409,7 +428,7 @@ Tests:
 - Rollback restores an identical export.
 - An upgrade that needs two versions of `finance-core` is refused, and the message names both routes.
 
-### Phase 4: exceptions
+### Phase 4: exceptions (done)
 
 - Add the exception store, `family.except`, scope rules and stale detection.
 - Report a manual edit or vocabulary class that contradicts a layer as `needs_exception`. Offer to
@@ -464,15 +483,15 @@ without thousands of entries take well under a second.
 | One artifact and all selected artifacts | 16 MiB and 32 MiB | Existing family limits |
 | Classes and entries in one layer | 2,000 and 20,000 | Existing import limits |
 | Classes and entries in all layers | 5,000 and 20,000 | Proposed |
-| Exceptions in one wiki | 500 | Proposed |
+| Exceptions in one wiki or layer | 500 | Enforced |
 
 Three levels, generic, area and customer, should cover most cases. Deeper graphs work, but make it
 harder to explain where a rule came from.
 
 ## Risks
 
-- **Precedence changes on attach.** Existing manual edits can lose to a layer. The preview must list
-  them first, which is why attach should not be recommended for edited wikis before phase 4.
+- **Precedence changes on attach.** Existing manual edits can lose to a layer. The preview lists
+  them first, and an exception can keep the ones that matter.
 - **Republishing.** Exact pins mean that a `finance-core` change passes through each area. This is
   deliberate, but it is real work for the maintainers.
 - **Every release has a step per customer.** Each customer needs an import, a grant change and an
@@ -499,6 +518,7 @@ harder to explain where a rule came from.
 
 | Date | Decision | Reason |
 | --- | --- | --- |
+| 2027-01-01 | If parents disagree about an exception, the base's statement stays until the wiki decides | The base stays on top unless someone decides otherwise |
 | 2027-01-01 | Exceptions can override a base, but must be recorded | Customers differ, and the difference must stay visible |
 | 2027-01-01 | An ontology can have several parents, and parents can have parents | Finance areas share generic concepts |
 | 2027-01-01 | One scope per customer, with approved layers copied in | Stronger isolation. The extra step in each release is accepted |

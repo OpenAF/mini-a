@@ -123,6 +123,7 @@ MiniAWikiOps.catalog = (function() {
   // Host-selected immutable pins, shared by Studio, CLI and the console.
   var selection = [["pins", "Approved base digests, comma separated"], ["modules", "Modules (blank for all)", ""], ["sources", "Source labels (blank for all)", ""]]
   var revision = [["revision", "Selection revision from status"]]
+  var exceptions = ["exceptions", "Decisions on exceptions by statement ID: keep, drop or a new exception (JSON/SLON)", ""]
   var reviewed = ["digest", "Preview digest (needed to change ontologies)", ""]
   var proposal = [["name", "Base namespace"], ["version", "Positive version number"], ["claims", "Claim IDs (blank for all)", ""],
     ["peers", "Shared wiki aliases (optional)", ""], ["promote", "Require independent witnesses", false, "boolean"], ["parents", "Parent and import digests (optional)", ""],
@@ -134,13 +135,18 @@ MiniAWikiOps.catalog = (function() {
   var layer = [["name", "Ontology name"], ["version", "Positive version number"], ["parents", "Parent digests (optional)", ""],
     ["contentfile", "Ontology file (blank for this wiki's model)", ""], ["entries", "Entries to include, by name or ID (optional)", ""],
     ["renames", "Renamed items, old to new (JSON/SLON)", ""], ["deprecate", "Deprecated items and replacements (JSON/SLON)", ""],
-    ["removals", "Items to remove (optional)", ""]]
+    ["removals", "Items to remove (optional)", ""], exceptions]
   add("family.proposeOntology", "Ontology Families", "Review a shared ontology version", false, layer)
   add("family.publishOntology", "Ontology Families", "Publish reviewed ontology version", true, layer.concat([["digest", "Reviewed proposal digest"]]))
   var moved = [["name", "Ontology name"], ["version", "Next version number"], ["parents", "New parent digests"],
-    ["replace", "Items that a parent replaces, old to new (JSON/SLON)", ""]]
+    ["replace", "Items that a parent replaces, old to new (JSON/SLON)", ""], exceptions]
   add("family.republishPreview", "Ontology Families", "Review an ontology with new parent versions", false, moved)
   add("family.republish", "Ontology Families", "Publish an ontology with new parent versions", true, moved.concat([["digest", "Reviewed proposal digest"]]))
+  var exception = [["target", "Statement ID"], ["decision", "suppress, replace, restore or remove"], ["value", "Replacement (for replace)", ""],
+    ["reason", "Reason", ""], ["author", "Author", ""], ["reviewBy", "Review by, YYYY-MM-DD (optional)", ""]]
+  add("family.statements", "Ontology Families", "Find inherited statements", false, [["query", "Words to find", ""], ["pins", "Base digests (blank for the selection)", ""]])
+  add("family.exceptPreview", "Ontology Families", "Preview an exception to an inherited ontology", false, exception)
+  add("family.except", "Ontology Families", "Record an exception to an inherited ontology", true, exception.concat(revision))
   add("family.review", "Ontology Families", "Record a local mapping or exception", true, revision.concat([
     ["key", "Inherited key"], ["decision", "map, reject, dispute, exception or clear"], ["identifier", "Local identifier", ""],
     ["path", "Evidence page", ""], ["line", "Evidence line", ""], ["note", "Review note", ""]]))
@@ -153,13 +159,13 @@ MiniAWikiOps.catalog = (function() {
     ["inventory", "Local structures (JSON/SLON, optional)", ""]])
   add("family.impact", "Ontology Families", "Inspect dependent bases", false, [["pin", "Dependency digest"]])
   add("family.federate", "Ontology Families", "Search shared wikis with distinct local evidence", false, [["query", "Search terms"], ["peers", "Shared wiki aliases"]])
-  add("family.rebase", "Ontology Families", "Resolve conflicts and rebase", true, selection.concat(revision, [["resolutions", "Decisions by key, local or incoming (JSON/SLON)", ""], reviewed]))
+  add("family.rebase", "Ontology Families", "Resolve conflicts and rebase", true, selection.concat(revision, [["resolutions", "Decisions by key, local or incoming (JSON/SLON)", ""], exceptions, reviewed]))
   add("family.decomposePreview", "Ontology Families", "Preview removal of identical overlay values", false, selection)
   add("family.decompose", "Ontology Families", "Apply equivalent decomposition", true, selection.concat(revision, [["digest", "Reviewed preview digest"]]))
   add("family.materialize", "Ontology Families", "Copy effective descriptions locally and detach", true, revision)
   add("family.status", "Ontology Families", "Inspect inherited knowledge", false)
-  add("family.preview", "Ontology Families", "Preview dependency graph and conflicts", false, selection)
-  add("family.attach", "Ontology Families", "Replace selection with reviewed bases", true, selection.concat(revision, [reviewed]))
+  add("family.preview", "Ontology Families", "Preview dependency graph and conflicts", false, selection.concat([exceptions]))
+  add("family.attach", "Ontology Families", "Replace selection with reviewed bases", true, selection.concat(revision, [exceptions, reviewed]))
   add("family.detach", "Ontology Families", "Detach all bases", true, revision)
   add("family.rollback", "Ontology Families", "Restore selection revision", true, revision.concat([["target", "Restore revision (blank for previous)", ""]]))
   add("ontology.advise", "Ontology", "Suggest ontology", false, [], {},

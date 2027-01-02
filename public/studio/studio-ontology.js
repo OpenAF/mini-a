@@ -2538,6 +2538,7 @@ function ontologyModelPanel(root, active) {
       if (result.kind === "classes") button(tools, "Show instances", () => open("instances", item), "pages")
       el("h4", describe(item)[0], list)
       if (result.item.authority === "primary") el("p", result.item.layer ? "Inherited from " + result.item.layer.name + " " + result.item.layer.version : "Part of the imported basis", list).className = "muted"
+      if (result.item.exception) el("p", "Changed by " + result.item.exception.by + ". Inherited: " + result.item.exception.was, list).className = "muted"
       Object.entries(result.item.properties || {}).forEach(entry => el("p", human(entry[0]) + ": " + entry[1].join(" / "), list))
       result.issues.forEach(issue => el("p", human(issue.kind) + ": " + issue.detail, list))
       result.evidence.slice(0, 20).forEach(function(ref) {

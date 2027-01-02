@@ -117,7 +117,8 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
         # Publish two versions of an ontology, attach the first and upgrade in the browser.
 
         def publish_layer(version, names, **extra):
-            content = dict(classes=[dict(id="urn:x:" + n.lower(), label=n) for n in names], instances=[], relations=[])
+            content = dict(classes=[dict(id="urn:x:" + n.lower(), label=n) for n in names], instances=[], relations=[],
+                           axioms=[dict(kind="maxCardinality", property="hasOwner", value=str(version + 1), status="documented")])
             params = dict(name="assets", version=version, content=json.dumps(content), **extra)
             draft = request(path + "proposeOntology", dict(params=params))
             assert draft["ok"] and not draft["proposal"]["unresolved"], draft
@@ -138,9 +139,20 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
             assert "Preview this selection first" in request(path + "attach", dict(params=change, confirm=True))["error"]
             reply = request(path + "attach", dict(params=dict(change, digest=plan["digest"]), confirm=True))
             assert reply["ok"], reply
+            # The next version changes the limit that this exception refers to.
+            found = request(path + "statements", dict(params=dict(query="maxCardinality")))["statements"]
+            kept = dict(target=found[0]["id"], decision="replace", value="5", reason="Shared accounts", author="Ana", revision=reply["revision"])
+            assert not request(path + "except", dict(params=kept))["ok"]
+            reply = request(path + "except", dict(params=kept, confirm=True))
+            assert reply["ok"], reply
             subprocess.run(["oaf", "-f", "tests/run.js", "--", "wikiOntologyUpgradeBrowser", origin,
                             token, theme, str(width), str(home), second], cwd=base, check=True, timeout=90)
             assert request(path + "status", {})["selected"]["pins"] == [second]
+            held = [e for e in request(path + "status", {})["exceptions"] if e["state"] == "applied"]
+            assert len(held) == 1 and held[0]["was"].endswith("3"), held
+            left = request(path + "status", {})
+            reply = request(path + "except", dict(params=dict(target=held[0]["id"], decision="remove", revision=left["revision"]), confirm=True))
+            assert reply["ok"] and not reply["exceptions"], reply
         grant.write_text("[]")
         assert pin not in str(request(path + "status", {}))
     finally:
