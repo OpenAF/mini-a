@@ -123,6 +123,7 @@ MiniAWikiOps.catalog = (function() {
   // Host-selected immutable pins, shared by Studio, CLI and the console.
   var selection = [["pins", "Approved base digests, comma separated"], ["modules", "Modules (blank for all)", ""], ["sources", "Source labels (blank for all)", ""]]
   var revision = [["revision", "Selection revision from status"]]
+  var reviewed = ["digest", "Preview digest (needed to change ontologies)", ""]
   var proposal = [["name", "Base namespace"], ["version", "Positive version number"], ["claims", "Claim IDs (blank for all)", ""],
     ["peers", "Shared wiki aliases (optional)", ""], ["promote", "Require independent witnesses", false, "boolean"], ["parents", "Parent and import digests (optional)", ""],
     ["documents", "Markdown paths or folders ending in / for sections and header schemas (optional)", ""],
@@ -136,6 +137,10 @@ MiniAWikiOps.catalog = (function() {
     ["removals", "Items to remove (optional)", ""]]
   add("family.proposeOntology", "Ontology Families", "Review a shared ontology version", false, layer)
   add("family.publishOntology", "Ontology Families", "Publish reviewed ontology version", true, layer.concat([["digest", "Reviewed proposal digest"]]))
+  var moved = [["name", "Ontology name"], ["version", "Next version number"], ["parents", "New parent digests"],
+    ["replace", "Items that a parent replaces, old to new (JSON/SLON)", ""]]
+  add("family.republishPreview", "Ontology Families", "Review an ontology with new parent versions", false, moved)
+  add("family.republish", "Ontology Families", "Publish an ontology with new parent versions", true, moved.concat([["digest", "Reviewed proposal digest"]]))
   add("family.review", "Ontology Families", "Record a local mapping or exception", true, revision.concat([
     ["key", "Inherited key"], ["decision", "map, reject, dispute, exception or clear"], ["identifier", "Local identifier", ""],
     ["path", "Evidence page", ""], ["line", "Evidence line", ""], ["note", "Review note", ""]]))
@@ -148,13 +153,13 @@ MiniAWikiOps.catalog = (function() {
     ["inventory", "Local structures (JSON/SLON, optional)", ""]])
   add("family.impact", "Ontology Families", "Inspect dependent bases", false, [["pin", "Dependency digest"]])
   add("family.federate", "Ontology Families", "Search shared wikis with distinct local evidence", false, [["query", "Search terms"], ["peers", "Shared wiki aliases"]])
-  add("family.rebase", "Ontology Families", "Resolve conflicts and rebase", true, selection.concat(revision, [["resolutions", "Decisions by key, local or incoming (JSON/SLON)", ""]]))
+  add("family.rebase", "Ontology Families", "Resolve conflicts and rebase", true, selection.concat(revision, [["resolutions", "Decisions by key, local or incoming (JSON/SLON)", ""], reviewed]))
   add("family.decomposePreview", "Ontology Families", "Preview removal of identical overlay values", false, selection)
   add("family.decompose", "Ontology Families", "Apply equivalent decomposition", true, selection.concat(revision, [["digest", "Reviewed preview digest"]]))
   add("family.materialize", "Ontology Families", "Copy effective descriptions locally and detach", true, revision)
   add("family.status", "Ontology Families", "Inspect inherited knowledge", false)
   add("family.preview", "Ontology Families", "Preview dependency graph and conflicts", false, selection)
-  add("family.attach", "Ontology Families", "Replace selection with reviewed bases", true, selection.concat(revision))
+  add("family.attach", "Ontology Families", "Replace selection with reviewed bases", true, selection.concat(revision, [reviewed]))
   add("family.detach", "Ontology Families", "Detach all bases", true, revision)
   add("family.rollback", "Ontology Families", "Restore selection revision", true, revision.concat([["target", "Restore revision (blank for previous)", ""]]))
   add("ontology.advise", "Ontology", "Suggest ontology", false, [], {},
@@ -419,6 +424,22 @@ MiniAWikiOps.formatReplay = function(replay) {
     ansiColor(style, replay.displayCommand || replay.command)
   if ((replay.prerequisites || []).length) out += "\n" + ansiColor(style, replay.prerequisites.map(function(note) { return "Prerequisite: " + note }).join("\n"))
   return out
+}
+
+// Build the model with other inherited ontologies, without selecting them. Called by the family host only.
+MiniAWikiOps.prototype.layerEffect = function(foundation, keyOnly) {
+  var cfg = this.targetConfig()
+  if (!MiniAWikiManager.integrationSettings(cfg, String(new java.io.File(cfg.root).getCanonicalPath())).wikiontology) return { ok: false, error: "ontology_disabled" }
+  cfg.access = "ro"
+  cfg.skipBootstrap = true
+  var wm = __miniAWikiCreatePrimary(cfg, (level, msg) => this.log(msg))
+  try {
+    wm._familyGrants = this.familyGrants
+    wm._layerCandidate = { foundation: foundation, keyOnly: keyOnly === true }
+    return wm.ontology("layerPreview", {})
+  } finally {
+    wm.close()
+  }
 }
 
 MiniAWikiOps.prototype._execute = function(spec, gates, pending) {

@@ -213,6 +213,13 @@ function releases(state) {
   expect(!open("customer-e", "scope-e").find("finance-core", 1), "nothing written")
 }
 
+// Preview a selection and apply exactly what was reviewed.
+function attach(run, pins, revision) {
+  var preview = run("family.preview", { pins: pins })
+  expect(preview.ok && preview.digest, preview)
+  return run("family.attach", { pins: pins, revision: revision, digest: preview.digest })
+}
+
 // The reviewed operations work on a real wiki, and customer wikis stay unchanged.
 function operations() {
   var root = folder("seed")
@@ -257,7 +264,8 @@ function operations() {
   policy.pins = [published.pin, second.pin]
   io.writeFileJSON(grants, [policy])
   var before = canonicalOf(run("ontology.export", { format: "json" }).data)
-  var attached = run("family.attach", { pins: [second.pin], revision: 0 })
+  expect(run("family.attach", { pins: [second.pin], revision: 0 }).error.includes("Preview this selection first"), "no attach without a preview")
+  var attached = attach(run, [second.pin], 0)
   expect(attached.ok && attached.ontologies[0].name === "core" && attached.ontologies[0].deprecated === 1 && attached.ontologiesInModel === true, attached)
   var layered = run("ontology.export", { format: "json" })
   expect(layered.ok && canonicalOf(layered.data) !== before && layered.data.classes.find(c => c.label === "Asset").layer.version === 2, "in the model")
@@ -338,7 +346,10 @@ function model() {
   var policy = { root: root, directory: store, scope: "customer", contract: "test", pins: [core.pin, banking.pin], select: true }
   io.writeFileJSON(grants, [policy])
   expect(canonicalOf(exported().data) === before, "an unselected layer changes nothing")
-  expect(run("family.attach", { pins: [banking.pin], revision: 0 }).ok, "attach")
+  var planned = run("family.preview", { pins: [banking.pin] })
+  expect(planned.ontologyEffect.available && planned.ontologyEffect.folded.some(f => f.label === "client" && f.class === "Customer") &&
+    planned.ontologyEffect.added.length === 4 && canonicalOf(exported().data) === before, planned.ontologyEffect)
+  expect(run("family.attach", { pins: [banking.pin], revision: 0, digest: planned.digest }).ok, "attach")
 
   // Inherited classes keep their identifiers, and page entries join them by name or label.
   var full = exported()
@@ -409,6 +420,99 @@ function model() {
   expect(run("family.attach", { pins: [banking.pin], revision: 2 }).error.includes("primary_import_exists"), "not beside a primary import")
 }
 
+// A new base version reaches a wiki through its children, after a preview and with a way back.
+function upgrading() {
+  var root = folder("upgrade")
+  var store = folder("upgrade-catalog")
+  var catalog = new MiniAFamilies(store, "upgrade", () => true)
+  io.writeFileString(root + "/accounts.md", "# Accounts\n\n| Client | Country |\n| --- | --- |\n| Acme Holdings | Portugal |\n| Borealis Group | Norway |\n")
+  var runner = new MiniAWikiOps({ wikiroot: root, wikiaccess: "rw", wikiretrievalv2: true, wikiontology: true, wikiunifiedretrieval: true })
+  var run = (id, params) => runner.execute(runner.spec(id, params || {}), { confirm: true })
+  var refresh = () => expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, "refresh")
+  refresh()
+  var node = (name, parents, labels) => kind(local(name), name, { labels: labels || [], parents: (parents || []).map(p => ({ id: local(p) })) })
+  var core = release(catalog, "finance-core", 1, content([node("Party"), node("Client", ["Party"]), node("Product"), node("Account")]))
+  var banking = release(catalog, "banking", 1, content([node("Loan", ["Product"]), node("Product"), node("Client", [], ["Borrower"])], [], [],
+    [{ kind: "domainClass", subject: "repays", value: "Client" }]), [core.pin])
+  var policy = { root: root, directory: store, scope: "upgrade", contract: "test", pins: [core.pin, banking.pin], select: true, publish: true }
+  var approve = pins => {
+    policy.pins = policy.pins.concat(pins)
+    io.writeFileJSON(grants, [policy])
+  }
+  approve([])
+  expect(attach(run, [banking.pin], 0).ok, "first version")
+  var exported = () => run("ontology.export", { format: "json" }).data
+  var first = canonicalOf(exported())
+  var acme = exported().instances.find(i => i.label === "Acme Holdings")
+  expect(!run("family.status").upgrades.length, "nothing newer")
+
+  // The base renames one class and deprecates another. Its child has to follow.
+  var two = release(catalog, "finance-core", 2, content([node("Party"), node("Customer", ["Party"]), node("Product"), node("Account")]), [],
+    { renames: { Client: "Customer" }, deprecate: { Product: "Party" } })
+  approve([two.pin])
+  var upgrade = run("family.status").upgrades
+  expect(upgrade.length === 1 && upgrade[0].name === "finance-core" && upgrade[0].to === 2 && upgrade[0].direct === false, upgrade)
+  var dependents = run("family.impact", { pin: core.pin })
+  expect(dependents.dependents.includes(banking.pin) && dependents.versions[banking.pin].name === "banking", dependents)
+  var mixed = run("family.preview", { pins: [banking.pin, two.pin] })
+  expect(!mixed.ok && mixed.error.includes("banking@1 > finance-core@1 and finance-core@2"), mixed.error)
+  var moved = run("family.republishPreview", { name: "banking", version: 2, parents: two.pin })
+  expect(moved.ok && !moved.proposal.unresolved.length && !moved.proposal.changes.added.length && !moved.proposal.changes.removed.length, moved)
+  expect(byName(moved.proposal.entry, "Loan").id === byName(banking.entry, "Loan").id && byName(moved.proposal.entry, "Customer").labels.includes("Borrower") &&
+    moved.proposal.entry.content.rules.length === 1, moved.proposal.entry)
+  expect(!run("family.republish", { name: "banking", version: 2, parents: two.pin, digest: "0" }).ok, "needs the reviewed digest")
+  var next = run("family.republish", { name: "banking", version: 2, parents: two.pin, digest: moved.digest })
+  expect(next.ok, next)
+  approve([next.pin])
+  expect(run("family.status").upgrades.some(u => u.name === "banking" && u.direct && u.pin === next.pin), "direct upgrade")
+
+  // The preview counts what this wiki uses and changes nothing.
+  var preview = run("family.preview", { pins: [next.pin] })
+  var effect = preview.ontologyEffect
+  expect(effect.available && effect.totals.renamed === 1 && effect.renamed[0].from === "Client" && effect.renamed[0].to === "Customer" &&
+    effect.renamed[0].entries === 2 && effect.renamed[0].pages === 1, effect)
+  expect(effect.deprecated[0].name === "Product" && effect.deprecated[0].replacement === "Party" && !effect.totals.removed && !effect.totals.added && !effect.totals.contradicted, effect)
+  expect(canonicalOf(exported()) === first, "preview changes nothing")
+
+  // A page or selection that changed in between needs another preview.
+  io.writeFileString(root + "/more.md", "# More\n\n| Client | Country |\n| --- | --- |\n| Cobalt Works | Spain |\n")
+  refresh()
+  expect(run("family.attach", { pins: [next.pin], revision: 1, digest: preview.digest }).error.startsWith("revision_conflict"), "stale preview")
+  expect(run("family.rebase", { pins: [next.pin], revision: 1, digest: preview.digest }).error.startsWith("revision_conflict"), "rebase checks it as well")
+  io.rm(root + "/more.md")
+  refresh()
+  first = canonicalOf(exported())
+  expect(attach(run, [next.pin], 1).ok, "upgrade")
+  var upgraded = exported()
+  var same = upgraded.instances.find(i => i.label === "Acme Holdings")
+  expect(same.id === acme.id && same.classes[0].label === "Customer" && same.classes[0].id === acme.classes[0].id, "entries and identifiers stay")
+  expect(run("family.rollback", { revision: 2 }).ok && canonicalOf(exported()) === first, "rollback restores the same model")
+
+  // A parent that removes a used class, or takes over the name of one, needs a decision.
+  var three = release(catalog, "finance-core", 3, content([node("Party"), node("Customer", ["Party"]), node("Account"), node("Loan")]), [], { removals: ["Product"] })
+  approve([three.pin])
+  var open = run("family.republishPreview", { name: "banking", version: 3, parents: three.pin })
+  expect(open.proposal.unresolved.map(u => u.reason + " " + u.name + " " + u.suggestion).sort().join() === "name_in_parent Loan Loan,parent_removed Product Party", open.proposal || open)
+  expect(run("family.republish", { name: "banking", version: 3, parents: three.pin, digest: open.digest }).error.startsWith("Replace first"), "open decisions")
+  var params = { name: "banking", version: 3, parents: three.pin, replace: { Product: "Party", Loan: "Loan" } }
+  var decided = run("family.republishPreview", params)
+  expect(decided.ok && !decided.proposal.unresolved.length && decided.proposal.changes.removed[0].name === "Loan" && !byName(decided.proposal.entry, "Loan"), decided)
+  var third = run("family.republish", merge(params, { digest: decided.digest }))
+  expect(third.ok, third)
+  approve([third.pin])
+  effect = run("family.preview", { pins: [third.pin] }).ontologyEffect
+  expect(effect.removed.map(r => r.name).sort().join() === "Loan,Product" && effect.added.map(r => r.name).join() === "Loan", effect)
+
+  // Without the wiki ontology there is nothing to compare, but the review is still required.
+  var plain = new MiniAWikiOps({ wikiroot: root, wikiaccess: "rw" })
+  var other = plain.execute(plain.spec("family.preview", { pins: [third.pin] }))
+  expect(other.ok && other.ontologyEffect.available === false && other.digest, other)
+
+  // No request can bring its own candidate.
+  var manager = __miniAWikiCreatePrimary({ backend: "fs", root: root, access: "ro", wikiontology: true, retrievalV2: true }, () => {})
+  expect(!manager.ontology("layerPreview", {}).ok && !manager.ontology("layerPreview", { foundation: {} }).ok, "no candidate from a request")
+}
+
 try {
   var state = diamond()
   combining(state)
@@ -417,6 +521,7 @@ try {
   releases(state)
   operations()
   model()
+  upgrading()
   print("wiki ontology layers: " + checks + " checks passed")
 } catch (error) {
   printErr(String(error.message || JSON.stringify(error)) + "\n" + String(error.stack || ""))

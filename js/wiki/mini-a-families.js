@@ -161,6 +161,12 @@ var MiniAFamilies = function(directory, scope, authorize) {
     return sha256(serialize(artifact(name, version, entries, imports)))
   }
 
+  // Name one version without resolving its parents.
+  this.describe = function(pin) {
+    var base = read(pin)
+    return { pin: pin, name: base.name, version: base.version, ontology: isDef(base.entries["ontology:" + base.name]) }
+  }
+
   // Find a published version by name. Only an operator or a publisher may look for one.
   this.find = function(name, version) {
     allow("publish", null)
@@ -906,6 +912,66 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     return isMap(log) && isArray(log.imports) && log.imports.some(i => !i.undone && i.authority === "primary")
   }
 
+  // Versions follow each other, so a removed or renamed item cannot slip through a gap.
+  function previousLayer(name, version) {
+    var earlier = catalog.find(name, version - 1)
+    if (!earlier) throw new Error("Publish version " + (version - 1) + " first")
+    if (!allowed("read", earlier)) throw new Error("Approve version " + (version - 1) + " in the family grant first")
+    var layers = catalog.layers([earlier])
+    var layer = layers.find(item => item.pin === earlier)
+    if (!layer) throw new Error("Version " + (version - 1) + " holds no ontology")
+    return { layer: layer, ancestors: layers.filter(item => item !== layer) }
+  }
+
+  // Keep the content of the latest version and move it to newer parents.
+  function republication(p) {
+    var version = Number(p.version)
+    if (!Number.isSafeInteger(version) || version < 2) throw new Error("Choose the version after the latest one")
+    var parents = MiniAWikiOps.items(p.parents)
+    var earlier = previousLayer(p.name, version)
+    var ancestors = catalog.layers(parents)
+    var moved = MiniAOntologyLayers.rebase({ previous: earlier.layer.entry, oldAncestors: earlier.ancestors, ancestors: ancestors, replace: MiniAWikiOps.parse(p.replace) })
+    var prepared = MiniAOntologyLayers.prepare({ name: p.name, version: version, content: moved.content, ancestors: ancestors, previous: moved.previous,
+      entries: moved.entries, removals: moved.removals })
+    // A parent that now has a class of the same name should usually take it over.
+    prepared.unresolved = moved.unresolved.concat(prepared.unresolved, prepared.sameNames.map(name => ({ name: name, reason: "name_in_parent", suggestion: name })))
+    var proposal = Object.assign({ parents: parents, reviewRequired: true }, prepared)
+    return { proposal: proposal, digest: sha256(MiniAEmbeddings.canonical([p.name, version, proposal])) }
+  }
+
+  // Tell which selected ontologies have a newer approved version. An ancestor changes only through a new version of its child.
+  function upgrades(current, summary) {
+    if (!summary.ontologies || !summary.ontologies.length) return []
+    var approved = policy.pins.slice(0, 64).map(function(pin) {
+      try {
+        return allowed("read", pin) && catalog.describe(pin)
+      } catch (ignore) {
+        // A missing version is not offered.
+      }
+    }).filter(item => item && item.ontology)
+    return summary.ontologies.map(function(layer) {
+      var newest = approved.filter(item => item.name === layer.name && item.version > layer.version).sort((a, b) => b.version - a.version)[0]
+      return newest && { name: layer.name, from: layer.version, to: newest.version, pin: newest.pin, direct: current.pins.includes(layer.pin) }
+    }).filter(isDef)
+  }
+
+  // Compare the wiki's model before and after a selection. The digest covers the selection, its revision and the model's sources.
+  function ontologyReview(state, current, summary, runner, keyOnly) {
+    var next = summary.ontologies && summary.ontologies.length ? MiniAOntologyLayers.combine(catalog.layers(current.pins)) : __
+    var old
+    var lost = false
+    try {
+      old = foundation()
+    } catch (ignore) {
+      lost = true
+    }
+    var digests = value => value ? value.layers.map(layer => layer.releaseDigest).sort().join() : ""
+    if (!lost && digests(old) === digests(next)) return
+    var result = runner.layerEffect(next, keyOnly)
+    return { digest: sha256(MiniAEmbeddings.canonical([state.revision, current.pins, current.modules, current.sources, digests(next), result.ok ? result.snapshot : result.error])),
+      effect: result.ok ? Object.assign({ available: true, partial: result.partial, currentUnavailable: result.unavailable }, result.effect) : { available: false, reason: result.error } }
+  }
+
   // Prepare the next version of a shared ontology from this wiki's model or from a file.
   function ontologyProposal(runner, p) {
     var version = Number(p.version)
@@ -930,15 +996,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
       throw new Error(error.ontologyCode || "invalid_ontology_import")
     }
 
-    // Versions follow each other, so a removed or renamed item cannot slip through a gap.
-    var previous
-    if (version > 1) {
-      var earlier = catalog.find(p.name, version - 1)
-      if (!earlier) throw new Error("Publish version " + (version - 1) + " first")
-      if (!allowed("read", earlier)) throw new Error("Approve version " + (version - 1) + " in the family grant first")
-      previous = catalog.layers([earlier]).find(layer => layer.pin === earlier)
-      if (!previous) throw new Error("Version " + (version - 1) + " holds no ontology")
-    }
+    var previous = version > 1 ? previousLayer(p.name, version).layer : __
     var prepared = MiniAOntologyLayers.prepare({ name: p.name, version: version, content: parsed.content, ancestors: ancestors, previous: previous && previous.entry,
       title: p.title, entries: MiniAWikiOps.items(p.entries || ""), renames: MiniAWikiOps.parse(p.renames), deprecate: MiniAWikiOps.parse(p.deprecate),
       removals: MiniAWikiOps.items(p.removals || "") })
@@ -1065,13 +1123,13 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     },
     execute: function(action, p, runner) {
       // Publish exactly the ontology that was reviewed. The wiki or the file may have changed since.
-      if (["proposeOntology", "publishOntology"].includes(action)) {
+      if (["proposeOntology", "publishOntology", "republishPreview", "republish"].includes(action)) {
         if (!allowed("publish")) throw new Error("Family publication denied")
-        var next = ontologyProposal(runner, p)
-        if (action === "proposeOntology") return { ok: true, digest: next.digest, proposal: next.proposal }
+        var next = action.startsWith("republish") ? republication(p) : ontologyProposal(runner, p)
+        if (["proposeOntology", "republishPreview"].includes(action)) return { ok: true, digest: next.digest, proposal: next.proposal }
         if (next.digest !== p.digest) throw new Error("Review a fresh ontology proposal")
         if (next.proposal.unresolved.length) {
-          throw new Error("Rename, deprecate or remove first: " + next.proposal.unresolved.slice(0, 10).map(row => row.name).join(", "))
+          throw new Error((action === "republish" ? "Replace first: " : "Rename, deprecate or remove first: ") + next.proposal.unresolved.slice(0, 10).map(row => row.name).join(", "))
         }
         var layer = {}
         layer["ontology:" + p.name] = next.proposal.entry
@@ -1187,14 +1245,17 @@ MiniAFamilies.host = function(cfg, grantsPath) {
       }
       if (action === "impact") {
         var affected = []
+        var versions = {}
         policy.pins.slice(0, 64).forEach(function(pin) {
           if (!allowed("read", pin)) return
           try {
             var tree = catalog.resolve([pin], [])
-            if (tree.dependencies[p.pin]) affected.push(pin)
+            if (!tree.dependencies[p.pin]) return
+            affected.push(pin)
+            versions[pin] = tree.versions[pin]
           } catch (ignore) {}
         })
-        return { ok: true, dependents: affected, partial: policy.pins.length > 64 }
+        return { ok: true, dependents: affected, versions: versions, partial: policy.pins.length > 64 }
       }
       var replacement = ["attach", "preview", "decompose", "decomposePreview", "rebase"].includes(action)
       if (replacement) {
@@ -1276,6 +1337,9 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         var before = Object.assign({ selected: state.current, revision: state.revision }, inspect(state.current))
         var diff = MiniAFamilies.decompose(before, Object.assign({ selected: current }, summary))
         if (action === "decomposePreview") return Object.assign({ ok: true }, diff)
+        // Equal descriptions say nothing about a whole ontology.
+        var digestsOf = value => JSON.stringify((value.ontologies || []).map(layer => layer.releaseDigest).sort())
+        if (digestsOf(before) !== digestsOf(summary)) throw new Error("This selection changes an ontology. Preview it and use attach")
         if (!diff.equivalent || !diff.removed.length || p.digest !== diff.digest) throw new Error("Review an equivalent decomposition first")
         current.overlay = diff.overlay
         summary = inspect(current)
@@ -1297,12 +1361,25 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         if (summary.ontologies && summary.ontologies.length && primaryImport()) {
           throw new Error("primary_import_exists: Undo the import that is the basis of this ontology, or publish it with family.publishOntology and select that version")
         }
+        // A rollback returns to a selection that was reviewed before. Any other change of an ontology needs its preview.
+        if (["attach", "rebase"].includes(action)) {
+          var review = ontologyReview(state, current, summary, runner, true)
+          if (review && review.digest !== p.digest) {
+            throw new Error(p.digest ? "revision_conflict: The wiki, the selection or its ontologies changed. Preview it again" :
+              "Preview this selection first, then apply it with the digest of the preview")
+          }
+        }
         save(Number(p.revision), current)
         noteLayers(summary)
         state = read()
       }
       var selection = Object.assign({}, current)
       delete selection.reviews
+      if (action === "preview") {
+        var preview = !summary.conflicts.length && ontologyReview(state, current, summary, runner)
+        if (preview) Object.assign(summary, { digest: preview.digest, ontologyEffect: preview.effect })
+      }
+      if (action === "status") summary.upgrades = upgrades(current, summary)
       return Object.assign({ ok: true, revision: state.revision, selected: selection, reviews: reviews(runner, current, summary),
         history: (state.history || []).map(item => item.revision), canMaterialize: policy.materialize === true,
         peers: Object.keys(policy.peers || {}).filter(function(alias) {

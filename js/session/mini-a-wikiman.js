@@ -1659,6 +1659,8 @@ MiniAWikiMan.prototype.runOperation = function(id, advanced) {
       var preview = runner.execute(runner.spec("family.preview", params))
       this.show(preview)
       if (!preview.ok) return
+      // The reviewed effect on the ontology is what gets applied.
+      if (preview.digest) params.digest = preview.digest
       if (preview.conflicts.length && id === "family.attach") {
         this.show("Use Rebase to review local corrections.")
         return

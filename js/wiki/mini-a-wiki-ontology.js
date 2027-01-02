@@ -788,6 +788,8 @@ var MiniAWikiOntology = (function() {
       pages.map(page => page.path + page.revision)]))
     // Separate page files can change on their own, so a cached model also needs unchanged files.
     var stamps = state.version === 2 ? sha256(pages.map(page => shardStamp(ctx.modelFile, state.pages[page.path])).join("\n")) : ""
+    // Applying a review only has to know that nothing changed, not what the model looks like.
+    if (ctx.keyOnly) return { snapshot: sha256(key + stamps) }
     var cached = modelCache
     if (!cached || cached.key !== key || cached.stamps !== stamps) {
       var missing = []
@@ -4586,7 +4588,7 @@ var MiniAWikiOntology = (function() {
     var selecting = action === "previewSources" || action === "saveSources"
     var selection = { pages: true, runs: settings.runs }
     // Keep page maintenance and investigation grants on the host's existing configuration.
-    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "explore", "export", "induce", "importPreview", "record"].includes(action))) {
+    if (settings.wikiontology && (merging || selecting || ["answer", "query", "status", "sources", "curate", "advise", "model", "explore", "export", "induce", "importPreview", "layerPreview", "record"].includes(action))) {
       selection = sourceSelection(ctx)
       var sourceRevision = sha256(JSON.stringify(selection))
       if (action === "sources") {
@@ -4757,6 +4759,21 @@ var MiniAWikiOntology = (function() {
     if (action === "explore") return exploreModel(ctx, data, eligible, p)
     if (vocabularies) return vocabularyOperation(ctx, data, eligible, action, p)
     if (action === "induce") return classInventory(ctx, data, eligible)
+    // Only the family host can offer a candidate. No request parameter carries one.
+    if (action === "layerPreview") {
+      var candidate = wm._layerCandidate
+      check(isMap(candidate), "invalid_params")
+      ctx.keyOnly = true
+      var snapshot = sha256(JSON.stringify([candidate.foundation || null].map(next => consolidated(ctx, data, eligible, __, __, __, next).snapshot)
+        .concat(consolidated(ctx, data, eligible).snapshot)))
+      if (candidate.keyOnly) return { ok: true, snapshot: snapshot }
+      delete ctx.keyOnly
+      var present = consolidated(ctx, data, eligible)
+      var proposed = consolidated(ctx, data, eligible, __, __, __, candidate.foundation || null)
+      var inheritedNow = inheritedLayers(ctx)
+      return { ok: true, snapshot: snapshot, partial: present.partial || proposed.partial, unavailable: inheritedNow.unavailable === true,
+        effect: MiniAOntologyLayers.effect(present.model, proposed.model, inheritedNow.content ? inheritedNow : __, candidate.foundation) }
+    }
     if (action === "export") {
       check(isUnDef(p.format) || ["turtle", "json"].includes(p.format), "invalid_params")
       var exported = consolidated(ctx, data, eligible)
@@ -4922,7 +4939,7 @@ var MiniAWikiOntology = (function() {
     var inventory = action === "status" || action === "query" && isMap(p) && ["index", "identities", "guided"].includes(p.browse)
     var whole = ["model", "explore", "export"].includes(action)
     // A merge or source preview reads a complete run, so it needs more time than an answer.
-    var preparing = ["mergeCandidates", "mergePreview", "previewSources", "importPreview", "vocabulary"].includes(action)
+    var preparing = ["mergeCandidates", "mergePreview", "previewSources", "importPreview", "layerPreview", "vocabulary"].includes(action)
     var ctx = { wm: wm, settings: settings, answerOnly: action === "answer", report: report,
       deadline: now() + (write || report || whole || preparing ? 30000 : inventory ? 5000 : 2000),
       file: settings.root + "/.mini-a-wiki-state/ontology.json",
@@ -4948,7 +4965,7 @@ var MiniAWikiOntology = (function() {
         reconcile: [], restart: ["revision"], delete: ["revision"], status: [], gaps: ["runId"], investigate: ["revision", "id", "runId"], review: ["id", "revision", "decision"],
         curate: ["version", "diffToken", "snapshot", "decision", "id", "ids", "anchor", "subject", "predicate", "object", "subjectPage", "objectPage", "author", "note"],
         sources: [], previewSources: ["pages", "runs"], saveSources: ["pages", "runs", "revision"],
-        induce: ["guidance", "maxCalls"], vocabulary: [], importPreview: ["content", "format", "mode", "scope", "authority"],
+        layerPreview: [], induce: ["guidance", "maxCalls"], vocabulary: [], importPreview: ["content", "format", "mode", "scope", "authority"],
         importApply: ["content", "format", "mode", "scope", "authority", "token", "author", "note"], importUndo: ["id", "revision", "scope"],
         incremental: ["maxCalls", "maxTokens", "maxSeconds"], pending: [],
         advise: ["pages", "guidance", "limit", "dryRun", "scope", "maxCalls"],

@@ -305,7 +305,9 @@ var MiniAOntologyModel = (function() {
         same = i => !i.binding && !(i.tables && i.tables.has(candidate.table)) && compatible(i, candidate)
       }
       // Members of any kind can join, so the first page to name one must not decide its identity.
-      var basis = [key, options.owner || "", options.project || "", binding || (candidate.member ? "member" : cls)]
+      // An inherited class can get another name later, so its identifier stands for it.
+      var group = inherited && classes.get(cls)
+      var basis = [key, options.owner || "", options.project || "", binding || (candidate.member ? "member" : group && group.layer ? group.id : cls)]
       var extra = [options.datatype || "", options.fallback || ""]
       var item
       if (primary) {

@@ -761,9 +761,157 @@ var MiniAOntologyLayers = (function() {
       if (item.values) row.values = item.values
       content[group].push(row)
     }))
-    return { layers: layers.map(layer => ({ name: layer.name, version: layer.version, releaseDigest: layer.digest })), content: content,
+    var deprecated = []
+    layers.forEach(layer => layer.entry.deprecated.forEach(row => deprecated.push({ id: row.id, replacedBy: row.replacedBy, name: nameOf(row.id),
+      replacement: row.replacedBy && nameOf(row.replacedBy), layer: source(layer) })))
+    return { layers: layers.map(layer => ({ name: layer.name, version: layer.version, releaseDigest: layer.digest })), content: content, deprecated: deprecated,
       issues: Array.from(clashes.values()).concat(Array.from(result.refused.values())) }
   }
 
-  return { combine: combine, validate: validate, verify: verify, prepare: prepare, digest: digest, summary: summary, pack: pack, unpack: unpack, install: install, fail: fail }
+  // Move a layer to new versions of its parents. An item that a parent no longer has needs a replacement.
+  // input: previous, oldAncestors, ancestors, replace
+  function rebase(input) {
+    var old = inherited(input.oldAncestors)
+    var base = inherited(input.ancestors)
+    var content = input.previous.content
+    var unresolved = []
+    var removals = []
+    var moved = new Map()
+    var lost = new Set()
+    var replacements = new Map()
+    input.oldAncestors.concat(input.ancestors).forEach(layer => layer.entry.deprecated.forEach(row => row.replacedBy && replacements.set(row.id, row.replacedBy)))
+
+    // The reviewer can replace an item of a parent, or hand one of this layer's own items to a parent.
+    var rows = content.classes.concat(content.entries)
+    var pickRow = picker(rows)
+    Object.keys(input.replace || {}).forEach(function(from) {
+      var row = pickRow(from, "replacement")
+      var group = content.classes.includes(row) ? "classes" : "entries"
+      moved.set(row.id, pick(Array.from(base[group].values()), String(input.replace[from]), "replacement").id)
+    })
+    ;["classes", "entries"].forEach(group => content[group].forEach(function(row) {
+      var foreign = row.known || old[group].has(row.id)
+      if (moved.has(row.id)) {
+        if (!foreign) removals.push(row.id)
+      } else if (foreign && !base[group].has(row.id)) {
+        var next = base[group].get(replacements.get(row.id))
+        lost.add(row.id)
+        unresolved.push(Object.assign({ id: row.id, name: row.name, reason: "parent_removed" }, next ? { suggestion: next.name } : {}))
+      }
+    }))
+
+    var target = id => moved.get(id) || id
+    var links = list => Array.from(new Set(list.map(link => link.id).filter(id => !lost.has(id)).map(target))).map(id => ({ id: id }))
+    var out = { classes: [], entries: [], relations: [], rules: [] }
+    ;["classes", "entries"].forEach(function(group) {
+      var written = new Map()
+      var field = group === "classes" ? "parents" : "classes"
+      content[group].forEach(function(row) {
+        // A replaced item of this layer leaves only a reference to its replacement.
+        if (lost.has(row.id)) return
+        var id = target(row.id)
+        var replaced = id !== row.id
+        var next = { id: id, name: replaced ? base[group].get(id).name : row.name, labels: [], definitions: [] }
+        if (group === "entries") next.properties = {}
+        next[field] = []
+        if (!row.known && !replaced) {
+          next = Object.assign({}, row)
+          next[field] = links(row[field]).filter(link => link.id !== id)
+        }
+        if (!written.has(id) || !replaced && !row.known) written.set(id, next)
+      })
+      // A link can lead to a replacement that this layer did not mention before.
+      out[group] = Array.from(written.values())
+    })
+    var relations = new Map()
+    content.relations.forEach(function(row) {
+      if (lost.has(row.s) || lost.has(row.o)) return
+      var next = { s: target(row.s), p: row.p, o: target(row.o) }
+      if (next.s !== next.o) relations.set(canonical(next), next)
+    })
+    out.relations = Array.from(relations.values())
+    var renamed = new Map()
+    content.classes.forEach(row => moved.has(row.id) && renamed.set(facts.classKey(row.name), base.classes.get(moved.get(row.id)).name))
+    out.rules = content.rules.map(function(row) {
+      var next = Object.assign({}, row)
+      if (["domainClass", "rangeClass", "disjointWith"].includes(row.kind)) next.value = renamed.get(facts.classKey(row.value)) || row.value
+      if (row.kind === "disjointWith") next.subject = renamed.get(facts.classKey(row.subject)) || row.subject
+      return next
+    })
+
+    // Deprecations can point to a parent as well.
+    var own = new Set(rows.filter(row => !row.known).map(row => row.id))
+    var previous = Object.assign({}, input.previous, { deprecated: input.previous.deprecated.map(function(row) {
+      if (!row.replacedBy) return row
+      var next = target(row.replacedBy)
+      if (own.has(next) || base.classes.has(next) || base.entries.has(next)) return Object.assign({}, row, { replacedBy: next })
+      if (!lost.has(next)) unresolved.push({ id: next, name: next, reason: "parent_removed" })
+      return { id: row.id, since: row.since }
+    }) })
+    return { content: out, previous: previous, removals: removals, entries: out.entries.map(row => row.id), unresolved: unresolved }
+  }
+
+  // Say what another selection of layers changes in one wiki. Items are compared by identifier and counted where pages use them.
+  function effect(before, after, old, next) {
+    var limit = 200
+    var pages = new Set(before.documents.map(doc => doc.path))
+    var used = new Map()
+
+    function use(id, sources, entry) {
+      if (!used.has(id)) used.set(id, { entries: 0, pages: new Set() })
+      if (entry) used.get(id).entries++
+      sources.forEach(path => pages.has(path) && used.get(id).pages.add(path))
+    }
+
+    var local = row => row.origins.some(origin => origin !== "import")
+    before.classes.concat(before.concepts).forEach(row => use(row.id, row.sources))
+    before.instances.forEach(function(row) {
+      use(row.id, row.sources)
+      if (local(row)) row.classes.forEach(link => use(link.id, row.sources, true))
+    })
+    var count = function(row) {
+      var found = used.get(row.id)
+      return { entries: found ? found.entries : 0, pages: found ? found.pages.size : 0 }
+    }
+    var rows = value => new Map((value ? value.content.classes.concat(value.content.entries) : []).map(row => [row.id, row]))
+    var left = rows(old)
+    var right = rows(next)
+    var out = { added: [], renamed: [], deprecated: [], removed: [] }
+    right.forEach(function(row, id) {
+      if (!left.has(id)) out.added.push({ name: row.name, layer: row.layer.name })
+      else if (left.get(id).name !== row.name) out.renamed.push(Object.assign({ from: left.get(id).name, to: row.name }, count(row)))
+    })
+    left.forEach((row, id) => right.has(id) || out.removed.push(Object.assign({ name: row.name, layer: row.layer.name }, count(row))))
+    var earlier = new Set((old ? old.deprecated : []).map(row => row.id))
+    ;(next ? next.deprecated : []).forEach(row => earlier.has(row.id) || out.deprecated.push(Object.assign({ name: row.name, replacement: row.replacement }, count(row))))
+
+    // A new version number alone is not a new contradiction.
+    var names = new Set((old ? old.layers : []).concat(next ? next.layers : []).map(layer => layer.name))
+    var plain = issue => issue.kind + " " + issue.detail.replace(/([a-z][a-z0-9.-]*) \d+/g, (text, name) => names.has(name) ? name : text)
+    var kinds = ["needs_exception", "layer_conflict", "hierarchy_cycle", "differs_from_import", "ambiguous_import_match", "disjoint_classes",
+      "constraint_violated", "conflicting_datatype", "conflicting_default", "conflicting_mandatory"]
+    var conflicts = model => model.issues.filter(i => kinds.includes(i.kind))
+    var compare = (from, to) => {
+      var known = new Set(conflicts(from).map(plain))
+      return conflicts(to).filter(i => !known.has(plain(i))).map(i => ({ kind: i.kind, detail: i.detail }))
+    }
+    out.contradicted = compare(before, after)
+    out.settled = compare(after, before)
+    // Labels and entries of pages that now fit into an inherited item.
+    var fits = after.layers && after.layers.folded ? after.layers : { folded: [], joined: [] }
+    out.folded = fits.folded
+    out.joined = fits.joined
+    var order = (a, b) => (b.pages || 0) - (a.pages || 0) || (canonical(a) < canonical(b) ? -1 : 1)
+    out.totals = {}
+    Object.keys(out).filter(key => key !== "totals").forEach(function(key) {
+      out.totals[key] = out[key].length
+      out[key] = out[key].slice().sort(order).slice(0, limit)
+    })
+    var size = model => ({ classes: model.classes.filter(c => !c.document).length + model.concepts.length, entries: model.instances.length, relations: model.relations.length })
+    out.before = size(before)
+    out.after = size(after)
+    return out
+  }
+
+  return { combine: combine, rebase: rebase, effect: effect, validate: validate, verify: verify, prepare: prepare, digest: digest, summary: summary, pack: pack, unpack: unpack, install: install, fail: fail }
 })()

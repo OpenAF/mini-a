@@ -1529,6 +1529,32 @@ async function familyView(content) {
     status.textContent = "Inputs changed. Review again before applying."
   })
 
+  // Summarize what new ontology versions change in this wiki, with the most used items first.
+  function ontologyEffect(effect) {
+    withIcon(el("h4", "Changes to this wiki's ontology", report), "ontology")
+    if (!effect.available) {
+      el("p", "No comparison available · " + human(effect.reason), report).className = "muted"
+      return
+    }
+    if (effect.partial) el("p", "Some pages or ontologies are not included in this comparison.", report).className = "muted"
+    var usage = item => typeof item.pages === "number" ? " · " + studioCount(item.entries, "entry", "entries") + ", " + studioCount(item.pages, "page") : ""
+    var groups = {
+      removed: ["Removed", item => item.name + usage(item)],
+      contradicted: ["New contradictions", item => item.detail],
+      renamed: ["Renamed", item => item.from + " → " + item.to + usage(item)],
+      deprecated: ["Deprecated", item => item.name + (item.replacement ? " → " + item.replacement : "") + usage(item)],
+      added: ["Added", item => item.name + " · " + item.layer],
+      folded: ["Labels that join an inherited class", item => item.label + " → " + item.class],
+      settled: ["No longer contradicted", item => item.detail]
+    }
+    var shown = Object.keys(groups).filter(key => effect.totals[key])
+    if (!shown.length) el("p", "Nothing changes in the classes and entries.", report).className = "muted"
+    shown.forEach(function(key) {
+      var list = disclosure(report, groups[key][0] + " · " + effect.totals[key])
+      effect[key].forEach(item => el("p", groups[key][1](item), list))
+    })
+  }
+
   // Render each shared parent once, preserving all incoming dependency links.
   function render(result, preview) {
     report.replaceChildren()
@@ -1565,6 +1591,8 @@ async function familyView(content) {
       })
     }
     if (result.conflicts.length) el("p", "Conflicts · " + result.conflicts.join(", "), report).className = "error"
+    ;(result.upgrades || []).forEach(u => el("p", u.name + " " + u.to + " is available" + (u.direct ? "" : " through a new version of a selected ontology"), report))
+    if (result.ontologyEffect) ontologyEffect(result.ontologyEffect)
     if (preview) {
       var changed = Array.from(new Set(Object.keys(state.effective).concat(Object.keys(result.effective))))
         .filter(k => JSON.stringify(state.effective[k]) !== JSON.stringify(result.effective[k]))
@@ -1781,7 +1809,8 @@ async function familyView(content) {
         }
         status.textContent = action === "preview" ? "Preview only" : "Selection revision " + state.revision
         if (result.unavailable) status.textContent += " · Unavailable selection. Detach or restore access."
-        render(result, action === "preview" ? params : null)
+        // Apply exactly the ontology change that this preview shows.
+        render(result, action === "preview" ? Object.assign({}, params, result.digest ? { digest: result.digest } : {}) : null)
       }
       if (action !== "status" && matchMedia("(max-width: 900px)").matches) {
         report.scrollIntoView({ block: "start" })

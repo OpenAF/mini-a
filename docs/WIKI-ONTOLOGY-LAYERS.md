@@ -1,8 +1,8 @@
 # Ontology layers: implementation plan
 
-**Status:** phases 1 and 2 are implemented. Ontologies can be published, versioned and released to
-customer scopes, and an attached layer is part of a wiki's model. Phases 3 to 6 are a proposal. Until
-then, there is no upgrade preview for the model, and **exceptions cannot be recorded yet**.
+**Status:** phases 1 to 3 are implemented. Ontologies can be published, versioned and released to
+customer scopes. An attached layer is part of a wiki's model, and upgrades are previewed and can be
+rolled back. Phases 4 to 6 are a proposal. Until then, **exceptions cannot be recorded yet**.
 
 ## Goal
 
@@ -226,11 +226,11 @@ Existing operations are extended where possible. They stay available in WikiOps,
 | Operation | Change |
 | --- | --- |
 | `family.proposeOntology`, `family.publishOntology` | **Done.** Review and publish this wiki's model, or a file with `contentfile`. Separate from `family.propose`, which has unrelated fields |
-| `family.preview` | Adds `ontology`, the effect on this wiki's model, and a `digest` |
+| `family.preview` | **Done.** Adds `ontologyEffect`, the effect on this wiki's model, and a `digest` |
 | `family.attach`, `family.rebase` | Require that `digest` when an ontology layer is selected, so what was reviewed is what is applied |
 | `family.status` | Shows the layer graph, versions, newer approved versions, and exceptions by state |
 | `family.rollback`, `family.detach` | Same use. Exceptions follow the selection |
-| `family.republish` | New. Publishes a child with new parent pins, after a normal proposal and review |
+| `family.republishPreview`, `family.republish` | **Done.** Review and publish a child with new parent pins |
 | `family.except` | New. Records, edits or removes one exception, using the current revision |
 | `ontology.model`, `ontology.export` | Items carry `layer: { name, version }`. Exceptions show both values |
 
@@ -288,8 +288,10 @@ ancestors follow.
 ```sh
 ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json wikiontology=true operation=family.preview params='{"pins":["BANKING_PIN"]}'
 ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json wikiontology=true wikiaccess=rw confirm=true \
-  operation=family.attach params='{"pins":["BANKING_PIN"],"revision":0}'
+  operation=family.attach params='{"pins":["BANKING_PIN"],"revision":0,"digest":"PREVIEW_DIGEST"}'
 ```
+
+`family.attach` and `family.rebase` need the `digest` of the preview whenever they change an ontology.
 
 - Selections made before phase 2 without the `ontology` module stay as they are. Attach again to add it.
 - Each inherited item shows its `layer`. An item that several layers describe shows the one that defined it.
@@ -303,6 +305,35 @@ ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json 
   `MINIA_FAMILY_GRANTS`. Without them, the model is marked `partial` and reports `layers_unavailable`.
   The wiki keeps the names of its layers in `.mini-a-wiki-state/ontology-layers.json` for this check.
 - While layers are unavailable, Discovery merges, proposals and primary imports are refused.
+
+## Upgrade
+
+1. **Move the children.** When `finance-core` has a new version, `family.impact` with the old pin lists
+   the ontologies that still use it. For each, run `family.republishPreview` with `name`, the next
+   `version` and the new `parents`, and then `family.republish` with the returned `digest`. The content
+   stays the same.
+2. **Release.** Copy the new versions to each customer scope and approve their pins, as described above.
+   `family.status` then lists them in `upgrades`. An entry with `direct: false` arrives through a new
+   version of a selected ontology.
+3. **Preview.** Run `family.preview` with the new pins in the customer wiki. Nothing is changed.
+4. **Apply.** Run `family.attach` with the same pins, the `revision` and the `digest`. If a page, the
+   selection or an ontology has changed since, it stops with `revision_conflict`.
+5. **Roll back.** `family.rollback` returns to the earlier selection without a new preview.
+
+If a parent no longer has an item that the child uses, or now has a class with the same name as one of
+the child's own, the republish preview lists it in `unresolved`. Use `replace`, such as
+`{"Product":"Asset","Loan":"Loan"}`. The second example hands the child's own "Loan" to the parent.
+
+| `ontologyEffect` | Meaning |
+| --- | --- |
+| `added`, `removed`, `renamed`, `deprecated` | Inherited items that change. `entries` and `pages` count their use in this wiki today |
+| `contradicted`, `settled` | Contradictions that appear or disappear |
+| `folded`, `joined` | Page labels and entries that fit into an inherited item after the change |
+| `totals` | Full counts. Each list holds up to 200 items, the most used first |
+| `available: false` | No comparison, for example because `wikiontology` is off. `reason` says why |
+
+An entry's ID follows the ID of its inherited class, so a renamed class does not change it. The first
+attach can give entries of that class a new ID.
 
 ## Phases
 
@@ -361,7 +392,7 @@ Tests:
 - A wiki without layers produces an identical export. Run `tests/wikiOntologyPrimary.js`,
   `tests/wikiOntologyModel.js` and `tests/wikiOntologyImport.js` unchanged.
 
-### Phase 3: upgrade
+### Phase 3: upgrade (done)
 
 - Build the model before and after in `family.preview`, as `ontologyImport` does for an import.
 - Group changes as added, renamed, deprecated, removed and contradicted. Count the affected entries and

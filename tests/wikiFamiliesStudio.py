@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
     root = home / "wikis" / "b"
     root.mkdir(parents=True)
     (root / "guide.md").write_text("# Widgets\n")
+    (root / "accounts.md").write_text("# Accounts\n\n| Client | Country |\n| --- | --- |\n| Acme Holdings | Portugal |\n| Borealis Group | Norway |\n")
     catalog = home / "catalog"
     catalog.mkdir()
     raw = json.dumps(dict(format=1, name="core", version=1, imports=[],
@@ -37,6 +38,12 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
     env.pop("MINIA_FAMILY_GRANTS", None)
     env.update(STUDIO_TOKEN=token)
 
+    # Build the ontology first. Family suggestions refuse an incomplete one.
+    for operation in ["wiki.reindex", "ontology.reconcile"]:
+        subprocess.run(["ojob", str(base / "utils/wikiOps.yaml"), "wikiroot=" + str(root), "wikiaccess=rw", "confirm=true",
+                        "wikiretrievalv2=true", "wikiontology=true", "operation=" + operation],
+                       cwd=home, env=env, check=True, timeout=90, stdout=subprocess.DEVNULL)
+
     def request(path, data=None, headers=None):
         req = urllib.request.Request(origin + "/api/v1/" + path,
             data=json.dumps(data).encode() if data is not None else None,
@@ -45,7 +52,7 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
 
     server = subprocess.Popen(["ojob", str(base / "mini-a-wiki-studio.yaml"), f"onport={port}",
         f"studiohome={home / 'state'}", "studioallowroots=" + json.dumps([str(root.parent)]),
-        "wikifamilies=grants.json", "openbrowser=false"], cwd=home, env=env, start_new_session=True, stdout=subprocess.DEVNULL)
+        "wikifamilies=grants.json", "wikiontology=true", "wikiretrievalv2=true", "openbrowser=false"], cwd=home, env=env, start_new_session=True, stdout=subprocess.DEVNULL)
     try:
         for i in range(100):
             if server.poll() is not None:
@@ -106,6 +113,34 @@ with tempfile.TemporaryDirectory(dir="/tmp") as work:
         assert changed["inherited"][edit["key"]] == "Rows"
         edit.update(revision=4, decision="exclude")
         assert edit["key"] not in request(path + "edit", dict(params=edit, confirm=True))["effective"]
+
+        # Publish two versions of an ontology, attach the first and upgrade in the browser.
+
+        def publish_layer(version, names, **extra):
+            content = dict(classes=[dict(id="urn:x:" + n.lower(), label=n) for n in names], instances=[], relations=[])
+            params = dict(name="assets", version=version, content=json.dumps(content), **extra)
+            draft = request(path + "proposeOntology", dict(params=params))
+            assert draft["ok"] and not draft["proposal"]["unresolved"], draft
+            done = request(path + "publishOntology", dict(params=dict(params, digest=draft["digest"]), confirm=True))
+            assert done["ok"], done
+            grants = json.loads(grant.read_text())
+            grants[0]["pins"].append(done["pin"])
+            grant.write_text(json.dumps(grants))
+            return done["pin"]
+
+        first = publish_layer(1, ["Client"])
+        second = publish_layer(2, ["Customer", "Asset"], renames={"Client": "Customer"})
+        for theme, width in [("light", 1280), ("dark", 390)]:
+            revision = request(path + "status", {})["revision"]
+            plan = request(path + "preview", dict(params=dict(pins=[first])))
+            assert plan["ontologyEffect"]["available"], plan
+            change = dict(pins=[first], revision=revision)
+            assert "Preview this selection first" in request(path + "attach", dict(params=change, confirm=True))["error"]
+            reply = request(path + "attach", dict(params=dict(change, digest=plan["digest"]), confirm=True))
+            assert reply["ok"], reply
+            subprocess.run(["oaf", "-f", "tests/run.js", "--", "wikiOntologyUpgradeBrowser", origin,
+                            token, theme, str(width), str(home), second], cwd=base, check=True, timeout=90)
+            assert request(path + "status", {})["selected"]["pins"] == [second]
         grant.write_text("[]")
         assert pin not in str(request(path + "status", {}))
     finally:
