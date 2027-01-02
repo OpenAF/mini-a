@@ -139,7 +139,7 @@ MiniAWikiOps.catalog = (function() {
   add("family.proposeOntology", "Ontology Families", "Review a shared ontology version", false, layer)
   add("family.publishOntology", "Ontology Families", "Publish reviewed ontology version", true, layer.concat([["digest", "Reviewed proposal digest"]]))
   var moved = [["name", "Ontology name"], ["version", "Next version number"], ["parents", "New parent digests"],
-    ["replace", "Items that a parent replaces, old to new (JSON/SLON)", ""], exceptions]
+    ["replace", "Items that a parent replaces, old to new, or false to keep both (JSON/SLON)", ""], exceptions]
   add("family.republishPreview", "Ontology Families", "Review an ontology with new parent versions", false, moved)
   add("family.republish", "Ontology Families", "Publish an ontology with new parent versions", true, moved.concat([["digest", "Reviewed proposal digest"]]))
   var exception = [["target", "Statement ID"], ["decision", "suppress, replace, restore or remove"], ["value", "Replacement (for replace)", ""],
@@ -147,6 +147,10 @@ MiniAWikiOps.catalog = (function() {
   add("family.statements", "Ontology Families", "Find inherited statements", false, [["query", "Words to find", ""], ["pins", "Base digests (blank for the selection)", ""]])
   add("family.exceptPreview", "Ontology Families", "Preview an exception to an inherited ontology", false, exception)
   add("family.except", "Ontology Families", "Record an exception to an inherited ontology", true, exception.concat(revision))
+  var naming = [["decision", "use, same or remove"], ["name", "Shared class name, class to keep (same) or decision ID (remove)"],
+    ["means", "Class it means, or the same class", ""], ["path", "Page, or folder ending in / (blank for the whole wiki)", ""], ["author", "Author", ""], ["reason", "Reason (optional)", ""]]
+  add("family.meanPreview", "Ontology Families", "Preview what a shared class name means", false, naming)
+  add("family.mean", "Ontology Families", "Decide what a shared class name means", true, naming.concat(revision))
   add("family.review", "Ontology Families", "Record a local mapping or exception", true, revision.concat([
     ["key", "Inherited key"], ["decision", "map, reject, dispute, exception or clear"], ["identifier", "Local identifier", ""],
     ["path", "Evidence page", ""], ["line", "Evidence line", ""], ["note", "Review note", ""]]))
@@ -522,7 +526,7 @@ MiniAWikiOps.prototype._execute = function(spec, gates, pending) {
             var things = entries.items.filter(i => !i.owner)
             var ids = new Set(things.map(i => i.id))
             var classes = read("classes")
-            return { names: things.map(i => i.label), classes: (classes.items || []).filter(c => !c.document).map(c => c.label), links: relations.items.filter(r => ids.has(r.subject.id) && ids.has(r.object.id) &&
+            return { names: things.map(i => i.label), classes: [].concat.apply([], (classes.items || []).filter(c => !c.document).map(c => c.shared ? [c.label, c.shared] : [c.label])), links: relations.items.filter(r => ids.has(r.subject.id) && ids.has(r.object.id) &&
               !["mentions", "references"].includes(r.predicate)).map(r => [r.subject.label, r.predicate, r.object.label]) }
           } catch (ignore) {}
         }

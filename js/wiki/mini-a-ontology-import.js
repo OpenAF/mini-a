@@ -424,7 +424,8 @@ var MiniAOntologyImport = (function() {
 
   // Check new statements against the primary import inside a built model. Manual edits and the reviewed vocabulary are
   // already part of that model, so a statement that a person overruled no longer objects to anything.
-  function basis(model) {
+  // placeOf returns the page of a statement, because a shared name can mean something else on every page.
+  function basis(model, placeOf) {
     var first = row => row.authority === "primary"
     var kinds = model.classes.concat(model.concepts)
     var noun = model.layers ? "inherited ontology" : "import"
@@ -436,9 +437,24 @@ var MiniAOntologyImport = (function() {
     var parents = new Map()
     var relations = model.relations.filter(first)
 
+    // A name that several inherited classes share leads to none of them without a decision.
+    var shared = new Set((model.layers && model.layers.names || []).map(n => n.key))
+    var decided = (model.layers && model.layers.meanings || []).filter(m => m.kind === "use" && m.state === "applied")
+
+    function meaning(name, c) {
+      var key = facts.classKey(name)
+      if (!shared.has(key)) return name
+      var path = placeOf && placeOf(c) || ""
+      var best
+      decided.forEach(function(m) {
+        if (m.key === key && (m.path === "" || m.path === path || m.path.endsWith("/") && path.startsWith(m.path)) && (!best || m.path.length > best.path.length)) best = m
+      })
+      return best ? best.name : name
+    }
+
     // The names of a primary class win over an equal label that only pages use.
     kinds.filter(first).concat(kinds).forEach(function(c) {
-      ;[c.key, c.label].concat(c.alternatives).map(facts.classKey).forEach(key => classes.has(key) || classes.set(key, c.id))
+      ;[c.key, c.label].concat(c.shared ? c.label.replace(/[:.]+/g, " ") : [], c.alternatives).map(facts.classKey).forEach(key => classes.has(key) || shared.has(key) && c.key !== key || classes.set(key, c.id))
     })
     model.instances.filter(first).forEach(function(i) {
       new Set([i.label].concat(i.alternatives).map(facts.nameKey)).forEach(key => entries.set(key, (entries.get(key) || []).concat(i)))
@@ -487,8 +503,8 @@ var MiniAOntologyImport = (function() {
     }
 
     var equal = (a, b) => facts.nameKey(a) === facts.nameKey(b)
-    var subjectOf = c => c.subjectLabel || c.subject
-    var objectOf = c => c.objectLabel || c.object
+    var subjectOf = c => meaning(c.subjectLabel || c.subject, c)
+    var objectOf = c => meaning(c.objectLabel || c.object, c)
 
     // Include statements that would be accepted together, because two of them can only disagree with the file as a pair.
     function against(peers) {
@@ -565,13 +581,13 @@ var MiniAOntologyImport = (function() {
     // A suggestion that repeats the file adds nothing.
     function states(c) {
       if (c.predicate === "declaredAs") {
-        if (c.object === "class") return kinds.some(k => first(k) && k.id === classOf(c.subject))
+        if (c.object === "class") return kinds.some(k => first(k) && k.id === classOf(subjectOf(c)))
         return c.object === "entity" && !!entryOf(c.subject)
       }
-      if (c.predicate === "subClassOf") return (parents.get(classOf(c.subject)) || []).some(row => row.first && row.id === classOf(c.object))
+      if (c.predicate === "subClassOf") return (parents.get(classOf(subjectOf(c))) || []).some(row => row.first && row.id === classOf(objectOf(c)))
       var entry = entryOf(c.subject)
       if (!entry) return false
-      if (c.predicate === "type") return entry.classes.some(k => k.id === classOf(c.object) && k.status !== "candidate")
+      if (c.predicate === "type") return entry.classes.some(k => k.id === classOf(objectOf(c)) && k.status !== "candidate")
       var other = entryOf(c.object)
       return !!other && relations.some(r => r.subject.id === entry.id && r.predicate === c.predicate && r.object.id === other.id)
     }

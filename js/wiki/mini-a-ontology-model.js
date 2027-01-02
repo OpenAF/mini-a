@@ -59,6 +59,13 @@ var MiniAOntologyModel = (function() {
     // Shared ontologies come before every local decision. What a wiki wants to change is reported, never dropped silently.
     var inherited = input.layers
     var basisName = inherited ? "inherited ontology" : "import"
+    // Several inherited classes can share a name. A page means one of them only if the wiki says so.
+    var sharedNames = new Map()
+    if (inherited && inherited.names.length) {
+      inherited.names.forEach(n => [n.key, n.key.replace(/\S+$/, w => facts.singular(w))].forEach(form => sharedNames.set(form, n)))
+      input = localized(input)
+      vocabulary = vocabulary.map(c => Object.assign({}, c, { name: meaning(c.name, ""), labels: c.labels.map(name => meaning(name, "")), parents: c.parents.map(name => meaning(name, "")) }))
+    }
     if (inherited) vocabulary = withoutInherited(vocabulary)
     var aliases = new Map()
     var chosen = new Set(vocabulary.map(c => facts.classKey(c.name)))
@@ -79,6 +86,80 @@ var MiniAOntologyModel = (function() {
     var borrowed = new Set()
     var folded = new Set()
     if (primary) primaryLabels()
+    // An edit cannot contain a colon, so "banking-Position" means banking:Position.
+    if (sharedNames.size) inherited.content.classes.filter(row => row.shared).forEach(function(row) {
+      var key = facts.classKey(row.name.replace(/[:.]+/g, " "))
+      if (!chosen.has(key) && !aliases.has(key)) aliases.set(key, facts.classKey(row.name))
+    })
+
+    // Find what a shared name means at one place. The decision for the nearest folder or the page itself wins.
+    function meaning(label, path) {
+      if (!sharedNames.size || !isString(label)) return label
+      var key = facts.classKey(label)
+      var name = sharedNames.get(key) || sharedNames.get(key.replace(/\S+$/, w => facts.singular(w)))
+      if (!name) return label
+      var best
+      inherited.meanings.forEach(function(m) {
+        if (m.state !== "applied" || m.kind !== "use" || m.key !== name.key) return
+        if (m.path !== "" && m.path !== path && !(m.path.endsWith("/") && path.startsWith(m.path))) return
+        if (!best || m.path.length > best.path.length) best = m
+      })
+      return best ? best.name : label
+    }
+
+    // Apply these decisions once, before anything is read. Names that are not class names stay as they are.
+    function localized(input) {
+      if (!inherited.meanings.some(m => m.state === "applied" && m.kind === "use")) return input
+      var paths = new Map(input.pages.map(page => [page.source, page.path]))
+      var labels = new Map()
+      var sides = { subClassOf: [1, 1], disjointWith: [1, 1], type: [0, 1], domainClass: [0, 1], rangeClass: [0, 1] }
+
+      function statement(c, path) {
+        var which = c.predicate === "declaredAs" && c.object === "class" ? [1, 0] : sides[c.predicate] || [0, 0]
+        var out = Object.assign({}, c)
+        if (which[0]) ["subject", "subjectLabel"].forEach(key => isDef(out[key]) && (out[key] = meaning(out[key], path)))
+        if (which[1]) ["object", "objectLabel"].forEach(key => isDef(out[key]) && (out[key] = meaning(out[key], path)))
+        if (isArray(out.endpointTypes)) out.endpointTypes = out.endpointTypes.map(type => meaning(type, path))
+        return out
+      }
+
+      var claims = input.claims.map(function(c) {
+        var path = paths.get(c.source) || ""
+        var out = statement(c, path)
+        if (c.original) out.original = statement(c.original, path)
+        ;(c.evidence || []).forEach(id => labels.set(id, { predicate: (c.original || c).predicate, object: (c.original || c).object, path: path }))
+        return out
+      })
+      return Object.assign({}, input, { claims: claims,
+        evidence: input.evidence.map(function(o) {
+          var use = labels.get(o.id)
+          if (!use || isUnDef(o.subjectLabel) && isUnDef(o.objectLabel)) return o
+          var next = statement({ predicate: use.predicate, object: use.object, subjectLabel: o.subjectLabel, objectLabel: o.objectLabel }, use.path)
+          return Object.assign({}, o, { subjectLabel: next.subjectLabel, objectLabel: next.objectLabel })
+        }),
+        pages: input.pages.map(function(page) {
+          var own = label => meaning(label, page.path)
+          return Object.assign({}, page, { facts: Object.assign({}, page.facts, { items: page.facts.items.map(function(row) {
+            var out = Object.assign({}, row)
+            if (row.c) out.c = own(row.c)
+            if (row.g) out.n = own(row.n)
+            if (row.r) out.r = row.r.map(cell => cell[2] ? [cell[0], cell[1], own(cell[2])].concat(cell.slice(3)) : cell)
+            return out
+          }) }) })
+        }) })
+    }
+
+    // A page that uses a shared name without a decision keeps a class of its own, and says so.
+    function undecided() {
+      sharedNames.forEach(function(name, form) {
+        var item = classes.get(form)
+        if (!item || item.layer || chosen.has(form)) return
+        var pages = Array.from(item.sources).sort()
+        issues.push({ kind: "ambiguous_layer_match", items: [item.id].concat(name.choices.map(c => c.id)), refs: item.refs.slice(0, 4),
+          detail: name.name + (pages.length ? " in " + pages.slice(0, 3).join(", ") + (pages.length > 3 ? " and " + (pages.length - 3) + " more" : "") : "") +
+            " could mean " + name.choices.map(c => c.name).join(" or ") + ", so it stays separate" })
+      })
+    }
 
     // A vocabulary can describe an inherited class and add labels, but it cannot rename it or take its name.
     function withoutInherited(rows) {
@@ -637,7 +718,8 @@ var MiniAOntologyModel = (function() {
         if (local.length === 1) return local[0]
       }
       if (bucket.length) return
-      return classes.get(classKey(name)) || classes.get(classKey(name).replace(/\S+$/, w => facts.singular(w)))
+      var label = meaning(name, doc ? doc.path : "")
+      return classes.get(classKey(label)) || classes.get(classKey(label).replace(/\S+$/, w => facts.singular(w)))
     }
 
     links.forEach(function(entry) {
@@ -1249,6 +1331,7 @@ var MiniAOntologyModel = (function() {
             }
             claimed.add(item)
             mark(item, row)
+            if (row.shared) item.shared = row.shared
             item.declared = item.declared || !row.concept
             if (!item.preferred) item.preferred = row.name
           }
@@ -1414,7 +1497,7 @@ var MiniAOntologyModel = (function() {
       })
       var heads = new Map()
       classes.forEach(function(item) {
-        if (item.document || item.headFirst) return
+        if (item.document || item.headFirst || item.shared) return
         var words = item.key.split(" ")
         if (words.length < 2) return
         var head = words[words.length - 1]
@@ -1428,7 +1511,7 @@ var MiniAOntologyModel = (function() {
         classFor(head, "derived")
       })
       Array.from(classes.values()).forEach(function(item) {
-        if (item.document) return
+        if (item.document || item.shared) return
         var words = item.key.split(" ")
         for (var i = 1; i < words.length; i++) {
           var parent = classes.get((item.headFirst ? words.slice(0, -i) : words.slice(i)).join(" "))
@@ -1608,6 +1691,7 @@ var MiniAOntologyModel = (function() {
       })
       structure()
       if (primary) disagreements()
+      undecided()
       axioms.forEach(function(a) {
         if (a.violations) issues.push({ kind: "constraint_violated", detail: a.property + " " + a.kind + " " + a.value, refs: a.refs })
       })
@@ -1768,6 +1852,7 @@ var MiniAOntologyModel = (function() {
         // Status says how a statement is supported. Authority says that a person chose it as the basis.
         if (item.authority) row.authority = item.authority
         if (item.layer) row.layer = item.layer
+        if (item.shared) row.shared = item.shared
         // Both values stay visible: what applies here, and what the inherited ontology says.
         if (item.exception) row.exception = item.exception
         return row
@@ -1801,7 +1886,8 @@ var MiniAOntologyModel = (function() {
       out.properties.sort((a, b) => a.name < b.name ? -1 : 1)
       if (imports.length) out.imports = imports
       if (inherited) out.layers = Object.assign({ selected: inherited.layers }, foundation.report, inherited.exceptions.length ? { exceptions: inherited.exceptions.map(e => ({ id: e.id, by: e.by, layer: e.layer,
-        version: e.version, action: e.action, was: e.was, now: e.now, state: e.state, due: e.due })) } : {})
+        version: e.version, action: e.action, was: e.was, now: e.now, state: e.state, due: e.due })) } : {},
+        inherited.names.length ? { names: inherited.names, meanings: inherited.meanings } : {})
       if (input.layersUnavailable) out.layers = { unavailable: true }
       out.quality = quality(out, counts, input.claims, input.groups || [])
       return out

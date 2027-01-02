@@ -319,10 +319,11 @@ function combining(state) {
   var linked = combine([more.pin])
   expect(linked.issues.length === 2 && linked.content.relations.length === 2, linked.issues)
 
-  // One name with two meanings waits for phase 5.
+  // One name with two meanings becomes two classes with the name of their layer.
   var a = make("area-a", [node("Position")])
   var b = make("area-b", [node("Position")])
-  refuses(() => combine([a.pin, b.pin]), "layer_homonym: Position means different things in area-a 1 and area-b 1")
+  expect(combine([a.pin, b.pin]).content.classes.map(c => c.name + " " + c.shared).sort().join() === "area-a:Position Position,area-b:Position Position", "two names")
+  expect(canonicalOf(combine([a.pin, b.pin])) === canonicalOf(combine([b.pin, a.pin])) && combine([a.pin]).content.classes[0].name === "Position", "order, and alone")
 }
 
 // A customer wiki uses the layers. Its pages add to them, and its edits never replace them silently.
@@ -693,6 +694,129 @@ function exceptions() {
   expect(file < 2097152 && customer.run("family.status").exceptions.length === 500, file)
 }
 
+// Two areas use one name for different things. Nothing guesses, and the wiki decides per page, folder or as a whole.
+function shared() {
+  var root = folder("shared")
+  var store = folder("shared-catalog")
+  var catalog = new MiniAFamilies(store, "shared", () => true)
+  var node = (name, parents, labels) => kind(local(name), name, { labels: labels || [], parents: (parents || []).map(p => ({ id: local(p) })) })
+  var core = release(catalog, "finance-core", 1, content([node("Asset"), node("Job")]))
+  var banking = release(catalog, "banking", 1, content([node("Position", ["Job"]), node("Job"), node("Account")], [], [], [{ kind: "domainClass", subject: "heldBy", value: "Position" }]), [core.pin])
+  var investments = release(catalog, "investments", 1, content([node("Position", ["Asset"]), node("Asset"), node("Fund")], [], [],
+    [{ kind: "rangeClass", subject: "holds", value: "Position" }, { kind: "disjointWith", subject: "Position", value: "Fund" }]), [core.pin])
+  var table = (title, rows) => "# " + title + "\n\n| Position | Country |\n| --- | --- |\n" + rows.map(r => "| " + r + " | Portugal |\n").join("")
+  io.mkdir(root + "/trading")
+  io.mkdir(root + "/people")
+  io.writeFileString(root + "/trading/book.md", table("Book", ["Galp Energia", "Nos Comunicacoes"]))
+  io.writeFileString(root + "/people/staff.md", table("Staff", ["Branch Manager", "Credit Analyst"]))
+  var runner = new MiniAWikiOps({ wikiroot: root, wikiaccess: "rw", wikiretrievalv2: true, wikiontology: true, wikiunifiedretrieval: true })
+  var run = (id, params) => runner.execute(runner.spec(id, params || {}), { confirm: true })
+  expect(run("wiki.reindex").ok && run("ontology.reconcile").ok, "shared wiki")
+  io.writeFileJSON(grants, [{ root: root, directory: store, scope: "shared", contract: "test", pins: [core.pin, banking.pin, investments.pin], select: true, publish: true }])
+  var model = () => run("ontology.export", { format: "json" }).data
+  var classOf = (data, entry) => data.instances.find(i => i.label === entry).classes.map(c => c.label).join()
+  var find = (data, label) => data.classes.concat(data.concepts).find(c => c.label === label)
+  var b = byName(banking.entry, "Position").id
+  var i = byName(investments.entry, "Position").id
+
+  // With one parent the name is clear. The second parent changes no identifier, and the preview says what is open.
+  expect(attach(run, [banking.pin], 0).ok && classOf(model(), "Galp Energia") === "Position" && find(model(), "Position").id === b, "one meaning")
+  var preview = run("family.preview", { pins: [banking.pin, investments.pin] })
+  expect(preview.ok && preview.ontologyEffect.totals.ambiguous === 1 && preview.sharedNames[0].choices.length === 2 && preview.ontologyEffect.renamed.some(r => r.to === "banking:Position"), preview.ontologyEffect)
+  expect(run("family.attach", { pins: [banking.pin, investments.pin], revision: 1, digest: preview.digest }).ok, "second parent")
+  var open = model()
+  expect(find(open, "banking:Position").id === b && find(open, "investments:Position").id === i && find(open, "banking:Position").shared === "Position", "identifiers")
+  expect(classOf(open, "Galp Energia") === "position" && !find(open, "position").layer && open.issues.filter(x => x.kind === "ambiguous_layer_match").length === 1, "no guess")
+  expect(!open.taxonomy.some(t => t.subject.label === "position" && t.object.label !== "wiki page") && !open.taxonomy.some(t => /:Position$/.test(t.object.label)), "the page's own class stays apart")
+
+  // Each rule keeps the meaning of its own layer.
+  var rules = data => data.axioms.filter(a => a.layer).map(a => a.kind + " " + a.value + (a.label ? " " + a.label : "")).sort().join()
+  expect(rules(open).toLowerCase() === "disjointwith fund investments:position,domainclass banking:position,rangeclass investments:position", rules(open))
+
+  // Decide by folder, by page and for the whole wiki. The nearest decision wins.
+  var mean = (params, revision) => run("family.mean", merge(merge({ decision: "use", name: "Position", author: "Ana" }, params), { revision: revision }))
+  expect(mean({ means: "Fund" }, 2).error.includes("Choose banking:Position or investments:Position"), "only real choices")
+  expect(mean({ name: "Account", means: "banking:Account" }, 2).error.includes("one meaning only"), "nothing to decide")
+  expect(mean({ means: i, path: "../x/" }, 2).error.includes("folder ending in /") && mean({ means: i, author: "" }, 2).error.includes("Enter an author"), "valid input")
+  expect(run("family.meanPreview", { decision: "use", name: "Position", means: i, path: "trading/", author: "Ana" }).digest && canonicalOf(model()) === canonicalOf(open), "preview only")
+  expect(mean({ means: "investments:Position", path: "trading/" }, 2).ok, "folder")
+  var half = model()
+  expect(classOf(half, "Galp Energia") === "investments:Position" && classOf(half, "Credit Analyst") === "position" &&
+    half.issues.some(x => x.kind === "ambiguous_layer_match" && x.detail.includes("people/staff.md") && !x.detail.includes("trading")), half.issues)
+  var wide = mean({ means: b }, 3)
+  expect(wide.ok && wide.meanings.length === 2 && wide.meanings.every(m => m.state === "applied"), wide.error || wide.meanings)
+  var done = model()
+  expect(classOf(done, "Galp Energia") === "investments:Position" && classOf(done, "Credit Analyst") === "banking:Position" && !find(done, "position") &&
+    !done.issues.some(x => x.kind === "ambiguous_layer_match"), "both pages")
+  var galp = done.instances.find(x => x.label === "Galp Energia").id
+
+  // Both classes survive an export and an import, in JSON and Turtle.
+  var turtle = run("ontology.export", { format: "turtle" }).data
+  expect(turtle.includes("<" + b + ">") && turtle.includes("<" + i + ">") && turtle.includes("rdfs:range <" + i + ">"), "turtle")
+  ;[[JSON.stringify(done), "json"], [turtle, "turtle"]].forEach(function(pair) {
+    var parsed = MiniAOntologyImport.parse(pair[0], pair[1]).content
+    expect(parsed.classes.filter(c => c.id === b || c.id === i).map(c => c.name).sort().join() === "banking:Position,investments:Position", pair[1])
+    var again = run("ontology.importPreview", { scope: "model", content: pair[0], format: pair[1] })
+    expect(again.ok && again.empty, again)
+  })
+
+  // Merge checks and edits use the meaning of the page. Without one they claim nothing.
+  var places = { book: "trading/book.md", staff: "people/staff.md" }
+  var basis = MiniAOntologyImport.basis(done, c => places[c.source])
+  var says = (source, subject, object) => ({ subject: subject, predicate: "subClassOf", object: object, state: "documented", source: source })
+  expect(basis.states(says("book", "Position", "Asset")) && !basis.states(says("book", "Position", "Job")) && basis.states(says("staff", "Position", "Job")), "states")
+  var upside = says("book", "Asset", "Position")
+  expect(basis.against([upside])(upside) === "investments:Position is already a kind of Asset in the inherited ontology" && !basis.against([])(says("staff", "Asset", "Position")), "against")
+  expect(basis.states(says("", "investments-Position", "Asset")), "a name without a colon")
+  var silent = MiniAOntologyImport.basis(open, () => "")
+  expect(!silent.states(says("", "Position", "Asset")) && !silent.against([])(says("", "Asset", "Position")), "undecided")
+
+  // A manual edit can name either class.
+  var query = run("ontology.query", {})
+  expect(run("ontology.curate", { snapshot: query.snapshot, decision: "add", subject: "Short-Position", predicate: "subClassOf", object: "investments-Position", author: "Ana", note: "Kind" }).ok, "edit")
+  expect(model().taxonomy.some(t => /short.position/i.test(t.subject.label) && t.object.id === i), "edit reaches the class")
+
+  // A new layer keeps both apart and never stores the longer name as a label.
+  var params = { name: "customer-base", version: 1, parents: banking.pin + "," + investments.pin }
+  var proposal = run("family.proposeOntology", params)
+  expect(proposal.ok && !proposal.proposal.unresolved.length && !JSON.stringify(proposal.proposal.entry.content.classes.map(c => c.labels)).includes(":Position"), proposal.error || proposal.proposal.entry.content)
+  expect(!proposal.proposal.entry.content.rules.length, proposal.proposal.entry.content.rules)
+  var child = release(catalog, "child", 1, content([node("Trade")], [], [], [{ kind: "domainClass", subject: "opens", value: "investments:Position" }]), [banking.pin, investments.pin])
+  var inChild = MiniAOntologyLayers.combine(catalog.layers([child.pin])).content.rules.find(r => r.subject === "opens")
+  expect(inChild.value === "investments:Position", inChild)
+
+  // A parent can later use a name that its child already has. The child keeps its own class if the reviewer says so.
+  var wider = release(catalog, "finance-core", 2, content([node("Asset"), node("Job"), node("Position")]))
+  io.writeFileJSON(grants, [{ root: root, directory: store, scope: "shared", contract: "test", pins: [core.pin, banking.pin, investments.pin, wider.pin], select: true, publish: true }])
+  var republish = { name: "banking", version: 2, parents: wider.pin }
+  expect(run("family.republishPreview", republish).proposal.unresolved.map(u => u.reason).join() === "name_in_parent", "needs a decision")
+  var kept = run("family.republishPreview", merge(republish, { replace: { Position: false } }))
+  expect(kept.ok && !kept.proposal.unresolved.length && byName(kept.proposal.entry, "Position").id === b && kept.proposal.entry.content.rules.length === 1, kept)
+  var pin = catalog.publish("banking", 2, { "ontology:banking": kept.proposal.entry }, [wider.pin])
+  var beside = MiniAOntologyLayers.combine(catalog.layers([pin]))
+  expect(beside.names[0].choices.map(c => c.name).sort().join() === "banking:Position,finance-core:Position" && beside.content.rules[0].value === "banking:Position", beside.names)
+
+  // Two classes can mean the same thing here. Their statements and pages come together under the first one.
+  var account = release(catalog, "ledger", 1, content([node("Account", ["Asset"]), node("Asset")], [], [], [{ kind: "rangeClass", subject: "posts", value: "Account" }]), [core.pin])
+  io.writeFileJSON(grants, [{ root: root, directory: store, scope: "shared", contract: "test", pins: [core.pin, banking.pin, investments.pin, account.pin], select: true, publish: true }])
+  expect(attach(run, [banking.pin, investments.pin, account.pin], 4).ok && run("family.status").sharedNames.length === 2, "three parents")
+  expect(run("family.mean", { decision: "same", name: "Position", means: "Fund", author: "Ana", revision: 5 }).error.includes("layer_ambiguous_item"), "a shared name is not enough")
+  expect(run("family.mean", { decision: "same", name: "investments:Position", means: "Asset", author: "Ana", revision: 5 }).error.includes("kind of the other"), "not with a broader class")
+  var same = run("family.mean", { decision: "same", name: "banking:Account", means: "ledger:Account", author: "Ana", revision: 5 })
+  expect(same.ok && same.sharedNames.length === 1, same)
+  var joined = model()
+  expect(find(joined, "Account").id === byName(banking.entry, "Account").id && !joined.classes.concat(joined.concepts).some(c => c.id === byName(account.entry, "Account").id) &&
+    joined.taxonomy.some(t => t.subject.label === "Account" && t.object.label === "Asset") && joined.axioms.some(a => a.property === "posts" && /^account$/i.test(a.value)), "one class")
+  expect(joined.instances.find(x => x.label === "Galp Energia").id === galp, "a third parent keeps entry identifiers")
+
+  // An exception still finds the statement of the joined class. Removing the decision brings both back.
+  var asset = run("family.statements", { query: "ledger:Account is a kind of Asset" }).statements[0].id
+  expect(run("family.except", { target: asset, decision: "suppress", reason: "No", author: "Ana", revision: 6 }).ok && !model().taxonomy.some(t => t.subject.label === "Account"), "exception")
+  var id = run("family.status").meanings.find(m => m.kind === "same").id
+  expect(run("family.mean", { decision: "remove", name: id, revision: 7 }).sharedNames.length === 2, "removed")
+  expect(run("family.rollback", { revision: 8, target: 6 }).ok && canonicalOf(model()) === canonicalOf(joined), "rollback")
+}
+
 function refusedBy(wiki, params, reason) {
   var out = wiki.run("family.except", params)
   expect(!out.ok && out.error.includes(reason), reason + " got " + (out.error || "ok"))
@@ -708,6 +832,7 @@ try {
   model()
   upgrading()
   exceptions()
+  shared()
   print("wiki ontology layers: " + checks + " checks passed")
 } catch (error) {
   printErr(String(error.message || JSON.stringify(error)) + "\n" + String(error.stack || ""))

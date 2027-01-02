@@ -1,8 +1,8 @@
 # Ontology layers: implementation plan
 
-**Status:** phases 1 to 4 are implemented. Ontologies can be published, versioned and released to
+**Status:** phases 1 to 5 are implemented. Ontologies can be published, versioned and released to
 customer scopes. An attached layer is part of a wiki's model, upgrades are previewed and can be rolled
-back, and a wiki can record exceptions. Phases 5 and 6 are a proposal.
+back, a wiki can record exceptions, and parents can share a class name. Phase 6 is a proposal.
 
 ## Goal
 
@@ -164,7 +164,7 @@ once. Sibling order never decides anything.
 | A lower layer contradicts an ancestor | The ancestor stays. Reported as `needs_exception` |
 | The same, with a valid exception | The exception applies, and both values stay visible |
 | Two siblings state incompatible things | Reported as `layer_conflict`. Neither wins until the wiki decides |
-| Two siblings use one name for different IDs | Two classes. Reported as `layer_homonym` |
+| Two layers use one class name for different IDs | Two classes, such as `banking:Position` and `investments:Position` |
 | A page differs from a layer | The layer stays first. Reported as `differs_from_import`, as today |
 
 A **contradiction** is what `MiniAOntologyImport.basis` already checks: hierarchy loops, disjoint
@@ -238,6 +238,37 @@ inherited item to a class of this wiki, suppress the inherited link and state th
 - In the model, an affected item has `exception: { by, was }`. `layers.exceptions` shows both values.
   Turtle exports contain only the value that applies.
 
+## Shared class names
+
+If two layers define different classes with one name, each is shown with the name of its layer, such as
+`banking:Position`. Identifiers never change. `family.preview` and `family.status` list these names in
+`sharedNames`.
+
+A page that says only "Position" keeps a class of its own until the wiki decides. The model reports it as
+`ambiguous_layer_match`. Entries that belonged to the class before the second parent came leave it until
+then. The preview lists these pages in `ontologyEffect.ambiguous`.
+
+```sh
+$ops wikiaccess=rw confirm=true operation=family.mean \
+  params='{"decision":"use","name":"Position","means":"investments:Position","path":"trading/","author":"Ana","revision":3}'
+```
+
+| `decision` | Use |
+| --- | --- |
+| `use` | `name` means the class `means` in `path`: a page, a folder ending in `/`, or the whole wiki if blank. The longest path wins |
+| `same` | `name` and `means` are two classes that are the same thing here. The first one keeps its ID and name. Both need a full name, such as `ledger:Account`, if the name is shared |
+| `remove` | Delete a decision. `name` is its ID from `meanings` in `family.status` |
+
+- Use `family.meanPreview` to see the effect first.
+- Decisions are stored in the family selection, so they roll back with it. One whose class is missing waits.
+- The full name works on pages too. Manual edits cannot contain a colon, so write `banking-Position` there.
+- Rules and links of a layer keep the meaning of that layer.
+- Merge checks use the decision for the page that a statement comes from. Without one, a shared name
+  neither confirms nor contradicts an inherited statement.
+- Decisions stay in the wiki. A published layer does not contain them, so each wiki below decides again.
+- If a parent adds a name that a child already has, `family.republish` asks. Use `replace` with
+  `{"Position":"Position"}` to hand the class to the parent, or `{"Position":false}` to keep both.
+
 ## Operations
 
 Existing operations are extended where possible. They stay available in WikiOps, WikiMan and Studio.
@@ -251,6 +282,7 @@ Existing operations are extended where possible. They stay available in WikiOps,
 | `family.rollback`, `family.detach` | Same use. Exceptions follow the selection |
 | `family.republishPreview`, `family.republish` | **Done.** Review and publish a child with new parent pins |
 | `family.statements`, `family.exceptPreview`, `family.except` | **Done.** Find an inherited statement, then preview, record, edit or remove one exception |
+| `family.meanPreview`, `family.mean` | **Done.** Decide what a shared class name means, or join two classes |
 | `ontology.model`, `ontology.export` | Items carry `layer: { name, version }`. Exceptions show both values |
 
 "Newer version" means a pin that the operator has already approved for this customer, with the same name and a
@@ -319,7 +351,8 @@ ojob utils/wikiOps.yaml wikiroot=/srv/wikis/customer-a wikifamilies=grants.json 
 - A manual edit or vocabulary entry that contradicts a layer has no effect on the inherited statement.
   It is kept and reported as `needs_exception`. The preview lists these under `contradicted`, so check
   it before you attach a layer. Then record an exception for each edit that should win.
-- Two parents that use one class name for different things are refused with `layer_homonym`.
+- If two layers use one class name for different things, decide what it means here. See
+  [Shared class names](#shared-class-names).
 - Start every process that reads the wiki with the same grants, through `wikifamilies` or
   `MINIA_FAMILY_GRANTS`. Without them, the model is marked `partial` and reports `layers_unavailable`.
   The wiki keeps the names of its layers in `.mini-a-wiki-state/ontology-layers.json` for this check.
@@ -347,6 +380,7 @@ the child's own, the republish preview lists it in `unresolved`. Use `replace`, 
 | --- | --- |
 | `added`, `removed`, `renamed`, `deprecated` | Inherited items that change. `entries` and `pages` count their use in this wiki today |
 | `contradicted`, `settled` | Contradictions that appear or disappear |
+| `ambiguous` | Pages that use a class name with several meanings, without a decision |
 | `folded`, `joined` | Page labels and entries that fit into an inherited item after the change |
 | `totals` | Full counts. Each list holds up to 200 items, the most used first |
 | `available: false` | No comparison, for example because `wikiontology` is off. `reason` says why |
@@ -443,13 +477,13 @@ Tests:
 - Rollback restores the earlier exceptions with the earlier layers.
 - Stricter rules need no exception. Looser rules do.
 
-### Phase 5: one name, several meanings
+### Phase 5: one name, several meanings (done)
 
 This phase has the highest risk, because class names are keys throughout the model, rules, checks and
 advisor.
 
-- Separate class identity from the name index in `mini-a-ontology-model.js`. Use the name as the key
-  only while it has one meaning.
+- Give each class of a shared name its layer name when the layers are combined. Keys in
+  `mini-a-ontology-model.js` then stay unique, and only names read from pages need a decision.
 - Show `banking:Position` and `investments:Position` when a name is shared.
 - When a page says only "Position", use the wiki's recorded decision for that page or folder. Without
   one, keep the page's class separate and report `ambiguous_layer_match`. Do not guess.
@@ -484,6 +518,7 @@ without thousands of entries take well under a second.
 | Classes and entries in one layer | 2,000 and 20,000 | Existing import limits |
 | Classes and entries in all layers | 5,000 and 20,000 | Proposed |
 | Exceptions in one wiki or layer | 500 | Enforced |
+| Decisions about names in one wiki | 200 | Enforced |
 
 Three levels, generic, area and customer, should cover most cases. Deeper graphs work, but make it
 harder to explain where a rule came from.

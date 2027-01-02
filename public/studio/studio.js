@@ -1541,6 +1541,7 @@ async function familyView(content) {
     var groups = {
       removed: ["Removed", item => item.name + usage(item)],
       contradicted: ["New contradictions", item => item.detail],
+      ambiguous: ["Names to decide", item => item.detail],
       renamed: ["Renamed", item => item.from + " → " + item.to + usage(item)],
       deprecated: ["Deprecated", item => item.name + (item.replacement ? " → " + item.replacement : "") + usage(item)],
       added: ["Added", item => item.name + " · " + item.layer],

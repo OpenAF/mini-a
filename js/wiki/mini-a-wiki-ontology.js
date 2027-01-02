@@ -1499,7 +1499,9 @@ var MiniAWikiOntology = (function() {
   function importedBasis(ctx, data, eligible) {
     var layers = inheritedLayers(ctx)
     check(!layers.unavailable, "layers_unavailable")
-    return (layers.content || primaryImport(ctx)) && MiniAOntologyImport.basis(consolidated(ctx, data, eligible).model)
+    if (!layers.content && !primaryImport(ctx)) return
+    var places = new Map(eligible.map(page => [pageSource(ctx.pin, page), page.path]))
+    return MiniAOntologyImport.basis(consolidated(ctx, data, eligible).model, c => places.get(c.source))
   }
 
   // List the classes of the primary import that the reviewed vocabulary does not name itself.
@@ -3817,9 +3819,16 @@ var MiniAWikiOntology = (function() {
     ].join("\n")
     // Reviewed classes guide new proposals. Without them the prompt and its cache stay the same.
     var reviewed = activeVocabulary(vocabularyLog(ctx)).concat(primaryClasses(ctx))
+    // Two areas can share a class name. An identifier joins the area and the name, while the page has the name only.
+    var areas = {}
+    ;(inheritedLayers(ctx).names || []).forEach(n => n.choices.forEach(c => areas[c.name] = { name: c.name.replace(/[:.\s]+/g, "-"), word: n.name }))
     if (reviewed.length) {
-      payload.classes = reviewed.slice(0, 100).map(c => c.name)
+      payload.classes = reviewed.slice(0, 100).map(c => areas[c.name] ? areas[c.name].name : c.name)
       instruction += "\nUse the names in classes for class identifiers whenever one fits."
+    }
+    if (Object.keys(areas).length) {
+      payload.areas = Object.keys(areas).map(key => areas[key])
+      instruction += "\nAn entry in areas is one meaning of its word. Use its name only if the passage clearly has that meaning, and quote the word."
     }
     var prompt = JSON.stringify(payload)
     return { data: data, instruction: instruction, prompt: prompt, limit: limit, refs: refs, passages: passages,
@@ -3868,7 +3877,8 @@ var MiniAWikiOntology = (function() {
         startLine: line, endLine: endLine, textHash: sha1(e.quote) }) }
     })
     function mentioned(name) {
-      return citations.some(c => mention(name, c.quote))
+      var area = (input.payload && input.payload.areas || []).find(row => row.name === name)
+      return citations.some(c => mention(area ? area.word.replace(/\s+/g, "-") : name, c.quote))
     }
     check(mentioned(value.subject) && (value.predicate === "declaredAs" || mentioned(value.object)), "missing_endpoint")
     return citations

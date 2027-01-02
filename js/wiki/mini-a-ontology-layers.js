@@ -14,6 +14,7 @@ var MiniAOntologyLayers = (function() {
   var maxLabels = 50
   // For one wiki or one layer.
   var maxExceptions = 500
+  var maxMeanings = 200
   // All selected layers together. One layer has the limits of an import.
   var combined = { classes: 5000, entries: 20000 }
 
@@ -175,11 +176,9 @@ var MiniAOntologyLayers = (function() {
     // A replaced statement belongs to its exception. It must not stay behind when the exception goes.
     var exceptions = (input.exceptions || previous && previous.exceptions || []).map(publicException).sort(byTarget)
     var covered = new Set()
-    var ruleRef = ruleKey
+    var all = survey(input.ancestors || [])
     if (exceptions.length) {
-      var all = survey(input.ancestors || [])
       var stated = statedBy(all)
-      ruleRef = all.ruleRef
       exceptions = exceptions.filter(function(e) {
         if (!usable(e, stated, all)) {
           unresolved.push({ id: statementId(e.target.ref), name: e.target.text, reason: "stale_exception" })
@@ -312,7 +311,7 @@ var MiniAOntologyLayers = (function() {
       var item = above.get(id)
       var labels = row.labels.slice()
       var name = item ? item.name : row.name
-      if (item) labels.push(row.name)
+      if (item && row.name !== all.qualified(all.items.get(id))) labels.push(row.name)
       // Pages keep using earlier names, so these stay until the reviewer removes them.
       if (renamed.has(row)) labels.push(renamed.get(row).name)
       if (oldIds.has(id)) labels = labels.concat(oldIds.get(id).labels)
@@ -368,13 +367,21 @@ var MiniAOntologyLayers = (function() {
     var entryNames = new Set()
     content.classes.concat(Array.from(base.classes.values())).forEach(row => [row.name].concat(Array.from(row.labels)).forEach(n => classNames.add(facts.classKey(n))))
     content.entries.concat(Array.from(base.entries.values())).forEach(row => [row.name].concat(Array.from(row.labels)).forEach(n => entryNames.add(facts.nameKey(n))))
+    all.groups.classes.forEach(item => classNames.add(facts.classKey(all.qualified(item))))
+    // A name in a rule means this layer's own class before an inherited one.
+    var ownNames = new Map(content.classes.filter(row => !base.classes.has(row.id)).map(row => [facts.classKey(row.name), row.id]))
+    var ruleRef = function(row) {
+      var own = value => ownNames.get(facts.classKey(value))
+      return ["domainClass", "rangeClass", "disjointWith"].includes(row.kind) && (own(row.value) || row.kind === "disjointWith" && own(row.subject)) ? "" : all.ruleRef(row)
+    }
+    var baseRules = new Set(all.statements.filter(s => s.kind === "rule").map(s => s.ref))
     var visible = value => entryNames.has(facts.nameKey(value)) || classNames.has(facts.classKey(value))
     content.rules = input.content.rules.filter(function(row) {
       var allowed = row.kind === "notMapsTo" ? visible(row.subject) && visible(row.value) :
         row.kind === "disjointWith" ? classNames.has(facts.classKey(row.subject)) && classNames.has(facts.classKey(row.value)) :
         !["domainClass", "rangeClass"].includes(row.kind) || classNames.has(facts.classKey(row.value))
       if (!allowed) excluded.rules++
-      return allowed && !base.rules.has(ruleKey(row)) && !covered.has(ruleRef(row))
+      return allowed && !baseRules.has(ruleRef(row)) && !covered.has(ruleRef(row))
     }).sort((a, b) => canonical(a) < canonical(b) ? -1 : 1)
 
     var deprecated = Array.from(retired.values()).filter(row => defined.has(row.id)).map(function(row) {
@@ -542,6 +549,96 @@ var MiniAOntologyLayers = (function() {
     return out
   }
 
+  // A page or folder can say which class a shared name means. Two classes can also be one and the same here.
+  function validMeaning(m) {
+    var words = (value, max) => isString(value) && value.trim() === value && value.length > 0 && value.length <= max
+    if (!isMap(m) || !words(m.author, 200) || !words(m.recorded, 40) || isDef(m.reason) && !words(m.reason, 500)) return false
+    var fields = { same: ["keep", "other"], use: ["name", "means", "path"] }[m.kind]
+    if (!fields || !Object.keys(m).every(k => ["kind", "author", "recorded", "reason", "text"].concat(fields).includes(k)) || !words(m.text, 1000)) return false
+    return m.kind === "same" ? words(m.keep, 512) && words(m.other, 512) && m.keep !== m.other :
+      words(m.name, 200) && words(m.means, 512) && validPath(m.path)
+  }
+
+  // Blank means the whole wiki. A folder ends with a slash.
+  function validPath(path) {
+    return path === "" || isString(path) && path.length <= 1024 && /(?:\/|\.md)$/i.test(path) && !/^[\/@]|\\|[\x00-\x1f]/.test(path) &&
+      !path.split("/").some(part => part === ".." || part === ".") && !path.includes("//")
+  }
+
+  function publicMeaning(m) {
+    return m.kind === "same" ? { kind: m.kind, keep: m.keep, other: m.other, text: m.text } : { kind: m.kind, name: m.name, means: m.means, path: m.path, text: m.text }
+  }
+
+  // What is decided about: one name in one place, or one pair of classes.
+  function meaningKey(m) {
+    return canonical(m.kind === "same" ? ["same", [m.keep, m.other].sort()] : ["use", facts.classKey(m.name), m.path])
+  }
+
+  // A decision waits while its class is missing or its name has one meaning only.
+  function describeMeaning(m, view) {
+    var exists = id => view.items.has(id) && !view.gone.has(id)
+    var out = { id: sha256(meaningKey(m)).slice(0, 16), kind: m.kind, text: m.text }
+    if (m.kind === "same") out.state = exists(m.keep) && exists(m.other) ? "applied" : "waiting"
+    else {
+      var key = facts.classKey(m.name)
+      var id = exists(m.means) && view.target(m.means)
+      var choices = view.shared.get(key) || []
+      Object.assign(out, { key: key, path: m.path, state: choices.some(item => item.id === id) ? "applied" : "waiting" })
+      if (out.state === "applied") out.name = view.finalName(id)
+    }
+    return out
+  }
+
+  // Record, change or remove one decision about a name.
+  // input: decision (use, same or remove), name, means, path, author, reason, recorded
+  function mean(layers, meanings, exceptions, today, input) {
+    var combined = combine(layers, exceptions, today, meanings)
+    var all = survey(layers)
+    var out = new Map(meanings.map(m => [meaningKey(m), m]))
+    if (input.decision === "remove") {
+      var old = meanings.find(m => sha256(meaningKey(m)).slice(0, 16) === input.name)
+      if (!old) fail("unknown_meaning", input.name)
+      out.delete(meaningKey(old))
+      return Array.from(out.values())
+    }
+    var trim = value => isString(value) ? value.trim() : ""
+    var record = { kind: input.decision, author: trim(input.author), recorded: input.recorded }
+    if (!record.author) fail("invalid_meaning", "Enter an author")
+    if (trim(input.reason)) record.reason = trim(input.reason)
+    if (input.decision === "same") {
+      var keep = all.pick(trim(input.name), true)
+      var other = all.pick(trim(input.means), true)
+      if (keep === other) fail("invalid_meaning", "Choose two classes")
+      // Joining a class with a broader one would also join everything between them.
+      var parents = new Map(combined.content.classes.map(row => [row.id, row.parents.map(link => link.id)]))
+      var reaches = function(from, to) {
+        var seen = new Set()
+        var pending = [from]
+        while (pending.length) {
+          var id = pending.pop()
+          if (id === to) return true
+          if (!seen.has(id)) (parents.get(id) || []).forEach(next => pending.push(next))
+          seen.add(id)
+        }
+        return false
+      }
+      if (reaches(keep.id, other.id) || reaches(other.id, keep.id)) fail("invalid_meaning", "One of these classes is a kind of the other")
+      Object.assign(record, { keep: keep.id, other: other.id, text: all.nameOf(other.id) + " is the same as " + all.nameOf(keep.id) })
+    } else if (input.decision === "use") {
+      var shared = combined.names.find(row => row.key === facts.classKey(input.name))
+      if (!shared) fail("invalid_meaning", input.name + " has one meaning only")
+      var path = trim(input.path)
+      if (!validPath(path)) fail("invalid_meaning", "Use a page, or a folder ending in /")
+      var choice = shared.choices.find(row => row.id === trim(input.means) || facts.classKey(row.name) === facts.classKey(input.means || ""))
+      if (!choice) fail("invalid_meaning", "Choose " + shared.choices.map(row => row.name).join(" or "))
+      Object.assign(record, { name: shared.name, means: choice.id, path: path, text: shared.name + " means " + choice.name + (path ? " in " + path : " in this wiki") })
+    } else fail("invalid_meaning", "Choose use, same or remove")
+    if (!validMeaning(record)) fail("invalid_meaning", record.text)
+    out.set(meaningKey(record), record)
+    if (out.size > maxMeanings) fail("meaning_limit", String(maxMeanings))
+    return Array.from(out.values())
+  }
+
   // Statements are identified by the items they connect, so a new name in a base does not make an exception stale.
   function statementId(ref) {
     return sha256(ref).slice(0, 16)
@@ -641,6 +738,24 @@ var MiniAOntologyLayers = (function() {
       }))
     })
 
+    // Two areas can use one class name for different things. Each then needs the name of its layer as well.
+    var classesNamed = index(groups.classes, item => [facts.classKey(item.name)])
+    var qualified = item => item.layer.name + ":" + item.name
+    var classesQualified = index(groups.classes, item => [facts.classKey(qualified(item))])
+    var classesLabelled = index(groups.classes, item => item.labels.map(facts.classKey))
+
+    // Find the class that a rule names. A layer means its own class first, and otherwise one that it inherits.
+    function classOf(name, layer) {
+      if (items.has(name)) return name
+      var key = facts.classKey(name)
+      var visible = rows => layer ? rows.filter(item => above.get(layer.pin).has(item.layer.pin)) : rows
+      var found = visible(classesNamed(key))
+      if (found.length > 1 && found.some(item => item.layer === layer)) found = found.filter(item => item.layer === layer)
+      if (!found.length) found = visible(classesQualified(key))
+      if (!found.length) found = visible(classesLabelled(key))
+      return found.length === 1 ? found[0].id : __
+    }
+
     // Find an item by the name that a rule uses. A label counts only if one item has it.
     function finder(rows, keyOf) {
       var byName = index(rows, item => [keyOf(item.name)])
@@ -651,13 +766,16 @@ var MiniAOntologyLayers = (function() {
         return found ? found.id : __
       }
     }
-    var classOf = finder(groups.classes, facts.classKey)
     var entryOf = finder(groups.entries, facts.nameKey)
-    var nameOf = id => items.has(id) ? items.get(id).name : id
+    var nameOf = function(id) {
+      var item = items.get(id)
+      if (!item) return id
+      return item.group === "classes" && classesNamed(facts.classKey(item.name)).length > 1 ? qualified(item) : item.name
+    }
 
-    function ruleRef(row) {
+    function ruleRef(row, layer) {
       var classed = ["domainClass", "rangeClass", "disjointWith"].includes(row.kind)
-      var side = value => classed ? classOf(value) || facts.classKey(value) : row.kind === "notMapsTo" ? entryOf(value) || facts.nameKey(value) : value
+      var side = value => classed ? classOf(value, layer) || facts.classKey(value) : row.kind === "notMapsTo" ? entryOf(value) || facts.nameKey(value) : value
       return JSON.stringify(["rule", row.kind, ["disjointWith", "notMapsTo"].includes(row.kind) ? side(row.subject) : row.subject, side(row.value)])
     }
 
@@ -673,10 +791,12 @@ var MiniAOntologyLayers = (function() {
       return { kind: "relation", key: ref, ref: ref, row: row, parts: [row.s, row.o], text: nameOf(row.s) + " " + row.p + " " + nameOf(row.o) }
     }
 
-    function rule(row) {
-      var ref = ruleRef(row)
-      return { kind: "rule", key: JSON.stringify(["rule", ruleKey(row)]), ref: ref, row: row, parts: JSON.parse(ref).slice(2).filter(id => items.has(id)),
-        text: row.subject + " " + row.kind + " " + row.value }
+    function rule(row, layer) {
+      var ref = ruleRef(row, layer)
+      var ends = JSON.parse(ref).slice(2)
+      var shown = (id, value) => items.has(id) ? nameOf(id) : value
+      return { kind: "rule", key: ref, ref: ref, row: row, subject: ends[0], value: ends[1], parts: ends.filter(id => items.has(id)),
+        text: shown(ends[0], row.subject) + " " + row.kind + " " + shown(ends[1], row.value) }
     }
 
     var statements = []
@@ -686,7 +806,7 @@ var MiniAOntologyLayers = (function() {
       content.classes.forEach(row => (row.parents || []).forEach(link => add(up(row.id, link.id))))
       content.entries.forEach(row => (row.classes || []).forEach(link => add(up(row.id, link.id))))
       content.relations.forEach(row => add(relation(row)))
-      content.rules.forEach(row => add(rule(row)))
+      content.rules.forEach(row => add(rule(row, layer)))
     })
 
     function replacement(s, value) {
@@ -707,10 +827,12 @@ var MiniAOntologyLayers = (function() {
     }
     var choose = function(wanted, classesOnly) {
       if (!pickers[classesOnly]) pickers[classesOnly] = picker(classesOnly ? groups.classes : groups.classes.concat(groups.entries))
+      var exact = classesQualified(facts.classKey(wanted))
+      if (exact.length === 1 && !classesNamed(facts.classKey(wanted)).length) return exact[0]
       return pickers[classesOnly](wanted, classesOnly ? "class" : "item")
     }
 
-    return { statement: statement, pick: choose, layers: layers, above: above, wiki: wiki, items: items, groups: groups, label: label, classOf: classOf, entryOf: entryOf, nameOf: nameOf,
+    return { statement: statement, pick: choose, qualified: qualified, up: up, relation: relation, layers: layers, above: above, wiki: wiki, items: items, groups: groups, label: label, classOf: classOf, entryOf: entryOf, nameOf: nameOf,
       ruleRef: ruleRef, statements: statements, replacement: replacement }
   }
 
@@ -827,7 +949,7 @@ var MiniAOntologyLayers = (function() {
         out.value = { p: next.p || parts[2], o: next.o ? all.pick(String(next.o), false).id : parts[3] }
       } else {
         var named = ["domainClass", "rangeClass", "disjointWith"].includes(parts[1])
-        out.value = { value: named ? all.pick(String(value), true).name : String(value) }
+        out.value = { value: named ? all.nameOf(all.pick(String(value), true).id) : String(value) }
       }
       if (target.kind !== "name") checkReplacement(all, target, out.value)
       else if (out.value.name === parts[2]) fail("invalid_exception", "The replacement changes nothing")
@@ -915,19 +1037,21 @@ var MiniAOntologyLayers = (function() {
   // Release digests identify the content, so the last result can be used again. Callers never change it.
   // own: exceptions of the wiki. today: date as YYYY-MM-DD, to report exceptions that need another look.
   var last
-  function combine(layers, own, today) {
+  // meanings: what this wiki decided about class names that several layers use.
+  function combine(layers, own, today, meanings) {
+    meanings = (meanings || []).map(publicMeaning).sort((a, b) => canonical(a) < canonical(b) ? -1 : 1)
     own = (own || []).map(publicException)
     var due = []
     layers.forEach(layer => layer.entry.exceptions.forEach(e => overdue(e, today) && due.push(layer.digest + e.target.ref)))
     own.forEach(e => overdue(e, today) && due.push(e.target.ref))
-    var key = sha256(canonical([layers.map(layer => layer.digest).sort(), own.slice().sort(byTarget), due.sort()]))
-    if (!last || last.key !== key) last = { key: key, value: Object.assign(merged(layers, own, today), { digest: key }) }
+    var key = sha256(canonical([layers.map(layer => layer.digest).sort(), own.slice().sort(byTarget), due.sort(), meanings]))
+    if (!last || last.key !== key) last = { key: key, value: Object.assign(merged(layers, own, today, meanings), { digest: key }) }
     return last.value
   }
 
   // Merge layers into the one basis that pages fit into. Every row keeps the layer that stated it first.
   // An ancestor's statement stays. If two siblings exclude each other, neither statement is used.
-  function merged(layers, own, today) {
+  function merged(layers, own, today, meanings) {
     var all = survey(layers)
     var above = all.above
     var items = all.items
@@ -942,15 +1066,29 @@ var MiniAOntologyLayers = (function() {
     ;["classes", "entries"].forEach(group => groups[group] = groups[group].filter(item => !gone.has(item.id)))
     if (groups.classes.length > combined.classes || groups.entries.length > combined.entries) fail("layer_limit", groups.classes.length + " classes and " + groups.entries.length + " entries")
 
-    // Two classes with one name cannot be told apart on a page yet.
+    // Join the classes that this wiki calls the same. The first one keeps its identifier and name.
+    var into = new Map()
+    var target = id => into.has(id) ? target(into.get(id)) : id
+    meanings.filter(m => m.kind === "same").forEach(function(m) {
+      var keep = target(m.keep)
+      var other = target(m.other)
+      if (keep === other || ![keep, other].every(id => items.has(id) && !gone.has(id) && items.get(id).group === "classes")) return
+      into.set(other, keep)
+      var item = items.get(keep)
+      var joined = items.get(other)
+      item.labels = Array.from(new Set(item.labels.concat(joined.name, joined.labels.filter(name => !settled.decisions.has(labelRef(other, name))))))
+      item.definitions = Array.from(new Set(item.definitions.concat(joined.definitions)))
+      if (!joined.concept) delete item.concept
+    })
+    groups.classes = groups.classes.filter(item => !into.has(item.id))
+
     var names = new Map()
     groups.classes.forEach(function(item) {
       var key = facts.classKey(item.name)
-      var other = names.get(key)
-      if (other) fail("layer_homonym", item.name + " means different things in " + label(other.layer) + " and " + label(item.layer))
-      names.set(key, item)
+      var others = names.get(key) || []
+      if (others.some(other => other.layer === item.layer)) fail("layer_homonym", item.name + " means two things in " + label(item.layer))
+      names.set(key, others.concat(item))
     })
-    var classOf = all.classOf
     var nameOf = all.nameOf
     var source = layer => ({ name: layer.name, version: layer.version })
 
@@ -968,6 +1106,18 @@ var MiniAOntologyLayers = (function() {
       statements.push(Object.assign(next, { layer: decision.layer, origin: s.layer, stated: Array.from(settled.stated.get(s.ref).owners).concat(decision.layer.pin),
         exception: { id: statementId(s.ref), by: label(decision.layer), was: s.text } }))
     })
+
+    // Lead every statement to the joined class. Its reference stays, so exceptions still find it.
+    if (into.size) statements = statements.map(function(s) {
+      if (!s.parts.some(id => into.has(id))) return s
+      var next
+      if (s.kind === "up") next = all.up(target(s.from), target(s.to))
+      else if (s.kind === "relation") next = all.relation({ s: target(s.row.s), p: s.row.p, o: target(s.row.o) })
+      else next = { subject: target(s.subject), value: target(s.value), key: JSON.stringify(["rule", s.row.kind, target(s.subject), target(s.value)]) }
+      next.ref = s.ref
+      next.parts = s.parts.map(target)
+      return Object.assign({}, s, next)
+    }).filter(s => !(s.kind !== "rule" && s.parts[0] === s.parts[1]))
 
     // Show what can be changed by an exception to settle a contradiction.
     function changeable(found) {
@@ -1066,7 +1216,7 @@ var MiniAOntologyLayers = (function() {
           return longestList && longestList.length > Number(row.value) ? longestList : __
         }
         if (row.kind === "domainClass" || row.kind === "rangeClass") {
-          return same.filter(r => r.layer !== s.layer && !path(classOf(row.value), classOf(r.row.value)))
+          return same.filter(r => r.layer !== s.layer && !path(s.value, r.value))
         }
         if (row.kind === "inverseOf") return same.filter(r => r.layer !== s.layer && r.row.value !== row.value)
         if (row.kind === "notMapsTo") {
@@ -1074,8 +1224,8 @@ var MiniAOntologyLayers = (function() {
             facts.nameKey(nameOf(r.row.s)) === facts.nameKey(row.subject) && facts.nameKey(nameOf(r.row.o)) === facts.nameKey(row.value))
         }
         if (row.kind === "disjointWith") {
-          s.a = classOf(row.subject)
-          s.b = classOf(row.value)
+          s.a = items.has(s.subject) && s.subject
+          s.b = items.has(s.value) && s.value
           if (!s.a || !s.b) return
           var right = below(s.b)
           var common = Array.from(below(s.a)).find(id => right.has(id))
@@ -1149,20 +1299,33 @@ var MiniAOntologyLayers = (function() {
       var parts = JSON.parse(ref)
       if (parts[0] !== "name" || gone.has(parts[1])) return
       var item = items.get(parts[1])
-      var other = item.group === "classes" && names.get(facts.classKey(decision.value.name))
-      if (other && other !== item) fail("exception_conflict", decision.value.name + " is already another inherited class")
+      if (into.has(item.id)) return
+      var others = item.group === "classes" && names.get(facts.classKey(decision.value.name)) || []
+      if (others.some(other => other !== item)) fail("exception_conflict", decision.value.name + " is already another inherited class")
       renamed.set(item.id, { name: decision.value.name, exception: { id: statementId(ref), by: label(decision.layer), was: item.name } })
     })
-    var finalName = id => renamed.has(id) ? renamed.get(id).name : nameOf(id)
+    // A name that is still shared gets the name of its layer in front. Every class then has a name of its own.
+    var plainName = item => renamed.has(item.id) ? renamed.get(item.id).name : item.name
+    var sharedNames = new Map()
+    groups.classes.forEach(function(item) {
+      var key = facts.classKey(plainName(item))
+      sharedNames.set(key, (sharedNames.get(key) || []).concat(item))
+    })
+    sharedNames.forEach((list, key) => list.length < 2 && sharedNames.delete(key))
+    var isShared = item => item.group === "classes" && sharedNames.has(facts.classKey(plainName(item)))
+    var finalName = function(id) {
+      var item = items.get(target(id))
+      return !item ? id : isShared(item) ? item.layer.name + ":" + plainName(item) : plainName(item)
+    }
     var keeps = (item, name) => !settled.decisions.has(labelRef(item.id, name))
 
     // A rule names its classes and entries, so it follows a new name.
-    function ruleRow(row) {
-      if (!renamed.size) return row
-      var find = ["domainClass", "rangeClass", "disjointWith"].includes(row.kind) ? classOf : row.kind === "notMapsTo" ? all.entryOf : () => __
+    function ruleRow(s) {
+      var row = s.row
+      if (!renamed.size && !sharedNames.size && !into.size) return row
       var out = Object.assign({}, row)
-      if (renamed.has(find(row.value))) out.value = finalName(find(row.value))
-      if (["disjointWith", "notMapsTo"].includes(row.kind) && renamed.has(find(row.subject))) out.subject = finalName(find(row.subject))
+      if (items.has(s.value)) out.value = finalName(s.value)
+      if (["disjointWith", "notMapsTo"].includes(row.kind) && items.has(s.subject)) out.subject = finalName(s.subject)
       return out
     }
 
@@ -1174,13 +1337,18 @@ var MiniAOntologyLayers = (function() {
       if (s.kind === "up") {
         if (!links.has(s.from)) links.set(s.from, [])
         links.get(s.from).push(Object.assign({ id: s.to }, origin(s)))
-      } else content[s.kind === "relation" ? "relations" : "rules"].push(Object.assign(origin(s), s.kind === "rule" ? ruleRow(s.row) : s.row))
+      } else content[s.kind === "relation" ? "relations" : "rules"].push(Object.assign(origin(s), s.kind === "rule" ? ruleRow(s) : s.row))
     })
     ;["classes", "entries"].forEach(group => groups[group].forEach(function(item) {
       var name = finalName(item.id)
       var row = { id: item.id, name: name, labels: item.labels.concat(item.name).filter((l, i, rows) => l !== name && rows.indexOf(l) === i && keeps(item, l)),
         definitions: item.definitions, layer: source(item.layer) }
       if (renamed.has(item.id)) row.exception = renamed.get(item.id).exception
+      // The plain name is not a label, because it says nothing about which of the classes is meant.
+      if (isShared(item)) {
+        row.shared = plainName(item)
+        row.labels = row.labels.filter(name => facts.classKey(name) !== facts.classKey(row.shared))
+      }
       row[group === "classes" ? "parents" : "classes"] = links.get(item.id) || []
       if (item.concept) row.concept = 1
       if (group === "entries") row.properties = item.properties
@@ -1191,6 +1359,9 @@ var MiniAOntologyLayers = (function() {
     layers.forEach(layer => layer.entry.deprecated.forEach(row => gone.has(row.id) || deprecated.push({ id: row.id, replacedBy: row.replacedBy, name: finalName(row.id),
       replacement: row.replacedBy && finalName(row.replacedBy), layer: source(layer) })))
     return { layers: layers.map(layer => ({ name: layer.name, version: layer.version, releaseDigest: layer.digest })), content: content, deprecated: deprecated,
+      names: Array.from(sharedNames.keys()).sort().map(key => ({ key: key, name: plainName(sharedNames.get(key)[0]),
+        choices: sharedNames.get(key).map(item => ({ id: item.id, name: finalName(item.id), definition: item.definitions[0] })) })),
+      meanings: meanings.map(m => describeMeaning(m, { items: items, gone: gone, target: target, finalName: finalName, shared: sharedNames })),
       exceptions: settled.list, issues: settled.issues.concat(Array.from(clashes.values()), Array.from(result.refused.values())) }
   }
 
@@ -1211,6 +1382,8 @@ var MiniAOntologyLayers = (function() {
     var rows = content.classes.concat(content.entries)
     var pickRow = picker(rows)
     Object.keys(input.replace || {}).forEach(function(from) {
+      // False keeps this layer's class beside a parent's class of the same name.
+      if (input.replace[from] === false) return
       var row = pickRow(from, "replacement")
       var group = content.classes.includes(row) ? "classes" : "entries"
       moved.set(row.id, pick(Array.from(base[group].values()), String(input.replace[from]), "replacement").id)
@@ -1303,6 +1476,7 @@ var MiniAOntologyLayers = (function() {
     var left = rows(old)
     var right = rows(next)
     var out = { added: [], renamed: [], deprecated: [], removed: [] }
+    var unclear = model => model.issues.filter(i => i.kind === "ambiguous_layer_match")
     right.forEach(function(row, id) {
       if (!left.has(id)) out.added.push({ name: row.name, layer: row.layer.name })
       else if (left.get(id).name !== row.name) out.renamed.push(Object.assign({ from: left.get(id).name, to: row.name }, count(row)))
@@ -1323,6 +1497,8 @@ var MiniAOntologyLayers = (function() {
     }
     out.contradicted = compare(before, after)
     out.settled = compare(after, before)
+    var asked = new Set(unclear(before).map(i => i.detail))
+    out.ambiguous = unclear(after).filter(i => !asked.has(i.detail)).map(i => ({ detail: i.detail }))
     // Labels and entries of pages that now fit into an inherited item.
     var fits = after.layers && after.layers.folded ? after.layers : { folded: [], joined: [] }
     out.folded = fits.folded
@@ -1339,5 +1515,5 @@ var MiniAOntologyLayers = (function() {
     return out
   }
 
-  return { combine: combine, decide: decide, statements: statements, statementId: statementId, validException: validException, rebase: rebase, effect: effect, validate: validate, verify: verify, prepare: prepare, digest: digest, summary: summary, pack: pack, unpack: unpack, install: install, fail: fail }
+  return { combine: combine, mean: mean, validMeaning: validMeaning, decide: decide, statements: statements, statementId: statementId, validException: validException, rebase: rebase, effect: effect, validate: validate, verify: verify, prepare: prepare, digest: digest, summary: summary, pack: pack, unpack: unpack, install: install, fail: fail }
 })()

@@ -773,28 +773,33 @@ MiniAFamilies.host = function(cfg, grantsPath) {
   function pack(state) {
     var records = {}
     var shrink = function(value) {
-      if (!value || !isArray(value.exceptions)) return value
-      return Object.assign({}, value, { exceptions: value.exceptions.map(function(e) {
+      var out = Object.assign({}, value)
+      ;["exceptions", "meanings"].forEach(key => isArray(out[key]) && (out[key] = out[key].map(function(e) {
         var id = sha256(MiniAEmbeddings.canonical(e)).slice(0, 32)
         records[id] = e
         return id
-      }) })
+      })))
+      return out
     }
     var out = Object.assign({}, state, { current: shrink(state.current), history: state.history.map(row => Object.assign({}, row, { selection: shrink(row.selection) })) })
-    return Object.keys(records).length ? Object.assign(out, { exceptions: records }) : out
+    return Object.keys(records).length ? Object.assign(out, { records: records }) : out
   }
 
   function unpack(state) {
-    if (!isMap(state) || !isMap(state.exceptions)) return state
+    // Files written before names could be decided call the records exceptions.
+    var records = isMap(state) && (state.records || state.exceptions)
+    if (!isMap(records)) return state
     var expand = function(value) {
-      if (!value || !isArray(value.exceptions)) return value
-      return Object.assign({}, value, { exceptions: value.exceptions.map(function(id) {
-        var e = state.exceptions[id]
-        if (!MiniAOntologyLayers.validException(e, true)) throw new Error("Invalid selection")
+      var out = Object.assign({}, value)
+      ;["exceptions", "meanings"].forEach(key => isArray(out[key]) && (out[key] = out[key].map(function(id) {
+        var e = records[id]
+        if (!(key === "meanings" ? MiniAOntologyLayers.validMeaning(e) : MiniAOntologyLayers.validException(e, true))) throw new Error("Invalid selection")
         return e
-      }) })
+      })))
+      return out
     }
     var out = Object.assign({}, state, { current: expand(state.current), history: (state.history || []).map(row => Object.assign({}, row, { selection: expand(row.selection) })) })
+    delete out.records
     delete out.exceptions
     return out
   }
@@ -915,7 +920,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     if (!layers.length) return own.length ? { exceptionsWaiting: own.length } : __
     if (current.sources && current.sources.length) return { ontologies: [], ontologiesOmitted: layers.length }
     // Combining them here refuses layers that cannot work together before they are selected.
-    var combined = MiniAOntologyLayers.combine(layers, own, today())
+    var combined = MiniAOntologyLayers.combine(layers, own, today(), current.meanings)
     var records = new Map(own.map(e => [e.target.ref, e]))
     return { ontologies: layers.map(MiniAOntologyLayers.summary), ontologyIssues: combined.issues,
       exceptions: combined.exceptions.map(function(row) {
@@ -924,6 +929,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         delete out.ref
         return out
       }),
+      sharedNames: combined.names, meanings: combined.meanings,
       ontologiesInModel: MiniAWikiManager.integrationSettings(cfg, root).wikiontology === true }
   }
 
@@ -932,7 +938,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     var current = read().current
     if (!current.pins.length || current.modules && !current.modules.includes("ontology") || current.sources && current.sources.length) return
     var layers = catalog.layers(current.pins)
-    if (layers.length) return MiniAOntologyLayers.combine(layers, current.exceptions, today())
+    if (layers.length) return MiniAOntologyLayers.combine(layers, current.exceptions, today(), current.meanings)
   }
 
   // Leave the names in the wiki, so a process without the grant knows that something is missing.
@@ -979,7 +985,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
     var prepared = MiniAOntologyLayers.prepare({ name: p.name, version: version, content: moved.content, ancestors: ancestors, previous: moved.previous, exceptions: decided.exceptions,
       entries: moved.entries, removals: moved.removals })
     // A parent that now has a class of the same name should usually take it over.
-    prepared.unresolved = moved.unresolved.concat(prepared.unresolved, prepared.sameNames.map(name => ({ name: name, reason: "name_in_parent", suggestion: name })))
+    prepared.unresolved = moved.unresolved.concat(prepared.unresolved, prepared.sameNames.filter(name => MiniAWikiOps.parse(p.replace)[name] !== false).map(name => ({ name: name, reason: "name_in_parent", suggestion: name })))
     var proposal = Object.assign({ parents: parents, reviewRequired: true }, prepared)
     return { proposal: proposal, digest: sha256(MiniAEmbeddings.canonical([p.name, version, proposal])) }
   }
@@ -1002,7 +1008,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
 
   // Compare the wiki's model before and after a selection. The digest covers the selection, its revision and the model's sources.
   function ontologyReview(state, current, summary, runner, keyOnly) {
-    var next = summary.ontologies && summary.ontologies.length ? MiniAOntologyLayers.combine(catalog.layers(current.pins), current.exceptions, today()) : __
+    var next = summary.ontologies && summary.ontologies.length ? MiniAOntologyLayers.combine(catalog.layers(current.pins), current.exceptions, today(), current.meanings) : __
     var old
     var lost = false
     try {
@@ -1333,6 +1339,13 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         current = Object.assign({}, current, { exceptions: MiniAOntologyLayers.decide({ layers: catalog.layers(current.pins), exceptions: current.exceptions || [],
           decisions: choice, local: true }).exceptions })
       }
+      // Record what a shared class name means here. The base keeps both classes.
+      if (["mean", "meanPreview"].includes(action)) {
+        var chosen = describeLayers(current)
+        if (!chosen || !chosen.ontologies || !chosen.ontologies.length) throw new Error("Select an ontology first")
+        current = Object.assign({}, current, { meanings: MiniAOntologyLayers.mean(catalog.layers(current.pins), current.meanings || [], current.exceptions || [], today(),
+          Object.assign({ recorded: new Date().toISOString() }, p)) })
+      }
       var undecided = []
       var replacement = ["attach", "preview", "decompose", "decomposePreview", "rebase"].includes(action)
       if (replacement) {
@@ -1344,6 +1357,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
         var choices = MiniAWikiOps.parse(p.exceptions)
         var recorded = state.current.exceptions || []
         if (recorded.length) current.exceptions = recorded
+        if (state.current.meanings) current.meanings = state.current.meanings
         // An exception for a statement that the new version changed needs a decision before it can follow.
         var upcoming = current.modules.includes("ontology") && !current.sources.length ? catalog.layers(selected) : []
         if (upcoming.length && (recorded.length || Object.keys(choices).length)) {
@@ -1388,6 +1402,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
       if (action === "detach") {
         current = { pins: [], reviews: state.current.reviews, overlay: state.current.overlay || {}, materialized: state.current.materialized }
         if (state.current.exceptions) current.exceptions = state.current.exceptions
+        if (state.current.meanings) current.meanings = state.current.meanings
       }
       if (action === "rollback") {
         var revision = p.target === "" || isUnDef(p.target) ? state.revision - 1 : Number(p.target)
@@ -1454,7 +1469,7 @@ MiniAFamilies.host = function(cfg, grantsPath) {
           throw new Error("exception_refused: " + (reasons[0] || written.now))
         }
       }
-      if (["attach", "detach", "except", "rollback", "review", "edit", "materialize", "decompose", "rebase"].includes(action)) {
+      if (["attach", "detach", "except", "mean", "rollback", "review", "edit", "materialize", "decompose", "rebase"].includes(action)) {
         if (summary.conflicts.length) throw new Error("Resolve conflicting modules before attaching")
         if (summary.ontologies && summary.ontologies.length && primaryImport()) {
           throw new Error("primary_import_exists: Undo the import that is the basis of this ontology, or publish it with family.publishOntology and select that version")
@@ -1478,8 +1493,9 @@ MiniAFamilies.host = function(cfg, grantsPath) {
       delete selection.reviews
       // The list of exceptions, with their states, is part of the summary.
       delete selection.exceptions
+      delete selection.meanings
       if (undecided.length) summary.staleExceptions = undecided
-      if (["preview", "exceptPreview"].includes(action)) {
+      if (["preview", "exceptPreview", "meanPreview"].includes(action)) {
         var preview = !summary.conflicts.length && ontologyReview(state, current, summary, runner)
         if (preview) Object.assign(summary, { digest: preview.digest, ontologyEffect: preview.effect })
       }
